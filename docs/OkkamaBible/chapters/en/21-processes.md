@@ -504,6 +504,111 @@ builds the allowed libraries; `blade run` builds as needed and passes their
 paths to Okkama. `blade run --no-native` skips both native builds and
 loading. Adding a dependency alone grants no permission to load its code.
 
+**An extension from scratch.** The Rust SDK, `okkama-ext`, turns ordinary
+Rust functions into natives. It is not on crates.io yet: a crate depends on
+it by path, in a checkout of the Okkama repository at the release tag (here
+`v0.6.8`). A minimal library is one `cdylib` crate:
+
+```toml
+# native/Cargo.toml
+[package]
+name = "greet"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+```
+
+```rust
+// native/src/lib.rs
+use okkama_ext::{extension, native, Failure};
+
+#[native]
+fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+#[native]
+fn greeting(name: &str) -> Result<String, Failure> {
+    if name.is_empty() {
+        return Err(Failure::new("empty_name", "a greeting needs a name"));
+    }
+    Ok(format!("Hello, {name}!"))
+}
+
+extension!("greet", [add, greeting], states: []);
+```
+
+`#[native]` derives each signature from the Rust types (`i64` is `int`,
+`&str` and `String` are `string`, `Result<T, Failure>` returns a `T` or
+fails) and wraps the function so that a panic never crosses into Okkama.
+`extension!` names the Okkama module (`greet`), lists the exports and the
+state types (none here) and writes the descriptor the host reads.
+`cargo build --release` in `native/` leaves the library in
+`target/release/`: `libgreet.dylib` on macOS, `libgreet.so` on Linux.
+
+`okkama ext declare` reads that descriptor, calling nothing, and prints a
+module to start from:
+
+```sh
+$ okkama ext declare native/target/release/libgreet.dylib > greet.ok
+$ cat greet.ok
+module greet;
+
+native add(a is int, b is int) is int;
+native greeting(name is string) is string;
+```
+
+The symbols are `greet@0::add/2` and `greet@0::greeting/1`: a module
+without a version has major 0, and a library of `module@N` gets
+`module greet vN.0.0;`. A program imports the module like any other:
+
+```okkama
+module hello;
+
+import "io/stdout" take Stdout;
+import "greet" take add, greeting;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(add(2, 40));
+    out.writeln(greeting("Okkama"));
+    0;
+}
+```
+
+```sh
+$ okkama run --ext native/target/release/libgreet.dylib main.ok
+42
+Hello, Okkama!
+$ okkama run main.ok
+RuntimeError: Native symbol "greet@0::add/2" is not registered
+```
+
+A `Failure` reaches the program as an ordinary `NativeFailure`:
+`greeting("")` fails with code `empty_name`, domain `greet` and operation
+`greet@0::greeting/1` (the host sets the last two), and `catch` handles it
+like any other failure.
+
+To ship the library in a Blade package, keep the crate as the package's
+`native/` together with its `Cargo.lock` (`blade build` builds with
+`--locked`), name the module after the package (`extension!("greet/native",
+…)` and `module greet/native;` in `src/native.ok`), declare
+`[native] crate = "native"` in the package and `allow = ["greet"]` in the
+root project. The program then imports `pkg/greet/src/native`; `blade build`
+builds the library and `blade run` loads it.
+
+A state behind a `native object`, a `#[native(blocking)]` function that runs
+off the scheduler, and failure codes turned into a package's own error enum
+are shown by `examples/extensions/imagekit` (decode, resize and encode on
+the `image` crate) and its `thumbs` project; `docs/extensions.md` is the
+full reference for the SDK and the C ABI. The small library above is
+trusted code all the same: what follows applies to it in full.
+
 **The boundary is checked; the library is trusted.** At load and binding,
 the host validates the library's descriptor and compares the signatures of
 its bound natives with the program's declarations. A mismatch refuses the
