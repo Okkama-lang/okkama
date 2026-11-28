@@ -31,9 +31,12 @@ jobs:
           key: gate-${{ runner.os }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: gate-${{ runner.os }}-
       # The conformance adapter builds with --offline: crates first.
+      # blade/tests/extension_example.rs builds examples/extensions/imagekit offline (its own lock, `image`).
       - name: Fetch crates
         working-directory: okkama-rs
-        run: cargo fetch --locked
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
       - name: Gate
         run: tools/gate/gate.sh
       - name: Summary
