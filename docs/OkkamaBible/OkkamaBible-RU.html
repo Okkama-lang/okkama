@@ -20410,6 +20410,106 @@ class="sourceCode toml"><code class="sourceCode toml"><span id="cb234-1"><a href
 Okkama. <code>blade run --no-native</code> пропускает и сборку нативного
 кода, и загрузку. Одного добавления зависимости недостаточно, чтобы
 разрешить загрузку её кода.</p>
+<p class="lead-in"><strong>Расширение с нуля.</strong> Rust SDK <code>okkama-ext</code>
+превращает обычные функции на Rust в нативы. На crates.io его пока нет:
+крейт подключает его по пути в checkout репозитория Okkama на теге
+выпуска (здесь <code>v0.6.8</code>). Минимальная библиотека — один крейт
+типа <code>cdylib</code>:</p>
+<div class="sourceCode" id="cb235"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb235-1"><a href="#cb235-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
+<span id="cb235-2"><a href="#cb235-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
+<span id="cb235-3"><a href="#cb235-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
+<span id="cb235-4"><a href="#cb235-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
+<span id="cb235-5"><a href="#cb235-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
+<span id="cb235-6"><a href="#cb235-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb235-7"><a href="#cb235-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
+<span id="cb235-8"><a href="#cb235-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
+<span id="cb235-9"><a href="#cb235-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb235-10"><a href="#cb235-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb235-11"><a href="#cb235-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">path</span><span class="op"> =</span> <span class="st">&quot;/path/to/okkama/okkama-rs/crates/okkama-ext&quot;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb236"><pre
+class="sourceCode rust"><code class="sourceCode rust"><span id="cb236-1"><a href="#cb236-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
+<span id="cb236-2"><a href="#cb236-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
+<span id="cb236-3"><a href="#cb236-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb236-4"><a href="#cb236-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb236-5"><a href="#cb236-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
+<span id="cb236-6"><a href="#cb236-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
+<span id="cb236-7"><a href="#cb236-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb236-8"><a href="#cb236-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb236-9"><a href="#cb236-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb236-10"><a href="#cb236-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb236-11"><a href="#cb236-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
+<span id="cb236-12"><a href="#cb236-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
+<span id="cb236-13"><a href="#cb236-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb236-14"><a href="#cb236-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
+<span id="cb236-15"><a href="#cb236-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb236-16"><a href="#cb236-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb236-17"><a href="#cb236-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
+<p><code>#[native]</code> выводит сигнатуру из типов Rust
+(<code>i64</code> — это <code>int</code>, <code>&amp;str</code> и
+<code>String</code> — <code>string</code>,
+<code>Result&lt;T, Failure&gt;</code> даёт <code>T</code> или отказ) и
+оборачивает функцию так, что паника не уходит в Okkama.
+<code>extension!</code> называет модуль Okkama (<code>greet</code>),
+перечисляет экспортируемые функции и типы состояний (здесь их нет) и
+пишет описание, которое читает хост. После
+<code>cargo build --release</code> в каталоге <code>native/</code>
+библиотека лежит в <code>target/release/</code>: на macOS это
+<code>libgreet.dylib</code>, на Linux — <code>libgreet.so</code>.</p>
+<p class="lead-in"><code>okkama ext declare</code> читает это описание, ничего не
+вызывая, и печатает модуль, с которого удобно начать:</p>
+<div class="sourceCode" id="cb237"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb237-1"><a href="#cb237-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
+<span id="cb237-2"><a href="#cb237-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
+<span id="cb237-3"><a href="#cb237-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
+<span id="cb237-4"><a href="#cb237-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb237-5"><a href="#cb237-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
+<span id="cb237-6"><a href="#cb237-6" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
+<p class="lead-in">Символы получаются <code>greet@0::add/2</code> и
+<code>greet@0::greeting/1</code>: у модуля без версии major 0, а для
+библиотеки с <code>module@N</code> заготовка начнётся с
+<code>module greet vN.0.0;</code>. Программа импортирует модуль как
+любой другой:</p>
+<pre class="okkama"><code><span class="k">module</span> hello;
+
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+<span class="k">import</span> <span class="s">&quot;greet&quot;</span> <span class="k">take</span> add, greeting;
+
+main() <span class="k">is</span> int {
+    <span class="k">let</span> out = <span class="t">Stdout</span>();
+    out.writeln(add(<span class="n">2</span>, <span class="n">40</span>));
+    out.writeln(greeting(<span class="s">&quot;Okkama&quot;</span>));
+    <span class="n">0</span>;
+}</code></pre>
+
+<div class="sourceCode" id="cb238"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb238-1"><a href="#cb238-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
+<span id="cb238-2"><a href="#cb238-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
+<span id="cb238-3"><a href="#cb238-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
+<span id="cb238-4"><a href="#cb238-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
+<span id="cb238-5"><a href="#cb238-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
+<p><code>Failure</code> доходит до программы обычным
+<code>NativeFailure</code>: <code>greeting("")</code> отказывает с кодом
+<code>empty_name</code>, доменом <code>greet</code> и операцией
+<code>greet@0::greeting/1</code> (последние два ставит хост), и
+<code>catch</code> ловит его, как любой другой отказ.</p>
+<p>Чтобы поставлять библиотеку в пакете Blade, положите крейт в пакет
+как <code>native/</code> вместе с его <code>Cargo.lock</code>
+(<code>blade build</code> собирает с <code>--locked</code>), назовите
+модуль по пакету (<code>extension!("greet/native", …)</code> и
+<code>module greet/native;</code> в <code>src/native.ok</code>),
+объявите <code>[native] crate = "native"</code> в пакете и
+<code>allow = ["greet"]</code> в корневом проекте. Тогда программа
+импортирует <code>pkg/greet/src/native</code>, <code>blade build</code>
+собирает библиотеку, а <code>blade run</code> её загружает.</p>
+<p>Состояние за <code>native object</code>, функцию
+<code>#[native(blocking)]</code>, которая работает вне планировщика, и
+коды отказов, превращённые в собственный enum ошибок пакета, показывает
+<code>examples/extensions/imagekit</code> (декодирование, уменьшение и
+кодирование на крейте <code>image</code>) вместе с проектом
+<code>thumbs</code>; полный справочник по SDK и C ABI —
+<code>docs/extensions.md</code>. Маленькая библиотека выше — такой же
+доверенный код: всё сказанное ниже относится к ней полностью.</p>
 <p><strong>Граница проверяется, библиотеке доверяют.</strong> При
 загрузке и связывании хост проверяет описание библиотеки и сверяет
 сигнатуры подключаемых нативов с объявлениями программы. Несовпадение
@@ -26127,43 +26227,43 @@ Handbook</a>]. <code>any</code> отключает проверку. Парам�
 <p class="lead-in">Правила проще всего сравнить на одном маленьком классе. Вот
 банковский счёт на Java, написанный так, как его написал бы учебный
 курс:</p>
-<div class="sourceCode" id="cb287"><pre
-class="sourceCode java"><code class="sourceCode java"><span id="cb287-1"><a href="#cb287-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
-<span id="cb287-2"><a href="#cb287-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
-<span id="cb287-3"><a href="#cb287-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb287-4"><a href="#cb287-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
-<span id="cb287-5"><a href="#cb287-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
-<span id="cb287-6"><a href="#cb287-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
-<span id="cb287-7"><a href="#cb287-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb287-8"><a href="#cb287-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb287-9"><a href="#cb287-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
-<span id="cb287-10"><a href="#cb287-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
-<span id="cb287-11"><a href="#cb287-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
-<span id="cb287-12"><a href="#cb287-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb287-13"><a href="#cb287-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb287-14"><a href="#cb287-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb287-15"><a href="#cb287-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
-<span id="cb287-16"><a href="#cb287-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
-<span id="cb287-17"><a href="#cb287-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb287-18"><a href="#cb287-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb287-19"><a href="#cb287-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
-<span id="cb287-20"><a href="#cb287-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb287-21"><a href="#cb287-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb287-22"><a href="#cb287-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
-<span id="cb287-23"><a href="#cb287-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
-<span id="cb287-24"><a href="#cb287-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
-<span id="cb287-25"><a href="#cb287-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
-<span id="cb287-26"><a href="#cb287-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb287-27"><a href="#cb287-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
-<span id="cb287-28"><a href="#cb287-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb287-29"><a href="#cb287-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
-<span id="cb287-30"><a href="#cb287-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
-<span id="cb287-31"><a href="#cb287-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb287-32"><a href="#cb287-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
-<span id="cb287-33"><a href="#cb287-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb287-34"><a href="#cb287-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb287-35"><a href="#cb287-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb287-36"><a href="#cb287-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb291"><pre
+class="sourceCode java"><code class="sourceCode java"><span id="cb291-1"><a href="#cb291-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
+<span id="cb291-2"><a href="#cb291-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
+<span id="cb291-3"><a href="#cb291-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-4"><a href="#cb291-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
+<span id="cb291-5"><a href="#cb291-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
+<span id="cb291-6"><a href="#cb291-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
+<span id="cb291-7"><a href="#cb291-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-8"><a href="#cb291-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb291-9"><a href="#cb291-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
+<span id="cb291-10"><a href="#cb291-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
+<span id="cb291-11"><a href="#cb291-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
+<span id="cb291-12"><a href="#cb291-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb291-13"><a href="#cb291-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-14"><a href="#cb291-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb291-15"><a href="#cb291-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
+<span id="cb291-16"><a href="#cb291-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
+<span id="cb291-17"><a href="#cb291-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb291-18"><a href="#cb291-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-19"><a href="#cb291-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
+<span id="cb291-20"><a href="#cb291-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb291-21"><a href="#cb291-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb291-22"><a href="#cb291-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
+<span id="cb291-23"><a href="#cb291-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
+<span id="cb291-24"><a href="#cb291-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
+<span id="cb291-25"><a href="#cb291-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
+<span id="cb291-26"><a href="#cb291-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb291-27"><a href="#cb291-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
+<span id="cb291-28"><a href="#cb291-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb291-29"><a href="#cb291-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb291-30"><a href="#cb291-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
+<span id="cb291-31"><a href="#cb291-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb291-32"><a href="#cb291-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
+<span id="cb291-33"><a href="#cb291-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb291-34"><a href="#cb291-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb291-35"><a href="#cb291-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb291-36"><a href="#cb291-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p class="lead-in">Запущенный на Java 26, он печатает:</p>
 <pre class="text"><code>ada 700
 no bob

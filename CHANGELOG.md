@@ -18,6 +18,11 @@ the std map for AI agents, and `okkama agents init` writes a project's AGENTS.md
 against 0.6.7: the micro A/B moves +0.1% over 66 constructs with no cell beyond noise, and the cross-language ladder
 ±0.2%. The SPB format stays 19. `Logger`'s default destination is now `StderrLogs()` (byte-identical lines).
 
+- **Docs (0.6.8 addendum, 2026-11-29): a native extension from scratch.** Bible 21.5.4 (EN and RU) now walks
+  through a minimal library: its `Cargo.toml` (a `cdylib` on `okkama-ext`) and `lib.rs` (`#[native]`,
+  `extension!`), `cargo build`, `okkama ext declare`, an Okkama call under `--ext` with its output, the `.dylib` and
+  `.so` names, the Blade packaging and a `NativeFailure` caught as any other failure; `examples/extensions/imagekit`
+  stays the example for states, blocking work and error enums. Checked on 0.6.8.
 - **Fixed: a collection could misread its liveness map (#1200).** Since 0.6.7 (#1114) the sweep asks a map of
   4 KiB granules whether a page held a live cell. With the map off (pages spread over more than 4 GiB, as Linux
   places them) it still computed a page's offset from a previous collection's base: a debug build overflowed, and a
