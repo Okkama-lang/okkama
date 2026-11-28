@@ -56,7 +56,12 @@ after every feature branch is merged, rewrite the implementer books. Micro A/B a
   kept, 0a348c260); likely allocation/GC in the server's heap → #1201 for the owner. #1179–#1181 closed. Found: #1199 EPIPE on stdout/stderr cannot be caught.
 - [x] #1200 liveness map (found in Wave debug playground_run, recurred): Liveness::clear checks on/bounds first
   (d1839f4c4); CI and Wave green on d1839f4c4 — the whole release/068 passed the gate. #1083 closed.
-- [~] Release 0.6.8: micro A/B v0.6.7 (micro-tc/rel067) vs rel068 (d1839f4c4, worktree okkama-work/rel068,
+- [x] Release 0.6.8 prepared: version 0.6.8 (Cargo.toml, all locks incl. the sample crates'), CHANGELOG [0.6.8],
+  Bible rebuilt (--std-index --check --pdf; preface line on `okkama agents`, #1191 step 4), reports
+  okkama-docs/benchmarks/reports/2026-11-28-v0.6.8/{micro.html (+0.1%), report.html (cold ±0.0%, steady −0.2%)}.
+  Devil books re-checked against release/068 (local commits 821c3ee, f68c52a, df1d951). Next: PR → main, merge, tag
+  v0.6.8, GitHub Release, install-pgo, /man/, playground, cleanup; then the site's Docs page (#1191).
+- [x] Release 0.6.8: micro A/B v0.6.7 (micro-tc/rel067) vs rel068 (d1839f4c4, worktree okkama-work/rel068,
   toolchains micro-tc/rel068-s1/s2), only-list micro-tc/only-rel068.txt (775 cells, ext-* excluded), log
   micro-tc/abba-rel068.log. Devil books re-check in progress (Codex Gigas by an agent; Malleus, Clavicula next).
 - [x] #1081 helper processes (agent; feature/1081): std/os/port.ok (Port, PortReply, PortCodec, PortFailure; 10 std

@@ -775,6 +775,8 @@ The book has six parts. Part I gives the philosophy and history of Okkama. Parts
 
 Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour is a book bug; please report it.
 
+If you write Okkama through an AI agent, the toolchain carries a shorter companion for it: `okkama agents` prints the language reference, the style guide, the map of std and the workflow an agent needs, and `okkama agents init` writes a project's AGENTS.md. Those texts are checked against the compiler in the same way; this book stays the full account.
+
 A note on citations: claims about the design are backed by references to the
 work of other authors, listed in the bibliography at the end. They are there
 not to borrow authority — a good argument stands on its own — but to show
@@ -26635,7 +26637,7 @@ documented.
 | `logging/filter` | Which records pass: a level per logger name, the longest name winning. |
 | `logging/level` | Log levels, from debug to critical. |
 | `logging/line` | Log records as lines: text for people, JSON for machines. |
-| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, unless told otherwise. |
+| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise. |
 | `logging/name` | Logger names: dotted segments, `shop.db.pool`. |
 | `logging/named` | Named loggers with their clock, fixed fields and process id; Logger is the short form. |
 | `logging/queue` | Writing records in the background through a bounded queue. |
@@ -26742,6 +26744,7 @@ documented.
 | `os/environment` | Environment is an immutable snapshot. |
 | `os/pipeline_capture` | PipelineCapture connects commands directly without a shell. |
 | `os/platform` | Platform answers the portable runtime identity when asked. |
+| `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
 | `os/process` | Process owns one shared lazy runtime state. |
 | `os/run` | Run a tool and read what it printed (#197): |
 | `os/signal` | Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
@@ -26793,6 +26796,7 @@ documented.
 | `runtime/binary` | The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime. |
+| `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
@@ -26840,7 +26844,7 @@ documented.
 | `runtime/template` | The native layer under the template modules: the calls they make into the host runtime. |
 | `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
-| `runtime/time_zone` | The native layer under time/zone: the calls those modules make into the host runtime. |
+| `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
@@ -26935,7 +26939,7 @@ documented.
 | Module | What it is for |
 |---|---|
 | `unicode/character` | Unicode Character Database properties for one Unicode scalar value. |
-| `unicode/normalization` | Immutable Unicode 16.0.0 normalization. |
+| `unicode/normalization` | Immutable Unicode 18.0.0 normalization. |
 
 ### `url`
 
@@ -26980,12 +26984,14 @@ documented.
 | Module | What it is for |
 |---|---|
 | `calendar` | Immutable Gregorian calendar views. |
+| `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
+| `logging` | Application logging. |
 | `operators` | Operator roles (#215). |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |

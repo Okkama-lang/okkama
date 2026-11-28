@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.8] — 2026-11-28
+
+0.6.8 opens Okkama to code in other languages and to agents. A trusted native library now plugs into a program
+through a stable C ABI (`okkama run --ext`, the Rust SDK `okkama-ext`, Blade packages with `[native]` and the root's
+allow list; #1083), and code in any language runs as a helper process behind `os/port` with a framed protocol, typed
+failures, timeouts, restarts and pools (#1081); `import "cbor"` reads and writes CBOR (#1082). Logging no longer stalls
+a server: `Logger` writes through a non-blocking host buffer, costs a tenth of what it did, and `WebApplication` logs
+every request itself (#1179–#1181). `okkama agents` carries a checked language reference, a style guide (draft 1) and
+the std map for AI agents, and `okkama agents init` writes a project's AGENTS.md (#1188–#1191). Speed is unchanged
+against 0.6.7: the micro A/B moves +0.1% over 66 constructs with no cell beyond noise, and the cross-language ladder
+±0.2%. The SPB format stays 19. `Logger`'s default destination is now `StderrLogs()` (byte-identical lines).
+
 - **Fixed: a collection could misread its liveness map (#1200).** Since 0.6.7 (#1114) the sweep asks a map of
   4 KiB granules whether a page held a live cell. With the map off (pages spread over more than 4 GiB, as Linux
   places them) it still computed a page's offset from a previous collection's base: a debug build overflowed, and a
@@ -9514,7 +9526,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Okkama-lang/okkama/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Okkama-lang/okkama/compare/v0.6.4...v0.6.5

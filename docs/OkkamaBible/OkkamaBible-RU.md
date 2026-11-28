@@ -781,6 +781,8 @@ its successor is open
 
 Все программы книги находятся в `docs/OkkamaBible/examples`; `build.py --check` сверяет их ожидаемый вывод. Таблицы встроенного поведения и стандартной библиотеки генерируются из кода. Расхождение книги с проверенным поведением языка — ошибка книги; пожалуйста, сообщайте о ней.
 
+Если вы пишете на Okkama с помощью ИИ-агента, у него есть свой короткий спутник прямо в тулчейне: `okkama agents` печатает справочник языка, руководство по стилю, карту std и порядок работы, а `okkama agents init` пишет проекту AGENTS.md. Эти тексты проверяются компилятором так же, как примеры книги; полное изложение остаётся здесь.
+
 Об источниках: утверждения о дизайне подкреплены ссылками на работы других
 авторов, перечисленные в библиографии в конце. Они здесь не для того, чтобы
 занять авторитет — хороший довод стоит сам по себе, — а чтобы показать,
@@ -26875,7 +26877,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `logging/filter` | Which records pass: a level per logger name, the longest name winning. |
 | `logging/level` | Log levels, from debug to critical. |
 | `logging/line` | Log records as lines: text for people, JSON for machines. |
-| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, unless told otherwise. |
+| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise. |
 | `logging/name` | Logger names: dotted segments, `shop.db.pool`. |
 | `logging/named` | Named loggers with their clock, fixed fields and process id; Logger is the short form. |
 | `logging/queue` | Writing records in the background through a bounded queue. |
@@ -26982,6 +26984,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `os/environment` | Environment is an immutable snapshot. |
 | `os/pipeline_capture` | PipelineCapture connects commands directly without a shell. |
 | `os/platform` | Platform answers the portable runtime identity when asked. |
+| `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
 | `os/process` | Process owns one shared lazy runtime state. |
 | `os/run` | Run a tool and read what it printed (#197): |
 | `os/signal` | Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
@@ -27033,6 +27036,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `runtime/binary` | The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime. |
+| `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
@@ -27080,7 +27084,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `runtime/template` | The native layer under the template modules: the calls they make into the host runtime. |
 | `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
-| `runtime/time_zone` | The native layer under time/zone: the calls those modules make into the host runtime. |
+| `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
@@ -27175,7 +27179,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | Модуль | Для чего |
 |---|---|
 | `unicode/character` | Unicode Character Database properties for one Unicode scalar value. |
-| `unicode/normalization` | Immutable Unicode 16.0.0 normalization. |
+| `unicode/normalization` | Immutable Unicode 18.0.0 normalization. |
 
 ### `url`
 
@@ -27220,12 +27224,14 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | Модуль | Для чего |
 |---|---|
 | `calendar` | Immutable Gregorian calendar views. |
+| `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
+| `logging` | Application logging. |
 | `operators` | Operator roles (#215). |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |
