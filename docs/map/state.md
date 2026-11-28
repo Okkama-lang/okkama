@@ -66,6 +66,12 @@ after every feature branch is merged, rewrite the implementer books. Micro A/B a
   the tag to 41f87fdfc was refused by the permission classifier (rewriting a pushed tag) → the owner decides: re-tag
   v0.6.8 on 41f87fdfc (`git tag -f -a v0.6.8 41f87fdfc -m "Okkama 0.6.8" && git push -f origin v0.6.8`), or publish
   0.6.8 from run 46176064229's artifacts by hand, or release 0.6.9 = 0.6.8 + the gate fix.
+- [~] Bible 21.5.4 (EN/RU) "An extension from scratch" (owner's request for the 0.6.8 docs): Cargo.toml (cdylib,
+  okkama-ext by path), lib.rs (#[native], extension!), cargo build, okkama ext declare, a .ok call under --ext with its
+  output, .dylib/.so, Blade packaging, NativeFailure caught; checked on 0.6.8 (installed okkama 0.6.8, a fresh crate on
+  the 0.6.8 SDK; the Blade route too); Bible rebuilt (build.py --check --pdf). PR #1210 to main (30f5b2064): part of
+  0.6.8 if the tag is moved to main's tip, otherwise a 0.6.8 documentation addendum (CHANGELOG [0.6.8] says so).
+  Found: `okkama ext declare` output is not fmt-clean (no blank line between natives) → #1205.
 - [x] Devil books checked against the v0.6.8 tag (966574f6f), local commits only: Codex Gigas 7a2e4e4 (VI.2, VI.14,
   VII.1, VII.9, 0.1, 0.2, 0.4, VII.2, VII.5, appendices; samples re-taken; 4470 pages), Malleus 1ac44e1 (current;
   five line references remapped; samples re-run, same but addresses/timings; 293 pages), Clavicula 40648b5 (current;
