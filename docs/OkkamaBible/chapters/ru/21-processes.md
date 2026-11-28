@@ -515,6 +515,112 @@ allow = ["imagekit"]
 нативного кода, и загрузку. Одного добавления зависимости недостаточно,
 чтобы разрешить загрузку её кода.
 
+**Расширение с нуля.** Rust SDK `okkama-ext` превращает обычные функции на
+Rust в нативы. На crates.io его пока нет: крейт подключает его по пути в
+checkout репозитория Okkama на теге выпуска (здесь `v0.6.8`). Минимальная
+библиотека — один крейт типа `cdylib`:
+
+```toml
+# native/Cargo.toml
+[package]
+name = "greet"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+```
+
+```rust
+// native/src/lib.rs
+use okkama_ext::{extension, native, Failure};
+
+#[native]
+fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+#[native]
+fn greeting(name: &str) -> Result<String, Failure> {
+    if name.is_empty() {
+        return Err(Failure::new("empty_name", "a greeting needs a name"));
+    }
+    Ok(format!("Hello, {name}!"))
+}
+
+extension!("greet", [add, greeting], states: []);
+```
+
+`#[native]` выводит сигнатуру из типов Rust (`i64` — это `int`, `&str` и
+`String` — `string`, `Result<T, Failure>` даёт `T` или отказ) и оборачивает
+функцию так, что паника не уходит в Okkama. `extension!` называет модуль
+Okkama (`greet`), перечисляет экспортируемые функции и типы состояний (здесь
+их нет) и пишет описание, которое читает хост. После `cargo build --release`
+в каталоге `native/` библиотека лежит в `target/release/`: на macOS это
+`libgreet.dylib`, на Linux — `libgreet.so`.
+
+`okkama ext declare` читает это описание, ничего не вызывая, и печатает
+модуль, с которого удобно начать:
+
+```sh
+$ okkama ext declare native/target/release/libgreet.dylib > greet.ok
+$ cat greet.ok
+module greet;
+
+native add(a is int, b is int) is int;
+native greeting(name is string) is string;
+```
+
+Символы получаются `greet@0::add/2` и `greet@0::greeting/1`: у модуля без
+версии major 0, а для библиотеки с `module@N` заготовка начнётся с
+`module greet vN.0.0;`. Программа импортирует модуль как любой другой:
+
+```okkama
+module hello;
+
+import "io/stdout" take Stdout;
+import "greet" take add, greeting;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(add(2, 40));
+    out.writeln(greeting("Okkama"));
+    0;
+}
+```
+
+```sh
+$ okkama run --ext native/target/release/libgreet.dylib main.ok
+42
+Hello, Okkama!
+$ okkama run main.ok
+RuntimeError: Native symbol "greet@0::add/2" is not registered
+```
+
+`Failure` доходит до программы обычным `NativeFailure`: `greeting("")`
+отказывает с кодом `empty_name`, доменом `greet` и операцией
+`greet@0::greeting/1` (последние два ставит хост), и `catch` ловит его, как
+любой другой отказ.
+
+Чтобы поставлять библиотеку в пакете Blade, положите крейт в пакет как
+`native/` вместе с его `Cargo.lock` (`blade build` собирает с `--locked`),
+назовите модуль по пакету (`extension!("greet/native", …)` и
+`module greet/native;` в `src/native.ok`), объявите `[native] crate =
+"native"` в пакете и `allow = ["greet"]` в корневом проекте. Тогда программа
+импортирует `pkg/greet/src/native`, `blade build` собирает библиотеку, а
+`blade run` её загружает.
+
+Состояние за `native object`, функцию `#[native(blocking)]`, которая работает
+вне планировщика, и коды отказов, превращённые в собственный enum ошибок
+пакета, показывает `examples/extensions/imagekit` (декодирование,
+уменьшение и кодирование на крейте `image`) вместе с проектом `thumbs`;
+полный справочник по SDK и C ABI — `docs/extensions.md`. Маленькая
+библиотека выше — такой же доверенный код: всё сказанное ниже относится к
+ней полностью.
+
 **Граница проверяется, библиотеке доверяют.** При загрузке и связывании
 хост проверяет описание библиотеки и сверяет сигнатуры подключаемых нативов
 с объявлениями программы. Несовпадение останавливает запуск до первого
