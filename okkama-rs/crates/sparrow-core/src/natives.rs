@@ -15,6 +15,10 @@ pub enum Refusal {
     Exhausted(crate::budget::Exhausted),
 }
 
+impl From<crate::Error> for Refusal {
+    fn from(error: crate::Error) -> Self { Self::Failure(FailureKind::Program(error.0)) }
+}
+
 /// Natives this core provides.
 pub fn supported(native: Native) -> bool {
     matches!(
@@ -22,6 +26,9 @@ pub fn supported(native: Native) -> bool {
         Native::Utf8Encode
             | Native::StdoutWrite
             | Native::StderrWrite
+            | Native::StdioLogWrite
+            | Native::StdioLogDropped
+            | Native::StdioLogBufferLimit
             | Native::StdoutFlush
             | Native::NumberTextIntParse
             | Native::NumberTextIntParseValid
@@ -51,11 +58,16 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
     if PANIC_NEXT.with(|next| next.replace(false)) {
         panic!("provider failure");
     }
+    if let Some(binding) = runtime.external[function].clone() {
+        runtime.limits.permits_external(binding.symbol)
+            .map_err(|message| Refusal::Failure(FailureKind::Program(message)))?;
+        return crate::host::native_ext::call(runtime, &binding, arguments);
+    }
     // A missing provider is a runtime error of the call, after earlier effects
     // (conformance L06.native.missing-provider).
     let native = runtime.natives[function].ok_or_else(|| {
         let symbol = runtime.loaded.program.functions[function].native.clone().unwrap_or_default();
-        Refusal::Failure(FailureKind::Program(missing_native(&symbol)))
+        Refusal::Failure(FailureKind::Program(unregistered(runtime, &symbol)))
     })?;
     runtime.limits.permits(native).map_err(|message| Refusal::Failure(FailureKind::Program(message)))?;
     match native {
@@ -63,7 +75,7 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
             let bytes = runtime.heap.text(arguments[0]).as_bytes().to_vec();
             Ok((runtime.heap.allocate_bytes(&bytes), Repr::Ref))
         }
-        Native::StdoutWrite | Native::StderrWrite => {
+        Native::StdoutWrite | Native::StderrWrite | Native::StdioLogWrite => {
             // Written straight from the array's bytes (#458): writing touches
             // no heap object, so the borrow outlives nothing it depends on.
             let bytes = runtime.heap.byte_view(arguments[0]);
@@ -74,6 +86,10 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
                     return Err(Refusal::Exhausted(crate::budget::Exhausted::Output));
                 }
                 runtime.budget.written = written;
+            }
+            if native == Native::StdioLogWrite {
+                okkama_runtime_core::log::write(&bytes);
+                return Ok((0, Repr::Raw));
             }
             // Standard output is the process buffer (#132); it goes out before
             // standard error is written, so the two keep their order.
@@ -87,6 +103,21 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
                 Ok(()) => Ok((runtime.heap.int(length as i64), Repr::Int)),
                 Err(error) => Err(Refusal::Failure(FailureKind::Program(error.to_string()))),
             }
+        }
+        Native::StdioLogDropped => {
+            let count = okkama_runtime_core::log::dropped().min(i64::MAX as u64) as i64;
+            Ok((runtime.heap.int(count), Repr::Int))
+        }
+        Native::StdioLogBufferLimit => {
+            use crate::heap::Integer;
+            use num_traits::ToPrimitive;
+            let capacity = match runtime.heap.integer(arguments[0]) {
+                Integer::Small(n) => usize::try_from(n.max(0)).unwrap_or(usize::MAX),
+                Integer::Big(n) if n.sign() == num_bigint::Sign::Minus => 0,
+                Integer::Big(n) => n.to_usize().unwrap_or(usize::MAX),
+            };
+            okkama_runtime_core::log::set_capacity(capacity);
+            Ok((0, Repr::Raw))
         }
         Native::StdoutFlush => match okkama_runtime_core::stdout::flush() {
             Ok(()) => Ok((1, Repr::Raw)),
@@ -333,8 +364,14 @@ fn int_parse(text: &str, radix: i64) -> Option<num_bigint::BigInt> {
     Some(if negative { -value } else { value })
 }
 
-/// As the other engines: a runtime symbol without a provider is not
-/// implemented; a program's own native symbol is not registered.
+// Restricted runs keep their refusal even when they skipped loading the library.
+pub(crate) fn unregistered(runtime: &Runtime, symbol: &str) -> String {
+    if !runtime.limits.no_native && !symbol.starts_with("runtime/")
+        && let Err(message) = runtime.limits.permits_external(symbol) { return message; }
+    missing_native(symbol)
+}
+
+/// A runtime symbol without a provider is not implemented; a program's own symbol is not registered.
 pub(crate) fn missing_native(symbol: &str) -> String {
     if symbol.starts_with("runtime/") {
         format!("native provider is not implemented: {symbol}")

@@ -1,5 +1,94 @@
 # State (update at the end of every task)
 
+## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
+
+Owner on vacation until ~2026-12-12 (memory vacation-release-0-6-7): release alone, the same authorizations as 0.6.7.
+Baseline: v0.6.7's release micro A/B and showcase (okkama-docs/benchmarks/reports/2026-11-28-v0.6.7; the candidate
+toolchains okkama-work/micro-tc/rel067-s{1,2} are v0.6.7's code). Board v0.6.8, order (owner's farewell, 2026-11-28): finish what is
+started (#1188 language reference — agent, worktree p-1188; #1190 `okkama agents` — p-068, feature/1190) → **ABI
+first**: #1083 native ABI (design by Fable, then implementation) with #1081 helper processes and #1082 CBOR (#1084 only
+if it falls out) → #1189 style guide, #1191 trial → web logging #1179 → #1180 (if needed) → #1181 → at the very end,
+after every feature branch is merged, rewrite the implementer books. Micro A/B after each ticket that can move speed.
+
+- [~] #1083 native ABI (Fable's design: okkama-docs/runtime/native-abi-1083.md, steps 0–7). Step 0 done
+  (feature/1083-handle-names): full handle names in the table (gen-abi qualifies, refuses one name in two modules),
+  `Type::Maybe`/`?T`, `Signature::try_parse`; typing and lowering compare full names, `Maybe` by `$variant_Maybe_N`
+  shape; verify.rs #976 rule removed; root-module handles qualified too (`Ctx::handle_name`, test okkama-cli
+  handles_1083). Step 1 done (Codex, reviewed; a241144ca): okkama-runtime-abi ext.rs + include/okkama_ext.h,
+  Limits.extensions, ext::bind, Runtime.external, host/native_ext.rs (sync, scalars, views, text_new, bytes_new,
+  fail, interrupted; contract faults stop and poison), 15 ext_tests, cost 0.25× std crc32. Step 2 done (Codex, reviewed;
+  feature/1083-values): host/native_ext/values.rs (bigint, rat, arrays, maps, bytes_reserve, ?T; memory stop is a
+  sticky OKK_STOPPED → Exhausted::Memory), ext_values_tests, fuzz target `ext` (hostile extension). Step 3 done (Codex,
+  reviewed; feature/1083-states): native_ext/states.rs (Handle::External {type, shape, payload}, Shape::External(handle
+  id, descriptor address); drop from External's Drop = release / sweep / teardown), ext_states_tests (real wrappers via
+  okkama-compiler dev-dependency), fuzz `ext` states. Step 4 done (Codex,
+  reviewed): native_ext/asynchronous.rs (Job, Cancellation, Pending over spawn_blocking; Completed: Output),
+  host::NativeKey {Builtin, Extension} through start/poll/settled, Output::publish → Refusal, ext_async_tests (20);
+  builtins keep start-then-cancel on a delivered cancellation (my fix). Step 5a done (Codex, reviewed;
+  feature/1083-load): ext::load (dlopen, cache, validation incl. null callbacks), --ext/--no-native (okkama run/exec,
+  sparrow, workers, REPL), OKKAMA_EXT_CHECK views, playground lists external natives; C sample in okkama-cli
+  tests/extensions/c, tests extensions.rs (okkama-cli 11, sparrow-cli 1) run by CI's nextest job. I removed an
+  unrequested `okkama test` alias. Step 5b done (Codex, reviewed):
+  crates okkama-ext (+ __private shims, fake-host tests) and okkama-ext-macros; okkama-cli src/ext.rs (`ext
+  declare`, one module per library); Rust sample tests/extensions/rust (excluded from the workspace, own lock);
+  ruling: shared states release through `#[native(release)]` (always releases, also on Failure/panic), by-value
+  shared T is a compile error; Rust `rat` deferred (no num-rational in the lock). Step 6 done (Codex, reviewed): blade
+  src/native.rs (crate_dir inside the package, consent over the whole lock, build with stamp, cargo JSON artifact),
+  manifest/lock/install/project; tests blade/tests/native.rs (7) + fixture tests/fixtures/native. Step 7 done (Codex, reviewed):
+  examples/extensions/{imagekit,thumbs} (symlink okkama-rs for the SDK path inside thumbs/pkg), blade
+  tests/extension_example.rs (CI nextest; Wave `rest` under GC stress), bench/micro ext-* cells (only with --only),
+  docs/extensions.md, security-model §6. Left: Bible chapter 21 section on extensions (EN/RU), then close #1083;
+  #1084 not started (only if it falls out). Deferred to the ABI freeze (owner's call on return): SDK license
+  and crates.io publication of okkama-ext/okkama-port.
+- [x] Web logging: #1179 researched (agent; design note on the ticket; decision in decisions.md), #1180 reworked
+  (formatting → host non-blocking stderr buffer → StderrLogs, drain); step 1 formatting in progress (agent,
+  feature/1180-format); step 2 host sink done (Codex, reviewed): okkama-runtime-core log.rs, sparrow-core
+  host/native_log.rs, runtime/stdio natives log_write / async log_drain / log_dropped / log_buffer_limit;
+  stdout::flush stays stdout-only, flush_with_logs at exit/report. #1181 done (Codex, reviewed): std/web/app.ok
+  WebApplication(…, logger:) does Handling, web/internal/request_log.ok (shared with AccessLog), silent-logger fast
+  path (mine); `// #1180` marks where listen() drains. Step 1 merged (agent, feature/1180-format: rat in
+  machine words okkama-runtime-core/src/rat.rs, natives rfc3339_text (724) and json_quoted (725), LogLine/LogFields
+  rewrite; line 0.86/1.46/1.97 µs for 0/1/3 fields, filtered call 31 ns; corpus sweep 365/365 same; ladder A/B
+  within ±1.4% after a re-run of 11-ownership). Step 3 done (Codex, reviewed): StderrLogs (logging/stream)
+  default of Logger, `async drain()` on LogWriting and loggers, dropped(), AppLogging.settle drains in both
+  listen() paths, module overview std/logging.ok, okkama-cli tests/logging.rs (2). Web benchmark in Docker (ab -k,
+  21.5k req/s): a line per request costs −21…25% (sync destination −13%); the sink was not the cause (batching
+  kept, 0a348c260); likely allocation/GC in the server's heap → #1201 for the owner. #1179–#1181 closed. Found: #1199 EPIPE on stdout/stderr cannot be caught.
+- [x] #1200 liveness map (found in Wave debug playground_run, recurred): Liveness::clear checks on/bounds first
+  (d1839f4c4); CI and Wave green on d1839f4c4 — the whole release/068 passed the gate. #1083 closed.
+- [x] Release 0.6.8 prepared: version 0.6.8 (Cargo.toml, all locks incl. the sample crates'), CHANGELOG [0.6.8],
+  Bible rebuilt (--std-index --check --pdf; preface line on `okkama agents`, #1191 step 4), reports
+  okkama-docs/benchmarks/reports/2026-11-28-v0.6.8/{micro.html (+0.1%), report.html (cold ±0.0%, steady −0.2%)}.
+  Devil books re-checked against release/068 (local commits 821c3ee, f68c52a, df1d951). Next: PR → main, merge, tag
+  v0.6.8, GitHub Release, install-pgo, /man/, playground, cleanup; then the site's Docs page (#1191).
+- [x] Release 0.6.8: micro A/B v0.6.7 (micro-tc/rel067) vs rel068 (d1839f4c4, worktree okkama-work/rel068,
+  toolchains micro-tc/rel068-s1/s2), only-list micro-tc/only-rel068.txt (775 cells, ext-* excluded), log
+  micro-tc/abba-rel068.log. Devil books re-check in progress (Codex Gigas by an agent; Malleus, Clavicula next).
+- [x] #1081 helper processes (agent; feature/1081): std/os/port.ok (Port, PortReply, PortCodec, PortFailure; 10 std
+  tests with sh helpers, 3 doctests), docs/port-protocol.md v1, crate okkama-rs/crates/okkama-port (serve, Server,
+  Call, Reply, Failure, Value; own CBOR; 12 lib tests; examples text_helper, port_test_helper), examples/port (Rust
+  and Python helpers; examples/check.py skips it), okkama-cli/tests/port.rs (builds the helpers with cargo into
+  CARGO_TARGET_TMPDIR), Bible 21.5.3. Appendix C (`build.py --std-index`) is refreshed at release. Blade packaging of
+  helpers waits for ABI step 6.
+- [x] #1082 CBOR (agent; feature/1082): std/cbor.ok over std/runtime/cbor.ok (39 natives, IDs 681–719),
+  sparrow-core/src/cbor.rs (no recursion), host/native_cbor.rs, tests sparrow-core/tests/cbor.rs (14), std inline 12+2,
+  examples/cbor/message.ok, fuzz target `cbor`. runtime/cbor is PURE (playground allowed).
+- [~] #1191 trial PASSED (fresh Opus agent, installed-like prefix, only `okkama help` → `okkama agents` → man): words.ok
+  passes check, fmt --check, lint, 8 tests; transcript on the ticket. Doc fixes 3c86ccb17 (`let none`, module
+  overview place, comparing through caps). Findings → #1196 (man for built-in types), #1197 (regex \p{L}, man of a
+  group), #1198 (fmt --check diff). Left for the release: the site's Docs page and the Bible preface line.
+- [x] #1189 style guide, draft 1 (agent; feature/1189): docs/agents/style.md (13 sections, 86 checked examples, 71 KB —
+  kept: the growth is lint-clean examples with doc comments), okkama-cli tests/agents.rs checks the full guide.
+  Findings: #1192 fmt and `test.case`, #1193 missing-docs on fakes, #1194 dropped futures run never (language.md
+  corrected, a475e522c), #1195 lint rules for the guide (14). Open for the owner: Bible 25.7 `Section` writes from
+  its constructor against std-principles; doc-note's "module overview" warning on a first documented enum.
+- [x] #1188 language reference for agents (agent; 8945e8acf): docs/agents/language.md (50 KB, 31 checked examples),
+  docs/agents/check.py (fences okkama / okkama,run / okkama,test / okkama,fail / okkama,ignore), Wave "Corpora" step.
+  Findings fixed: LLM-GUIDE §8 arguments line. Bible ch.17 gap (unbounded type parameter answers no action) noted.
+- [x] #1190 `okkama agents` (feature/1190): okkama-cli src/agents.rs (texts include_str! from docs/agents),
+  `man::std_index`, help line and command entry; tests okkama-cli/tests/agents.rs (5). docs/agents/workflow.md,
+  style.md (short form until #1189). README "Using Okkama with AI agents".
+
 ## Release 0.6.7 (release/067, from main 418da2b86): performance
 
 **Release 0.6.7, 2026-11-28 (owner on vacation, authorized):** every v0.6.7 ticket closed (remainders POSTPONED:

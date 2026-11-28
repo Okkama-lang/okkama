@@ -1,5 +1,5 @@
 {
- "version": "okkama 0.6.2",
+ "version": "okkama 0.6.8",
  "areas": {
   "archive": [
    [
@@ -79,6 +79,10 @@
     "Immutable Gregorian calendar views."
    ],
    [
+    "cbor",
+    "CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call."
+   ],
+   [
     "cell",
     "A mutable value for synchronous code."
    ],
@@ -101,6 +105,10 @@
    [
     "json",
     "JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call."
+   ],
+   [
+    "logging",
+    "Application logging."
    ],
    [
     "operators",
@@ -1008,7 +1016,7 @@
    ],
    [
     "logging/logger",
-    "A logger for an application (#181): text lines to standard error, info and above, unless told otherwise."
+    "A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise."
    ],
    [
     "logging/name",
@@ -1309,6 +1317,10 @@
     "Platform answers the portable runtime identity when asked."
    ],
    [
+    "os/port",
+    "Code in any language, called from Okkama through a helper process (#1081): the Erlang \"ports\" model."
+   ],
+   [
     "os/process",
     "Process owns one shared lazy runtime state."
    ],
@@ -1421,6 +1433,10 @@
    [
     "runtime/bytes",
     "The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime."
+   ],
+   [
+    "runtime/cbor",
+    "The native layer under cbor (#1082): the calls that module makes into the host runtime."
    ],
    [
     "runtime/checksum",
@@ -1612,7 +1628,7 @@
    ],
    [
     "runtime/time_zone",
-    "The native layer under time/zone: the calls those modules make into the host runtime."
+    "The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime."
    ],
    [
     "runtime/tls_transport",
@@ -1848,7 +1864,7 @@
    ],
    [
     "unicode/normalization",
-    "Immutable Unicode 16.0.0 normalization."
+    "Immutable Unicode 18.0.0 normalization."
    ]
   ],
   "url": [

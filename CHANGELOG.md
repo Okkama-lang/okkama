@@ -6,6 +6,125 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.8] — 2026-11-28
+
+0.6.8 opens Okkama to code in other languages and to agents. A trusted native library now plugs into a program
+through a stable C ABI (`okkama run --ext`, the Rust SDK `okkama-ext`, Blade packages with `[native]` and the root's
+allow list; #1083), and code in any language runs as a helper process behind `os/port` with a framed protocol, typed
+failures, timeouts, restarts and pools (#1081); `import "cbor"` reads and writes CBOR (#1082). Logging no longer stalls
+a server: `Logger` writes through a non-blocking host buffer, costs a tenth of what it did, and `WebApplication` logs
+every request itself (#1179–#1181). `okkama agents` carries a checked language reference, a style guide (draft 1) and
+the std map for AI agents, and `okkama agents init` writes a project's AGENTS.md (#1188–#1191). Speed is unchanged
+against 0.6.7: the micro A/B moves +0.1% over 66 constructs with no cell beyond noise, and the cross-language ladder
+±0.2%. The SPB format stays 19. `Logger`'s default destination is now `StderrLogs()` (byte-identical lines).
+
+- **Fixed: a collection could misread its liveness map (#1200).** Since 0.6.7 (#1114) the sweep asks a map of
+  4 KiB granules whether a page held a live cell. With the map off (pages spread over more than 4 GiB, as Linux
+  places them) it still computed a page's offset from a previous collection's base: a debug build overflowed, and a
+  page taken after the map was built could be looked up past its end. A page outside the map is now simply walked.
+- **Logging never stalls a server (#1180).** `Logger` now writes through `StderrLogs()`: a line is formatted on
+  the calling task and handed to a bounded buffer that a host thread writes to stderr, so a slow or stuck reader
+  of stderr no longer stops other tasks (measured: a request that logs nothing waited 2.6 s behind a stalled pipe
+  before). Lines are byte-identical. When the buffer is full whole lines are dropped and
+  `okkama: N log lines dropped` reaches the log; a closed stderr (EPIPE) is silent. `await logger.drain()` waits for
+  what was accepted (at most two seconds); `WebApplication.listen()` drains its logger at shutdown, and the program
+  drains at exit.
+- **Logging costs a tenth (#1180).** Building and formatting a log line takes 0.9–2 µs instead of 15–18 µs, with
+  byte-identical text and JSON lines, and a call below the logger's level is one comparison (31 ns). On the way,
+  `rat` arithmetic runs in machine words whenever its parts fit (`Duration(seconds:)` 516 → 94 ns), an RFC 3339
+  timestamp is one native call (9.2 → 0.3 µs), and JSON writes integer numbers and checks small objects' names for
+  repeats more cheaply.
+- **The web framework logs requests itself (#1181).** `WebApplication(routes, logger: Logger(name: "web"))` writes
+  one line per finished request, 404s included: `GET /notes?limit=5 200 0.412 ms`, with the client address as a
+  field. Exceptions keep their status; any other error is logged at error with status 500 and its cause, and passes
+  on. Without a logger nothing is written. The request object never carries a logger. `WebTestClient` now takes a
+  `WebApplication` too.
+- **The Okkama style guide, draft 1 (#1189).** `okkama agents style` now prints the whole guide: encapsulation (an
+  object tells, it is not asked; it gives the form you need), immutability through successors, small objects with
+  constructors that only assign, roles as parameter types and decorators instead of options, the flat API shape,
+  typed errors, owned tasks, resources with `destroy`, tests beside the code with fakes, the anti-patterns, and the
+  pragmatic exceptions that make it milder than Elegant Objects. Each rule has its reason and a bad and a good
+  example, and all 86 examples are checked in CI. It stays a draft until the owner reviews it.
+- **Helper processes: `os/port` (#1081).** Code in any language, called from Okkama through a helper process (the
+  Erlang "ports" model). `Port(command:, instances:)` starts a helper with the first call; `await port.call(method:,
+  payload:, bytes:, timeout:)` sends a JSON or CBOR payload and raw bytes and returns a `PortReply`. Calls carry ids,
+  so many run at once on one helper; a pool sends each call to the least busy helper. A helper that crashes, hangs
+  past the timeout or breaks the protocol is stopped and the next call starts a fresh one; the calls waiting on it
+  fail with a typed `PortFailure` (with the exit and the tail of its stderr for a crash), and the program goes on. The
+  protocol (`docs/port-protocol.md`, version 1): length-prefixed frames, JSON or CBOR messages, raw bytes in frames
+  of their own. The Rust crate `okkama-port` writes the helper side in a few lines (`okkama_port::serve`); a Python
+  helper written from the spec alone answers the same example. Bible 21.5.3.
+- **CBOR in std (#1082).** `import "cbor"`: `Cbor`, an immutable CBOR (RFC 8949) value read without casts and built
+  in code; `ParsedCbor(bytes).root()` decodes one item with limits on depth, items and size (malformed input fails
+  with a typed `CborError` and its byte offset; duplicate keys are refused); `CborItems` reads a CBOR sequence from a
+  stream. `encoding()` writes the preferred serialization (shortest floats, bignums past 64 bits, definite lengths),
+  `canonical_encoding()` the core deterministic one for hashing and signing, `string()` the diagnostic notation. A
+  `rat` is tag 30; unknown tags, simple values and undefined are kept and written back. The codec is native, like
+  json's; every RFC 8949 Appendix A vector that maps to a value round-trips, and a fuzz target `cbor` checks it.
+- **Native extensions: the example and the docs (#1083).** `examples/extensions/imagekit` wraps the Rust `image`
+  crate as an Okkama package (decode, resize on a blocking worker, encode), and `examples/extensions/thumbs` uses it
+  to shrink a directory of PNGs concurrently with `blade build` and `blade run`. `docs/extensions.md` is the guide
+  for extension authors (C ABI, Rust SDK, declarations, loading, Blade, the limits of ABI 1), and the security model
+  gains a section on native code. New micro cells measure an extension call (`ext-scalar`, `ext-bytes`,
+  `ext-state`, `ext-async`).
+- **Native extensions, step 6: Blade (#1083).** A package carries native code by naming its cdylib crate in
+  `[native] crate = "native"`; it enters a project only when the root's `[native] allow` lists it (transitive
+  packages too), and `blade sync` says which packages carry native code. `blade build` builds them with cargo into
+  `target/native/`, rebuilding only when the sources or the toolchain change; `blade run` loads them, and
+  `blade run --no-native` does neither.
+- **Native extensions, step 5b: the Rust SDK (#1083).** The crates `okkama-ext` and `okkama-ext-macros` write an
+  extension in plain Rust: `#[native] fn decode(bytes: &[u8]) -> Result<Image, Failure>`, `#[native(blocking)]` for
+  work longer than a millisecond, `#[state]` and `#[state(shared)]` for data behind a `native object`,
+  `#[native(release)]` for the function a wrapper's `destroy` calls, and `extension!` for the descriptor. Symbols and
+  signatures come from the Rust types, and a panic never crosses into the runtime. `okkama ext declare LIB` prints the
+  Okkama declarations of a library as a starting module. Rust `rat` is not supported yet.
+- **Native extensions, step 5a: loading (#1083).** `okkama run --ext PATH` (repeatable) loads a trusted native library
+  and binds the program's natives that std does not provide to it; `--no-native` loads nothing. The library's
+  `okkama_extension` descriptor is checked whole before any of its code runs (ABI version, signatures against the
+  program's declarations, duplicates); a mismatch refuses the run with both signatures. Workers and the REPL get the
+  same switches; restricted runs and the playground refuse external natives. `OKKAMA_EXT_CHECK=1` hands extensions
+  views that are wiped after each call, so a use after return shows up.
+- **Native extensions, step 4: async (#1083).** An extension's `native async` function returns an ordinary Future:
+  `prepare` copies the inputs on the VM thread, `execute` runs on a blocking worker with no access to the VM, and
+  `complete` builds the result back on the VM thread, so other tasks keep running meanwhile. Cancellation and
+  `--timeout` are cooperative (`okk_cancel`); the Future settles only after `execute` returns, and each job is dropped
+  exactly once.
+- **Native extensions, step 3: states (#1083).** An extension keeps its own data behind a `native object`:
+  `state_new` hands a payload to the runtime, `state_get` reads it back, `state_release` closes it. The extension's
+  `drop` runs exactly once per state, at the first of release, the collector finding the object unreachable, or the
+  runtime ending; a closed state answers `already_closed`, and a state of another type stops the run as a contract
+  fault. A package's `.ok` wrapper owns the state like any resource (`destroy { release(state); }`).
+- **Native extensions, step 2: values (#1083).** An extension now reads and builds every value of the signature
+  language: big integers (a sign and big-endian magnitude bytes), rationals (numerator and denominator,
+  reduced on the way in), arrays and maps (a view of the elements, new ones
+  built item by item), `?T` (`OKK_NONE` or the value), and `bytes_reserve` for a result written in place. Every
+  allocation counts against the run's memory budget; once it runs out, each further host call answers `OKK_STOPPED`
+  and the run ends with the ordinary memory stop. A fuzz target `ext` drives a hostile extension through the host table
+  (stale tokens, wrong kinds, broken UTF-8, lengths past the view) and checks that each answer is a status, not a crash.
+- **Native extensions, step 1: the seam (#1083).** An embedder registers extension descriptors (`Limits.extensions`,
+  the C ABI of `okkama-runtime-abi/include/okkama_ext.h`); at runtime creation the runtime binds the program's
+  natives that the std table does not name to them, refusing a signature mismatch, a duplicate or a std shadow. Calls
+  go through a sync adapter: scalars by value, strings and bytes as checked call tokens with views, `text_new`,
+  `bytes_new`, `fail` (an ordinary `NativeFailure`), `interrupted`; anything the extension gets wrong is an internal
+  error that stops the run. Restricted runs and the playground refuse external natives. A call through the ABI costs
+  0.25× std's own crc32 native on 64 bytes.
+- **Fixed: the fuzz crate builds again.** It now carries the main workspace's `[patch.crates-io]` for the vendored
+  num-bigint and cranelift-frontend; since 0.6.7 (#1151) it built sparrow-core against crates.io's
+  cranelift-frontend, which lacks `set_stack_map_reloads`, and the nightly Fuzz runs failed.
+- **Native extensions, step 0: one signature language (#1083).** The native table names a `native object` with
+  its module, as SPB does (`runtime.host_crypto::DigestState`), so two modules may declare handles of one short name
+  and a native is typed against its own module's handle only; the #976 rule refusing such programs is gone. The
+  signature language gains `?T` (`Maybe<T>`), and `Signature::try_parse` reports a malformed signature instead of
+  panicking, for signatures that extensions will bring. Groundwork of the native-extension ABI designed in
+  okkama-docs/runtime/native-abi-1083.md.
+- **`okkama agents`, the toolchain teaching AI agents (#1190, #1188).** `okkama help` opens with a line for agents,
+  and `okkama agents` prints an entry page: what Okkama is, the workflow (`check`, `fmt -w`, `lint`, `run -t`), where
+  std lives and how to look things up. Its sections are built into the binary, so they always describe it:
+  `language` (a reference for a reader who has never seen Okkama, every example checked in the Wave by
+  `docs/agents/check.py`), `style` (a short form until the style guide #1189), `workflow` and `std` (every module
+  with its summary). `okkama agents init [DIR]` writes a project's AGENTS.md (`--claude`: CLAUDE.md too), never over
+  an existing file without `--force`; `--check` tells a current file from a stale or foreign one.
+
 ## [0.6.7] — 2026-11-28
 
 0.6.7 is a performance release. Against 0.6.6 the cross-language ladder runs 27% faster cold and 41% faster after
@@ -9407,7 +9526,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Okkama-lang/okkama/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/Okkama-lang/okkama/compare/v0.6.4...v0.6.5

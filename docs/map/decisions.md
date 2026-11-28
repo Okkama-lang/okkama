@@ -4,6 +4,76 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Server logging: one Logger, a non-blocking destination in the host (#1179, 2026-11-28; research by an agent, ruled by me)
+
+- Measured on Sparrow: stdout/stderr writes are a blocking write(2) on the VM thread, so a stalled reader stops the
+  whole scheduler (a request that logs nothing waited 2.6 s); `QueuedLogs` does not isolate (its writer task blocks
+  the same thread). In the normal case the cost is CPU: ~18.8 µs per line (−30% on the web benchmark).
+- Decision (a): `Logger` stays the only logger. Like pino's SonicBoom, the non-blocking part lives in the host: a
+  bounded byte buffer per log descriptor drained by a writer thread; a full buffer drops whole lines and counts them,
+  and "… N log lines dropped" reaches the log; flushed at exit within a bound and before an uncaught failure's report;
+  EPIPE is silent there. std: `StderrLogs` becomes Logger's default destination; `async drain()` on `LogWriting` and
+  `Logger`; `Stderr()` stays synchronous, `QueuedLogs` stays for truly asynchronous deliveries.
+- Order: cheaper formatting first (≤ 1.5 µs per line, same text) → host destination (#1180) → `WebApplication(…,
+  logger:)` (#1181) whose `listen()` drains it. The request object never carries a logger (owner).
+
+## Request logging in the web framework (#1181, 2026-11-28; owner's request, built by Codex, ruled by me)
+
+- `WebApplication(…, logger: Logger = Logger(name: "web", destination: DiscardingLogs()))`; the application wraps
+  the route table, so 404s and fallbacks are logged. Line: `METHOD TARGET STATUS N.NNN ms`, field `address`.
+  Exception → its status at info; other errors → 500 at error with the cause, rethrown. A silent logger costs one
+  level check per request. WebApplication `does Handling` (WebTestClient can run it whole) — accepted as a
+  testability addition. AccessLog's line is unchanged and shares the builder.
+
+## Helper processes: `os/port` (#1081, 2026-11-28; agent's design, API ruled by me — the owner delegated decisions)
+
+- Module `os/port` (processes live in `os/`; there is no `process/`). `Port(command is Commanding, instances = 1,
+  frame_limit = 16 MiB)`; `async call(method:, payload: Json | Cbor, bytes:, timeout: 30 s) is PortReply`;
+  `close()`. `PortReply` gives `json()`, `cbor()`, `bytes()`; asking the other codec is `wrong_codec`.
+- `PortFailure`: unavailable, incompatible, unsupported, timed_out, crashed (exit + last 2 KiB of stderr),
+  malformed, refused (helper's code and message), wrong_codec, closed.
+- Protocol v1: frame = u32 BE length + body; first body byte is the type — `J` JSON message, `C` CBOR message, `B` raw
+  attachment bytes (no base64). Both sides send a JSON hello first; CBOR only to a helper naming it in `codecs`. The
+  codec is chosen per call, not per connection; a reply comes in its request's codec, in any order. Unknown fields,
+  kinds and ids are ignored (so `cancel` can come later without a version bump). At most 1024 attachments.
+- A timeout stops the helper (a hung helper holds up every call after it); calls in flight there fail `crashed`.
+  A helper starts on the first call; a helper's failure never fails the program.
+
+## CBOR in std (#1082, 2026-11-28; agent's design under std-principles, the owner delegated the API)
+
+- Module `cbor` at the top level beside json/toml/xml (a data format, not a byte-to-text encoding).
+- rat = tag 30 `[n, d]` reduced, d > 0; map keys any CBOR value, equal by deterministic encoding (bignum 1 = 1,
+  1 ≠ 1.0); duplicates refused at decode and at build. Unknown tags, simple values, undefined and non-finite floats
+  are kept and written back; `float()` on a non-finite value throws `unrepresentable`. Encoding never produces
+  indefinite lengths. A declared length past the remaining bytes is `truncated` before any allocation.
+- The codec is native (Rust): an Okkama decoder's header walk alone took ~4 ms per MB against 6–9 ms for the full
+  native decode with the tree.
+
+## Native-extension ABI (#1083, 2026-11-28; design Fable, the owner delegated the decisions)
+
+- The design is okkama-docs/runtime/native-abi-1083.md (supersedes native-extension-abi-design.md): a C ABI of opaque
+  slots over host::Slot/Shape, one data export `okkama_extension`, `abi` = 1 matched exactly until beta; no language,
+  compiler or SPB change, binding by symbol at runtime creation; `native object` carries no ownership (the `.ok`
+  wrapper with `destroy` does), payload dropped exactly once; no calls into Okkama, `any`, objects or persistent refs
+  in ABI 1; async = prepare/execute/complete over native_io; only the host names a library (`--ext`, Blade allow-list,
+  Limits.extensions), `--no-native`; Blade `[native]` + root allow-list, cargo at `blade build`; prebuilt at beta.
+- Step 0: handle types are named in full (`module::Name`) everywhere; the #976 short-name rule is gone. `Maybe` is
+  recognised by its variant's shape (`$variant_Maybe_N`, cases `some(value)` and `none`): SPB has no other mark.
+- SDK (2026-11-28, my ruling on step 5b): a shared state (`#[state(shared)]`) is released only by a
+  `#[native(release)]` function, which calls state_release after the call however it ends (success, Failure, panic);
+  a job's `Shared<T>` keeps the data until it ends. By-value shared `T` does not compile. Rust `rat` waits for a
+  rational dependency; `okkama ext declare` takes one module per library.
+
+## `okkama agents`: texts built into the binary (#1190, 2026-11-28; owner's request, epic #1191)
+
+- The agent texts (docs/agents/language.md, style.md, workflow.md) are `include_str!`-ed into okkama-cli instead of
+  installed under lib/okkama: they always describe the binary that prints them, and no install or package change is
+  needed. The std map is generated at run time from std's doc comments (`man::std_index`), like `okkama man`.
+- `okkama agents init` stamps AGENTS.md with the toolchain version on its first line; `--check` compares it. It never
+  overwrites without `--force`, and writes nothing unless every file may be written.
+- Facts from #1188 that the agent texts follow: errors are enums (no `Exception` type); no free functions, `while` or
+  `+=`; no regions visible to programs; loops are `for … -> x`, `loop`, `next`, `last`.
+
 ## Direction (owner)
 
 - **2026-11-27. Trunk-based branches (owner).** «main — источник релиза, туда льем только через пулл-реквесты,

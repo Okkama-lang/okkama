@@ -334,6 +334,8 @@ The book has six parts. Part I gives the philosophy and history of Okkama. Parts
 
 Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour is a book bug; please report it.
 
+If you write Okkama through an AI agent, the toolchain carries a shorter companion for it: `okkama agents` prints the language reference, the style guide, the map of std and the workflow an agent needs, and `okkama agents init` writes a project's AGENTS.md. Those texts are checked against the compiler in the same way; this book stays the full account.
+
 A note on citations: claims about the design are backed by references to the
 work of other authors, listed in the bibliography at the end. They are there
 not to borrow authority — a good argument stands on its own — but to show

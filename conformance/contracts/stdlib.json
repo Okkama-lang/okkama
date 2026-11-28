@@ -19,6 +19,21 @@
       }
     },
     {
+      "id": "STD.CBOR",
+      "title": "std cbor public contract (Cbor, CborEntry, CborError, CborItems, CborKind, CborMaybeReader, ParsedCbor)",
+      "family": "Standard library: cbor",
+      "spec_refs": [
+        "std/cbor.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CELL",
       "title": "std cell public contract (Cell)",
       "family": "Standard library: cell",
@@ -105,6 +120,21 @@
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.LOGGING",
+      "title": "std logging public contract (no public declarations)",
+      "family": "Standard library: logging",
+      "spec_refs": [
+        "std/logging.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
         "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
       }
     },
@@ -4280,7 +4310,7 @@
     },
     {
       "id": "STD.LOGGING.STREAM",
-      "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, TextStreamLogs, TextTerminalLogs)",
+      "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, StderrLogs, TextStreamLogs, TextTerminalLogs)",
       "family": "Standard library: logging",
       "spec_refs": [
         "std/logging/stream.ok"
@@ -5254,6 +5284,21 @@
       }
     },
     {
+      "id": "STD.OS.PORT",
+      "title": "std os/port public contract (Port, PortCodec, PortFailure, PortReply)",
+      "family": "Standard library: os",
+      "spec_refs": [
+        "std/os/port.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.OS.PROCESS",
       "title": "std os/process public contract (Exit, ExitKind, MissingExitCode, OutputLimitExceeded, Process, ProcessErrors, ProcessFailure, ProcessInput, ProcessLines, ProcessOutput, ProcessStreamInput, ProcessStreamOutput, ProcessStreams, Signal, UnsupportedSignal)",
       "family": "Standard library: os",
@@ -5642,6 +5687,22 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/bytes.ok"
+      ],
+      "status": "informative",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
+      "id": "STD.RUNTIME.CBOR",
+      "title": "std runtime/cbor public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/cbor.ok"
       ],
       "status": "informative",
       "aspects": {
@@ -7467,6 +7528,21 @@
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/internal/reply.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.WEB.INTERNAL.REQUEST_LOG",
+      "title": "std web/internal/request_log public contract (RequestLog)",
+      "family": "Standard library: web",
+      "spec_refs": [
+        "std/web/internal/request_log.ok"
       ],
       "status": "mandatory",
       "aspects": {

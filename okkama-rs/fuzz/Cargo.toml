@@ -14,10 +14,17 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 okkama-compiler = { path = "../crates/okkama-compiler" }
 okkama-sparrow = { path = "../crates/okkama-sparrow" }
+okkama-runtime-abi = { path = "../crates/okkama-runtime-abi" }
 sparrow-core = { path = "../crates/sparrow-core" }
 
 [workspace]
 members = ["."]
+
+# The main workspace's vendored crates (num-bigint #1148, cranelift-frontend #1151): without them this crate builds
+# sparrow-core against crates.io's copies, and `set_stack_map_reloads` is missing.
+[patch.crates-io]
+num-bigint = { path = "../vendor/num-bigint" }
+cranelift-frontend = { path = "../vendor/cranelift-frontend" }
 
 [[bin]]
 name = "lex"
@@ -57,6 +64,20 @@ bench = false
 [[bin]]
 name = "exec"
 path = "fuzz_targets/exec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cbor"
+path = "fuzz_targets/cbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ext"
+path = "fuzz_targets/ext.rs"
 test = false
 doc = false
 bench = false

@@ -781,6 +781,8 @@ its successor is open
 
 Все программы книги находятся в `docs/OkkamaBible/examples`; `build.py --check` сверяет их ожидаемый вывод. Таблицы встроенного поведения и стандартной библиотеки генерируются из кода. Расхождение книги с проверенным поведением языка — ошибка книги; пожалуйста, сообщайте о ней.
 
+Если вы пишете на Okkama с помощью ИИ-агента, у него есть свой короткий спутник прямо в тулчейне: `okkama agents` печатает справочник языка, руководство по стилю, карту std и порядок работы, а `okkama agents init` пишет проекту AGENTS.md. Эти тексты проверяются компилятором так же, как примеры книги; полное изложение остаётся здесь.
+
 Об источниках: утверждения о дизайне подкреплены ссылками на работы других
 авторов, перечисленные в библиографии в конце. Они здесь не для того, чтобы
 занять авторитет — хороший довод стоит сам по себе, — а чтобы показать,
@@ -19278,11 +19280,12 @@ exit 1
 is not registered`, и запуск завершается со статусом 1. Имя натива — это его
 модуль, мажорная версия модуля, собственное имя и арность, и отвечает на него
 только провайдер, зарегистрированный ровно под этим именем. Программа не может
-добраться до хоста, придумав объявление: набор дверей — тот, с которым собран
-хост (раздел 21.6).
+добраться до хоста, придумав объявление: набор дверей определяет
+хост (раздел 21.6). Через `--ext` хост добавляет двери из доверенного
+расширения (раздел 21.5.4).
 
-У правила есть цена, которую окупают следующие разделы. Каждый эффект,
-который программа может произвести вне себя, имеет имя в `runtime/*`, так что
+У правила есть цена, которую окупают следующие разделы. Каждый внешний эффект,
+предоставляемый std, имеет имя в `runtime/*`, так что
 список того, что программа способна сделать, короткий и известен заранее: это
 нативы, до которых дотягиваются её импорты. Именно этот список ограничивают
 нативные группы раздела 21.6.
@@ -19698,6 +19701,214 @@ for Stdin() -> line {
 
 Строка теряет LF и один CR перед ним. Некорректный UTF-8 по умолчанию вызывает отказ; `Stdin(decoding: InputDecoding.lenient)` заменяет плохие последовательности на U+FFFD. `Stdin().chunks(size: 65536)` читает байты. Все значения `Stdin()` используют одну позицию ввода, поэтому программа может прочитать заголовок по строкам, а остаток — как байты, не теряя данные между ними.
 
+### 21.5.3 Помощники в отдельном процессе: порты
+
+Рано или поздно программе понадобится код, написанный не на Okkama: кодек
+изображений, токенизатор, модель или крейт, на который кто-то потратил годы.
+`os/port` (задача #1081) вызывает такой код, не встраивая его в программу.
+Код работает в **помощнике** — отдельной программе на любом языке. Помощник
+читает запросы со стандартного ввода и пишет ответы в стандартный вывод,
+кадрами небольшого протокола. Так устроены *порты* Erlang [[Armstrong 2003](#ref-armstrong2003)]:
+Erlang держит код на C снаружи виртуальной машины, чтобы его падение не
+уронило саму машину.
+
+```okkama
+let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
+defer images.close();
+try {
+    let reply = await images.call(
+        method: "resize",
+        payload: Json(JsonField("width", 200)),
+        bytes: photo,
+        timeout: Duration(seconds: 2.rat()),
+    );
+    Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
+}
+catch failure is PortFailure {
+    match failure {
+        case PortFailure.refused(method, code, _message) {
+            Stdout().writeln(method, " refused: ", code);
+        }
+        case PortFailure.timed_out(method) {
+            Stdout().writeln(method, " took too long");
+        }
+        else {
+            Stdout().writeln("the helper failed; the next call starts a new one");
+        }
+    }
+};
+```
+
+- **Данные идут в JSON или CBOR.** `call` принимает `Json` или `Cbor`, и
+  ответ приходит в том же кодеке: `reply.json()` или `reply.cbor()`. Сырые
+  байты, вроде фотографии в примере, идут рядом с данными, отдельными
+  кадрами, без всякого base64, а `reply.bytes()` возвращает байты помощника.
+  В простом случае хватает `await images.call("words",
+  Json(JsonField("text", text)))`. Если нужны настройки, аргументы называют
+  по именам, и тогда все.
+- **Помощник запускается при первом вызове.** Сам `Port` ничего не
+  запускает. У вызовов есть номера, поэтому на одном помощнике их может
+  выполняться несколько сразу, а ответы могут приходить в любом порядке.
+  `instances: 2` держит до двух помощников, и вызов уходит тому, у кого
+  сейчас меньше работы.
+- **У каждого отказа есть тип.** Любой отказ вызова — это `PortFailure`.
+  `refused` — ответ самого помощника, с его кодом и сообщением; помощник
+  продолжает работать. `crashed` несёт код выхода и последние строки
+  стандартной ошибки помощника. `malformed` — помощник нарушил протокол.
+  `timed_out` — вызов не уложился в таймаут; по умолчанию это 30 секунд,
+  если вызов не задал другой. `unavailable` — помощник не удалось
+  запустить, `closed` — порт уже закрыт.
+- **Сломанный помощник заменяется.** Помощника, который упал, нарушил
+  протокол или не ответил вовремя, останавливают. Зависший помощник задержал
+  бы все вызовы после себя, поэтому по таймауту его тоже останавливают.
+  Вызовы, которые на нём выполнялись, получают отказ, а следующий вызов
+  запускает нового помощника. Сама программа продолжает работать.
+
+**Гарантию даёт граница процесса.** Помощник не может испортить память
+программы, на каком бы языке он ни был написан и как бы ни упал.
+Segfault, abort или паника в нём превращаются просто в код выхода. Бюджеты
+программы по времени, памяти и шагам продолжают действовать на стороне
+Okkama. Что помощник делает со своей памятью и потоками, решает
+операционная система. Полномочия тоже явные. Помощник — такая же `Command`,
+как любая другая (раздел 21.5): программа сама называет его путь, аргументы
+и окружение. Встраивающее приложение, которое запрещает группу `Process`
+(раздел 21.6), запрещает этим и помощников. Blade пока не возит бинарники
+помощников, поэтому проект собирает помощника сам и указывает путь к нему.
+
+**Помощника можно написать на любом языке.** Протокол описан в
+`docs/port-protocol.md`:
+- кадры с длиной в четыре байта;
+- приветствие с версией протокола;
+- запросы и ответы с номерами;
+- что происходит, когда кадр испорчен, помощник упал или завис.
+
+Помощника можно написать по одной этой странице; в репозитории есть пример
+на Python. На Rust помощник занимает несколько строк с крейтом
+`okkama-port`: `okkama_port::serve(|call| …)` отдаёт каждый вызов одной
+функции, читает данные в тип serde и отправляет обратно ответ или отказ.
+
+**Цена.** Вызов стоит несколько десятков микросекунд: две записи в канал и
+кодирование. Данные копируются в обе стороны. Это пустяк рядом с уменьшением
+картинки или вопросом к модели, но слишком дорого для внутреннего цикла над
+числами. Playground не умеет запускать процессы, поэтому помощников в нём
+тоже нет. Если коду нужно делить с программой память и вызовы, это задача
+нативного расширения (задача #1083). Нативное расширение быстрее, но
+программа должна полностью ему доверять.
+
+### 21.5.4 Нативные расширения
+
+Иногда в std нет нужной операции, а отдельный помощник слишком дорог для
+частых мелких вызовов или его протокол неудобен для работы с типизированным
+интерфейсом библиотеки. **Нативное расширение** (задача #1083) предоставляет
+такой интерфейс внутри процесса программы. Пакет объявляет нативы в своём
+модуле, не дописывая ничего в std. Вот часть `src/native.ok` из imagekit:
+
+```okkama
+module imagekit/native;
+
+native object Image;
+native async decode(bytes is @byte) is Image;
+native width(image is Image) is int;
+native release(image is Image) is void;
+```
+
+Имена устроены как в разделе 21.1: `module@major::name/arity`. У модуля
+пакета без указанной версии мажорная версия равна 0, поэтому полные имена
+этих функций — `imagekit/native@0::decode/1`,
+`imagekit/native@0::width/1` и `imagekit/native@0::release/1`. Объявление
+описывает вызов; ответить на него может только загруженный провайдер.
+`Image` — непрозрачный нативный объект: добраться через него до устройства
+изображения в библиотеке код Okkama не может.
+
+**Ресурсом владеет обёртка.** Как и с handle из std (раздел 21.3), пакет
+помещает нативный объект в обычный объект и освобождает его в `destroy`.
+Так устроен `src/image.ok` в imagekit; здесь оставлена одна операция:
+
+```okkama
+module imagekit/image;
+
+import "native" take Image, width, release;
+
+object Picture {
+    has state is Image;
+    Picture(:state);
+    destroy { release(state); }
+    width() is int { width(state); }
+}
+```
+
+В полном пакете `Png.picture()` дожидается `decode` и передаёт новое
+состояние в `Picture`; изменение размера возвращает другой `Picture` со
+своим ресурсом. При обычном выходе из области, отказе и отмене выполняется
+очистка владельца (глава 11). Сам по себе `Image` этого правила владения не
+задаёт. Обёртка также переводит коды `NativeFailure` в варианты своего
+`ImageError`, чтобы вызывающий код работал с отказами пакета. Эти листинги
+показывают интерфейс; для выполнения вызовов нужна библиотека расширения.
+Полный пакет и приложение для создания миниатюр лежат в
+`examples/extensions/`.
+
+**Загружать ли библиотеку, решает хост.** Импорт не может выбрать или
+загрузить библиотеку. В командной строке каждую доверенную библиотеку
+указывают явно:
+
+```sh
+okkama run --ext path/to/library.so main.ok
+okkama run --no-native --ext path/to/library.so main.ok
+```
+
+На macOS у библиотеки обычно расширение `.dylib`. Флаг `--ext` можно
+повторять. `--no-native` запрещает загрузку расширений независимо от порядка
+флагов, но не отключает нативы std. Объявление без провайдера по-прежнему
+даёт отказ только при вызове.
+
+В Blade то же решение выражается через манифесты (глава 19). Пакет
+указывает крейт с исходным кодом расширения:
+
+```toml
+[native]
+crate = "native"
+```
+
+Корневой проект явно разрешает пакеты с нативным кодом, которым доверяет.
+Это касается и транзитивных зависимостей:
+
+```toml
+[native]
+allow = ["imagekit"]
+```
+
+`blade sync` учитывает нативные пакеты, но не собирает их. `blade build`
+собирает разрешённые библиотеки; `blade run` при необходимости собирает их
+и передаёт пути Okkama. `blade run --no-native` пропускает и сборку
+нативного кода, и загрузку. Одного добавления зависимости недостаточно,
+чтобы разрешить загрузку её кода.
+
+**Граница проверяется, библиотеке доверяют.** При загрузке и связывании
+хост проверяет описание библиотеки и сверяет сигнатуры подключаемых нативов
+с объявлениями программы. Несовпадение останавливает запуск до первого
+вызова натива расширения. Это не значит, что сама загрузка ничего не
+выполняет: операционная система может вызвать конструкторы библиотеки уже
+при загрузке, а сборка крейта — запустить сборочные скрипты.
+
+На стороне Okkama вызовы остаются типизированными, нативные объекты —
+непрозрачными, обёртки подчиняются обычным правилам владения и очистки.
+Внутри кода на C или Rust эти гарантии не действуют. Расширение работает в
+том же процессе, с полномочиями пользователя. Падение или ошибка работы с
+памятью в нём может завершить всю программу или повредить её память;
+`catch` от этого не защитит. Собственные выделения памяти и работа
+расширения не ограничены бюджетами памяти и шагов программы, а отмена
+требует его содействия. Playground и запуски с ограничениями не допускают
+расширений. Если код может упасть или его нужно изолировать, выбирают порт
+(раздел 21.5.3) и изоляцию средствами операционной системы.
+
+**Цена.** Сам вызов стоит примерно столько же, сколько вызов натива std;
+к этому добавляется работа библиотеки. Строки, массивы байтов и другие
+данные на границе всё равно требуют копирования: передача большого объёма
+не становится бесплатной. Порты платят за обмен между процессами и
+позволяют пережить падение помощника; расширения убирают этот обмен, но
+теряют такую защиту. Как написать расширение на C или Rust, описать его
+интерфейс и упаковать, рассказывает `docs/extensions.md`.
+
 ## 21.6 Что может запретить встраивающее приложение
 
 Программа, запущенная через `okkama run`, может использовать все native. Хост, выполняющий плагины или пользовательские сценарии, может ограничить доступные запуску группы native:
@@ -19760,6 +19971,9 @@ permission`. Раз каждый эффект проходит через как
   процессы, запрещает и `spawn` синхронного действия (глава 20.4).
 - **Нативы ищутся при вызове.** Программа, объявившая натив, которого никто
   не предоставляет, запускается и падает только при его вызове (раздел 21.1).
+- **Расширениям доверяют.** Внутри процесса песочницы нет: ошибка в
+  расширении может повредить память программы или завершить её
+  (раздел 21.5.4).
 
 ## 21.9 Чего стоит такой замысел
 
@@ -21015,28 +21229,49 @@ import "io/stdout" take Stdout;
 // A destination that prints the level, the logger's name, the message and
 // the fields, and nothing that changes from run to run.
 object Lines does LogWriting {
+    // The deterministic output destination.
     Lines();
+
+    // Each write completes synchronously.
+    async drain() is void {}
+
+    // Writes one record to stdout.
     write(origin is LogRecord) is void {
-        Stdout().writeln(LogLevelName(origin::Entry::level).string() + " " + origin.context().name().string() + ": "
-            + origin::Entry::message + " " + origin.context().fields().values().string());
+        Stdout().writeln(LogLevelName(origin::Entry::level).string() + " " +
+            origin.context().name().string() + ": " + origin::Entry::message + " " +
+            origin.context().fields().values().string());
     }
-    enabled(name is LogName, level is LogLevel) is bool { true; }
+
+    // Every name and level is accepted.
+    enabled(name is LogName, level is LogLevel) is bool {
+        true;
+    }
 }
 
 main() is int {
     let out = Stdout();
-    let file = TomlSettings(document: ParsedToml("[server]\nport = 8080\nhost = \"localhost\"\n").root(),
-        source: SettingSource(kind: SettingSourceKind.document, name: "app.toml"));
-    let env = EnvironmentSettings(environment: Environment(values: ["APP_PORT": "9090"]),
+    let file = TomlSettings(
+        document: ParsedToml("[server]\nport = 8080\nhost = \"localhost\"\n").root(),
+        source: SettingSource(kind: SettingSourceKind.document, name: "app.toml")
+    );
+    let env = EnvironmentSettings(
+        environment: Environment(values: ["APP_PORT": "9090"]),
         names: [EnvironmentBinding(name: "APP_PORT", key: SettingKey("server", "port"))],
-        source: SettingSource(kind: SettingSourceKind.environment, name: "environment"));
+        source: SettingSource(kind: SettingSourceKind.environment, name: "environment")
+    );
     let settings = LayeredSettings(file, env);
-    out.writeln("port " + (settings.int("server.port") else 80).string() + " from "
-        + match settings.source("server.port") { case Maybe.some(source): source::Source::name; case Maybe.none: "nowhere"; });
-    out.writeln("host " + (settings.text("server.host") else "?") + ", debug "
-        + (settings.bool("server.debug") else false).string());
-    let log = Logger(name: "shop.auth", destination: RedactedLogs(origin: Lines(), names: ["password"]),
-        level: LogLevel.info);
+    out.writeln("port " + (settings.int("server.port") else 80).string() + " from " +
+        match settings.source("server.port") {
+        case Maybe.some(source): source::Source::name;
+        case Maybe.none: "nowhere";
+    });
+    out.writeln("host " + (settings.text("server.host") else "?") + ", debug " +
+        (settings.bool("server.debug") else false).string());
+    let log = Logger(
+        name: "shop.auth",
+        destination: RedactedLogs(origin: Lines(), names: ["password"]),
+        level: LogLevel.info
+    );
     log.debug("not written, not even built");
     log.info("login", JsonField("user", "ann"), JsonField("password", "hunter2"));
     0;
@@ -21070,6 +21305,19 @@ INFO shop.auth: login {"user":"ann","password":"[redacted]"}
 пароль, переданный по ошибке, в журнал не попадает. Собственное назначение
 примера не печатает время и номер процесса, поэтому его вывод одинаков при
 каждом запуске.
+
+По умолчанию `Logger("shop")` пишет через `StderrLogs()`: строки остаются
+прежними, но в stderr их отправляет отдельный поток хоста, не задерживая
+остальные задачи. Для JSON есть `StderrLogs(json: true)`. Когда задачи,
+которые пишут в журнал, завершились, вызови `await log.drain()` — ожидание
+ограничено двумя секундами; `WebApplication.listen()` делает это при
+остановке сервера. Переполненный буфер отбрасывает строки целиком и сообщает
+их число в журнале, а `dropped()` возвращает общий счётчик потерь процесса.
+Ошибка EPIPE не прерывает программу. Параметр `limit:` по умолчанию равен
+1 МиБ и при создании назначения задаёт общий лимит процесса. `Stderr()`
+остаётся синхронным; `QueuedLogs` нужен для асинхронной доставки и не
+устраняет блокировку синхронного потока. Собственное назначение `LogWriting`
+теперь реализует `async drain() is void`; если запись синхронная, тело пустое.
 
 ### Форматы сети: `mail`, `net`
 
@@ -22604,9 +22852,19 @@ object StoreRefusals does ExceptionScope {
 объект, исполняющий `Surrounding`: она получает запрос и остаток цепочки как
 `inner` и может вызвать его, поработать с его ответом или ответить сама.
 
-Стандартная библиотека приносит `AccessLog`, `BearerAuth` и `Cors`. Пример
-ниже делает чтение публичным, изменение — защищённым и добавляет собственную
-обёртку:
+Чтобы записывать запросы в журнал, передай `Logger` приложению:
+`WebApplication(routes: routes, logger: log)`. Оно само записывает каждый
+завершённый запрос, в том числе 404 и ответы fallback, на уровне info:
+`GET /notes?limit=5 200 0.412 ms`. Адрес клиента попадает в поле `address`,
+а время обработки измеряется по часам приложения `clock`. `Exception`
+сохраняет свой HTTP-статус и уровень info; другая ошибка записывается как 500
+на уровне error вместе с причиной и передаётся дальше. Без `logger:` приложение
+ничего не пишет в журнал. `AccessLog` остаётся для записи напрямую в текстовый поток
+или для журналирования отдельных маршрутов; его формат с адресом в начале не меняется.
+`WebTestClient(application)` позволяет проверить журналирование без сокетов.
+
+В стандартной библиотеке также есть `BearerAuth` и `Cors`. Следующий пример
+оставляет чтение открытым, защищает изменения и добавляет собственную обёртку:
 
 ```okkama
 module bible/notes_guarded v1.0.0;
@@ -26619,7 +26877,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `logging/filter` | Which records pass: a level per logger name, the longest name winning. |
 | `logging/level` | Log levels, from debug to critical. |
 | `logging/line` | Log records as lines: text for people, JSON for machines. |
-| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, unless told otherwise. |
+| `logging/logger` | A logger for an application (#181): text lines to standard error, info and above, without waiting for the sink, unless told otherwise. |
 | `logging/name` | Logger names: dotted segments, `shop.db.pool`. |
 | `logging/named` | Named loggers with their clock, fixed fields and process id; Logger is the short form. |
 | `logging/queue` | Writing records in the background through a bounded queue. |
@@ -26726,6 +26984,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `os/environment` | Environment is an immutable snapshot. |
 | `os/pipeline_capture` | PipelineCapture connects commands directly without a shell. |
 | `os/platform` | Platform answers the portable runtime identity when asked. |
+| `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
 | `os/process` | Process owns one shared lazy runtime state. |
 | `os/run` | Run a tool and read what it printed (#197): |
 | `os/signal` | Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
@@ -26777,6 +27036,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `runtime/binary` | The native layer under encoding/binary, http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime. |
+| `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
@@ -26824,7 +27084,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `runtime/template` | The native layer under the template modules: the calls they make into the host runtime. |
 | `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
-| `runtime/time_zone` | The native layer under time/zone: the calls those modules make into the host runtime. |
+| `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under logging/line, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
@@ -26919,7 +27179,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | Модуль | Для чего |
 |---|---|
 | `unicode/character` | Unicode Character Database properties for one Unicode scalar value. |
-| `unicode/normalization` | Immutable Unicode 16.0.0 normalization. |
+| `unicode/normalization` | Immutable Unicode 18.0.0 normalization. |
 
 ### `url`
 
@@ -26964,12 +27224,14 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | Модуль | Для чего |
 |---|---|
 | `calendar` | Immutable Gregorian calendar views. |
+| `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
+| `logging` | Application logging. |
 | `operators` | Operator roles (#215). |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |

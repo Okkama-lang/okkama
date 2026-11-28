@@ -20,6 +20,7 @@ pub(crate) mod file_lock;
 mod handle;
 pub(crate) mod native_binary;
 pub(crate) mod native_buffer;
+pub(crate) mod native_cbor;
 pub(crate) mod native_crypto;
 pub(crate) mod native_data;
 pub(crate) mod native_db;
@@ -29,6 +30,7 @@ pub(crate) mod native_directory;
 #[cfg(feature = "host")]
 pub(crate) mod native_dns;
 pub(crate) mod native_encoding;
+pub(crate) mod native_ext;
 #[cfg(feature = "host")]
 pub(crate) mod native_environment;
 #[cfg(feature = "host")]
@@ -42,6 +44,7 @@ pub(crate) mod native_glob;
 pub(crate) mod native_idna;
 pub(crate) mod native_input;
 pub(crate) mod native_io;
+mod native_log;
 pub(crate) mod native_json;
 #[cfg(feature = "host")]
 pub(crate) mod native_multicast;
@@ -107,6 +110,8 @@ pub(crate) const FUTURE: u64 = 21;
 pub(crate) const NATIVE_FAILURE: u64 = 22;
 pub(crate) const HANDLE: u64 = 24;
 pub(crate) const JSON_NODE: u64 = 25;
+pub(crate) const RAT: u64 = 26;
+pub(crate) const MAYBE: u64 = 27;
 /// Low byte of a tag is the kind; arrays and maps keep a shape index above it.
 const KIND: u64 = 0xff;
 
@@ -191,6 +196,8 @@ impl From<Error> for ProviderError {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Shape {
     Unknown,
+    Rat,
+    Maybe(usize, u32, u32),
     Int,
     Bool,
     Byte,
@@ -198,6 +205,8 @@ pub(crate) enum Shape {
     Float,
     Str,
     Handle,
+    // The program handle and descriptor identity distinguish foreign states.
+    External(u32, usize),
     Array(usize),
     Map(usize, usize),
 }
@@ -286,7 +295,7 @@ impl Heap {
         self.shapes.len() - 1
     }
 
-    fn shape(&mut self, ty: &Abi) -> Shape {
+    pub(crate) fn shape(&mut self, ty: &Abi) -> Shape {
         match ty {
             Abi::Int => Shape::Int,
             Abi::Bool => Shape::Bool,
@@ -338,11 +347,17 @@ impl Heap {
             Shape::Str => Slot { bits: word, tag: STR },
             // A handle cell holds its id (see `handle_object`).
             Shape::Handle => Slot { bits: if word == crate::word::UNBOUND { u64::MAX } else { self.core().field(word, 0) }, tag: HANDLE },
+            Shape::External(..) => Slot {
+                bits: if word == crate::word::UNBOUND { u64::MAX } else { self.core().field(word, 0) },
+                tag: HANDLE | ((self.shape_index[shape] as u64) << 8),
+            },
             Shape::Array(element) => Slot { bits: word, tag: ARRAY | ((element as u64) << 8) },
             Shape::Map(..) => {
                 let index = self.shape_index.get(shape).copied().unwrap_or(0);
                 Slot { bits: word, tag: MAP | ((index as u64) << 8) }
             }
+            Shape::Rat => Slot { bits: word, tag: RAT },
+            Shape::Maybe(..) => Slot { bits: word, tag: MAYBE | ((self.shape_index[shape] as u64) << 8) },
             Shape::Unknown => Slot { bits: word, tag: OBJECT },
         }
     }
@@ -633,6 +648,7 @@ enum Provider {
     Sqlite,
     Db,
     Json,
+    Cbor,
     Regex,
     Idna,
     Net,
@@ -688,6 +704,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Db
     } else if native_json::handles(native) {
         Provider::Json
+    } else if native_cbor::handles(native) {
+        Provider::Cbor
     } else if native_regex::handles(native) {
         Provider::Regex
     } else if native_idna::handles(native) {
@@ -710,7 +728,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Text
     } else if matches!(
         native,
-        Native::SystemSystemPlatform
+        Native::StdioLogDrain
+            | Native::SystemSystemPlatform
             | Native::SystemSystemArchitecture
             | Native::SystemSystemByteOrder
             | Native::TimeWallClock
@@ -786,6 +805,7 @@ impl Heap {
             Some(Provider::Sqlite) => return self.native_sqlite(native, args),
             Some(Provider::Db) => return self.native_db(native, args),
             Some(Provider::Json) => return self.native_json(native, args),
+            Some(Provider::Cbor) => return self.native_cbor(native, args),
             Some(Provider::Regex) => return self.native_regex(native, args),
             Some(Provider::Idna) => return self.native_idna(native, args),
             Some(Provider::Net) => return self.native_net(native, args),
@@ -805,6 +825,7 @@ impl Heap {
         }
         let text = |heap: &mut Heap, text: &str| heap.allocate_text(text.into()).map(Outcome::Value);
         match native {
+            Native::StdioLogDrain => self.native_log_drain(),
             Native::TestingTestStateOpen
             | Native::TestingTestStateNext
             | Native::TestingTestStateSize
@@ -947,6 +968,7 @@ pub enum Start {
     Refused(String),
     /// A pending request (its id in the host).
     Pending(u64),
+    Stopped(crate::natives::Refusal),
 }
 
 fn with_host<T>(runtime: &mut Runtime, tokio: bool, body: impl FnOnce(&mut Heap) -> T) -> T {
@@ -971,8 +993,26 @@ fn with_host<T>(runtime: &mut Runtime, tokio: bool, body: impl FnOnce(&mut Heap)
     result
 }
 
+/// Both providers share the same request, polling and cancellation driver.
+#[derive(Clone)]
+pub(crate) enum NativeKey {
+    Builtin(Native),
+    Extension(Rc<native_ext::Binding>),
+}
+impl From<Native> for NativeKey {
+    fn from(native: Native) -> Self { Self::Builtin(native) }
+}
+impl NativeKey {
+    fn is_void(&self) -> bool {
+        match self {
+            Self::Builtin(n) => matches!(n.signature().result, Abi::Void),
+            Self::Extension(b) => b.is_void(),
+        }
+    }
+}
+
 impl Heap {
-    fn settled(&mut self, native: Native, id: u64) -> Start {
+    fn settled(&mut self, native: &NativeKey, id: u64) -> Start {
         // Taking the state leaves `Io`, which is what a pending request keeps.
         let state = match self.futures.get_mut(id) {
             Ok(cell) => std::mem::replace(&mut cell.state, State::Io),
@@ -983,7 +1023,7 @@ impl Heap {
             State::Ready(result) => {
                 self.futures.release(id);
                 match result {
-                    Ok(value) if matches!(native.signature().result, Abi::Void) => {
+                    Ok(value) if native.is_void() => {
                         let _ = value;
                         Start::Done(crate::word::UNBOUND)
                     }
@@ -996,12 +1036,20 @@ impl Heap {
 }
 
 /// Start async `native`: its result now, or a pending request.
-pub fn start(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Start {
+pub(crate) fn start(runtime: &mut Runtime, native: impl Into<NativeKey>, arguments: &[Word]) -> Start {
+    let key = native.into();
     with_host(runtime, true, |host| {
+        let native = match &key {
+            NativeKey::Builtin(n) => *n,
+            NativeKey::Extension(binding) => return match native_ext::start(host, binding.clone(), arguments) {
+                Ok(future) => host.settled(&key, future.bits),
+                Err(refusal) => Start::Stopped(refusal),
+            },
+        };
         let mut slots = vec![Slot::default(); arguments.len()];
         host.slots(native, arguments, &mut slots);
         match host.native_invoke(native, &slots) {
-            Ok(Outcome::Value(future)) if future.kind() == FUTURE => host.settled(native, future.bits),
+            Ok(Outcome::Value(future)) if future.kind() == FUTURE => host.settled(&key, future.bits),
             Ok(Outcome::Value(value)) => Start::Done(host.word(value)),
             Ok(Outcome::Failure(failure)) => Start::Raise(failure.bits),
             Err(Error(message)) => Start::Refused(message),
@@ -1010,7 +1058,8 @@ pub fn start(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Start
 }
 
 /// Poll a pending request with `waker`; None while it is pending.
-pub fn poll(runtime: &mut Runtime, native: Native, id: u64, waker: &std::task::Waker) -> Option<Start> {
+pub(crate) fn poll(runtime: &mut Runtime, native: impl Into<NativeKey>, id: u64, waker: &std::task::Waker) -> Option<Start> {
+    let key = native.into();
     with_host(runtime, true, |host| {
         let request = match host.futures.get(id) {
             Ok(cell) => cell.io.clone(),
@@ -1020,11 +1069,12 @@ pub fn poll(runtime: &mut Runtime, native: Native, id: u64, waker: &std::task::W
             if request.poll(&mut std::task::Context::from_waker(waker)).is_pending() {
                 return None;
             }
-            if let Err(Error(message)) = host.native_io_settle(Slot { bits: id, tag: FUTURE }) {
-                return Some(Start::Refused(message));
+            if let Err(refusal) = host.native_io_settle(Slot { bits: id, tag: FUTURE }) {
+                host.futures.release(id);
+                return Some(Start::Stopped(refusal));
             }
         }
-        Some(host.settled(native, id))
+        Some(host.settled(&key, id))
     })
 }
 
@@ -1049,3 +1099,12 @@ pub fn cancel(runtime: &mut Runtime, id: u64) -> bool {
         cleanup
     })
 }
+
+#[cfg(test)]
+mod ext_tests;
+
+#[cfg(test)]
+mod ext_states_tests;
+
+#[cfg(all(test, feature = "host"))]
+mod ext_async_tests;

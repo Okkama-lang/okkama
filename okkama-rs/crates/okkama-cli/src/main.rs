@@ -27,8 +27,10 @@ static ALLOCATOR: allocation_stats::Counting = allocation_stats::Counting;
 // The one switch policy of every crate (#1095); `crate::env_switch` names it.
 use okkama_devtrace::env_switch;
 
+mod agents;
 mod core;
 mod doctest;
+mod ext;
 mod import_paths;
 mod lsp;
 mod man;
@@ -65,7 +67,10 @@ const EXIT_TEST_RUN: u8 = 4;
 const HELP: &str = "\
 okkama — Okkama language front end and IR
 
+AI agents: start with `okkama agents` (the language, its style, std, the workflow).
+
 USAGE:
+    okkama agents [language|style|workflow|std] | okkama agents init [DIR]
     okkama tokens <FILE|-> [--format text|json]
     okkama ast <FILE|-> [--format tree|json] [--spans] [--mode full|production] [--prune-tests]
     okkama check <FILE|->
@@ -75,6 +80,7 @@ USAGE:
     okkama lsp
     okkama repl
     okkama env
+    okkama ext declare LIB
     okkama ir <FILE|-> [--format text]
     okkama build <FILE|-> -o <FILE.spb>
     okkama exec [BUDGETS] <FILE.spb>
@@ -84,6 +90,8 @@ USAGE:
     okkama --version
 
 COMMANDS:
+    agents    For AI agents: the language, its style guide, std and the
+              workflow; `init` writes a project's AGENTS.md
     tokens    Print the token stream of a source file
     ast       Parse a source file and print its syntax tree
     check     Check a program and its imports; report every compile-time error
@@ -91,6 +99,7 @@ COMMANDS:
     lint      Check programs and report errors, warnings and lint findings
     man       Show the reference page of a module, a declaration or an action,
               from its doc comments; without MODULE, the index of std
+    ext       Print native declarations from an extension library
     env       Show where okkama finds std and ICU
     lsp       Run the language server (LSP over stdio) for editors
     repl      Read-eval-print loop: statements, expressions and declarations
@@ -151,6 +160,10 @@ RUN OPTIONS:
     --test-timeout SECS   With --workers: stop a test's process after SECS
                           seconds (monotonic, above 0, at most 86400) and
                           report it as timed out
+    Native extensions:
+    --ext PATH            Load a trusted native library (repeatable).
+    --no-native           Disable native extensions, including every --ext.
+
     --max-steps N         Stop after N steps: function entries and loop
                           iterations (off by default)
     --max-memory SIZE     Stop when the run holds more than SIZE bytes
@@ -269,6 +282,9 @@ USAGE:
 BUDGETS (off by default): --max-steps N, --max-memory SIZE, --max-output SIZE,
 --timeout SECONDS (see `okkama help run`); running out exits 1.
 
+Native extensions: --ext PATH loads a trusted native library (repeatable);
+--no-native disables native extensions, including every --ext.
+
 Loads and verifies an SPB file, then executes it in the Rust process with
 ARGS as the program's arguments; a test-profile file (`build -t`) runs its
 tests. Source files are not required. main must return an integer
@@ -280,9 +296,12 @@ and read errors with 3.
 fn sparrow_exec_command(args: &[String]) -> Outcome {
     let mut limits = sparrow_core::budget::Limits::default();
     let mut args = args;
-    while let [option, value, rest @ ..] = args {
+    while let [option, rest @ ..] = args {
+        let takes_value = option != "--no-native";
+        let value = rest.first().map(String::as_str).unwrap_or("");
+        if option == "--ext" && value.is_empty() { return Outcome::usage("--ext needs a path"); }
         match limits.option(option, value) {
-            Ok(true) => args = rest,
+            Ok(true) => args = &rest[usize::from(takes_value)..],
             Ok(false) => break,
             Err(message) => return Outcome::usage(&message),
         }
@@ -313,7 +332,7 @@ fn sparrow_exec_command(args: &[String]) -> Outcome {
     let arguments = arguments.iter().map(|a| a.clone().into_bytes()).collect();
     let trace = crate::env_switch::enabled_or("OKKAMA_TRACE", true);
     match sparrow_core::run_executable(
-        bytes, arguments, core::worker_command(Path::new(path)), limits,
+        bytes, arguments, core::worker_command(Path::new(path), &limits), limits,
         sparrow_core::ExecutionOptions {
             tests: Some(Box::new(okkama_runtime_core::stdout::Buffered)), trace, ..Default::default()
         },
@@ -471,8 +490,10 @@ fn main() -> ExitCode {
         return lsp::run();
     }
     // The REPL reads stdin and writes as it goes.
-    if args.len() == 1 && args[0] == "repl" {
-        return repl::run();
+    if args.first().is_some_and(|a| a == "repl")
+        && let Some(limits) = repl::options(&args[1..])
+    {
+        return repl::run(limits);
     }
     let outcome = run(&args);
     // The program's buffered output goes before the command's own and before
@@ -480,7 +501,7 @@ fn main() -> ExitCode {
     // not an error worth a panic; anything printed so far is all the reader
     // wanted.
     let _ = okkama_runtime_core::stdout::write(outcome.stdout.as_bytes());
-    let _ = okkama_runtime_core::stdout::flush();
+    let _ = okkama_runtime_core::stdout::flush_with_logs();
     let _ = io::stderr().lock().write_all(outcome.stderr.as_bytes());
     // Development instrumentation (OKKAMA_DEV): flush events, write the counters, print the summary.
     okkama_devtrace::finish();
@@ -502,11 +523,13 @@ fn run(args: &[String]) -> Outcome {
             Some("build") => Outcome::success(BUILD_HELP.to_string()),
             Some("exec") => Outcome::success(EXEC_HELP.to_string()),
             Some("man") => Outcome::success(man::HELP.to_string()),
+            Some("agents") => Outcome::success(agents::HELP.to_string()),
             // Every command `--help` lists has a page (#1017): `check` and
             // `run` are on the main one, as their own `--help` shows.
             Some("check" | "run") => Outcome::success(HELP.to_string()),
             Some("fmt") => Outcome::success(FMT_HELP.to_string()),
             Some("lint") => Outcome::success(LINT_HELP.to_string()),
+            Some("ext") => Outcome::success(ext::HELP.to_string()),
             Some("env") => Outcome::success(ENV_HELP.to_string()),
             Some("lsp") => Outcome::success(LSP_HELP.to_string()),
             Some("repl") => Outcome::success(repl::help()),
@@ -531,8 +554,10 @@ fn run(args: &[String]) -> Outcome {
         "check" => check_command(rest),
         "fmt" => fmt_command(rest),
         "env" => env_command(rest),
+        "ext" => ext::command(rest),
         "lint" => lint_command(rest),
         "man" => man::command(rest),
+        "agents" => agents::command(rest, &stdlib_dir()),
         "ir" => ir_command(rest),
         "build" => build_command(rest),
         "exec" => sparrow_exec_command(rest),
@@ -1415,7 +1440,11 @@ fn run_command(args: &[String]) -> Outcome {
                 rest = &rest[1..];
                 break;
             }
-            budget if budget.starts_with("--max-") || budget == "--timeout" => {
+            "--no-native" => {
+                limits.no_native = true;
+                budgets.push(first.clone());
+            }
+            budget if budget.starts_with("--max-") || budget == "--timeout" || budget == "--ext" => {
                 let Some(value) = rest.get(1) else {
                     return Outcome::usage(&format!("{budget} needs a value"));
                 };
@@ -1590,7 +1619,7 @@ fn run_command(args: &[String]) -> Outcome {
     // Tests may start process workers (`parallel/map`, `spawn`): they need
     // the command that runs this bytecode, kept on disk while they run.
     let (workers, _worker_file) = if tests {
-        match core::workers_for(&program, &bytes) {
+        match core::workers_for(&program, &bytes, &limits) {
             Ok(workers) => workers,
             Err(message) => return unrun(Outcome::failure(format!("okkama: {message}\n"), EXIT_IO)),
         }
@@ -1626,7 +1655,7 @@ fn run_command(args: &[String]) -> Outcome {
         }
         return outcome;
     }
-    let (command, _file) = match core::workers_for(&program, &bytes) {
+    let (command, _file) = match core::workers_for(&program, &bytes, &limits) {
         Ok(workers) => workers,
         Err(message) => return Outcome::failure(format!("okkama: {message}\n"), EXIT_IO),
     };

@@ -51,8 +51,8 @@ impl Drop for Pending {
 struct Settled(Value, Type);
 
 impl Output for Settled {
-    fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, Error> {
-        heap.from_origin(self.0, &self.1)
+    fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
+        heap.from_origin(self.0, &self.1).map_err(Into::into)
     }
 }
 
@@ -176,7 +176,8 @@ impl Heap {
                 Some(rational) => Value::Rat(Rc::new(rational.0.clone())),
                 None => return Err(Error("expected a rat".into())),
             },
-            Type::Void => return Err(Error("native argument type is not bridged".into())),
+            // #1083: `?T` comes with extensions (#1083 step 2); no std native takes it.
+            Type::Void | Type::Maybe(_) => return Err(Error("native argument type is not bridged".into())),
         })
     }
 
@@ -238,6 +239,9 @@ mod tests {
             Native::Utf8Encode
                 | Native::StdoutWrite
                 | Native::StderrWrite
+                | Native::StdioLogWrite
+                | Native::StdioLogDropped
+                | Native::StdioLogBufferLimit
                 | Native::StdoutFlush
                 | Native::BytesBytesFind
                 | Native::BytesBytesUtf8Invalid

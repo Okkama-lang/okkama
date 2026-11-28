@@ -34,19 +34,18 @@ object LogFields {
     // The same, one argument per part: LogFields(a, b).
     LogFields(members is ...JsonField) {
         let listed is @JsonField = members...;
-        let size = listed.size();
-        confirm size >= 0 && size <= 256
-            else throw InvalidLogField.because("field count exceeds 256");
-        let snapshot is @JsonField = (0..size).map() -> index {
-            listed.item(index);
-        };
+        confirm listed.size() <= 256 else throw InvalidLogField.because("field count exceeds 256");
         let fields = try {
-            Json(snapshot);
+            Json(listed);
         }
         catch JsonError.duplicate_member(_) {
             throw InvalidLogField.because("duplicate field name");
         };
-        origin = LogFieldLimits(fields).json();
+        // An object of the listed names: only the names and the text to check.
+        let names is @string = listed.map() -> field {
+            field::Member::name;
+        };
+        origin = LogFieldLimits(fields).checked(names);
     }
 
     // The members of a JSON object; InvalidLogField for another value.
@@ -91,17 +90,34 @@ hidden object LogFieldLimits {
         let names = fields.names();
         confirm names.size() <= 256
             else throw InvalidLogField.because("field count exceeds 256");
+        self.checked(names);
+    }
+
+    // The object's names, its size and its depth.
+    checked(names is @string) is Json {
         for names -> name {
             confirm name != "" && name.length() <= 4096
                 else throw InvalidLogField.because("invalid field name");
         }
         if names.size() > 0 {
             let text = fields.string();
-            confirm Utf8Encoded(text).bytes().size() <= 1048576
+            // A code point is at most 4 bytes, so short text needs no encoding.
+            confirm text.length() <= 262144 || Utf8Encoded(text).bytes().size() <= 1048576
                 else throw InvalidLogField.because("fields exceed 1 MiB");
-            ParsedJson(text, 32).root();
+            // An object of scalars is 2 levels deep, and 33 levels take more than
+            // 64 characters; anything else is parsed, for the parser's own error.
+            if text.length() > 64 && !self.flat(names) {
+                ParsedJson(text, 32).root();
+            }
         }
         fields;
+    }
+
+    hidden flat(names is @string) is bool {
+        names.reduce(true) -> flat, name {
+            let kind = fields.get(name).kind();
+            flat && kind != JsonKind.array_value && kind != JsonKind.object_value;
+        };
     }
 }
 
@@ -219,4 +235,67 @@ test "log fields keep member order, reject bad names and merge by name" {
         fields.values().string()
     );
     test.is(LogFields(fields.members()).values().string(), fields.values().string());
+}
+
+test "fields are at most 1 MiB of compact text and 32 levels deep" {
+    let ays is @string = (0..(1048576 - 8)).map() -> index {
+        "a";
+    };
+    let fits = ays.join("");
+    test.is(LogFields(JsonField("v", fits)).values().string().length(), 1048576);
+    let wides is @string = (0..((1048576 - 8) / 2).int()).map() -> index {
+        "ж";
+    };
+    test.is(LogFields(JsonField("v", wides.join(""))).values().string().length(), 524292);
+    for [fits + "a", wides.join("") + "a"] -> value {
+        test.is(
+            try {
+                LogFields(JsonField("v", value)).values().string();
+            }
+            catch failure is InvalidLogField {
+                failure.text();
+            },
+            "InvalidLogField.because(\"fields exceed 1 MiB\")"
+        );
+    }
+    let opens is @string = (0..31).map() -> index {
+        "[";
+    };
+    let closes is @string = (0..31).map() -> index {
+        "]";
+    };
+    let deepest = ParsedJson(opens.join("") + closes.join("")).root();
+    test.is(LogFields(JsonField("v", deepest)).values().string().length(), 68);
+    test.is(LogFields(Json([JsonField("v", deepest)])).values().string().length(), 68);
+    let deeper = ParsedJson("[" + opens.join("") + closes.join("") + "]").root();
+    test.is(
+        try {
+            LogFields(JsonField("v", deeper)).values().string();
+        }
+        catch failure is JsonError {
+            failure.text();
+        },
+        "JsonError.invalid(36, 1, 37, \"maximum JSON depth exceeded\")"
+    );
+    test.is(
+        try {
+            LogFields(JsonField("w", Json([JsonField("x", Json([deepest]))]))).values().string();
+        }
+        catch failure is JsonError {
+            failure.text();
+        },
+        "JsonError.invalid(40, 1, 41, \"maximum JSON depth exceeded\")"
+    );
+    let too_long is @string = (0..4097).map() -> index {
+        "n";
+    };
+    test.is(
+        try {
+            LogFields(JsonField(too_long.join(""), 1)).values().string();
+        }
+        catch failure is InvalidLogField {
+            failure.text();
+        },
+        "InvalidLogField.because(\"invalid field name\")"
+    );
 }

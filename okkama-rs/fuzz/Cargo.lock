@@ -447,9 +447,7 @@ dependencies = [
 
 [[package]]
 name = "cranelift-frontend"
-version = "0.137.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bc727c856bf57eae76c72ac4f9b1eaf49947a2b02f699798262fc8399557b7a"
+version = "0.137.0"
 dependencies = [
  "cranelift-codegen",
  "hashbrown 0.17.1",
@@ -1093,8 +1091,6 @@ dependencies = [
 [[package]]
 name = "num-bigint"
 version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
  "num-traits",
@@ -1120,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-compiler"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "okkama-devtrace",
  "okkama-runtime-core",
@@ -1131,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-devtrace"
-version = "0.6.7"
+version = "0.6.8"
 
 [[package]]
 name = "okkama-fuzz"
@@ -1139,13 +1135,14 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "okkama-compiler",
+ "okkama-runtime-abi",
  "okkama-sparrow",
  "sparrow-core",
 ]
 
 [[package]]
 name = "okkama-native"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1175,15 +1172,15 @@ dependencies = [
 
 [[package]]
 name = "okkama-persistent"
-version = "0.6.7"
+version = "0.6.8"
 
 [[package]]
 name = "okkama-runtime-abi"
-version = "0.6.7"
+version = "0.6.8"
 
 [[package]]
 name = "okkama-runtime-core"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "brotli",
  "libc",
@@ -1203,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-sparrow"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "okkama-runtime-abi",
 ]
@@ -1727,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "sparrow-core"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "aliasable",
  "cranelift-codegen",

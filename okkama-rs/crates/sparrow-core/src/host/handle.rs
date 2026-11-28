@@ -4,6 +4,7 @@ use crate::host::*;
 use okkama_runtime_abi::{Native, NativeFailure};
 #[derive(Debug)]
 pub(crate) enum Handle {
+    External(crate::host::native_ext::states::External),
     Input(crate::host::native_input::Input),
     #[cfg(all(unix, feature = "host"))]
     Process(crate::host::native_process::ProcessHandle),
@@ -27,6 +28,7 @@ pub(crate) enum Handle {
     #[cfg(feature = "host")]
     SqliteReply(std::rc::Rc<crate::host::native_sqlite::Reply>),
     Json(crate::host::native_json::JsonHandle),
+    Cbor(crate::host::native_cbor::CborHandle),
     Regex(crate::host::native_regex::RegexHandle),
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
@@ -49,7 +51,8 @@ impl Handle {
     pub(crate) fn roots(&self, roots: &mut Vec<Slot>) {
         match self {
             Self::Json(json) => json.roots(roots),
-            Self::Input(_)
+            Self::External(_)
+            | Self::Input(_)
             | Self::Db(_)
             | Self::Regex(_)
             | Self::Secret(_)
@@ -58,6 +61,7 @@ impl Handle {
             | Self::Digest(_)
             | Self::TestState { .. }
             | Self::Origin(_)
+            | Self::Cbor(_)
             | Self::PgPage(_) => {}
             #[cfg(feature = "host")]
             Self::TemporaryDirectory(_)

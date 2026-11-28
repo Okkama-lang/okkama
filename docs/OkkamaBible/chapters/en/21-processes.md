@@ -33,9 +33,10 @@ is not registered`, and the run ends with status 1. A native's name is its
 module, the module's major version, its own name and its arity, and only a
 provider registered under exactly that name answers it. A program cannot
 reach the host by inventing a declaration: the set of doors is the set the host provides (Section 21.6).
+`--ext` is how a host adds doors from a trusted extension (Section 21.5.4).
 
-The rule has a cost that the next sections pay off. Every effect a program
-can have outside itself has a name in `runtime/*`, so the list of what a
+The rule has a cost that the next sections pay off. Every effect supplied by std
+has a name in `runtime/*`, so the list of what a
 program might do is short and fixed: it is the list of natives its imports
 reach. That list is what the native groups of Section 21.6 restrict.
 
@@ -323,6 +324,211 @@ for Stdin() -> line {
 
 A line loses its LF and the one CR before it. Invalid UTF-8 fails by default; `Stdin(decoding: InputDecoding.lenient)` replaces bad sequences with U+FFFD. `Stdin().chunks(size: 65536)` reads bytes. All `Stdin()` values share one input position, so a program may read a header by lines and then the remaining bytes without losing intervening data.
 
+### 21.5.3 Helper processes: ports
+
+Sooner or later a program needs code that is not written in Okkama: an image
+codec, a tokenizer, a model, a crate that took someone years. `os/port`
+(issue #1081) calls such code without linking it into the program. The code
+runs in a **helper**, a separate program in any language. The helper reads
+requests on its standard input and writes replies on its standard output,
+in frames of a small protocol. This is Erlang's *port*
+[@armstrong2003]. Erlang keeps C code outside the virtual machine the same
+way, so that a crash in it cannot take the machine down.
+
+```okkama
+let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
+defer images.close();
+try {
+    let reply = await images.call(
+        method: "resize",
+        payload: Json(JsonField("width", 200)),
+        bytes: photo,
+        timeout: Duration(seconds: 2.rat()),
+    );
+    Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
+}
+catch failure is PortFailure {
+    match failure {
+        case PortFailure.refused(method, code, _message) {
+            Stdout().writeln(method, " refused: ", code);
+        }
+        case PortFailure.timed_out(method) {
+            Stdout().writeln(method, " took too long");
+        }
+        else {
+            Stdout().writeln("the helper failed; the next call starts a new one");
+        }
+    }
+};
+```
+
+- **The payload is JSON or CBOR.** `call` takes a `Json` or a `Cbor`, and
+  the reply comes back in the same codec: `reply.json()` or `reply.cbor()`.
+  Raw bytes, such as the photo here, travel beside the payload in frames of
+  their own, and `reply.bytes()` returns the helper's bytes. Nothing is
+  base64'd. The common case needs only `await images.call("words",
+  Json(JsonField("text", text)))`; options are named, and then all
+  arguments are.
+- **A helper starts with the first call.** Making a `Port` starts nothing.
+  Calls carry ids, so several can be in flight on one helper, and the
+  replies may come back in any order. `instances: 2` keeps up to two
+  helpers, and each call goes to the one with fewer calls in flight.
+- **Every failure has a type.** Every failure of a call is a
+  `PortFailure`. `refused` is the helper's own answer, with its code and
+  message, and the helper keeps serving. `crashed` carries the exit status
+  and the last of the helper's standard error. `malformed` is a helper that
+  broke the protocol. `timed_out` is a call that took longer than its
+  timeout, 30 seconds unless the call says otherwise. `unavailable` is a
+  helper that could not be started, and `closed` is a port that was closed.
+- **A failed helper is replaced.** A helper that crashed, broke the protocol
+  or did not answer in time is stopped. A hung helper would hold up every
+  call after it, so a timeout stops the helper too. The calls in flight on
+  it fail, and the next call starts a fresh helper. The program itself
+  goes on.
+
+**The guarantee comes from the process boundary.** A helper cannot corrupt
+the program's memory, whatever language it is written in and however it
+fails. A segfault, an abort or a panic in it is only an exit status. The
+program's own budgets of time, memory and steps keep holding on the Okkama
+side. What the helper does with its own memory and threads is the
+operating system's business. The authority is explicit too. A helper is a
+`Command` like any other (Section 21.5): the program names its path,
+arguments and environment. An embedder that denies the `Process` group
+(Section 21.6) denies helpers with it. For now Blade does not carry helper
+binaries, so a project builds its helper and names the path.
+
+**A helper can be written in any language.** `docs/port-protocol.md`
+specifies the protocol:
+- frames with a 4-byte length;
+- a hello that names the protocol version;
+- requests and replies with ids;
+- what happens when a frame is malformed, a helper crashes or a helper
+  hangs.
+
+A helper can be written from that page alone; the repository has one in
+Python. A helper in Rust is a few lines with the crate `okkama-port`:
+`okkama_port::serve(|call| …)` hands every call to one function, reads the
+payload into a serde type and sends a reply or a failure back.
+
+**The price.** A call costs a few tens of microseconds: two writes to a pipe
+and the encoding. Data is copied both ways. That is nothing next to
+resizing an image or asking a model, and too much for an inner loop over
+numbers. The playground cannot start processes, so it has no helpers
+either. For code that must share the program's memory and calls, the
+answer is a native extension (issue #1083). A native extension is faster,
+but the program has to trust it completely.
+
+### 21.5.4 Native extensions
+
+Sometimes std has no operation a program needs, and a helper process is too
+slow for frequent small calls or too coarse for a typed interface to a
+library. A **native extension** (issue #1083) supplies that interface inside
+the program's process. The package declares its natives in its own module;
+it does not add declarations to std. Here is part of imagekit's
+`src/native.ok`:
+
+```okkama
+module imagekit/native;
+
+native object Image;
+native async decode(bytes is @byte) is Image;
+native width(image is Image) is int;
+native release(image is Image) is void;
+```
+
+The names follow Section 21.1: `module@major::name/arity`. A package module
+without a version has major 0, so these functions are
+`imagekit/native@0::decode/1`, `imagekit/native@0::width/1` and
+`imagekit/native@0::release/1`. The declaration describes a call; only a
+loaded provider can answer it. `Image` is an opaque native object, not an
+Okkama view of the library's image data.
+
+**The wrapper owns the resource.** As with std handles (Section 21.3), the
+package puts the native object in an ordinary object and releases it in
+`destroy`. The shape of imagekit's `src/image.ok`, with just one operation,
+is:
+
+```okkama
+module imagekit/image;
+
+import "native" take Image, width, release;
+
+object Picture {
+    has state is Image;
+    Picture(:state);
+    destroy { release(state); }
+    width() is int { width(state); }
+}
+```
+
+The full package's `Png.picture()` awaits `decode` and gives the new state
+to `Picture`; resizing returns another owned `Picture`. Ordinary scope
+exit, failure and cancellation run the owner's cleanup (Chapter 11).
+Keeping a bare `Image` does not give it this ownership rule. The wrapper
+also translates `NativeFailure` codes into its own `ImageError` cases, so
+callers work with the package's vocabulary. These listings show the
+interface; running its calls requires the extension library. The complete
+package and its thumbnail application are in `examples/extensions/`.
+
+**Loading is the host's decision.** An import cannot choose or load a
+library. The command line names each trusted library explicitly:
+
+```sh
+okkama run --ext path/to/library.so main.ok
+okkama run --no-native --ext path/to/library.so main.ok
+```
+
+On macOS the library normally ends in `.dylib`. `--ext` may be repeated;
+`--no-native` suppresses extension loading regardless of option order,
+without disabling std natives. A declaration without a provider still
+fails only when called.
+
+Blade carries the same decision through packages (Chapter 19). The
+package's manifest names its source crate:
+
+```toml
+[native]
+crate = "native"
+```
+
+The root project's manifest explicitly allows the native packages it
+trusts, including any transitive dependencies:
+
+```toml
+[native]
+allow = ["imagekit"]
+```
+
+`blade sync` records native packages without building them. `blade build`
+builds the allowed libraries; `blade run` builds as needed and passes their
+paths to Okkama. `blade run --no-native` skips both native builds and
+loading. Adding a dependency alone grants no permission to load its code.
+
+**The boundary is checked; the library is trusted.** At load and binding,
+the host validates the library's descriptor and compares the signatures of
+its bound natives with the program's declarations. A mismatch refuses the
+run before any extension native is called. This does not mean loading is
+inert: the operating system may run library constructors during loading,
+and building a crate may run build scripts.
+
+On the Okkama side, calls remain typed, native objects remain opaque, and
+wrappers obey the usual ownership and cleanup rules. Those guarantees do
+not extend into C or Rust code. The extension runs in the same process,
+with the user's authority. A crash or a memory error there can end or
+corrupt the whole program; `catch` cannot contain it. Its own allocations
+and work are not bounded by the program's memory and step budgets, and
+cancellation requires its cooperation. The playground and restricted runs
+refuse extensions. For code that may crash or needs isolation, use a port
+(Section 21.5.3) and operating-system isolation.
+
+**The price.** A call costs about as much as a std native call, plus the
+work the library does. Strings, byte arrays and other data still incur
+copies at the boundary; this is not a promise of free bulk transfer.
+Ports pay for communication between processes and keep failures separate;
+extensions save that communication and give up that separation. For
+writing an extension in C or Rust, its interface and packaging, see
+`docs/extensions.md`.
+
 ## 21.6 What an embedder can deny
 
 A program run by `okkama run` may use every native. A host running plug-ins or user scripts may restrict the native groups available to a run:
@@ -387,6 +593,8 @@ and each native must respect the host’s policy.
   also denies the `spawn` of a synchronous action (Chapter 20.4).
 - **Natives are looked up at the call.** A program that declares a native
   nobody provides starts and fails only when it calls it (Section 21.1).
+- **Extensions are trusted code.** There is no sandbox inside the process;
+  a fault in an extension can corrupt or end the program (Section 21.5.4).
 
 ## 21.9 What this design costs
 
