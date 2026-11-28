@@ -56,6 +56,20 @@ after every feature branch is merged, rewrite the implementer books. Micro A/B a
   kept, 0a348c260); likely allocation/GC in the server's heap → #1201 for the owner. #1179–#1181 closed. Found: #1199 EPIPE on stdout/stderr cannot be caught.
 - [x] #1200 liveness map (found in Wave debug playground_run, recurred): Liveness::clear checks on/bounds first
   (d1839f4c4); CI and Wave green on d1839f4c4 — the whole release/068 passed the gate. #1083 closed.
+- [~] Release 0.6.8 published? NOT YET (2026-11-29). Done: PR #1208 merged (966574f6f), tag v0.6.8 pushed on it,
+  develop = main, install-pgo 0.6.8, /man/ (okkama-man 97f94b3), playground (okkama-site 8a7c7bb), Docs card
+  (okkama-site 90489fd), #1191 and #1082 closed, worktrees/volumes/wave branches of 0.6.8 removed. Blocked: Packages
+  run 46176064229 built all three platforms but its release gate failed (only Rust tests, one test:
+  blade/tests/extension_example.rs could not build examples/extensions/imagekit offline — gate.yml fetched only the
+  workspace's crates; clippy, conformance, std, t/, interpreter passed), so Publish was skipped: no GitHub Release
+  v0.6.8, Latest is still 0.6.7. Fix merged: PR #1209 (gate.yml fetches the example's crates) = main 41f87fdfc. Moving
+  the tag to 41f87fdfc was refused by the permission classifier (rewriting a pushed tag) → the owner decides: re-tag
+  v0.6.8 on 41f87fdfc (`git tag -f -a v0.6.8 41f87fdfc -m "Okkama 0.6.8" && git push -f origin v0.6.8`), or publish
+  0.6.8 from run 46176064229's artifacts by hand, or release 0.6.9 = 0.6.8 + the gate fix.
+- [x] Devil books checked against the v0.6.8 tag (966574f6f), local commits only: Codex Gigas 7a2e4e4 (VI.2, VI.14,
+  VII.1, VII.9, 0.1, 0.2, 0.4, VII.2, VII.5, appendices; samples re-taken; 4470 pages), Malleus 1ac44e1 (current;
+  five line references remapped; samples re-run, same but addresses/timings; 293 pages), Clavicula 40648b5 (current;
+  70 listings identical). Findings → #1202–#1207.
 - [x] Release 0.6.8 prepared: version 0.6.8 (Cargo.toml, all locks incl. the sample crates'), CHANGELOG [0.6.8],
   Bible rebuilt (--std-index --check --pdf; preface line on `okkama agents`, #1191 step 4), reports
   okkama-docs/benchmarks/reports/2026-11-28-v0.6.8/{micro.html (+0.1%), report.html (cold ±0.0%, steady −0.2%)}.
