@@ -1,5 +1,71 @@
 # State (update at the end of every task)
 
+## Release 0.6.10 (release/0610, from main 1e6b227fd = v0.6.9): stability — plan
+
+**Goal (2026-11-30, Alex's brief):** the nightly Fuzz is green again with margin and guards releases; no code is
+silently left unrun. Regressions, correctness, stability and real user blockers first; no large initiatives. Chosen
+from the 51 open issues; independent read-only review by Fable (2026-11-30) folded in below. Worktree
+okkama-work/p-0610, targets okkama-work/t-0610 (gate), t-0610-asan (ASan probe), t-0610-da. Main checkout (develop)
+and the 0.6.9 worktrees untouched. Pushing release/0610 and wave/0610-* for CI is allowed by the brief; merge into main
+and the NEW tag v0.6.10 only after a status report and Alex's separate permission (the v0.6.9 one does not carry
+over); never move an existing tag.
+
+**Scope (in order):**
+1. [#1214](https://github.com/Okkama-lang/okkama/issues/1214) (P0) nightly Fuzz red since 0.6.6: exec reaches
+   ~2 GB peak RSS during the seed pass, at 3–17 exec/s. Window (Fable, from the artifacts): c729e7d06 (#1089) still
+   39k execs flat at 734 MB; first OOM 418da2b86, so the suspect is #1091 (exec links and lowers the std closure of
+   every input; 08a63b30b was red for other reasons). Done = margin and throughput, not one lucky green run:
+   exec peak ≤ ~1.2 GB and flat after INITED, two consecutive green dispatches of fuzz.yml on the release branch at
+   600 s (the second with the corpus cache restored), exec/s and slowest unit reported; a regression test that
+   per-run retention returns to baseline (counted bytes; mappings). Folded in: the fuzz caches miss on main (every
+   nightly is cold, seeds only), ASan stacks unsymbolized, nothing alerts on a red nightly, release checklist item
+   "last Fuzz on main green". **Not a fix (hiding):** ASAN_OPTIONS quarantine/release knobs, -ignore_ooms, fork mode,
+   restarts every N runs, fewer std seeds, lower -max_len, looser -timeout, a higher -rss_limit_mb, lower budgets.
+2. [#1194](https://github.com/Okkama-lang/okkama/issues/1194) a dropped Future of a non-successor action is silently
+   never run. Owner question first (error vs lint, rule scope); scan done (see Progress). Front end only; no new
+   syntax; escape hatches `cancel()`/`spawn`; Bible 13.14, ch. 27 and the agents' reference follow the decision.
+3. Bugs found while working, including what the exec target finds once it really fuzzes again. Triage rule proposed
+   to Alex: crash/panic/miscompile/engine divergence → this release; a slow unit → fixed if the cause is ours;
+   anything needing design → listed for Alex before the release.
+4. #1207 doc remainder only (`rt_trace` and an async body's frame). Its code items (JIT string constant per inline
+   site, one `abi_matches`/`Typing::abi` helper) are deferred: no regression, and the second changes an extension load
+   gate the ticket calls deliberately different (Fable). Diagnosis for later: `Emitter::constant_text`
+   (sparrow-core/src/jit.rs:1915) allocates per emitted `const str`, so each inline site and each recompile adds one;
+   a runtime map (function, pc) → word shared with `interp::make_plan` fixes it.
+
+**Deferred / owner:** #1197 `\p{L}` (std decision; the only other open `bug` — asked, not deferred silently) and
+part 4; #1198, #1196, #1195 (DX); #1201 (owner's options); #1202 (perf, soundness-sensitive); Performance #1170
+#1172 #1173 #1182–#1186; Standalone #1154–#1165; Fuzzing #58–#67 (incl. nightly differential mode); #884 (frozen);
+#925; #457; #945; #287–#289; #7; #1046; #1084. Must not grow into the release: Fuzzing program, #457, cross-exec
+caches of lowered std in the harness (reproducibility).
+
+**Release checks:** #1214 as above; #1194 scan over std, examples, t/ (incl. `tools/t/gen.py`), Bible, conformance
+with the final rule; micro A/B v0.6.9 → candidate (incl. 0.6.9's string-concat +4% watch item); CI + Wave green;
+CHANGELOG [0.6.10], version bump (+ fuzz lock), inventory_std --check, Bible rebuild, `tools/map/gen.py --check`.
+
+**Owner questions (sent 2026-11-30):** #1194 error or lint and its scope; #1197 `\p{L}`; triage rule and timebox
+for exec findings; Fuzz as a release check (dispatch on the release head, ~2 h) and an issue opened by the workflow
+on a red nightly; 0.6.9 tails (merge main → develop = nightly, /man/, playground, cleanup); a v0.6.10 option in the
+board's Release field.
+
+**Progress:**
+- #1214 diagnosis (2026-11-30): scratch probe (okkama-compiler/tests/zz_fuzz_memory_probe.rs, not committed) runs
+  `linking::run` over the red run's exec corpus (1833 inputs, sorted by size like the seed pass). Without ASan:
+  retained heap 75 MB (the std AST cache), per-input peak ≤ 80 MB, RSS 229 MB; debug-assertions change nothing
+  (249 MB). With ASan (nightly -Zsanitizer=address, macOS): RSS 1962 MB at the end with the same 75 MB retained —
+  reproduced locally. One input ×400: RSS 46 → 401 MB plateau with zero retained heap; with quarantine off
+  (diagnostic only) flat 45 MB — no per-exec leak; the growth is ASan's quarantine and free pools filled by the
+  allocation churn of linking and lowering the std closure per exec.
+- #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
+  `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
+  ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,
+  http/internal/http2_input.ok:218 and :246, http/internal/http2_sending.ok:477, http/xmlrpc.ok:2233,
+  io/decorators.ok:816), Bible examples 10-tasks and 20-lost, ~10 conformance cases (some test unawaited futures on
+  purpose). The std sites read are false positives: the Future is awaited first thing inside a `try`
+  (`let p = …; try { [await p]; } catch …`), which the obligation flow treats as a possible exit. An error-level
+  rule therefore needs either that precision fixed or a narrower rule (an expression statement / a binding never
+  awaited, handed on, cancelled or spawned anywhere).
+
 ## Release 0.6.9 (release/069, from main 3b71c7eb0 = v0.6.8): stabilization — plan
 
 **Goal (2026-11-29, owner's request through Alex):** fix the regressions and correctness defects of 0.6.7–0.6.8 and
