@@ -29,7 +29,10 @@ module io/stdout v1.0.0;
 // # Errors
 //
 // A write the system takes only in part throws IncompleteWrite.after(written)
-// with the bytes taken; nothing is retried.
+// with the bytes taken; nothing is retried. A write or flush the system
+// refuses (the reader of a pipe has gone, the disk is full) throws a
+// NativeFailure of domain "core.stdio" with the I/O code, such as
+// "broken_pipe", which a program catches like any other failure.
 
 import "io/stream" take Writing, WritingText, ByteSource, IncompleteWrite;
 import "encoding/utf" take Utf8Encoded;

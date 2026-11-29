@@ -61,6 +61,14 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   `sparrow run --max-memory 24M` — v0.6.8 "budget exhausted", tree rc=0 (JIT and interpreter); `okkama run` of a 4M
   `map` over a range: no budget / 64M → 4000000, 24M → budget refusal rc=1 (no abort), same as v0.6.8. Not pushed:
   the issue stays open (Status In Progress) until the wave is pushed; ladder/micro A/B at the release.
+- [x] #1199 low layer (feature/1199-stdio-failure → local release/069): `natives::stream_failure` — stdout/stderr
+  write and stdout flush errors → `FailureKind::Native` (NativeFailure core.stdio, `host::io_code`, operation = the
+  native's symbol); a program without a NativeFailure descriptor keeps the Program failure. std/io/stdout.ok
+  `# Errors` documents it (doc only; inventory --check current). Tests okkama-cli `tests/stdio_failures.rs` (3, real
+  `okkama run` with a pipe whose reader is closed: caught as NativeFailure and as Error; uncaught → rc 1, no signal;
+  stdout flush caught); mutation (always Program) caught by 2, the uncaught test guards the unchanged path. Left for
+  the release check: a server with a Logger over `TextStreamLogs(Stderr())` and a closed log reader (Docker). The
+  typed `io/stream` case stays the owner's call.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

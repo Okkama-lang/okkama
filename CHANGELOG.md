@@ -10,6 +10,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   reserved its hint (up to 32 MiB) before the first push, and the reservation counted against `--max-memory`, so a
   hint larger than the result stopped a run that never needed the memory ("Execution budget exhausted: memory").
   A hint whose room would cross the budget is now no hint: the builder grows as it is filled, under the budget.
+- **Fixed: a failed write to standard output or error could not be caught (#1199).** A write or flush the system
+  refused — typically EPIPE, when the reader of a pipe has gone — ended the run with an engine error that no `catch`
+  saw, so a server logging through `Stderr()` died on its first logged request once its log reader closed. It is now
+  a `NativeFailure` of domain `core.stdio` with the I/O code (`broken_pipe`, …), caught as any other failure;
+  uncaught, the run still ends with a failure (exit code 1).
 
 ## [0.6.8] — 2026-11-28
 
