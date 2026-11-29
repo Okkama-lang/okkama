@@ -56,28 +56,26 @@ after every feature branch is merged, rewrite the implementer books. Micro A/B a
   kept, 0a348c260); likely allocation/GC in the server's heap → #1201 for the owner. #1179–#1181 closed. Found: #1199 EPIPE on stdout/stderr cannot be caught.
 - [x] #1200 liveness map (found in Wave debug playground_run, recurred): Liveness::clear checks on/bounds first
   (d1839f4c4); CI and Wave green on d1839f4c4 — the whole release/068 passed the gate. #1083 closed.
-- [~] Release 0.6.8 published? NOT YET (2026-11-29). Done: PR #1208 merged (966574f6f), tag v0.6.8 pushed on it,
-  develop = main, install-pgo 0.6.8, /man/ (okkama-man 97f94b3), playground (okkama-site 8a7c7bb), Docs card
-  (okkama-site 90489fd), #1191 and #1082 closed, worktrees/volumes/wave branches of 0.6.8 removed. Blocked: Packages
-  run 46176064229 built all three platforms but its release gate failed (only Rust tests, one test:
-  blade/tests/extension_example.rs could not build examples/extensions/imagekit offline — gate.yml fetched only the
-  workspace's crates; clippy, conformance, std, t/, interpreter passed), so Publish was skipped: no GitHub Release
-  v0.6.8, Latest is still 0.6.7. Fix merged: PR #1209 (gate.yml fetches the example's crates); confirmed by the
-  nightly Packages run 46182667410 on develop (release gate green, nightly published). main's tip is now 3b71c7eb0
-  (the gate fix + PR #1210, Bible 21.5.4). Moving the tag was refused by the permission classifier (rewriting a
-  pushed tag) → the owner decides: re-tag v0.6.8 on 3b71c7eb0 (`git tag -f -a v0.6.8 3b71c7eb0 -m "Okkama 0.6.8" &&
-  git push -f origin v0.6.8`; Packages then publishes it, the Bible section included), or publish 0.6.8 from run
-  46176064229's artifacts by hand (without the Bible section), or release 0.6.9.
-- [~] Bible 21.5.4 (EN/RU) "An extension from scratch" (owner's request for the 0.6.8 docs): Cargo.toml (cdylib,
+- [x] Release 0.6.8 PUBLISHED (2026-11-29): GitHub Release v0.6.8, Latest, 20 assets (same set as 0.6.7), published
+  07:16Z by Packages run 46232962731 (three platforms, release gate, Publish all green). The tag v0.6.8 was moved, with
+  the owner's explicit permission for this tag only, from 966574f6f to main's tip 3b71c7eb0 (gate fix #1209 + Bible
+  21.5.4 #1210); the remote tag was checked first (it still pointed at 966574f6f). The first tag run 46176064229 had
+  failed its release gate (gate.yml fetched only the workspace's crates, blade/tests/extension_example.rs could not
+  build examples/extensions/imagekit offline). Done earlier: PR #1208 (966574f6f), install-pgo 0.6.8, /man/
+  (okkama-man 97f94b3), playground (okkama-site 8a7c7bb), Docs card (okkama-site 90489fd), #1191 and #1082 closed.
+  Cleanup done: worktree p-068 (branch state/068-gate-ok), targets t-068 and t-068-codex, volume
+  okkama-gate-target-p-068.
+- [x] Bible 21.5.4 (EN/RU) "An extension from scratch" (owner's request for the 0.6.8 docs): Cargo.toml (cdylib,
   okkama-ext by path), lib.rs (#[native], extension!), cargo build, okkama ext declare, a .ok call under --ext with its
   output, .dylib/.so, Blade packaging, NativeFailure caught; checked on 0.6.8 (installed okkama 0.6.8, a fresh crate on
-  the 0.6.8 SDK; the Blade route too); Bible rebuilt (build.py --check --pdf). PR #1210 merged (main 3b71c7eb0): part of
-  0.6.8 if the tag is moved to main's tip, otherwise a 0.6.8 documentation addendum (CHANGELOG [0.6.8] says so).
+  the 0.6.8 SDK; the Blade route too); Bible rebuilt (build.py --check --pdf). PR #1210 merged (main 3b71c7eb0) and part of
+  the published 0.6.8 (the tag is on 3b71c7eb0).
   Found: `okkama ext declare` output is not fmt-clean (no blank line between natives) → #1205.
 - [x] Devil books checked against the v0.6.8 tag (966574f6f), local commits only: Codex Gigas 7a2e4e4 (VI.2, VI.14,
   VII.1, VII.9, 0.1, 0.2, 0.4, VII.2, VII.5, appendices; samples re-taken; 4470 pages), Malleus 1ac44e1 (current;
   five line references remapped; samples re-run, same but addresses/timings; 293 pages), Clavicula 40648b5 (current;
-  70 listings identical). Findings → #1202–#1207.
+  70 listings identical). Findings → #1202–#1207. Still valid for the final tag 3b71c7eb0: 966574f6f..3b71c7eb0
+  changes only gate.yml, CHANGELOG and the Bible, no code.
 - [x] Release 0.6.8 prepared: version 0.6.8 (Cargo.toml, all locks incl. the sample crates'), CHANGELOG [0.6.8],
   Bible rebuilt (--std-index --check --pdf; preface line on `okkama agents`, #1191 step 4), reports
   okkama-docs/benchmarks/reports/2026-11-28-v0.6.8/{micro.html (+0.1%), report.html (cold ±0.0%, steady −0.2%)}.

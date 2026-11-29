@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.6.8: the tag moved to main's tip (2026-11-29; owner's explicit permission for this one tag)
+
+- The first v0.6.8 tag (966574f6f) failed its release gate on a CI fetch (#1209), so nothing was published. The owner
+  allowed moving exactly this tag to 3b71c7eb0 (the gate fix + Bible 21.5.4), after checking that the remote tag still
+  pointed at 966574f6f. Packages run 46232962731 published the release. Not a general rule: a pushed tag is moved
+  only with the owner's explicit permission for that tag.
+- Lesson: an example built offline by a test needs its `cargo fetch --manifest-path` in ci.yml, wave.yml and
+  gate.yml at once; only the gate runs on a tag, so a miss there shows up only at release time.
+
 ## Server logging: one Logger, a non-blocking destination in the host (#1179, 2026-11-28; research by an agent, ruled by me)
 
 - Measured on Sparrow: stdout/stderr writes are a blocking write(2) on the VM thread, so a stalled reader stops the
