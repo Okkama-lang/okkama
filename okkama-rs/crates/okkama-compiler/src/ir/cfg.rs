@@ -129,7 +129,7 @@ pub fn remove_unreachable_blocks(function: &mut Function) {
     let span = function.span;
     function.blocks[0]
         .insts
-        .extend(dropped.into_iter().map(|value| Inst { result: Some(value), kind: InstKind::Undef, span }));
+        .extend(dropped.into_iter().map(|value| Inst { result: Some(value), kind: InstKind::Undef, span, origin: None }));
     for block in &mut function.blocks {
         for target in block.term.kind.targets_mut().into_iter().chain(block.unwind.as_mut()) {
             target.block = BlockId(renumbered[target.block.0]);
@@ -255,7 +255,7 @@ pub fn merge_blocks(function: &mut Function) -> bool {
         // нигде не читаются.
         let span = function.span;
         function.blocks[0].insts.extend(
-            renamed.keys().map(|value| Inst { result: Some(*value), kind: InstKind::Undef, span }),
+            renamed.keys().map(|value| Inst { result: Some(*value), kind: InstKind::Undef, span, origin: None }),
         );
     }
     // Слитые блоки остались без входов: их терминаторы — копии, а сами они

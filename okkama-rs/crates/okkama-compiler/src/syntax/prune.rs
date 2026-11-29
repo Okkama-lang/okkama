@@ -16,6 +16,11 @@ pub fn fake_object_name(role: &str) -> String {
     format!("{role}$fake")
 }
 
+/// Whether `name` is a fake's object name ([`fake_object_name`]), which only a test build makes.
+pub fn is_fake_object_name(name: &str) -> bool {
+    name.ends_with("$fake")
+}
+
 /// Тестовый режим (§14): fake роли становится объектом модуля
 /// `Role$fake<T…> does Role<T…>` с конструктором `Role$fake();` (поля — из
 /// defaults), тесты объектов и ролей — тестами модуля с именем

@@ -33,6 +33,36 @@ pub fn value_bytes(name: &str, value: Option<&OsStr>, max: usize) -> Result<Opti
     }
 }
 
+/// A count switch (#1205), such as a number of threads: unset or empty is `None`; a value that is not a decimal
+/// count up to `max` is an error naming the switch, never ignored.
+pub fn count(name: &str, max: usize) -> Result<Option<usize>, String> {
+    value_count(name, std::env::var_os(name).as_deref(), max)
+}
+
+/// [`count`] of a value already read.
+pub fn value_count(name: &str, value: Option<&OsStr>, max: usize) -> Result<Option<usize>, String> {
+    value_bytes(name, value, max).map_err(|_| {
+        format!("{name}: expected a count from 0 to {max}, got {:?}", value.unwrap_or_default().to_string_lossy())
+    })
+}
+
+/// A choice switch (#1205): unset or empty is `None`; one of `choices` is its index; anything else is an error
+/// naming the switch and the choices, never ignored.
+pub fn choice(name: &str, choices: &[&str]) -> Result<Option<usize>, String> {
+    value_choice(name, std::env::var_os(name).as_deref(), choices)
+}
+
+/// [`choice`] of a value already read.
+pub fn value_choice(name: &str, value: Option<&OsStr>, choices: &[&str]) -> Result<Option<usize>, String> {
+    let Some(value) = value.filter(|value| !value.is_empty()) else { return Ok(None) };
+    let text = value.to_string_lossy();
+    choices
+        .iter()
+        .position(|choice| *choice == text)
+        .map(Some)
+        .ok_or_else(|| format!("{name}: expected one of {}, got {text:?}", choices.join(", ")))
+}
+
 /// [`enabled_or`] of a value already read.
 pub fn value_enabled_or(value: Option<&OsStr>, default: bool) -> bool {
     match value {
@@ -81,6 +111,25 @@ mod tests {
             let error = read(Some(bad)).unwrap_err();
             assert!(error.starts_with("S: expected a byte count from 0 to 4096"), "{bad:?}: {error}");
         }
+    }
+
+    /// #1205: counts and choices refuse what they cannot read, naming the switch.
+    #[test]
+    fn count_and_choice_switch_values() {
+        let count = |value: Option<&str>| value_count("T", value.map(OsStr::new), 64);
+        assert_eq!(count(None), Ok(None));
+        assert_eq!(count(Some("")), Ok(None));
+        assert_eq!(count(Some("0")), Ok(Some(0)));
+        assert_eq!(count(Some("64")), Ok(Some(64)));
+        for bad in ["65", "-1", " 2", "two"] {
+            assert_eq!(count(Some(bad)), Err(format!("T: expected a count from 0 to 64, got {bad:?}")));
+        }
+        let choice = |value: Option<&str>| value_choice("R", value.map(OsStr::new), &["always", "never"]);
+        assert_eq!(choice(None), Ok(None));
+        assert_eq!(choice(Some("")), Ok(None));
+        assert_eq!(choice(Some("always")), Ok(Some(0)));
+        assert_eq!(choice(Some("never")), Ok(Some(1)));
+        assert_eq!(choice(Some("Always")), Err("R: expected one of always, never, got \"Always\"".to_string()));
     }
 
     #[test]

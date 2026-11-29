@@ -1,5 +1,155 @@
 # State (update at the end of every task)
 
+## Release 0.6.9 (release/069, from main 3b71c7eb0 = v0.6.8): stabilization — plan
+
+**Goal (2026-11-29, owner's request through Alex):** fix the regressions and correctness defects of 0.6.7–0.6.8 and
+what blocks users in fmt/lint/man and in servers; no large initiatives. Chosen from the open issues across milestones
+(55 open; every open `bug` except #1194 is in). Second look by Fable (2026-11-29), folded in below. Not pushed, no tag,
+no publication without Alex's separate permission. The Release field has no v0.6.9 option yet (the board belongs to
+the owner): the plan lives here; tickets get Status In Progress/Done as usual.
+
+**Scope (in order; three waves):**
+
+Wave 1 — runtime:
+1. [#1206](https://github.com/Okkama-lang/okkama/issues/1206) `builder.sized` charges a hint past the memory budget
+   (0.6.7 regression of the budget guarantee). Only hot-path change of the release.
+2. [#1199](https://github.com/Okkama-lang/okkama/issues/1199) EPIPE on stdout/stderr is a Program failure, so servers
+   with a Logger die on a closed pipe. Low layer only: `natives.rs` write/flush → `FailureKind::Native`
+   (`broken_pipe`, host/mod.rs). A typed `io/stream` case would be new public std API → the owner.
+3. [#1204](https://github.com/Okkama-lang/okkama/issues/1204) CBOR (0.6.8): deterministic encoding of map keys is
+   quadratic in nesting depth (`cbor.rs` `encode(k, true)` per level).
+
+Wave 2 — tools users hit:
+4. [#1192](https://github.com/Okkama-lang/okkama/issues/1192) `okkama fmt` refuses files with `test.case` (precedent:
+   `test.throws` in syntax/format.rs; no parser change).
+5. [#1193](https://github.com/Okkama-lang/okkama/issues/1193) lint `missing-docs` on role fakes (and `Carts$fake` names).
+6. [#1197](https://github.com/Okkama-lang/okkama/issues/1197) parts 1 and 3 only: the regex error names the unsupported
+   `\p{…}`; `okkama man GROUP` lists the group's modules. `\p{L}` support is an std decision → the owner.
+7. [#1205](https://github.com/Okkama-lang/okkama/issues/1205) small findings: `ext declare` output fmt-clean (after
+   #1192), extension tests must not pass silently without `cc` (and never skip in CI), `ir --help` 8/10 passes (fix
+   with #1207's `Passes` doc, one fact), ext-macros alias: refuse at macro time (a proc macro cannot resolve aliases).
+8. [#1207](https://github.com/Okkama-lang/okkama/issues/1207) one item only: conformance `sabotage-int-add` must not
+   corrupt a dead inlined body (weakens the suite's self-check).
+
+Wave 3 — separate push, first to drop if late:
+9. [#1203](https://github.com/Okkama-lang/okkama/issues/1203) verifier `Attr::Inlined` grants scoped to the inlined
+   instructions (Full runs in CI only; false rejections possible after scalars/fold). Before any #1202. With it the
+   `verify.rs:757` comment of #1207.
+
+**Found during 0.6.9 (owner via Alex, 2026-11-30: every bug filed while working on 0.6.9 is in this release,
+fixed with a regression check and reported; not the old backlog):**
+- [#1211](https://github.com/Okkama-lang/okkama/issues/1211) curve25519-dalek 5.0.0, RUSTSEC-2026-0620 (Audit red on
+  wave 1) — fixed in 8d6f36dba.
+- [#1212](https://github.com/Okkama-lang/okkama/issues/1212) a request log line that cannot be written turns every
+  response into 500 (found by the #1199 release check in Docker) — fixed on feature/1212-request-log.
+
+**Candidates, not in scope:** #1198 fmt --check diff, #1196 man for built-in types, rest of #1207, #1202 inline per
+function (perf; after #1203). **Owner's decisions:** #1194 dropped future (compile error or lint `dropped-future`;
+silently unrun code — Fable: ask at the start), #1201 logging tax (options on the ticket), #1199's typed stream case,
+#1197's `\p{L}`.
+
+**Release checks:**
+- #1206: ladder 01–11 A/B vs v0.6.8 and micro (no loss of 0.6.7's builder gains); budget tests on both engines.
+- #1199: integration test with a closed reader (not caged): `catch` catches; uncaught → rc=1, no panic/SIGABRT with
+  stderr closed; a server with a Logger survives N requests (Docker).
+- #1203: corpus scan (t/ incl. `tools/t/gen.py`, examples, std, Bible) with `OKKAMA_VERIFY_OWNERSHIP=1`, JIT and
+  interpreter; the ticket's negative test with a mutation.
+- #1192/#1193/#1205: `fmt --check` and `lint` over std, examples, t/ — no new findings.
+- Per wave: Wave CI green (needs a push of wave/069-* — only with Alex's permission); release: CI + Wave green,
+  micro A/B report vs v0.6.8, CHANGELOG [0.6.9], version bump (+ fuzz lock), inventory_std --check, Bible rebuild,
+  `tools/map/gen.py --check`; PR release/069 → main, tag and publication only with Alex's permission.
+
+**Release status (2026-11-30):** every scope ticket and both found ones are fixed and closed except #1197 and
+#1207, open for their remaining parts (owner decisions / outside the release). CI + Wave green on release/069 759c6591e
+and on wave/069-4 dda932db2 (version 0.6.9). Micro A/B v0.6.8 (3b71c7eb0) → dda932db2: +0.15% over 66 cells, none
+beyond noise (25 noise, 41 inconclusive); recheck of the largest movers: role-call −0.3%, baseline-async −2.3%,
+string-concat +4.0% (twice ≈ +4%, inconclusive, path unchanged: watch). Report
+okkama-docs/benchmarks/reports/2026-11-30-v0.6.9/micro.html. Toolchains okkama-work/micro-tc/{v0.6.8,rc069}-s{1,2}.
+Bible rebuilt with okkama 0.6.9 (build.py --std-index --check --pdf). Next: PR release/069 → main, merge, tag v0.6.9,
+packages, install-pgo, /man/, playground, merge main into develop, cleanup.
+
+**Progress:**
+- [x] #1206 (feature/1206-builder-budget → local release/069; worktree okkama-work/p-069, target okkama-work/t-069):
+  `ops::builder_sized` drops a hint whose room (`(room + 1) * 8` bytes) `would_exceed` the budget. Tests
+  `heap::builders_1171_tests::a_sized_builder_takes_its_count_as_room_within_bounds` (budget part) and
+  `interp::tests::a_sized_builder_hint_past_the_memory_budget_is_no_hint` (both engines, GC stress; empty and 1000
+  under 1 MiB pass, 200 000 still exhaust); mutation (check off) caught by both. CLI: Malleus `edges.spb` under
+  `sparrow run --max-memory 24M` — v0.6.8 "budget exhausted", tree rc=0 (JIT and interpreter); `okkama run` of a 4M
+  `map` over a range: no budget / 64M → 4000000, 24M → budget refusal rc=1 (no abort), same as v0.6.8. Not pushed:
+  the issue stays open (Status In Progress) until the wave is pushed; ladder/micro A/B at the release.
+- [x] #1199 low layer (feature/1199-stdio-failure → local release/069): `natives::stream_failure` — stdout/stderr
+  write and stdout flush errors → `FailureKind::Native` (NativeFailure core.stdio, `host::io_code`, operation = the
+  native's symbol); a program without a NativeFailure descriptor keeps the Program failure. std/io/stdout.ok
+  `# Errors` documents it (doc only; inventory --check current). Tests okkama-cli `tests/stdio_failures.rs` (3, real
+  `okkama run` with a pipe whose reader is closed: caught as NativeFailure and as Error; uncaught → rc 1, no signal;
+  stdout flush caught); mutation (always Program) caught by 2, the uncaught test guards the unchanged path. Left for
+  the release check: a server with a Logger over `TextStreamLogs(Stderr())` and a closed log reader (Docker). The
+  typed `io/stream` case stays the owner's call.
+- [x] #1204 (feature/1204-cbor-keys → local release/069): cbor.rs `Map.order` (OnceCell, set only after the maps
+  under it), `order_maps` (iterative post-order, skips ordered maps), `Encoder` (one item per `next_into`;
+  `Pending::Entry(map, at)` walks the cached order), `compare_encodings` (streams both, stops at the first differing
+  byte), `same_encoding` for `same_key`. Test sparrow-core `tests/cbor.rs`
+  `deeply_nested_map_keys_encode_in_linear_time` (100 000 levels; exact deterministic and preferred bytes, decode,
+  fixed point; 0.34 s for the file); the old encoder overflows the stack on it (SIGABRT). `okkama run` scaling of
+  `reduce`-built nested keys (canonical_encoding): v0.6.8 release 3.2/13.1/40.3 s at 100k/200k/400k, tree debug
+  7.9/15.5/31.0 s, same bytes.
+- Wave 1 pushed 2026-11-30: release/069 and wave/069-1 at f21e0d6c8.
+- [x] #1211 (found by Audit on wave 1, advisory of 2026-11-29): curve25519-dalek 5.0.0 → 5.1.0 in Cargo.lock and
+  fuzz/Cargo.lock (RUSTSEC-2026-0620); okkama-native `--test vectors` 16 pass, ed25519 zeroing test passes.
+- [x] #1192 (feature/1192-fmt-test-case): syntax/format.rs `test_case` recognises the parser's `if test.case(name)
+  { try { …; case#end } catch test.case#error … } else {}` and prints `test.case(name) { … }` (block without the
+  appended `case#end`). Test `syntax::format::tests::test_case_blocks_keep_their_form` (compressed, in a loop, a plain
+  `if test.ok(…)` untouched); mutation (recognition off) gives the ticket's token error. CLI: v0.6.8 refuses the
+  ticket's file; tree `fmt -w` then `fmt --check` rc 0, `run -t` passes rows/x.
+- [x] #1193 (feature/1193-lint-fakes): doc/mod.rs `ModuleDoc::of` skips `Role$fake` objects
+  (`syntax::prune::is_fake_object_name`); lint runs in test mode when a module has fakes, which desugars them into
+  module objects. Test `ide::tests::missing_docs_skips_a_roles_fake` (test mode and production; mutation caught in test
+  mode). CLI: v0.6.8 `lint carts.ok` → `Carts$fake.Carts$fake`, tree rc 0; an undocumented role still reported.
+- [x] #1197 parts 1 and 3 (feature/1197-regex-man): native_regex.rs `CompileFailure::Unsupported(offset, 0)` for
+  `\p`/`\P` (status 1, `kind` 0); std/regex/pattern.ok `prepare` names it, overview lists escapes and shorthands;
+  okkama-cli man.rs `std_group`/`group_index`/`index_of` (`man regex`, `man std/regex`). Tests: native
+  `unicode_property_classes_are_named_as_unsupported`, std test "a Unicode property class is named in its syntax
+  error (#1197)", cli `man_lists_the_modules_of_a_std_group`; 16 man tests pass; inventory current. `\p{L}` support
+  and a compile-time check of literal patterns (part 4) stay open on the ticket.
+- Wave 1 CI (f21e0d6c8): everything green but one clippy finding in my CBOR encoder (explicit_auto_deref, which also
+  failed the wasm and playground builds) → fixed 370a0b0f4; Audit red on the new RUSTSEC-2026-0620 → #1211.
+- [x] #1205 (feature/1205-small): ext.rs `declarations()` blank line between declarations (unit test runs the
+  formatter on the output; Bible 21.5.4 EN/RU sample updated); okkama-cli tests/extensions.rs: `fmt --check` of the
+  declared C and Rust modules, no-cc is a failure under `CI`, new `a_type_alias_in_a_native_signature_fails_the_build`
+  (copied sample + alias, `cargo check --offline`; mutation: checks off → compiles, caught); okkama-ext-macros
+  `state_types` + per-shim `const _: fn() = __okk_is_state::<T>` (quote_spanned at the type), `State`
+  `#[diagnostic::on_unimplemented]`; okkama-devtrace env_switch `count`/`choice` (+ `value_*`, unit test), jit.rs reads
+  COMPILE_THREADS (0..64) and RELOADS (always|never) through them in `with_code_shift` (RELOADS OnceLock set there);
+  IR_HELP and the `Passes` doc list the 10 passes (bin unit test `ir_help_names_every_pass_in_order`, CI only: the
+  hook refuses `--bin`); ADCS comments (Cargo.toml, heap.rs); Blade dead `compiler-message` branch removed; glued
+  docs moved (jit `compile`/`compile_entry`/`compile_ordinary`, runtime `held_objects`, heap `summarized`, ops
+  `str_split`). The #1207 `Passes` doc item is done here too.
+- [x] #1207 sabotage item (feature/1207-sabotage): lowering `sabotage_int_add` takes the first `int.add` of a
+  function in `runnable_functions` (entry, tests, witness slots, destroy, field defaults, caps, globals, intrinsic
+  helpers; edges Call/FnClosure), dead bodies last. Sample okkama-cli tests/ir-passes/inlined.ok (an action inlined
+  into main; a `reduce` keeps the sum unfolded), test `a_wrong_pass_is_caught_after_inlining` (+ every pass
+  selection); mutation (no live set) caught: 42 = 42. Remaining #1207 items (inline string constants, abi_matches
+  copy, other doc comments) stay open on the ticket.
+- Wave 2 pushed 2026-11-30 (release/069, wave/069-2 at 20f2fecd4); Audit green there → #1211 closed.
+- [x] #1203 (feature/1203-inlined-grants): `ir::Inst.origin: Option<FuncId>` (not printed), set by `inline` on every
+  copied instruction (straight-line and branched); verify.rs `rights(origin)`, `grants(attr, origin)`,
+  `require_owner(object, what, origin)`, `check_inst(…, origin)`; `Attr::Inlined` stays for listings. Every `Inst`
+  literal got `origin: None` (src and tests). Test okkama-compiler `tests/ir_verify.rs`
+  `inlined_rights_cover_only_the_inlined_instructions` (main marked Inlined(C.value): own obj.get rejected, the same
+  with origin accepted); mutation (own instructions get the first inlined callee's rights) caught. Tests
+  scalar_replacement (8) and ir_passes (4) pass. Corpus sweep (scratchpad sweep1203.py: `okkama ir` with
+  OKKAMA_VERIFY_OWNERSHIP=1 over examples + t/ incl. t/gen, OKKAMA_IMPORT_DIRS=t/support; tree vs v0.6.8): 483 files,
+  413 accepted, 70 refused by both (rejected-on-purpose samples, multi-file programs), 0 refused only by the tree.
+- Release check #1199 (Docker, Linux toolchains micro-tc/rel06{8,9}-s1, scratchpad s1199/logged.ok: a server with
+  `logger: Logger(…, TextStreamLogs(Stderr()))` calling itself 50 times, stderr reader closed): 0.6.8 died with no
+  output; release/069 survived but answered 50 × 500 → #1212.
+- [x] #1212 (feature/1212-request-log): web/internal/request_log.ok `write`/`info`/`error` drop a line the output or
+  destination refuses (`catch _refused is Error {}`). Tests: request_log "a line the destination or the output refuses
+  is dropped (#1212)", app.ok "a request log line the destination refuses does not change the response (#1212)"
+  (WebTestClient, 201/404 with a refusing destination); mutation (no catch in `info`) caught; request-log, shutdown and
+  access-log tests pass; inventory current. Docker re-check with the tree std: 50 × 200, drained; control with stderr
+  open writes 50 lines.
+
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 
 Owner on vacation until ~2026-12-12 (memory vacation-release-0-6-7): release alone, the same authorizations as 0.6.7.

@@ -777,6 +777,10 @@ pub struct Inst {
     pub result: Option<ValueId>,
     pub kind: InstKind,
     pub span: Span,
+    /// #1203: the function whose body `inline` copied this instruction from. It has that function's rights in the
+    /// verifier (`obj.new` of a constructor, `obj.next` of a successor, `obj.get` of the object's functions); the
+    /// receiving function's own instructions do not. Not printed: a listing is the same with or without inlining.
+    pub origin: Option<FuncId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

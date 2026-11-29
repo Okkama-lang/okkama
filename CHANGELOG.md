@@ -6,6 +6,67 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.9] — 2026-11-30
+
+0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what
+got in users' way. A `builder.sized` hint no longer spends the memory budget of a run that never needs it (#1206); a
+failed write to stdout or stderr is a `NativeFailure` a program catches (#1199), and a web server whose log reader has
+gone keeps answering 200 instead of 500 (#1212, found by the release check); CBOR keys nested deep encode in linear
+time instead of overflowing the stack (#1204); `okkama fmt` accepts table tests (#1192), `okkama lint` stops asking
+for a fake's documentation (#1193), a regex with `\p{…}` says what is wrong and `okkama man regex` lists the group
+(#1197); `okkama ext declare` writes a formatted module and an aliased type fails the extension's build (#1205); the
+OIR verifier lends an inlined function's rights to its own instructions only (#1203), and the passes' self-check bites
+after inlining (#1207). `curve25519-dalek` 5.1.0 fixes RUSTSEC-2026-0620 (#1211). Speed is unchanged against 0.6.8:
+the micro A/B moves +0.15% over 66 constructs with no cell beyond noise. The SPB format stays 19.
+
+- **Security: `curve25519-dalek` 5.1.0 (#1211).** RUSTSEC-2026-0620 (a scalar multiplication bug in the AVX-512
+  backend, behind Ed25519 keys and signatures) is fixed by updating the dependency from 5.0.0, in the workspace and the
+  fuzz lockfiles.
+- **Fixed: a size hint could stop a run under a memory budget (#1206).** Since 0.6.7 (#1171) `builder.sized`
+  reserved its hint (up to 32 MiB) before the first push, and the reservation counted against `--max-memory`, so a
+  hint larger than the result stopped a run that never needed the memory ("Execution budget exhausted: memory").
+  A hint whose room would cross the budget is now no hint: the builder grows as it is filled, under the budget.
+- **Fixed: a failed write to standard output or error could not be caught (#1199).** A write or flush the system
+  refused — typically EPIPE, when the reader of a pipe has gone — ended the run with an engine error that no `catch`
+  saw, so a server logging through `Stderr()` died on its first logged request once its log reader closed. It is now
+  a `NativeFailure` of domain `core.stdio` with the I/O code (`broken_pipe`, …), caught as any other failure;
+  uncaught, the run still ends with a failure (exit code 1).
+- **Fixed: a request log line that could not be written turned the response into 500 (#1212).** Found by the 0.6.9
+  check of #1199: with `logger:` writing to a stderr whose reader had gone, `WebApplication` answered every request
+  with 500 (and 0.6.8 died). A line the destination or the access log's output refuses is now dropped; the response
+  stands.
+- **Fixed: CBOR map keys nested deep took quadratic time and could overflow the stack (#1204).** The canonical
+  encoding (`canonical_encoding()`) encoded every map key again at every level, by recursion, and so did the
+  repeated-key check of two non-text keys; 400 000 levels took 40 s and a deep enough value built in code aborted the
+  process. A map's key order is now computed once and kept with the map, and keys are compared by streaming their
+  encodings up to the first differing byte: linear time, no recursion, the same bytes.
+- **Fixed: `okkama fmt` refused any file with `test.case(name) { … }` (#1192).** The formatter printed the `if` the
+  parser makes of a table test's sub-case and then refused its own output, so such a module could never pass
+  `fmt --check`. It now prints `test.case(name) { … }` as written, as it does `test.throws`.
+- **Fixed: `okkama lint` asked for documentation of a role's fake (#1193).** A module with a documented role that has
+  a `fake { … }` block could never be lint-clean: `missing-docs` reported the fake, its actions and its implicit
+  constructor under internal names (`Carts$fake.Carts$fake`). A fake is test-only and is no longer part of the
+  module's documented surface.
+- **`\p{…}` in a regex says what is wrong; `okkama man regex` lists the group (#1197).** A Unicode property class
+  (`\p{L}`, `\P{Lu}`) failed with a bare "invalid regex expression"; `InvalidRegex` now says that property
+  classes are not part of Okkama Regex Dialect 1, and `man regex/pattern` lists the escapes and shorthands the
+  dialect has. `okkama man GROUP` (`regex`, `std/regex`) lists the group's modules instead of "no module".
+- **Extensions and tools: small fixes (#1205).** `okkama ext declare` writes a module `okkama fmt` leaves as it is
+  (a blank line between declarations). A type alias in a `#[native]` signature (`type Bytes = Vec<u8>`) fails the
+  extension's build at the type with a message saying aliases are not resolved, instead of a "signature mismatch"
+  when the library binds. `SPARROW_CORE_COMPILE_THREADS` and `SPARROW_CORE_RELOADS` refuse a value they cannot read
+  instead of quietly taking the default. `okkama ir --help` names all ten passes. The native extension tests fail in
+  CI when there is no C compiler instead of passing silently.
+- **The IR passes' self-check bites after inlining (#1207).** `OKKAMA_IR_PASSES=…,sabotage-int-add`, the deliberately
+  wrong pass that proves the pass checks catch a broken pass, corrupted the first addition in module order, which
+  after `inline` could be a callee's dead body: the program's output did not change and the check proved nothing.
+  It now corrupts code the program can still run.
+- **The OIR verifier lends an inlined function's rights to its instructions only (#1203).** Since 0.6.7 (#1112) a
+  function that received an inlined constructor, successor or method could create, advance or read that object with
+  instructions of its own, and the verifier accepted them. Every instruction `inline` copies now records the
+  function it came from, and only those instructions have that function's rights; the program the compiler emits is
+  unchanged.
+
 ## [0.6.8] — 2026-11-28
 
 0.6.8 opens Okkama to code in other languages and to agents. A trusted native library now plugs into a program
@@ -9531,7 +9592,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...HEAD
+[0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Okkama-lang/okkama/compare/v0.6.5...v0.6.6

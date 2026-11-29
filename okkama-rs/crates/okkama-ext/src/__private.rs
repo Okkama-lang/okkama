@@ -179,6 +179,11 @@ impl<T: Write> Write for Result<T, Failure> {
 /// # Safety
 /// Only `#[state]` and `extension!` implement this: the descriptor's drop must
 /// destroy exactly `Payload<Self>`, and its identity must be in the state table.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is neither an ABI value type nor a state of this extension",
+    note = "write ABI value types as themselves (i64, f64, bool, u8, char, String, Vec, BTreeMap, Option): a type alias is not resolved by #[native]",
+    note = "a state is a #[state] type listed in extension!(…)"
+)]
 pub unsafe trait State: Sized + 'static {
     const SHARED: bool;
     fn descriptor() -> &'static okk_state_type;

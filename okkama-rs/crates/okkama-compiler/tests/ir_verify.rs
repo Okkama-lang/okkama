@@ -11,6 +11,7 @@ fn inst(result: usize, kind: InstKind) -> Inst {
         result: Some(ValueId(result)),
         kind,
         span: Span::empty(0),
+        origin: None,
     }
 }
 
@@ -279,6 +280,39 @@ fn object_instructions_require_the_owner_authority() {
     let inc = symbol(&module, "C.inc");
     module.functions[inc].attrs = vec![Attr::Method(ir::ObjectId(0))];
     rejects(&module, "a method returning ^T must be marked `successor`");
+}
+
+/// #1203: a function inlined into another lends its rights only to the instructions copied from it. `main` marked
+/// as having received `C.value` may not read `C`'s field with an instruction of its own; the same read copied from
+/// `C.value` (its origin) may.
+#[test]
+fn inlined_rights_cover_only_the_inlined_instructions() {
+    let mut module = lowered(OBJECTS);
+    let main = symbol(&module, "main");
+    let value = symbol(&module, "C.value");
+    let ctor = symbol(&module, "C.new#0");
+    let object = module.functions[main]
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .find_map(|inst| match &inst.kind {
+            InstKind::Call { func, .. } if func.0 == ctor => inst.result,
+            _ => None,
+        })
+        .expect("main constructs a C");
+    let read = ValueId(module.functions[main].values.len());
+    module.functions[main].values.push(Type::Int);
+    module.functions[main].attrs.push(Attr::Inlined(FuncId(value)));
+    let block = module.functions[main]
+        .blocks
+        .iter()
+        .position(|block| block.insts.iter().any(|inst| inst.result == Some(object)))
+        .unwrap();
+    let at = module.functions[main].blocks[block].insts.iter().position(|inst| inst.result == Some(object)).unwrap() + 1;
+    module.functions[main].blocks[block].insts.insert(at, inst(read.0, InstKind::ObjGet { object, field: 0 }));
+    rejects(&module, "obj.get is allowed only in functions of its object");
+    module.functions[main].blocks[block].insts[at].origin = Some(FuncId(value));
+    ir::verify(&module).unwrap();
 }
 
 #[test]

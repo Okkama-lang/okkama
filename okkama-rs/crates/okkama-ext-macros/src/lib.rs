@@ -48,6 +48,25 @@ fn signature(ty: &Type) -> syn::Result<String> {
     }
 }
 
+/// #1205: the types of a signature that [`signature`] takes for extension states (any name it does not know). A
+/// type alias (`type Bytes = Vec<u8>`) is one of them, because a macro sees names, not what they stand for: the
+/// shim asserts that each is a `State`, so an alias fails the build at the type instead of the binding at run time.
+fn state_types<'a>(ty: &'a Type, out: &mut Vec<&'a Type>) {
+    match ty {
+        Type::Reference(r) => state_types(&r.elem, out),
+        Type::Path(_) => {
+            let Ok((name, types)) = args(ty) else { return };
+            match name.as_str() {
+                "i64" | "BigInt" | "f64" | "bool" | "u8" | "char" | "str" | "String" => {}
+                "Vec" | "Option" | "Shared" | "BTreeMap" => types.iter().for_each(|inner| state_types(inner, out)),
+                "Result" => types.iter().take(1).for_each(|inner| state_types(inner, out)),
+                _ => out.push(ty),
+            }
+        }
+        _ => {}
+    }
+}
+
 #[proc_macro_attribute]
 pub fn native(attr: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
@@ -155,6 +174,18 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let arity = names.len();
     let vars: Vec<_> = (0..arity).map(|i| format_ident!("arg_{i}")).collect();
     let signature = format!("{}({}) -> {}", if blocking { "async " } else { "" }, signatures.join(", "), signature(&result)?);
+    let mut states = Vec::new();
+    for arg in &f.sig.inputs {
+        if let syn::FnArg::Typed(arg) = arg {
+            state_types(&arg.ty, &mut states);
+        }
+    }
+    if let ReturnType::Type(_, ty) = &f.sig.output {
+        state_types(ty, &mut states);
+    }
+    let state_checks = states.iter().map(|ty| {
+        quote::quote_spanned!(syn::spanned::Spanned::span(ty) => const _: fn() = __okk_is_state::<#ty>;)
+    });
     let sig = syn::LitByteStr::new(format!("{signature}\0").as_bytes(), name.span());
     let params = syn::LitByteStr::new(format!("{}\0", names.join(", ")).as_bytes(), name.span());
     let suffix = format!("@0::{}/{arity}\0", name.to_string().trim_start_matches("r#"));
@@ -211,6 +242,8 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
             use super::*;
             use ::okkama_ext::*;
             use ::okkama_ext::__private::*;
+            fn __okk_is_state<T: ::okkama_ext::__private::State>() {}
+            #(#state_checks)*
             #body
         }
         #[allow(unused_macros)]

@@ -145,7 +145,7 @@ fn a_sized_builder_takes_its_count_as_room_within_bounds() {
         "sparrow 19\nmodule \"sized\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
     )
     .unwrap();
-    let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::new(program)).unwrap());
+    let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::new(program.clone())).unwrap());
     let capacity = |builder: Word| unsafe { *((builder + BUILDER_CAPACITY as Word) as *const u64) } as usize;
     let room = |runtime: &mut crate::runtime::Runtime, count: Word| {
         let builder = crate::ops::builder_sized(runtime, Repr::Int, count);
@@ -161,4 +161,16 @@ fn a_sized_builder_takes_its_count_as_room_within_bounds() {
     assert_eq!(room(&mut runtime, big), 0);
     // A huge count is capped: the builder grows past the cap as it is filled.
     assert_eq!(room(&mut runtime, word::small(1 << 40).unwrap()), 1 << 22);
+
+    // #1206: under a memory budget a room that would cross it is no hint (a fresh runtime: the rooms above are held),
+    // and one that fits is kept.
+    let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::new(program)).unwrap());
+    runtime.limits = crate::budget::Limits {
+        memory: Some(2 << 20),
+        memory_scope: crate::budget::MemoryScope::Runtime,
+        ..crate::budget::Limits::default()
+    };
+    assert_eq!(room(&mut runtime, word::small(1 << 40).unwrap()), 0);
+    assert_eq!(room(&mut runtime, word::small(1_000_000).unwrap()), 0);
+    assert_eq!(room(&mut runtime, word::small(100_000).unwrap()), 100_000);
 }

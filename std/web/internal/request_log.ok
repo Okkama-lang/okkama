@@ -19,6 +19,11 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
+import "time/clock" take SystemClock;
+import "logging/write" take LogWriting;
+import "logging/record" take LogRecord;
+import "logging/name" take LogName;
+import "async/atomic" take Atomic;
 
 // Shared request log delivery for the application and AccessLog.
 object RequestLog {
@@ -40,22 +45,34 @@ object RequestLog {
         self.start = start;
     }
 
-    // The legacy address-first line, with a quoted method and target.
+    // The legacy address-first line, with a quoted method and target. A line
+    // the output refuses is dropped: logging never changes the response (#1212).
     write(out is WritingText, status is string) is void {
-        out.writeln(self.line(status, self.address() + " ", "\""));
+        try {
+            out.writeln(self.line(status, self.address() + " ", "\""));
+        }
+        catch _refused is Error {}
     }
 
-    // A completed response, with the client address as a field.
+    // A completed response, with the client address as a field; a line the
+    // destination refuses is dropped (#1212).
     info(logger is Logger, status is string) is void {
         if logger.enabled(LogLevel.info) {
-            logger.info(self.line(status, "", ""), JsonField("address", self.address()));
+            try {
+                logger.info(self.line(status, "", ""), JsonField("address", self.address()));
+            }
+            catch _refused is Error {}
         }
     }
 
-    // An unhandled error, with its cause and the client address.
+    // An unhandled error, with its cause and the client address; a line the
+    // destination refuses is dropped, and the error goes on as it was (#1212).
     error(logger is Logger, cause is Error) is void {
         if logger.enabled(LogLevel.error) {
-            logger.error(self.line("500", "", ""), cause, JsonField("address", self.address()));
+            try {
+                logger.error(self.line("500", "", ""), cause, JsonField("address", self.address()));
+            }
+            catch _refused is Error {}
         }
     }
 
@@ -97,4 +114,63 @@ test "disabled request logs do not build lines or read the finishing clock" {
     test.ok(!logger.enabled(LogLevel.error));
 }
 
+test "a line the destination or the output refuses is dropped (#1212)" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+    );
+    let log = RequestLog(
+        request: Request(url: "http://localhost/notes"),
+        context: HttpRequestContext(
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            cancellation: Cancellation().cancelling()
+        ),
+        clock: SystemClock(),
+        start: SystemClock().monotonic_instant()
+    );
+    let refusing = RefusingLogs();
+    let logger = Logger(name: "web", destination: refusing);
+    log.info(logger, "200");
+    log.error(logger, RequestLogFailure.broken);
+    log.write(RefusingText(), "200");
+    test.is(refusing.tried(), 2);
+}
+
 hidden enum RequestLogFailure is Error = (broken);
+
+// A destination whose every write fails, as stderr does when its reader has gone.
+hidden object RefusingLogs does LogWriting {
+    has attempts is Atomic<int>;
+
+    RefusingLogs() {
+        attempts = Atomic(0);
+    }
+
+    tried() is int {
+        attempts.value();
+    }
+
+    async drain() is void {}
+
+    write(origin is LogRecord) is void {
+        attempts.replace(attempts.value() + 1);
+        throw RequestLogFailure.broken;
+    }
+
+    enabled(name is LogName, level is LogLevel) is bool {
+        true;
+    }
+}
+
+// A text output whose every write fails.
+hidden object RefusingText does WritingText {
+    RefusingText();
+
+    write(values is ...string) is void {
+        throw RequestLogFailure.broken;
+    }
+
+    writeln(values is ...string) is void {
+        throw RequestLogFailure.broken;
+    }
+}

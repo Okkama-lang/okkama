@@ -342,6 +342,14 @@ impl Jit {
     /// A JIT whose functions start `shift` bytes past their pages (#933).
     pub(crate) fn with_code_shift(shift: usize) -> Result<Self, Error> {
         let isa = target("speed")?;
+        // #1205: both read through `env_switch`, so a value they cannot read is an error, not the default.
+        let compile_threads = crate::env_switch::count("SPARROW_CORE_COMPILE_THREADS", 64).map_err(Error)?;
+        let reloads = match crate::env_switch::choice("SPARROW_CORE_RELOADS", &["always", "never"]).map_err(Error)? {
+            Some(0) => ReloadPolicy::Always,
+            Some(_) => ReloadPolicy::Never,
+            None => ReloadPolicy::NotInLoops,
+        };
+        let _ = RELOADS.set(reloads);
         let unoptimized = Chosen::from_env("SPARROW_CORE_UNOPTIMIZED");
         let unoptimized_isa = if unoptimized.any() { Some(target("none")?) } else { None };
         let jit_isa = isa.clone();
@@ -362,7 +370,7 @@ impl Jit {
             // #1147: one worker where there is a second core (two were no faster on the ladder, for +3 MB more peak
             // footprint: each worker's heap keeps Cranelift's working set); `SPARROW_CORE_COMPILE_THREADS=0` compiles
             // everything on the VM thread.
-            compile_threads: std::env::var("SPARROW_CORE_COMPILE_THREADS").ok().and_then(|n| n.trim().parse().ok()).unwrap_or_else(|| {
+            compile_threads: compile_threads.unwrap_or_else(|| {
                 std::thread::available_parallelism().map_or(0, |cores| cores.get().saturating_sub(1).min(1))
             }),
             isa: jit_isa,
@@ -560,7 +568,6 @@ pub(crate) unsafe fn invoke(code: u64, ctx: *mut Ctx, words: &[Word]) -> Word {
     }
 }
 
-/// Compile `function` unless it is compiled; returns its code address.
 /// Instructions where control enters other than by falling through: the
 /// first, every jump/branch/lookup/catch target, every handler target and
 /// every `await` (its resume point). Only these get their own Cranelift
@@ -605,7 +612,7 @@ fn leaders(source: &okkama_sparrow::Function) -> Vec<bool> {
     leaders
 }
 
-
+/// Compile `function` unless it is compiled; returns its code address.
 pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     let address = if function as u64 & GENERAL_VERSION != 0 {
         // #1113: a small-int version's first restart.
@@ -681,9 +688,6 @@ fn small_eligible(loaded: &crate::program::Loaded, function: usize) -> bool {
     eligible && arithmetic
 }
 
-/// Compile `function`: its ordinary entry, or with `captures` its closure entry for closures holding that many
-/// captures (#1110), which takes the remaining arguments and then the closure; `version` says which version of a
-/// function with a small-int one it is (#1113).
 /// #1147 (step 2): a function's first compile. With background codegen on, a unit emitted ahead (by a caller's
 /// speculation) is taken back and installed; otherwise it is emitted now, its own lazy static callees are emitted
 /// and submitted for later, and it is compiled here.
@@ -780,7 +784,9 @@ fn speculate(runtime: &mut Runtime, callees: &[usize], depth: usize) {
 }
 
 /// The code of `function` (or its closure entry for `captures`, or a version of it): emitted, compiled by Cranelift
-/// and installed (#1147: three steps, so the middle one can run elsewhere).
+/// and installed (#1147: three steps, so the middle one can run elsewhere). The closure entry, for closures holding
+/// `captures` captures (#1110), takes the remaining arguments and then the closure; `version` says which version of
+/// a function with a small-int one it is (#1113).
 fn compile_entry(runtime: &mut Runtime, function: usize, captures: Option<usize>, version: Version) -> Result<u64, Error> {
     match emit_unit(runtime, function, captures, version)? {
         Emitted::Published(address) => Ok(address),
@@ -1277,13 +1283,11 @@ enum ReloadPolicy {
     Never,
 }
 
+/// The process's policy, read once by the first JIT ([`Jit::with_code_shift`], which refuses a value it cannot read).
+static RELOADS: std::sync::OnceLock<ReloadPolicy> = std::sync::OnceLock::new();
+
 fn reload_policy() -> ReloadPolicy {
-    static POLICY: std::sync::OnceLock<ReloadPolicy> = std::sync::OnceLock::new();
-    *POLICY.get_or_init(|| match std::env::var("SPARROW_CORE_RELOADS").as_deref() {
-        Ok("always") => ReloadPolicy::Always,
-        Ok("never") => ReloadPolicy::Never,
-        _ => ReloadPolicy::NotInLoops,
-    })
+    RELOADS.get().copied().unwrap_or(ReloadPolicy::NotInLoops)
 }
 
 /// Does `source` jump backwards (a loop)? Such a callee is not inlined: its loop amortizes the call, and moved into

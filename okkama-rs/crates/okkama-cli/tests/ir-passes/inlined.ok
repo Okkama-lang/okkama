@@ -1,0 +1,14 @@
+module app;
+import "io/stdout" take Stdout;
+
+// #1207: the only additions are in a small action that `inline` copies into main; its own body is then dead.
+object Seal {
+    Seal();
+    stamp(x is int) is int { x + 4; }
+}
+
+main() is int {
+    let x = [19, 2].reduce(1) -> product, n { product * n; };
+    Stdout().writeln(Seal().stamp(x).string());
+    0;
+}

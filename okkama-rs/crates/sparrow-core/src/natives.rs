@@ -101,7 +101,7 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
             drop(bytes);
             match written {
                 Ok(()) => Ok((runtime.heap.int(length as i64), Repr::Int)),
-                Err(error) => Err(Refusal::Failure(FailureKind::Program(error.to_string()))),
+                Err(error) => Err(stream_failure(runtime, native, &error)),
             }
         }
         Native::StdioLogDropped => {
@@ -121,7 +121,7 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
         }
         Native::StdoutFlush => match okkama_runtime_core::stdout::flush() {
             Ok(()) => Ok((1, Repr::Raw)),
-            Err(error) => Err(Refusal::Failure(FailureKind::Program(error.to_string()))),
+            Err(error) => Err(stream_failure(runtime, native, &error)),
         },
         Native::NumberTextIntParse | Native::NumberTextIntParseValid => {
             let radix = runtime.small_or_big(arguments[1]);
@@ -313,6 +313,22 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         from = at + 1;
     }
     None
+}
+
+/// #1199: a failed write or flush of a standard stream (EPIPE when the reader has gone, EBADF, a full disk) is a
+/// `NativeFailure` of `core.stdio` with the I/O error's code, so a program can catch it as it catches any other I/O
+/// failure. A program that declares no `NativeFailure` keeps the engine error.
+fn stream_failure(runtime: &mut Runtime, native: Native, error: &std::io::Error) -> Refusal {
+    let Some(descriptor) = runtime.loaded.program.objects.iter().position(|object| object.is_native_failure()) else {
+        return Refusal::Failure(FailureKind::Program(error.to_string()));
+    };
+    let fields = [
+        runtime.heap.allocate_text("core.stdio"),
+        runtime.heap.allocate_text(crate::host::io_code(error.kind())),
+        runtime.heap.allocate_text(native.symbol()),
+        runtime.heap.allocate_text(&error.to_string()),
+    ];
+    Refusal::Failure(FailureKind::Native(runtime.heap.object_new(descriptor as u32, &fields)))
 }
 
 fn host(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Result<(Word, Repr), Refusal> {

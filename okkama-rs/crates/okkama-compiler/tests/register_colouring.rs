@@ -30,7 +30,7 @@ fn block(f: &Function, params: Vec<V>, insts: Vec<Inst>, term: T) -> Block {
 }
 
 fn inst(f: &Function, result: V, kind: K) -> Inst {
-    Inst { result: Some(result), kind, span: f.span }
+    Inst { result: Some(result), kind, span: f.span, origin: None }
 }
 
 fn constant(f: &Function, result: V, n: usize) -> Inst {

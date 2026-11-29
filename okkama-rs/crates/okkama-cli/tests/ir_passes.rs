@@ -54,3 +54,13 @@ fn failures_with_every_pass_selection_print_the_same() {
 fn a_wrong_pass_is_caught() {
     assert_ne!(run("arithmetic", "sabotage-int-add"), run("arithmetic", "none"));
 }
+
+/// #1207: the self-check also bites when `inline` has copied the only additions into their caller: the sabotage
+/// corrupts code the program runs, not the callee's dead body.
+#[test]
+fn a_wrong_pass_is_caught_after_inlining() {
+    let reference = run("inlined", "none");
+    assert_eq!(reference, ("42\n".to_string(), String::new(), Some(0)));
+    every_pass_selection("inlined");
+    assert_ne!(run("inlined", "all,sabotage-int-add"), reference);
+}

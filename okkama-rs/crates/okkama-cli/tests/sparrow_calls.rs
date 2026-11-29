@@ -11,6 +11,7 @@ fn inst(result: Option<usize>, kind: InstKind) -> Inst {
         result: result.map(ValueId),
         kind,
         span: SPAN,
+        origin: None,
     }
 }
 

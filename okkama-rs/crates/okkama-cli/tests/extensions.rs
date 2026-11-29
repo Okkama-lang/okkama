@@ -13,6 +13,8 @@ fn libraries() -> Option<&'static (PathBuf, PathBuf)> {
     BUILT.get_or_init(|| {
         match Command::new("cc").arg("--version").output() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // #1205: CI always has a C compiler, so there a missing one is a failure, never a silent pass.
+                assert!(std::env::var_os("CI").is_none(), "no cc on PATH in CI: the native extension tests cannot run");
                 eprintln!("no cc on PATH: native extension integration tests skipped");
                 return None;
             }
@@ -244,8 +246,11 @@ fn check_declarations(library: &Path, module: &str, declaration: &str) {
     assert!(source.contains(declaration), "{source}");
     let file = library.with_file_name(format!("{module}-declarations.ok"));
     std::fs::write(&file, source).unwrap();
-    let checked = tree::okkama().arg("check").arg(file).output().unwrap();
+    let checked = tree::okkama().arg("check").arg(&file).output().unwrap();
     assert!(checked.status.success(), "{}", String::from_utf8_lossy(&checked.stderr));
+    // #1205: the declared module is already formatted.
+    let formatted = tree::okkama().args(["fmt", "--check"]).arg(&file).output().unwrap();
+    assert!(formatted.status.success(), "not fmt-clean: {}", String::from_utf8_lossy(&formatted.stdout));
 }
 
 fn rust_library() -> &'static PathBuf {
@@ -269,6 +274,32 @@ fn rust_library() -> &'static PathBuf {
         assert!(output.status.success(), "Rust sample: {}", String::from_utf8_lossy(&output.stderr));
         target.join("debug").join(format!("{}okkama_ext_sample.{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_EXTENSION))
     })
+}
+
+/// #1205: a type alias in a native's signature (`type Bytes = Vec<u8>`) fails the extension's build at the type,
+/// naming the problem, instead of compiling into a "signature mismatch" at binding. The sample crate is copied with
+/// its lock and one aliased native added; the dependencies are the sample's, so the build stays offline.
+#[test]
+fn a_type_alias_in_a_native_signature_fails_the_build() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("extensions-alias-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let sample_dir = sample("../rust");
+    let crates = std::fs::canonicalize(sample_dir.join("../../../..")).unwrap();
+    let manifest = std::fs::read_to_string(sample_dir.join("Cargo.toml")).unwrap()
+        .replace("../../../../okkama-ext", &crates.join("okkama-ext").display().to_string())
+        .replace("../../../../../vendor", &crates.join("../vendor").display().to_string());
+    std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+    std::fs::copy(sample_dir.join("Cargo.lock"), dir.join("Cargo.lock")).unwrap();
+    let library = std::fs::read_to_string(sample_dir.join("src/lib.rs")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), format!("{library}\npub type Bytes = Vec<u8>;\n#[native] fn aliased(value: Bytes) -> i64 {{ value.len() as i64 }}\n")).unwrap();
+    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["check", "--offline", "--locked", "-j", "4", "--manifest-path"])
+        .arg(dir.join("Cargo.toml")).arg("--target-dir").arg(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("extensions-rust"))
+        .output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "an aliased native compiled");
+    assert!(stderr.contains("`Vec<u8>` is neither an ABI value type nor a state of this extension"), "{stderr}");
+    assert!(stderr.contains("a type alias is not resolved"), "{stderr}");
 }
 
 #[test]
