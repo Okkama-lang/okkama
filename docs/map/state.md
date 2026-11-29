@@ -78,6 +78,8 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   `reduce`-built nested keys (canonical_encoding): v0.6.8 release 3.2/13.1/40.3 s at 100k/200k/400k, tree debug
   7.9/15.5/31.0 s, same bytes.
 - Wave 1 pushed 2026-11-30: release/069 and wave/069-1 at f21e0d6c8.
+- [x] #1211 (found by Audit on wave 1, advisory of 2026-11-29): curve25519-dalek 5.0.0 → 5.1.0 in Cargo.lock and
+  fuzz/Cargo.lock (RUSTSEC-2026-0620); okkama-native `--test vectors` 16 pass, ed25519 zeroing test passes.
 - [x] #1192 (feature/1192-fmt-test-case): syntax/format.rs `test_case` recognises the parser's `if test.case(name)
   { try { …; case#end } catch test.case#error … } else {}` and prints `test.case(name) { … }` (block without the
   appended `case#end`). Test `syntax::format::tests::test_case_blocks_keep_their_form` (compressed, in a loop, a plain

@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **Security: `curve25519-dalek` 5.1.0 (#1211).** RUSTSEC-2026-0620 (a scalar multiplication bug in the AVX-512
+  backend, behind Ed25519 keys and signatures) is fixed by updating the dependency from 5.0.0, in the workspace and the
+  fuzz lockfiles.
 - **Fixed: a size hint could stop a run under a memory budget (#1206).** Since 0.6.7 (#1171) `builder.sized`
   reserved its hint (up to 32 MiB) before the first push, and the reservation counted against `--max-memory`, so a
   hint larger than the result stopped a run that never needed the memory ("Execution budget exhausted: memory").
