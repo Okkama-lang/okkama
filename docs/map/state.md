@@ -59,6 +59,15 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   micro A/B report vs v0.6.8, CHANGELOG [0.6.9], version bump (+ fuzz lock), inventory_std --check, Bible rebuild,
   `tools/map/gen.py --check`; PR release/069 → main, tag and publication only with Alex's permission.
 
+**Release status (2026-11-30):** every scope ticket and both found ones are fixed and closed except #1197 and
+#1207, open for their remaining parts (owner decisions / outside the release). CI + Wave green on release/069 759c6591e
+and on wave/069-4 dda932db2 (version 0.6.9). Micro A/B v0.6.8 (3b71c7eb0) → dda932db2: +0.15% over 66 cells, none
+beyond noise (25 noise, 41 inconclusive); recheck of the largest movers: role-call −0.3%, baseline-async −2.3%,
+string-concat +4.0% (twice ≈ +4%, inconclusive, path unchanged: watch). Report
+okkama-docs/benchmarks/reports/2026-11-30-v0.6.9/micro.html. Toolchains okkama-work/micro-tc/{v0.6.8,rc069}-s{1,2}.
+Bible rebuilt with okkama 0.6.9 (build.py --std-index --check --pdf). Next: PR release/069 → main, merge, tag v0.6.9,
+packages, install-pgo, /man/, playground, merge main into develop, cleanup.
+
 **Progress:**
 - [x] #1206 (feature/1206-builder-budget → local release/069; worktree okkama-work/p-069, target okkama-work/t-069):
   `ops::builder_sized` drops a hint whose room (`(room + 1) * 8` bytes) `would_exceed` the budget. Tests

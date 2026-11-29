@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
+
+- Scope: regressions, correctness, stability, user blockers from the open issues across milestones (#1206 #1199 #1204
+  #1192 #1193 #1197 parts 1+3 #1205 #1207 sabotage item #1203); no large initiatives. Every bug filed while working on
+  0.6.9 belongs to it (#1211, #1212). Authorization for this release only: push release/069 and wave/069-*, PR to
+  main, push a new tag v0.6.9 after green checks; an existing tag elsewhere is never moved.
+- #1199: the low layer only (`core.stdio` NativeFailure); a typed `io/stream` case would be new public std API → owner.
+- #1212: a request log line the destination or output refuses is dropped (pino's `filterBrokenPipe` precedent);
+  logging never changes the response.
+- #1205: a type alias in a `#[native]` signature is refused at build time by asserting `State` for every type the macro
+  takes for a state (a proc macro cannot resolve aliases); bad values of `SPARROW_CORE_COMPILE_THREADS` /
+  `SPARROW_CORE_RELOADS` are errors (`env_switch::count` / `choice`).
+- #1203: an inlined instruction carries its origin (`ir::Inst.origin`); only it has the callee's rights.
+- #1197: `\p{…}` stays unsupported (named in the error); supporting it is the owner's std decision.
+
 ## Server logging: one Logger, a non-blocking destination in the host (#1179, 2026-11-28; research by an agent, ruled by me)
 
 - Measured on Sparrow: stdout/stderr writes are a blocking write(2) on the VM thread, so a stalled reader stops the

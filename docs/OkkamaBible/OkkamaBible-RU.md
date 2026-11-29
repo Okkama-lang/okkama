@@ -19940,6 +19940,7 @@ $ cat greet.ok
 module greet;
 
 native add(a is int, b is int) is int;
+
 native greeting(name is string) is string;
 ```
 

@@ -6,6 +6,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.9] — 2026-11-30
+
+0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what
+got in users' way. A `builder.sized` hint no longer spends the memory budget of a run that never needs it (#1206); a
+failed write to stdout or stderr is a `NativeFailure` a program catches (#1199), and a web server whose log reader has
+gone keeps answering 200 instead of 500 (#1212, found by the release check); CBOR keys nested deep encode in linear
+time instead of overflowing the stack (#1204); `okkama fmt` accepts table tests (#1192), `okkama lint` stops asking
+for a fake's documentation (#1193), a regex with `\p{…}` says what is wrong and `okkama man regex` lists the group
+(#1197); `okkama ext declare` writes a formatted module and an aliased type fails the extension's build (#1205); the
+OIR verifier lends an inlined function's rights to its own instructions only (#1203), and the passes' self-check bites
+after inlining (#1207). `curve25519-dalek` 5.1.0 fixes RUSTSEC-2026-0620 (#1211). Speed is unchanged against 0.6.8:
+the micro A/B moves +0.15% over 66 constructs with no cell beyond noise. The SPB format stays 19.
+
 - **Security: `curve25519-dalek` 5.1.0 (#1211).** RUSTSEC-2026-0620 (a scalar multiplication bug in the AVX-512
   backend, behind Ed25519 keys and signatures) is fixed by updating the dependency from 5.0.0, in the workspace and the
   fuzz lockfiles.
@@ -9579,7 +9592,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...HEAD
+[0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Okkama-lang/okkama/compare/v0.6.5...v0.6.6
