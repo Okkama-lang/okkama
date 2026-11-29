@@ -1,5 +1,67 @@
 # State (update at the end of every task)
 
+## Release 0.6.9 (release/069, from main 3b71c7eb0 = v0.6.8): stabilization — plan
+
+**Goal (2026-11-29, owner's request through Alex):** fix the regressions and correctness defects of 0.6.7–0.6.8 and
+what blocks users in fmt/lint/man and in servers; no large initiatives. Chosen from the open issues across milestones
+(55 open; every open `bug` except #1194 is in). Second look by Fable (2026-11-29), folded in below. Not pushed, no tag,
+no publication without Alex's separate permission. The Release field has no v0.6.9 option yet (the board belongs to
+the owner): the plan lives here; tickets get Status In Progress/Done as usual.
+
+**Scope (in order; three waves):**
+
+Wave 1 — runtime:
+1. [#1206](https://github.com/Okkama-lang/okkama/issues/1206) `builder.sized` charges a hint past the memory budget
+   (0.6.7 regression of the budget guarantee). Only hot-path change of the release.
+2. [#1199](https://github.com/Okkama-lang/okkama/issues/1199) EPIPE on stdout/stderr is a Program failure, so servers
+   with a Logger die on a closed pipe. Low layer only: `natives.rs` write/flush → `FailureKind::Native`
+   (`broken_pipe`, host/mod.rs). A typed `io/stream` case would be new public std API → the owner.
+3. [#1204](https://github.com/Okkama-lang/okkama/issues/1204) CBOR (0.6.8): deterministic encoding of map keys is
+   quadratic in nesting depth (`cbor.rs` `encode(k, true)` per level).
+
+Wave 2 — tools users hit:
+4. [#1192](https://github.com/Okkama-lang/okkama/issues/1192) `okkama fmt` refuses files with `test.case` (precedent:
+   `test.throws` in syntax/format.rs; no parser change).
+5. [#1193](https://github.com/Okkama-lang/okkama/issues/1193) lint `missing-docs` on role fakes (and `Carts$fake` names).
+6. [#1197](https://github.com/Okkama-lang/okkama/issues/1197) parts 1 and 3 only: the regex error names the unsupported
+   `\p{…}`; `okkama man GROUP` lists the group's modules. `\p{L}` support is an std decision → the owner.
+7. [#1205](https://github.com/Okkama-lang/okkama/issues/1205) small findings: `ext declare` output fmt-clean (after
+   #1192), extension tests must not pass silently without `cc` (and never skip in CI), `ir --help` 8/10 passes (fix
+   with #1207's `Passes` doc, one fact), ext-macros alias: refuse at macro time (a proc macro cannot resolve aliases).
+8. [#1207](https://github.com/Okkama-lang/okkama/issues/1207) one item only: conformance `sabotage-int-add` must not
+   corrupt a dead inlined body (weakens the suite's self-check).
+
+Wave 3 — separate push, first to drop if late:
+9. [#1203](https://github.com/Okkama-lang/okkama/issues/1203) verifier `Attr::Inlined` grants scoped to the inlined
+   instructions (Full runs in CI only; false rejections possible after scalars/fold). Before any #1202. With it the
+   `verify.rs:757` comment of #1207.
+
+**Candidates, not in scope:** #1198 fmt --check diff, #1196 man for built-in types, rest of #1207, #1202 inline per
+function (perf; after #1203). **Owner's decisions:** #1194 dropped future (compile error or lint `dropped-future`;
+silently unrun code — Fable: ask at the start), #1201 logging tax (options on the ticket), #1199's typed stream case,
+#1197's `\p{L}`.
+
+**Release checks:**
+- #1206: ladder 01–11 A/B vs v0.6.8 and micro (no loss of 0.6.7's builder gains); budget tests on both engines.
+- #1199: integration test with a closed reader (not caged): `catch` catches; uncaught → rc=1, no panic/SIGABRT with
+  stderr closed; a server with a Logger survives N requests (Docker).
+- #1203: corpus scan (t/ incl. `tools/t/gen.py`, examples, std, Bible) with `OKKAMA_VERIFY_OWNERSHIP=1`, JIT and
+  interpreter; the ticket's negative test with a mutation.
+- #1192/#1193/#1205: `fmt --check` and `lint` over std, examples, t/ — no new findings.
+- Per wave: Wave CI green (needs a push of wave/069-* — only with Alex's permission); release: CI + Wave green,
+  micro A/B report vs v0.6.8, CHANGELOG [0.6.9], version bump (+ fuzz lock), inventory_std --check, Bible rebuild,
+  `tools/map/gen.py --check`; PR release/069 → main, tag and publication only with Alex's permission.
+
+**Progress:**
+- [x] #1206 (feature/1206-builder-budget → local release/069; worktree okkama-work/p-069, target okkama-work/t-069):
+  `ops::builder_sized` drops a hint whose room (`(room + 1) * 8` bytes) `would_exceed` the budget. Tests
+  `heap::builders_1171_tests::a_sized_builder_takes_its_count_as_room_within_bounds` (budget part) and
+  `interp::tests::a_sized_builder_hint_past_the_memory_budget_is_no_hint` (both engines, GC stress; empty and 1000
+  under 1 MiB pass, 200 000 still exhaust); mutation (check off) caught by both. CLI: Malleus `edges.spb` under
+  `sparrow run --max-memory 24M` — v0.6.8 "budget exhausted", tree rc=0 (JIT and interpreter); `okkama run` of a 4M
+  `map` over a range: no budget / 64M → 4000000, 24M → budget refusal rc=1 (no abort), same as v0.6.8. Not pushed:
+  the issue stays open (Status In Progress) until the wave is pushed; ladder/micro A/B at the release.
+
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 
 Owner on vacation until ~2026-12-12 (memory vacation-release-0-6-7): release alone, the same authorizations as 0.6.7.
