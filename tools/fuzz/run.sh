@@ -40,6 +40,18 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C force-frame-pointers=yes"
 # prebuilt musl cargo-fuzz (CI's install-action) then asks for a static libc
 # that the sanitizers refuse. Build for the nightly host instead.
 HOST="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+# ASan names functions in its reports only through a symbolizer (#1214): without one the OOM reports of the red
+# nightlies were bare addresses. Prefer the toolchain's, then the newest one the system has.
+if [[ -z "${ASAN_SYMBOLIZER_PATH:-}" ]]; then
+    for candidate in "$(rustc +nightly --print sysroot)/lib/rustlib/$HOST/bin/llvm-symbolizer" \
+        "$(command -v llvm-symbolizer || true)" $(ls -v /usr/bin/llvm-symbolizer-* 2>/dev/null | tail -1); do
+        if [[ -n "$candidate" && -x "$candidate" ]]; then
+            export ASAN_SYMBOLIZER_PATH="$candidate"
+            break
+        fi
+    done
+fi
+echo "symbolizer: ${ASAN_SYMBOLIZER_PATH:-none (ASan reports show addresses only)}"
 cd "$FUZZ"
 
 # Seeds: every Okkama source of the repository for the source targets.

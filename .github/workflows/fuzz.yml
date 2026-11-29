@@ -26,7 +26,11 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - uses: actions/cache@v4
+      # Restored and saved as separate steps (#1214): actions/cache saves only when the job succeeds, so while the
+      # nightly was red (0.6.6–0.6.9) nothing was saved, the caches expired and every run started cold, with the
+      # seeds alone. The saves below run whatever the outcome.
+      - id: build-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -36,7 +40,7 @@ jobs:
           key: fuzz-build-${{ hashFiles('okkama-rs/Cargo.lock', 'okkama-rs/fuzz/Cargo.lock') }}
           restore-keys: fuzz-build-
       # The corpus of the previous run, extended by this one.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: okkama-rs/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -47,6 +51,22 @@ jobs:
       # run.sh keeps --locked on builds, runs and coverage.
       - name: Fuzz
         run: tools/fuzz/run.sh "${{ inputs.seconds || '600' }}" --coverage
+      - name: Save the corpus
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: okkama-rs/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+      - name: Save the build
+        if: always() && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            okkama-rs/target
+            okkama-rs/fuzz/target
+          key: fuzz-build-${{ hashFiles('okkama-rs/Cargo.lock', 'okkama-rs/fuzz/Cargo.lock') }}
       - name: Keep corpus, findings and coverage
         if: always()
         uses: actions/upload-artifact@v5
