@@ -77,6 +77,12 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   fixed point; 0.34 s for the file); the old encoder overflows the stack on it (SIGABRT). `okkama run` scaling of
   `reduce`-built nested keys (canonical_encoding): v0.6.8 release 3.2/13.1/40.3 s at 100k/200k/400k, tree debug
   7.9/15.5/31.0 s, same bytes.
+- Wave 1 pushed 2026-11-30: release/069 and wave/069-1 at f21e0d6c8.
+- [x] #1192 (feature/1192-fmt-test-case): syntax/format.rs `test_case` recognises the parser's `if test.case(name)
+  { try { …; case#end } catch test.case#error … } else {}` and prints `test.case(name) { … }` (block without the
+  appended `case#end`). Test `syntax::format::tests::test_case_blocks_keep_their_form` (compressed, in a loop, a plain
+  `if test.ok(…)` untouched); mutation (recognition off) gives the ticket's token error. CLI: v0.6.8 refuses the
+  ticket's file; tree `fmt -w` then `fmt --check` rc 0, `run -t` passes rows/x.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

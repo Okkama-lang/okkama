@@ -603,3 +603,30 @@ fn declaration_header_comments_stay_before_the_following_clause() {
     let output = fmt("module app; object A { async destroy // destroy\n {} }");
     assert!(output.contains("async destroy {\n        // destroy\n    }"), "{output}");
 }
+
+/// #1192: `test.case(name) { … }` (#809) keeps its spelling, compressed or laid out, like `test.throws`; a plain
+/// `if` whose condition is another call is not taken for it.
+#[test]
+fn test_case_blocks_keep_their_form() {
+    let text = "module h;\n\ntest \"rows\" {\ntest.case(\"x\") { test.ok(true); };\nfor [1, 2] -> n {\ntest.case(\"row \" + n.string()) {\ntest.ok(n > 0);\n}\n}\nif test.ok(true) { 1; } else {}\n}\n";
+    assert_eq!(
+        fmt(text),
+        "module h;
+
+test \"rows\" {
+    test.case(\"x\") {
+        test.ok(true);
+    };
+    for [1, 2] -> n {
+        test.case(\"row \" + n.string()) {
+            test.ok(n > 0);
+        }
+    }
+    if test.ok(true) {
+        1;
+    }
+    else {}
+}
+"
+    );
+}

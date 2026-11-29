@@ -20,6 +20,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   repeated-key check of two non-text keys; 400 000 levels took 40 s and a deep enough value built in code aborted the
   process. A map's key order is now computed once and kept with the map, and keys are compared by streaming their
   encodings up to the first differing byte: linear time, no recursion, the same bytes.
+- **Fixed: `okkama fmt` refused any file with `test.case(name) { … }` (#1192).** The formatter printed the `if` the
+  parser makes of a table test's sub-case and then refused its own output, so such a module could never pass
+  `fmt --check`. It now prints `test.case(name) { … }` as written, as it does `test.throws`.
 
 ## [0.6.8] — 2026-11-28
 
