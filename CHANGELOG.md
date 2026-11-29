@@ -44,6 +44,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   wrong pass that proves the pass checks catch a broken pass, corrupted the first addition in module order, which
   after `inline` could be a callee's dead body: the program's output did not change and the check proved nothing.
   It now corrupts code the program can still run.
+- **The OIR verifier lends an inlined function's rights to its instructions only (#1203).** Since 0.6.7 (#1112) a
+  function that received an inlined constructor, successor or method could create, advance or read that object with
+  instructions of its own, and the verifier accepted them. Every instruction `inline` copies now records the
+  function it came from, and only those instructions have that function's rights; the program the compiler emits is
+  unchanged.
 
 ## [0.6.8] — 2026-11-28
 

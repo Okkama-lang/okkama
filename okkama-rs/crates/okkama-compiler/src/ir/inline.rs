@@ -10,8 +10,9 @@
 //! leaves every report as it was. Its entry step is not counted any more (owner, 2026-11-27: `--max-steps` is a
 //! guard against runaway programs, not an exact count).
 //!
-//! The caller is marked [`Attr::Inlined`] with each callee, which grants the verifier the callee's own rights:
-//! `obj.new` of a constructor, `obj.next` of a successor, `obj.get` of the object's functions. Source
+//! Every copied instruction keeps its callee as [`Inst::origin`] (#1203), which grants the verifier the callee's own
+//! rights for that instruction only: `obj.new` of a constructor, `obj.next` of a successor, `obj.get` of the
+//! object's functions. The caller is also marked [`Attr::Inlined`] with each callee, for listings. Source
 //! encapsulation was checked by the analyser before lowering.
 use super::{Attr, FuncId, Function, InstKind, IntBinaryOp, IntUnaryOp, Module, ResultType, TermKind, Type, ValueId};
 use super::regions::Plain;
@@ -149,7 +150,7 @@ fn inline_into(module: &Module, leaves: &[bool], id: FuncId, function: &mut Func
                     at += 1;
                     continue;
                 }
-                inline_branched(function, block, at, callee, map, take, call_result);
+                inline_branched(function, block, at, (callee_id, callee), map, take, call_result);
                 if !inlined.contains(&callee_id) {
                     inlined.push(callee_id);
                 }
@@ -159,6 +160,7 @@ fn inline_into(module: &Module, leaves: &[bool], id: FuncId, function: &mut Func
             let mut body = Vec::with_capacity(callee.blocks[0].insts.len());
             for inst in &callee.blocks[0].insts {
                 let mut copy = inst.clone();
+                copy.origin = Some(callee_id);
                 if let Some(result) = inst.result {
                     let fresh = ValueId(function.values.len());
                     function.values.push(callee.values[result.0].clone());
@@ -213,7 +215,7 @@ fn inline_branched(
     function: &mut Function,
     block: usize,
     at: usize,
-    callee: &Function,
+    (callee_id, callee): (FuncId, &Function),
     mut map: Vec<Option<ValueId>>,
     take: Option<(usize, usize, ValueId)>,
     call_result: Option<ValueId>,
@@ -239,6 +241,7 @@ fn inline_branched(
         let mut copy = source.clone();
         copy.params = source.params.iter().map(|param| value(&map, *param)).collect();
         for inst in &mut copy.insts {
+            inst.origin = Some(callee_id);
             inst.result = inst.result.map(|result| value(&map, result));
             for operand in inst.kind.operands_mut() {
                 *operand = value(&map, *operand);

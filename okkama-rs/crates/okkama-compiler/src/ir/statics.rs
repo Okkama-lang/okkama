@@ -372,7 +372,7 @@ fn apply(function: &mut Function, value: ValueId, plan: Plan) {
     let TermKind::Br(rest) = &function.blocks[start].term.kind else { unreachable!("the creating block was split") };
     let rest = rest.block.0;
     let span = span.expect("definition");
-    function.blocks[rest].insts.insert(0, Inst { result: None, kind: InstKind::ResourcePin { value }, span });
+    function.blocks[rest].insts.insert(0, Inst { result: None, kind: InstKind::ResourcePin { value }, span, origin: None });
     for &block in &plan.leaves {
         if plan.shared {
             leave_after(function, block, region, value);
@@ -382,7 +382,7 @@ fn apply(function: &mut Function, value: ValueId, plan: Plan) {
         let at = insts.iter().position(|inst| is_leave(&inst.kind, region)).expect("leave");
         let span = insts[at].span;
         let kind = if plan.settles { InstKind::ResourceSettle { value } } else { InstKind::ResourceLeave { value } };
-        insts.insert(at, Inst { result: None, kind, span });
+        insts.insert(at, Inst { result: None, kind, span, origin: None });
     }
     // One forwarding block per handler: close the value, then the handler as before.
     let mut forwarders: Vec<(usize, usize)> = Vec::new();
@@ -417,6 +417,7 @@ fn apply(function: &mut Function, value: ValueId, plan: Plan) {
                     InstKind::ResourceUnwind { value, failure: *failure }
                 },
                 span,
+                origin: None,
             }],
             term: Terminator { kind: TermKind::Br(Target { block: BlockId(handler), args }), span },
         });
@@ -457,7 +458,7 @@ fn leave_after(function: &mut Function, block: usize, region: ValueId, value: Va
         InstKind::RegionLeave { region: r, .. } if *r == region)).expect("leave");
     let span = function.blocks[block].insts[at].span;
     let mut rest = function.blocks[block].insts.split_off(at + 1);
-    rest.insert(0, Inst { result: None, kind: InstKind::ResourceLeave { value }, span });
+    rest.insert(0, Inst { result: None, kind: InstKind::ResourceLeave { value }, span, origin: None });
     let outer = function.blocks[block].unwind.clone();
     let failure = fresh(function, Type::Failure);
     let closed = fresh(function, Type::Failure);
@@ -473,7 +474,7 @@ fn leave_after(function: &mut Function, block: usize, region: ValueId, value: Va
     function.blocks.push(Block {
         params: vec![failure],
         unwind: None,
-        insts: vec![Inst { result: Some(closed), kind: InstKind::ResourceUnwind { value, failure }, span }],
+        insts: vec![Inst { result: Some(closed), kind: InstKind::ResourceUnwind { value, failure }, span, origin: None }],
         term: Terminator { kind: term, span },
     });
     let after = BlockId(function.blocks.len());
@@ -494,7 +495,7 @@ fn handler_after(function: &mut Function, handler: usize, value: ValueId) -> usi
         fresh(function, ty)
     }).collect();
     let rename = |v: ValueId| source.params.iter().position(|p| *p == v).map_or(v, |i| params[i]);
-    let Inst { result: Some(old), kind: InstKind::RegionUnwind { region, failure }, span } = source.insts[0].clone()
+    let Inst { result: Some(old), kind: InstKind::RegionUnwind { region, failure }, span, origin: None } = source.insts[0].clone()
     else {
         unreachable!("checked simple");
     };
@@ -508,8 +509,8 @@ fn handler_after(function: &mut Function, handler: usize, value: ValueId) -> usi
     };
     let unwind = source.unwind.as_ref().map(|target| Target { block: target.block, args: target.args.iter().map(|&a| rename(a)).collect() });
     let insts = vec![
-        Inst { result: Some(closed), kind: InstKind::RegionUnwind { region, failure: rename(failure) }, span },
-        Inst { result: Some(both), kind: InstKind::ResourceUnwind { value, failure: closed }, span },
+        Inst { result: Some(closed), kind: InstKind::RegionUnwind { region, failure: rename(failure) }, span, origin: None },
+        Inst { result: Some(both), kind: InstKind::ResourceUnwind { value, failure: closed }, span, origin: None },
     ];
     function.blocks.push(Block {
         params: params.clone(),

@@ -119,6 +119,16 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   into main; a `reduce` keeps the sum unfolded), test `a_wrong_pass_is_caught_after_inlining` (+ every pass
   selection); mutation (no live set) caught: 42 = 42. Remaining #1207 items (inline string constants, abi_matches
   copy, other doc comments) stay open on the ticket.
+- Wave 2 pushed 2026-11-30 (release/069, wave/069-2 at 20f2fecd4); Audit green there → #1211 closed.
+- [x] #1203 (feature/1203-inlined-grants): `ir::Inst.origin: Option<FuncId>` (not printed), set by `inline` on every
+  copied instruction (straight-line and branched); verify.rs `rights(origin)`, `grants(attr, origin)`,
+  `require_owner(object, what, origin)`, `check_inst(…, origin)`; `Attr::Inlined` stays for listings. Every `Inst`
+  literal got `origin: None` (src and tests). Test okkama-compiler `tests/ir_verify.rs`
+  `inlined_rights_cover_only_the_inlined_instructions` (main marked Inlined(C.value): own obj.get rejected, the same
+  with origin accepted); mutation (own instructions get the first inlined callee's rights) caught. Tests
+  scalar_replacement (8) and ir_passes (4) pass. Corpus sweep (scratchpad sweep1203.py: `okkama ir` with
+  OKKAMA_VERIFY_OWNERSHIP=1 over examples + t/ incl. t/gen, OKKAMA_IMPORT_DIRS=t/support; tree vs v0.6.8): 483 files,
+  413 accepted, 70 refused by both (rejected-on-purpose samples, multi-file programs), 0 refused only by the tree.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

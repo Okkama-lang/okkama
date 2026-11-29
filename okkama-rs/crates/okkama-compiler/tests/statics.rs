@@ -344,8 +344,8 @@ fn the_linearity_check_moves_a_resource_into_a_block_parameter() {
             let n = ir::ValueId(function.values.len() - 1);
             function.values.push(ty);
             let other = ir::ValueId(function.values.len() - 1);
-            insts.push(ir::Inst { result: Some(n), kind: ir::InstKind::Const(ir::Constant::Int(ir::IntValue::from_i64(3))), span });
-            insts.push(ir::Inst { result: Some(other), kind: ir::InstKind::Call { func, args: vec![n] }, span });
+            insts.push(ir::Inst { result: Some(n), kind: ir::InstKind::Const(ir::Constant::Int(ir::IntValue::from_i64(3))), span, origin: None });
+            insts.push(ir::Inst { result: Some(other), kind: ir::InstKind::Call { func, args: vec![n] }, span, origin: None });
             other
         };
         function.blocks.push(ir::Block { params: vec![param], unwind: None, insts,
@@ -390,8 +390,8 @@ fn the_linearity_check_refuses_a_block_parameter_overwritten_while_free() {
             (new_value(ir::Type::Int), new_value(ty.clone()), new_value(ty.clone()), new_value(ir::Type::Bool), new_value(ir::Type::Int), new_value(ty));
         // The owned loop's region; the leaking one has none.
         let region = owned.then(|| new_value(ir::Type::Region));
-        let inst = |result: ir::ValueId, kind: ir::InstKind| ir::Inst { result: Some(result), kind, span };
-        let effect = |kind: ir::InstKind| ir::Inst { result: None, kind, span };
+        let inst = |result: ir::ValueId, kind: ir::InstKind| ir::Inst { result: Some(result), kind, span, origin: None };
+        let effect = |kind: ir::InstKind| ir::Inst { result: None, kind, span, origin: None };
         let term = |kind: ir::TermKind| ir::Terminator { kind, span };
         let target = |block: usize, args: Vec<ir::ValueId>| ir::Target { block: ir::BlockId(block), args };
         let mut round = vec![

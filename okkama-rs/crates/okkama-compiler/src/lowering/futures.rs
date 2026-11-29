@@ -141,7 +141,7 @@ pub(super) fn take_unique(ctx: &mut Ctx<'_, '_>, functions: &mut [Function]) {
                             matches!(next.kind, InstKind::RegionAdopt { region: r, value: v } if r == region && v == value)
                         });
                         if !adopted_next {
-                            insts.push(Inst { result: None, kind, span });
+                            insts.push(Inst { result: None, kind, span, origin: None });
                         }
                         if let Some(Some(types)) = ctx.settle_types.get_mut(index)
                             && !types.contains(ty) { types.push(ty.clone()); }
@@ -241,7 +241,7 @@ fn split_awaited_temporary(function: &mut Function, block: usize, at: usize, dri
     function.blocks.push(Block {
         params: vec![failure],
         unwind: None,
-        insts: vec![Inst { result: None, kind: InstKind::RegionTrack { region, value: future }, span: track.span }],
+        insts: vec![Inst { result: None, kind: InstKind::RegionTrack { region, value: future }, span: track.span, origin: None }],
         term: Terminator { kind: TermKind::Br(Target { block: unwind.block, args }), span },
     });
 }

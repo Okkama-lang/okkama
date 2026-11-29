@@ -289,7 +289,7 @@ pub fn eliminate_tail_calls(module: &mut Module) -> usize {
             // Значение результата больше не вычисляется, но объявлено: оно
             // определяется один раз на входе и нигде не читается.
             if let Some(result) = call.result {
-                function.blocks[0].insts.push(Inst { result: Some(result), kind: InstKind::Undef, span: call.span });
+                function.blocks[0].insts.push(Inst { result: Some(result), kind: InstKind::Undef, span: call.span, origin: None });
             }
             replaced += 1;
         }

@@ -241,6 +241,7 @@ fn utf8_instruction_preserves_scalar_encoding_and_zero_bytes() {
                 args,
             },
             span,
+            origin: None,
         },
     );
     check(&module, "8");

@@ -241,7 +241,7 @@ impl Caller {
             body.values.push(ty);
             id
         });
-        body.blocks[self.block].insts.push(ir::Inst { result, kind, span: body.span });
+        body.blocks[self.block].insts.push(ir::Inst { result, kind, span: body.span, origin: None });
         result
     }
 
