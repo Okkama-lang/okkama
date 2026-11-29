@@ -113,6 +113,12 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   hook refuses `--bin`); ADCS comments (Cargo.toml, heap.rs); Blade dead `compiler-message` branch removed; glued
   docs moved (jit `compile`/`compile_entry`/`compile_ordinary`, runtime `held_objects`, heap `summarized`, ops
   `str_split`). The #1207 `Passes` doc item is done here too.
+- [x] #1207 sabotage item (feature/1207-sabotage): lowering `sabotage_int_add` takes the first `int.add` of a
+  function in `runnable_functions` (entry, tests, witness slots, destroy, field defaults, caps, globals, intrinsic
+  helpers; edges Call/FnClosure), dead bodies last. Sample okkama-cli tests/ir-passes/inlined.ok (an action inlined
+  into main; a `reduce` keeps the sum unfolded), test `a_wrong_pass_is_caught_after_inlining` (+ every pass
+  selection); mutation (no live set) caught: 42 = 42. Remaining #1207 items (inline string constants, abi_matches
+  copy, other doc comments) stay open on the ticket.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

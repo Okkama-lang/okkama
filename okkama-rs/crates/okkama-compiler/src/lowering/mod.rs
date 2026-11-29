@@ -1028,10 +1028,15 @@ fn dev_ir(stage: &'static str, module: &ir::Module) {
     }
 }
 
-/// The deliberately wrong pass of `OKKAMA_IR_PASSES=sabotage-int-add`.
+/// The deliberately wrong pass of `OKKAMA_IR_PASSES=sabotage-int-add`: the first `int.add` of a function the
+/// program can still run becomes `int.sub`. #1207: after `inline` a callee's own body may be dead (every call to it
+/// was copied into its callers), and corrupting it changed nothing the suite could see; a dead body is the last
+/// resort only.
 fn sabotage_int_add(module: &mut ir::Module) {
-    for function in &mut module.functions {
-        for block in &mut function.blocks {
+    let live = runnable_functions(module);
+    let order = (0..module.functions.len()).filter(|f| live[*f]).chain((0..module.functions.len()).filter(|f| !live[*f]));
+    for index in order.collect::<Vec<_>>() {
+        for block in &mut module.functions[index].blocks {
             for inst in &mut block.insts {
                 if let ir::InstKind::IntBinary { op: op @ ir::IntBinaryOp::Add, .. } = &mut inst.kind {
                     *op = ir::IntBinaryOp::Sub;
@@ -1040,6 +1045,33 @@ fn sabotage_int_add(module: &mut ir::Module) {
             }
         }
     }
+}
+
+/// The functions reachable through direct calls and closures from what the runtime starts: the entry, the tests,
+/// object tables (role slots, destroy, field defaults, caps), module constants and intrinsic helpers.
+fn runnable_functions(module: &ir::Module) -> Vec<bool> {
+    let mut roots: Vec<usize> = module.entry.iter().map(|f| f.0).collect();
+    roots.extend(module.tests.iter().flatten().map(|(_, f)| f.0));
+    for object in &module.objects {
+        roots.extend(object.does.iter().flat_map(|witness| witness.slots.iter().map(|f| f.0)));
+        roots.extend(object.destroy.iter().map(|f| f.0));
+        roots.extend(object.fields.iter().filter_map(|field| field.default.map(|f| f.0)));
+    }
+    roots.extend(module.caps.iter().flat_map(|cap| cap.fields.iter().map(|(_, f)| f.0)));
+    roots.extend(module.globals.iter().map(|global| global.init.0));
+    roots.extend(module.functions.iter().flat_map(|function| function.intrinsic_helpers().iter().map(|f| f.0)));
+    let mut live = vec![false; module.functions.len()];
+    while let Some(index) = roots.pop() {
+        if index >= live.len() || std::mem::replace(&mut live[index], true) {
+            continue;
+        }
+        for inst in module.functions[index].blocks.iter().flat_map(|block| &block.insts) {
+            if let ir::InstKind::Call { func, .. } | ir::InstKind::FnClosure { func, .. } = &inst.kind {
+                roots.push(func.0);
+            }
+        }
+    }
+    live
 }
 
 #[cfg(test)]

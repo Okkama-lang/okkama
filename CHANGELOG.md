@@ -40,6 +40,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   when the library binds. `SPARROW_CORE_COMPILE_THREADS` and `SPARROW_CORE_RELOADS` refuse a value they cannot read
   instead of quietly taking the default. `okkama ir --help` names all ten passes. The native extension tests fail in
   CI when there is no C compiler instead of passing silently.
+- **The IR passes' self-check bites after inlining (#1207).** `OKKAMA_IR_PASSES=…,sabotage-int-add`, the deliberately
+  wrong pass that proves the pass checks catch a broken pass, corrupted the first addition in module order, which
+  after `inline` could be a callee's dead body: the program's output did not change and the check proved nothing.
+  It now corrupts code the program can still run.
 
 ## [0.6.8] — 2026-11-28
 
