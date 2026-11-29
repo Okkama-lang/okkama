@@ -2345,7 +2345,6 @@ pub(crate) fn str_slice(runtime: &mut Runtime, text: Word, start: Word, end: Wor
     Ok(runtime.heap.substring(text, first, last))
 }
 
-/// The parts between separators; an empty separator splits into code points.
 #[cfg(test)]
 #[path = "strings_1149_tests.rs"]
 mod strings_1149_tests;
@@ -2386,6 +2385,7 @@ fn match_starts(source: &str, pattern: &str, mut each: impl FnMut(usize) -> bool
 /// Texts up to this many bytes are searched directly ([`match_starts`]).
 const SHORT_TEXT: usize = 256;
 
+/// The parts between separators; an empty separator splits into code points.
 pub(crate) fn str_split(runtime: &mut Runtime, text: Word, separator: Word) -> Word {
     // Byte ranges of the parts, then one copy per part; both vectors are the runtime's, kept across calls (#1149).
     let mut ranges = std::mem::take(&mut runtime.scratch_ranges);

@@ -1005,7 +1005,6 @@ impl Heap {
         // SAFETY: as in `visit`.
         unsafe { *(object as *mut u64) &= !VISITED }
     }
-    /// Set or clear the [`SUMMARY`] bit of `object`.
     /// Set header bits of `object`.
     pub fn set_header_bits(&mut self, object: Word, bits: u64) {
         // SAFETY: as in `visit`.
@@ -1027,6 +1026,7 @@ impl Heap {
             *(object as *mut u64) |= IDENTITY;
         }
     }
+    /// Set or clear the [`SUMMARY`] bit of `object`.
     pub fn summarized(&mut self, object: Word, on: bool) {
         // SAFETY: as in `visit`.
         unsafe {
@@ -3581,9 +3581,9 @@ mod tests {
         assert!(heap.needs_collection());
     }
 
-    /// #1148: the vendored num-bigint's addition (an ADCS chain on aarch64) gives the sums a digit-by-digit
-    /// reference gives: every length up to 41 digits (whole steps of four and remainders), carries that run
-    /// through all-ones digits, and both signs.
+    /// #1148: the vendored num-bigint's addition (branch-free carries, four digits a step) gives the sums a
+    /// digit-by-digit reference gives: every length up to 41 digits (whole steps of four and remainders), carries
+    /// that run through all-ones digits, and both signs.
     #[test]
     fn bigint_addition_matches_a_reference_1148() {
         use num_bigint::{BigInt, BigUint, Sign};

@@ -884,8 +884,8 @@ fn verify_ownership() -> bool {
 pub const BUILD_ENVIRONMENT: [&str; 2] = ["OKKAMA_IR_PASSES", "OKKAMA_OWNERSHIP_PROTOTYPE"];
 
 /// The IR passes of a build (H-09): `OKKAMA_IR_PASSES` is `all` (the
-/// default), `none` or a comma list of `statics`, `regions`, `tail-calls`, `fold`, `hoist`,
-/// `dce`, `undef`, `jumps`. Every engine runs the passed OIR, so only a run with the
+/// default), `none` or a comma list of the names in [`PASSES`] (`statics`, `regions`, `tail-calls`, `inline`,
+/// `scalars`, `fold`, `hoist`, `dce`, `undef`, `jumps`). Every engine runs the passed OIR, so only a run with the
 /// passes off shows whether a pass changed meaning; the release gate runs the
 /// IR conformance suite both ways. `sabotage-int-add` turns the first
 /// `int.add` into `int.sub` — a self-test that the check catches a wrong

@@ -34,6 +34,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   (`\p{L}`, `\P{Lu}`) failed with a bare "invalid regex expression"; `InvalidRegex` now says that property
   classes are not part of Okkama Regex Dialect 1, and `man regex/pattern` lists the escapes and shorthands the
   dialect has. `okkama man GROUP` (`regex`, `std/regex`) lists the group's modules instead of "no module".
+- **Extensions and tools: small fixes (#1205).** `okkama ext declare` writes a module `okkama fmt` leaves as it is
+  (a blank line between declarations). A type alias in a `#[native]` signature (`type Bytes = Vec<u8>`) fails the
+  extension's build at the type with a message saying aliases are not resolved, instead of a "signature mismatch"
+  when the library binds. `SPARROW_CORE_COMPILE_THREADS` and `SPARROW_CORE_RELOADS` refuse a value they cannot read
+  instead of quietly taking the default. `okkama ir --help` names all ten passes. The native extension tests fail in
+  CI when there is no C compiler instead of passing silently.
 
 ## [0.6.8] — 2026-11-28
 

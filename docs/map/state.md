@@ -36,6 +36,11 @@ Wave 3 — separate push, first to drop if late:
    instructions (Full runs in CI only; false rejections possible after scalars/fold). Before any #1202. With it the
    `verify.rs:757` comment of #1207.
 
+**Found during 0.6.9 (owner via Alex, 2026-11-30: every bug filed while working on 0.6.9 is in this release,
+fixed with a regression check and reported; not the old backlog):**
+- [#1211](https://github.com/Okkama-lang/okkama/issues/1211) curve25519-dalek 5.0.0, RUSTSEC-2026-0620 (Audit red on
+  wave 1) — fixed in 8d6f36dba.
+
 **Candidates, not in scope:** #1198 fmt --check diff, #1196 man for built-in types, rest of #1207, #1202 inline per
 function (perf; after #1203). **Owner's decisions:** #1194 dropped future (compile error or lint `dropped-future`;
 silently unrun code — Fable: ask at the start), #1201 logging tax (options on the ticket), #1199's typed stream case,
@@ -95,6 +100,19 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   `unicode_property_classes_are_named_as_unsupported`, std test "a Unicode property class is named in its syntax
   error (#1197)", cli `man_lists_the_modules_of_a_std_group`; 16 man tests pass; inventory current. `\p{L}` support
   and a compile-time check of literal patterns (part 4) stay open on the ticket.
+- Wave 1 CI (f21e0d6c8): everything green but one clippy finding in my CBOR encoder (explicit_auto_deref, which also
+  failed the wasm and playground builds) → fixed 370a0b0f4; Audit red on the new RUSTSEC-2026-0620 → #1211.
+- [x] #1205 (feature/1205-small): ext.rs `declarations()` blank line between declarations (unit test runs the
+  formatter on the output; Bible 21.5.4 EN/RU sample updated); okkama-cli tests/extensions.rs: `fmt --check` of the
+  declared C and Rust modules, no-cc is a failure under `CI`, new `a_type_alias_in_a_native_signature_fails_the_build`
+  (copied sample + alias, `cargo check --offline`; mutation: checks off → compiles, caught); okkama-ext-macros
+  `state_types` + per-shim `const _: fn() = __okk_is_state::<T>` (quote_spanned at the type), `State`
+  `#[diagnostic::on_unimplemented]`; okkama-devtrace env_switch `count`/`choice` (+ `value_*`, unit test), jit.rs reads
+  COMPILE_THREADS (0..64) and RELOADS (always|never) through them in `with_code_shift` (RELOADS OnceLock set there);
+  IR_HELP and the `Passes` doc list the 10 passes (bin unit test `ir_help_names_every_pass_in_order`, CI only: the
+  hook refuses `--bin`); ADCS comments (Cargo.toml, heap.rs); Blade dead `compiler-message` branch removed; glued
+  docs moved (jit `compile`/`compile_entry`/`compile_ordinary`, runtime `held_objects`, heap `summarized`, ops
+  `str_split`). The #1207 `Passes` doc item is done here too.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

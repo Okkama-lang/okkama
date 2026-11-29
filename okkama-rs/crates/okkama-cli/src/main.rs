@@ -232,8 +232,8 @@ USAGE:
 OPTIONS:
     --format text     Output format (default: text)
     --passes LIST     Run only these IR passes: none, all, or a comma list of
-                      statics, regions, tail-calls, fold, hoist, dce, undef, jumps
-                      (in that order)
+                      statics, regions, tail-calls, inline, scalars, fold, hoist,
+                      dce, undef, jumps (in that order)
     --after PASS      The IR after PASS: the passes up to it in that order
 
 Input is a complete Okkama program: one or several source files of one module
@@ -1790,6 +1790,14 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    /// #1205: `okkama ir --help` names every pass, in the compiler's order.
+    #[test]
+    fn ir_help_names_every_pass_in_order() {
+        let listed: String = IR_HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+        let expected = okkama_compiler::lowering::PASSES.join(", ");
+        assert!(listed.contains(&expected), "IR_HELP lists other passes than {expected}");
     }
 
     /// A program run outside test mode does not parse test bodies (§14, #677).

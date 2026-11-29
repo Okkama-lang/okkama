@@ -131,11 +131,8 @@ fn build_crate(root: &Path, name: &str, package: &Path, dir: &Path) -> Result<Pa
     let mut artifact = None;
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(message) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        if message["reason"] == "compiler-message" {
-            if let Some(rendered) = message["message"]["rendered"].as_str() {
-                eprint!("{rendered}");
-            }
-        } else if message["reason"] == "compiler-artifact"
+        // `json-render-diagnostics` has Cargo print the diagnostics itself (on stderr): only artifacts come here.
+        if message["reason"] == "compiler-artifact"
             && message["manifest_path"].as_str().is_some_and(|path| Path::new(path) == dir.join("Cargo.toml"))
             && message["target"]["crate_types"].as_array()
                 .is_some_and(|types| types.iter().any(|kind| kind == "cdylib"))
