@@ -26,6 +26,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **Fixed: `okkama fmt` refused any file with `test.case(name) { … }` (#1192).** The formatter printed the `if` the
   parser makes of a table test's sub-case and then refused its own output, so such a module could never pass
   `fmt --check`. It now prints `test.case(name) { … }` as written, as it does `test.throws`.
+- **Fixed: `okkama lint` asked for documentation of a role's fake (#1193).** A module with a documented role that has
+  a `fake { … }` block could never be lint-clean: `missing-docs` reported the fake, its actions and its implicit
+  constructor under internal names (`Carts$fake.Carts$fake`). A fake is test-only and is no longer part of the
+  module's documented surface.
 
 ## [0.6.8] — 2026-11-28
 

@@ -85,6 +85,10 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   appended `case#end`). Test `syntax::format::tests::test_case_blocks_keep_their_form` (compressed, in a loop, a plain
   `if test.ok(…)` untouched); mutation (recognition off) gives the ticket's token error. CLI: v0.6.8 refuses the
   ticket's file; tree `fmt -w` then `fmt --check` rc 0, `run -t` passes rows/x.
+- [x] #1193 (feature/1193-lint-fakes): doc/mod.rs `ModuleDoc::of` skips `Role$fake` objects
+  (`syntax::prune::is_fake_object_name`); lint runs in test mode when a module has fakes, which desugars them into
+  module objects. Test `ide::tests::missing_docs_skips_a_roles_fake` (test mode and production; mutation caught in test
+  mode). CLI: v0.6.8 `lint carts.ok` → `Carts$fake.Carts$fake`, tree rc 0; an undocumented role still reported.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 
