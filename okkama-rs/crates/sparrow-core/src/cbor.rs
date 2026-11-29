@@ -798,7 +798,7 @@ impl<'a> Encoder<'a> {
                 if at + 1 < order.len() {
                     self.pending.push(Pending::Entry(map, at + 1));
                 }
-                self.pending.push(Pending::Value(&*map.values[entry]));
+                self.pending.push(Pending::Value(&map.values[entry]));
                 &*map.keys[entry]
             }
         };
