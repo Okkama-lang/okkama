@@ -56,6 +56,25 @@ board's Release field.
   reproduced locally. One input ×400: RSS 46 → 401 MB plateau with zero retained heap; with quarantine off
   (diagnostic only) flat 45 MB — no per-exec leak; the growth is ASan's quarantine and free pools filled by the
   allocation churn of linking and lowering the std closure per exec.
+  ASan exit stats over the corpus: 21 GB malloced (6.4 GB red zones), allocator high water 1093 MB (quarantine
+  included), **StackDepot 718 MB** (3.0M unique allocation/free stacks: deep recursive lowering over std ASTs); the
+  libFuzzer OOM report of the CI run agrees (live heap 147 MB, quarantined 238 MB). Allocation by phase (no ASan,
+  1091 programs): link+lower 11.9 GB (std AST clones 1.2 GB), codegen+encode 3.2 GB, run 2.7 GB; sampled by call
+  site it is spread over check_object (~17%), lower_method, ownership::analyze, cfg passes, dominators, the OIR and
+  SPB verifiers and register allocation — no single wasteful site. The product is fine: `okkama build std/web/app.ok`
+  0.34 s, 124 MB peak. Diagnostic variants (not applied): malloc_context_size=10 → 1399 MB (depot 76 MB),
+  =3 → 1323 MB; no std AST cache → 1980 MB (retained 3.8 MB; the cache is not the cause), no cache + context 10 →
+  1327 MB. So within the harness the remaining ~1.3 GB is ASan's allocator high water from the transient compile
+  peaks of the heaviest inputs (mutated std modules such as web/app). Main dispatch 46315365267 (v0.6.9): exec OOM
+  at 6074 units, 2085 MB; the other seven targets green (peaks 479–1092 MB). Options → Alex (2026-11-30).
+- #1214 infrastructure (feature/1214-fuzz-memory, 118826702): fuzz.yml restores and saves the build and corpus
+  caches as separate steps, saved whatever the outcome; run.sh exports ASAN_SYMBOLIZER_PATH; test
+  okkama-compiler `tests/fuzz_exec_retention.rs` (own binary): five programs over a run's outcomes (std async
+  result, uncaught error, memory budget, steps, stack overflow), 30 rounds after warm-up, counted bytes within
+  64 KiB and Linux mappings stable; mutation (1 KiB forgotten per run in linking::run) caught (153600 bytes kept).
+  Pushed release/0610 + wave/0610-1 at 118826702.
+- #1207 doc item (feature/1207-docs, 3a575bda6): `rt_trace`'s comment names the inline depth and an async body's
+  heap frame.
 - #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
   `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
   ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,
