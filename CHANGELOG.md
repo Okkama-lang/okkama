@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   saw, so a server logging through `Stderr()` died on its first logged request once its log reader closed. It is now
   a `NativeFailure` of domain `core.stdio` with the I/O code (`broken_pipe`, …), caught as any other failure;
   uncaught, the run still ends with a failure (exit code 1).
+- **Fixed: CBOR map keys nested deep took quadratic time and could overflow the stack (#1204).** The canonical
+  encoding (`canonical_encoding()`) encoded every map key again at every level, by recursion, and so did the
+  repeated-key check of two non-text keys; 400 000 levels took 40 s and a deep enough value built in code aborted the
+  process. A map's key order is now computed once and kept with the map, and keys are compared by streaming their
+  encodings up to the first differing byte: linear time, no recursion, the same bytes.
 
 ## [0.6.8] — 2026-11-28
 

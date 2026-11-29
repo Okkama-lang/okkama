@@ -69,6 +69,14 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   stdout flush caught); mutation (always Program) caught by 2, the uncaught test guards the unchanged path. Left for
   the release check: a server with a Logger over `TextStreamLogs(Stderr())` and a closed log reader (Docker). The
   typed `io/stream` case stays the owner's call.
+- [x] #1204 (feature/1204-cbor-keys → local release/069): cbor.rs `Map.order` (OnceCell, set only after the maps
+  under it), `order_maps` (iterative post-order, skips ordered maps), `Encoder` (one item per `next_into`;
+  `Pending::Entry(map, at)` walks the cached order), `compare_encodings` (streams both, stops at the first differing
+  byte), `same_encoding` for `same_key`. Test sparrow-core `tests/cbor.rs`
+  `deeply_nested_map_keys_encode_in_linear_time` (100 000 levels; exact deterministic and preferred bytes, decode,
+  fixed point; 0.34 s for the file); the old encoder overflows the stack on it (SIGABRT). `okkama run` scaling of
+  `reduce`-built nested keys (canonical_encoding): v0.6.8 release 3.2/13.1/40.3 s at 100k/200k/400k, tree debug
+  7.9/15.5/31.0 s, same bytes.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

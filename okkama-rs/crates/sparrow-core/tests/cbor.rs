@@ -329,6 +329,38 @@ fn the_deterministic_encoding_sorts_keys_by_their_encoded_bytes() {
         "{false: 0, \"aa\": 1, [-1]: 2, 100: 3, \"z\": 4, -1: 5, [100]: 6, 10: 7}", "preferred keeps the order");
 }
 
+/// #1204: map keys nested 100 000 deep — every level `{previous: null, 0: null}` — encode in linear time and without
+/// recursion: deterministically sorted (`0` first, its head byte is lower), preferred in insertion order; the bytes
+/// decode back and the deterministic encoding is a fixed point. Every level encoding its keys again (the old code)
+/// took quadratic time and the native stack.
+#[test]
+fn deeply_nested_map_keys_encode_in_linear_time() {
+    let depth = 100_000;
+    let started = std::time::Instant::now();
+    let mut value = int(7);
+    for _ in 0..depth {
+        let map = Map::new(vec![value, int(0)], vec![Rc::new(Value::Null), Rc::new(Value::Null)]).expect("distinct");
+        value = Rc::new(Value::Map(map));
+    }
+    let deterministic = cbor::encode(&value, true);
+    let mut expected = [0xa2, 0x00, 0xf6].repeat(depth);
+    expected.push(0x07);
+    expected.extend(std::iter::repeat_n(0xf6, depth));
+    assert!(deterministic == expected, "deterministic: sorted keys at every level");
+    let preferred = cbor::encode(&value, false);
+    let mut expected = vec![0xa2; depth];
+    expected.push(0x07);
+    expected.extend([0xf6, 0x00, 0xf6].repeat(depth));
+    assert!(preferred == expected, "preferred: insertion order at every level");
+    let limits = Limits { depth: depth + 1, items: 5 * depth + 1, size: deterministic.len() };
+    let decoded = cbor::decode(&preferred, limits).expect("decodes");
+    assert!(cbor::encode(&decoded, true) == deterministic, "the deterministic encoding is a fixed point");
+    drop(decoded);
+    drop(value);
+    let elapsed = started.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(30), "{depth} levels took {elapsed:?}");
+}
+
 #[test]
 fn integers_floats_and_rationals_take_their_shortest_exact_form() {
     let encoded = |value: Value| hex(&cbor::encode(&value, true));
