@@ -89,6 +89,12 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   (`syntax::prune::is_fake_object_name`); lint runs in test mode when a module has fakes, which desugars them into
   module objects. Test `ide::tests::missing_docs_skips_a_roles_fake` (test mode and production; mutation caught in test
   mode). CLI: v0.6.8 `lint carts.ok` → `Carts$fake.Carts$fake`, tree rc 0; an undocumented role still reported.
+- [x] #1197 parts 1 and 3 (feature/1197-regex-man): native_regex.rs `CompileFailure::Unsupported(offset, 0)` for
+  `\p`/`\P` (status 1, `kind` 0); std/regex/pattern.ok `prepare` names it, overview lists escapes and shorthands;
+  okkama-cli man.rs `std_group`/`group_index`/`index_of` (`man regex`, `man std/regex`). Tests: native
+  `unicode_property_classes_are_named_as_unsupported`, std test "a Unicode property class is named in its syntax
+  error (#1197)", cli `man_lists_the_modules_of_a_std_group`; 16 man tests pass; inventory current. `\p{L}` support
+  and a compile-time check of literal patterns (part 4) stay open on the ticket.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 

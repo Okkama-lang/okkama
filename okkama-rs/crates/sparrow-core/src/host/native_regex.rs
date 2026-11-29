@@ -24,6 +24,9 @@ const MAX_GROUPS: usize = 1024;
 
 enum CompileFailure {
     Syntax(i64),
+    /// #1197: a construct of other dialects that Dialect 1 leaves out, at its offset: 0 is a Unicode property class
+    /// (`\p{…}`, `\P{…}`). Reported as a syntax error whose `kind` names the construct.
+    Unsupported(i64, i64),
     /// Limit kind (0: pattern, 1: nesting, 2: groups, 3: states) and its bound.
     Limit(i64, i64),
 }
@@ -179,6 +182,7 @@ impl Parser {
             Some('n') => return Ok((literal('\n' as u32), false)),
             Some('r') => return Ok((literal('\r' as u32), false)),
             Some('t') => return Ok((literal('\t' as u32), false)),
+            Some('p' | 'P') => return Err(CompileFailure::Unsupported(self.index as i64 - 1, 0)),
             Some('x') => {
                 if !self.eat('{') {
                     return Err(self.invalid());
@@ -1114,6 +1118,13 @@ impl State {
                 kind: -1,
                 limit: 0,
             },
+            Err(CompileFailure::Unsupported(offset, kind)) => Prepared {
+                program: None,
+                status: 1,
+                offset,
+                kind,
+                limit: 0,
+            },
             Err(CompileFailure::Limit(kind, limit)) => Prepared {
                 program: None,
                 status: 2,
@@ -1583,6 +1594,22 @@ mod tests {
     }
 
     use super::*;
+
+    /// #1197: `\p{…}` and `\P{…}`, outside and inside a class, are an unsupported construct at the `p`; another
+    /// unknown escape stays a plain syntax error.
+    #[test]
+    fn unicode_property_classes_are_named_as_unsupported() {
+        let failure = |pattern: &str| match compile_pattern(pattern, &[false; 5]) {
+            Err(CompileFailure::Unsupported(offset, kind)) => format!("unsupported {kind} at {offset}"),
+            Err(CompileFailure::Syntax(offset)) => format!("syntax at {offset}"),
+            Err(CompileFailure::Limit(kind, _)) => format!("limit {kind}"),
+            Ok(_) => "compiled".into(),
+        };
+        assert_eq!(failure("\\p{L}+"), "unsupported 0 at 1");
+        assert_eq!(failure("[a\\P{Lu}]"), "unsupported 0 at 3");
+        assert_eq!(failure("\\q"), "syntax at 1");
+        assert_eq!(failure("\\d\\x{41}"), "compiled");
+    }
 
     /// #1012: queries over the same text share its scalars instead of
     /// converting the whole text again for every match of `Regex.all`.

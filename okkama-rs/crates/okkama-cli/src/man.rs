@@ -143,7 +143,11 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         search(&loader, &query, format, &style)
     } else { match positional.as_slice() {
         [] => if format == Format::Json { all_documents(&mut loader, &mut warnings).map(|docs| publish::json(&docs)) } else { index(&loader, format, &style) },
-        [target] => module_page(&mut loader, target, None, format, &style, &mut warnings),
+        // #1197: a group of std modules (`regex` for `regex/…`) that is not a module itself lists its modules.
+        [target] => match module_page(&mut loader, target, None, format, &style, &mut warnings) {
+            Err(_) if format != Format::Json && std_group(&loader, target) => group_index(&loader, target, format, &style),
+            page => page,
+        },
         [target, name] => module_page(&mut loader, target, Some(name), format, &style, &mut warnings),
         _ => return Outcome::usage("okkama man takes a module and at most one name"),
     }};
@@ -203,6 +207,28 @@ fn index(loader: &FileLoader, format: Format, style: &Style) -> Result<String, S
     if paths.is_empty() {
         return Err(format!("no std found in {}", loader.stdlib.display()));
     }
+    index_of(loader, paths, format, style)
+}
+
+/// Whether `target` (`regex`, `std/regex`) names a directory of std modules.
+fn std_group(loader: &FileLoader, target: &str) -> bool {
+    let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
+    !group.is_empty() && group.split('/').all(segment) && loader.stdlib.join(group).is_dir()
+}
+
+/// #1197: the index of the std modules under the group `target` (`regex/pattern`, `regex/match`, … for `regex`).
+fn group_index(loader: &FileLoader, target: &str, format: Format, style: &Style) -> Result<String, String> {
+    let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
+    let mut paths = Vec::new();
+    collect(&loader.stdlib, &loader.stdlib.join(group), &mut paths);
+    if paths.is_empty() {
+        return Err(format!("no std module in the group {group}"));
+    }
+    index_of(loader, paths, format, style)
+}
+
+/// The index of these std module paths with their one-line summaries.
+fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: &Style) -> Result<String, String> {
     paths.sort();
     let entries: Vec<IndexEntry> = paths
         .into_iter()

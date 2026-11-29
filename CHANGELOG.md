@@ -30,6 +30,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   a `fake { … }` block could never be lint-clean: `missing-docs` reported the fake, its actions and its implicit
   constructor under internal names (`Carts$fake.Carts$fake`). A fake is test-only and is no longer part of the
   module's documented surface.
+- **`\p{…}` in a regex says what is wrong; `okkama man regex` lists the group (#1197).** A Unicode property class
+  (`\p{L}`, `\P{Lu}`) failed with a bare "invalid regex expression"; `InvalidRegex` now says that property
+  classes are not part of Okkama Regex Dialect 1, and `man regex/pattern` lists the escapes and shorthands the
+  dialect has. `okkama man GROUP` (`regex`, `std/regex`) lists the group's modules instead of "no module".
 
 ## [0.6.8] — 2026-11-28
 

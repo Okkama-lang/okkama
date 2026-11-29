@@ -2155,6 +2155,22 @@ fn man_shows_a_declaration_and_an_action() {
     assert!(!page.contains("flush() is void"), "{page}");
 }
 
+/// #1197: a group of std modules (`regex` for `regex/…`) lists its modules with their summaries, with or without
+/// the std prefix; a name that is neither a module nor a group is still refused.
+#[test]
+fn man_lists_the_modules_of_a_std_group() {
+    let output = man(&["regex"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let page = stdout(&output);
+    assert!(page.contains("    regex/pattern  "), "{page}");
+    assert!(page.contains("    regex/match  "), "{page}");
+    assert!(!page.contains("io/stdout"), "only the group: {page}");
+    assert_eq!(stdout(&man(&["std/regex"])), page);
+    let output = man(&["nosuchgroup"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("no module nosuchgroup"), "{}", stderr(&output));
+}
+
 #[test]
 fn man_refuses_unknown_modules_and_names_clearly() {
     let output = man(&["no/such/module"]);
