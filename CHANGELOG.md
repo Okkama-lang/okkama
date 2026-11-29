@@ -18,6 +18,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   saw, so a server logging through `Stderr()` died on its first logged request once its log reader closed. It is now
   a `NativeFailure` of domain `core.stdio` with the I/O code (`broken_pipe`, …), caught as any other failure;
   uncaught, the run still ends with a failure (exit code 1).
+- **Fixed: a request log line that could not be written turned the response into 500 (#1212).** Found by the 0.6.9
+  check of #1199: with `logger:` writing to a stderr whose reader had gone, `WebApplication` answered every request
+  with 500 (and 0.6.8 died). A line the destination or the access log's output refuses is now dropped; the response
+  stands.
 - **Fixed: CBOR map keys nested deep took quadratic time and could overflow the stack (#1204).** The canonical
   encoding (`canonical_encoding()`) encoded every map key again at every level, by recursion, and so did the
   repeated-key check of two non-text keys; 400 000 levels took 40 s and a deep enough value built in code aborted the

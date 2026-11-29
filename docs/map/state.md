@@ -40,6 +40,8 @@ Wave 3 — separate push, first to drop if late:
 fixed with a regression check and reported; not the old backlog):**
 - [#1211](https://github.com/Okkama-lang/okkama/issues/1211) curve25519-dalek 5.0.0, RUSTSEC-2026-0620 (Audit red on
   wave 1) — fixed in 8d6f36dba.
+- [#1212](https://github.com/Okkama-lang/okkama/issues/1212) a request log line that cannot be written turns every
+  response into 500 (found by the #1199 release check in Docker) — fixed on feature/1212-request-log.
 
 **Candidates, not in scope:** #1198 fmt --check diff, #1196 man for built-in types, rest of #1207, #1202 inline per
 function (perf; after #1203). **Owner's decisions:** #1194 dropped future (compile error or lint `dropped-future`;
@@ -129,6 +131,15 @@ silently unrun code — Fable: ask at the start), #1201 logging tax (options on 
   scalar_replacement (8) and ir_passes (4) pass. Corpus sweep (scratchpad sweep1203.py: `okkama ir` with
   OKKAMA_VERIFY_OWNERSHIP=1 over examples + t/ incl. t/gen, OKKAMA_IMPORT_DIRS=t/support; tree vs v0.6.8): 483 files,
   413 accepted, 70 refused by both (rejected-on-purpose samples, multi-file programs), 0 refused only by the tree.
+- Release check #1199 (Docker, Linux toolchains micro-tc/rel06{8,9}-s1, scratchpad s1199/logged.ok: a server with
+  `logger: Logger(…, TextStreamLogs(Stderr()))` calling itself 50 times, stderr reader closed): 0.6.8 died with no
+  output; release/069 survived but answered 50 × 500 → #1212.
+- [x] #1212 (feature/1212-request-log): web/internal/request_log.ok `write`/`info`/`error` drop a line the output or
+  destination refuses (`catch _refused is Error {}`). Tests: request_log "a line the destination or the output refuses
+  is dropped (#1212)", app.ok "a request log line the destination refuses does not change the response (#1212)"
+  (WebTestClient, 201/404 with a refusing destination); mutation (no catch in `info`) caught; request-log, shutdown and
+  access-log tests pass; inventory current. Docker re-check with the tree std: 50 × 200, drained; control with stderr
+  open writes 50 lines.
 
 ## Release 0.6.8 (release/068, from main 0d9369755 = v0.6.7): extensions, web logging, agent onboarding
 
