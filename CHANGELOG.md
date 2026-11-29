@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **Fixed: a size hint could stop a run under a memory budget (#1206).** Since 0.6.7 (#1171) `builder.sized`
+  reserved its hint (up to 32 MiB) before the first push, and the reservation counted against `--max-memory`, so a
+  hint larger than the result stopped a run that never needed the memory ("Execution budget exhausted: memory").
+  A hint whose room would cross the budget is now no hint: the builder grows as it is filled, under the budget.
+
 ## [0.6.8] — 2026-11-28
 
 0.6.8 opens Okkama to code in other languages and to agents. A trusted native library now plugs into a program

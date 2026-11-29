@@ -1249,9 +1249,14 @@ pub(crate) fn builder_new(runtime: &mut Runtime, repr: Repr) -> Word {
 const SIZED_LIMIT: i64 = 1 << 22;
 
 /// `builder.sized`: a builder with room for `count` elements (a small int between 0 and [`SIZED_LIMIT`]; anything
-/// else is no hint).
+/// else is no hint). #1206: a room that would cross the memory budget is no hint either — the count is only a hint,
+/// so it must not stop a run that never needs that memory; the builder then grows under the budget as it is filled.
 pub(crate) fn builder_sized(runtime: &mut Runtime, repr: Repr, count: Word) -> Word {
-    let room = crate::word::small_value(count).map_or(0, |count| count.clamp(0, SIZED_LIMIT)) as usize;
+    let mut room = crate::word::small_value(count).map_or(0, |count| count.clamp(0, SIZED_LIMIT)) as usize;
+    // The buffer's words: the elements and its header.
+    if room > 0 && runtime.would_exceed((room as u64 + 1) * 8) {
+        room = 0;
+    }
     runtime.heap.allocate_builder(repr, room)
 }
 

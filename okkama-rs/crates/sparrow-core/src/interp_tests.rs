@@ -848,6 +848,47 @@ entry f5
     }
 }
 
+/// #1206: `builder.sized`'s count is a hint. A hint larger than the budget does not stop a run that never needs the
+/// memory (an empty finish under 1 MiB), on both engines; a builder that is really filled past the budget still
+/// exhausts it as it grows.
+#[test]
+fn a_sized_builder_hint_past_the_memory_budget_is_no_hint() {
+    let budget = Limits { memory: Some(1 << 20), memory_scope: crate::budget::MemoryScope::Runtime, ..Limits::default() };
+    let fill = |count: i64| {
+        program("type t5 array t0\ntype t6 builder t0", "", &format!(r#"
+function f4 "main" {{
+    registers [t0, t6, t0, t0, t4, t5, t0]
+    params []
+    result t0
+    0: const r0, int 1000000000000000000
+    1: builder.sized r1, r0
+    2: const r2, int 0
+    3: const r3, int 1
+    4: const r6, int {count}
+    5: int.cmp lt, r4, r2, r6
+    6: br r4, @7, @10
+    7: builder.push r1, r1, r2
+    8: int.add r2, r2, r3
+    9: jmp @5
+    10: builder.finish r5, r1
+    11: arr.len r0, r5
+    12: call _, f1, [r0]
+    13: ret r3
+}}
+entry f4
+"#))
+    };
+    let empty = engines_with(&fill(0), budget.clone());
+    assert_eq!((empty.result, empty.output.as_str()), (Ok(1), "0\n"), "an empty builder with a huge hint");
+    let small = engines_with(&fill(1000), budget.clone());
+    assert_eq!((small.result, small.output.as_str()), (Ok(1), "1000\n"), "a small builder with a huge hint");
+    let large = engines_with(&fill(200_000), budget);
+    assert!(
+        large.result.as_ref().is_err_and(|error| error.contains("Execution budget exhausted: memory")),
+        "200 000 ints (2 MiB of room) under a budget of 1 MiB: {large:?}"
+    );
+}
+
 /// #1121: a failure at an instruction a handler covers goes to the handler, with the failure in its register;
 /// one outside every range leaves the function.
 #[test]
