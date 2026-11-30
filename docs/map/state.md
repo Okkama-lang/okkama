@@ -116,6 +116,29 @@ board's Release field.
   ctx30 2038 MB / depot 718 MB; ctx10 1401 / 76; compress=1 1668 / 344; compress=2 1397 / 77, same time.
   Candidate: run.sh `asan_options` → exec only `compress_stack_depot=2:atexit=1`; log grep adds INITED, slowest
   unit, StackDepot.
+- #1214 runs of the candidate (f9f6d63ca): #27 = 46385906333 (cold: no build, no corpus cache), #28 = 46402414880
+  (cache hit: build + `fuzz-corpus-46385906333`). exec peak 1302 / 1310 MB (margin 738 MB to 2048), INITED rss 1246 /
+  1294 MB, INITED→peak +56 / +16 MB, run 2 − run 1 +8 MB; StackDepot 4.52M ids, 118 / 119 MB (option applied);
+  avg 34 / 22 exec/s, new units 643 / 208, slowest unit < 1 s; seed corpus 1634 / 2230 files, seed pass ≈ 350 / 470 s
+  of 600 (the growing corpus leaves ~2 min of mutation). Other targets (#28): lex 699, parse 825, analyze 931,
+  ir_verify 1097 (#27 1035), spb 509, cbor 566, ext 530 MB, no findings. Criterion of this plan (≤ ~1.2 GB) not met;
+  Fable's (≤ 1.6 GB, ≤ 50 MB after INITED, ≤ 100 MB between runs) met by #28 (#27: +56 after INITED). #1214 stays
+  open: Alex decides the criterion and what to do about the seed pass (corpus minimization with `-merge` keeping
+  coverage, a longer or split exec job: none taken without him). #30 = 46417811490 on 26fb9b4dd (#1218 fix) for the
+  job-log check and a third point of the corpus growth; the nightly #29 on main runs without the option.
+- #1217 on Linux (Docker okkama-dev, 4 CPUs, gate profile): 100 runs of the signals binary → `sigterm_drains…` 100/100,
+  one failure of `an_https_application_stops_on_sigterm` (status code None = killed by a signal, empty stdout/stderr,
+  run took 3.9 s); 300 direct starts of serve.ok tls with SIGTERM right after the first connect → 300 × rc 0; TCP
+  self-connect ruled out (0 in 80 000 connects to a freed port). feature/1217-exit-signal: the exit asserts print the
+  status (signal name); 300 more runs of the binary → 300/300. Total 400 runs: #1217's test 400/400 on Linux; the
+  https failure filed as [#1226](https://github.com/Okkama-lang/okkama/issues/1226) (milestone 0.6.10; open until it
+  recurs with the signal named or the waves stay quiet).
+- Coordination (2026-11-30): release coordination handed over by Alex. Milestones 0.6.10 #29, 0.6.11 #30, 0.6.12 #31,
+  0.6.13 #32. 0.6.11 work, kept out of 0.6.10: #1196 on feature/1196-builtin-man (worktree okkama-work/p-1196, from
+  v0.6.9; 1e1eb1bac, Wave wave/0611-1196-1; Fable review folded in); #1198 planned (issue comment: diff by default);
+  #1195 pilot not started (Fable: wait for the owner's style-guide review; if forced, `vague-name` only); README of
+  PR #1225 staged as feature/1225-readme (a983c7c1f, cherry-pick -x of 281ce2932 onto v0.6.9) → into release/0611
+  before its final checks, never into main on its own; links, anchors and the /start/ model checked on 0.6.9.
 - #1194 done (2026-11-30, Alex's decision): `Flow::dropped_future` (analysis/flow.rs) refuses an expression statement
   whose value is a `Future` made by a non-builtin call or an action-value call, not a successor's (that keeps its
   obligation error, one message). Tests: analysis `a_future_dropped_by_a_statement_is_an_error` (7 refused + last
