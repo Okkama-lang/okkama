@@ -10,6 +10,8 @@
 //! участвуют в слиянии ветвей.
 
 mod builtin;
+
+pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
 mod collections;
 mod consts;

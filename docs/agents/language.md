@@ -1377,6 +1377,7 @@ main() is int {
 | `okkama fmt -w app.ok` | format in place (`--check` only reports) |
 | `okkama lint app.ok` | errors, warnings and lint findings |
 | `okkama man [module [Name.action]]` | the reference of std or of your own module |
+| `okkama man string [action]` | a builtin type's actions (`char`, `int`, `@T`, `%K:V`, `Future`, …) |
 | `okkama build app.ok -o app.spb`, `okkama exec app.spb` | compile to bytecode, run it |
 | `okkama run --max-steps N --max-memory 64M --timeout 5 app.ok` | run under budgets |
 

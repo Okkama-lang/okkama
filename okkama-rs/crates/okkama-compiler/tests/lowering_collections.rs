@@ -95,11 +95,11 @@ fn collection_rule_violations_are_semantic_errors() {
     for (body, expected) in [
         (
             "\"ab\".greater(\"a\"); 0;",
-            "Type \"string\" has no builtin action \"greater\"",
+            "Type \"string\" has no builtin action \"greater\"; did you mean \"less\"?",
         ),
         (
             "\"ab\".greater_or_equal(\"a\"); 0;",
-            "Type \"string\" has no builtin action \"greater_or_equal\"",
+            "Type \"string\" has no builtin action \"greater_or_equal\"; did you mean \"less_or_equal\"?",
         ),
         (
             "let xs = [3, 1]; let ys = @int(0, xs..., \"9\"); 0;",

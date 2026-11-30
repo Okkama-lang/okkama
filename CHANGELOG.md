@@ -6,6 +6,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **Tooling: builtin types in `okkama man`, and their actions in "no builtin action" errors (#1196).** `okkama man
+  string` (or `char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) lists the type's builtin
+  actions with their signatures — from the table the compiler checks calls against, with the editor's parameter names
+  and summaries — and the forms that take a block; `okkama man string slice` shows one, `--format json` gives them as
+  data. A call of an action the type lacks names the close ones (`"lenght"`, `size`, `toUpper`, `substring` →
+  `length`, `length`, `upper`, `slice`) or else lists all of them: `Type "char" has no builtin action "letter"; its
+  builtin actions: code, string`. The editor's completion now offers `reverse_bits` and `swap_bytes` too, and a test
+  keeps it and the compiler's table in step. Whether `char` gets a `letter()` question is left to the owner.
+
 ## [0.6.10] — 2026-12-01
 
 0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,

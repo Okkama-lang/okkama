@@ -1,27 +1,14 @@
 //! The Book's table of builtin actions (chapter 10) names every builtin the
-//! compiler knows (#224): the names come from the source of
-//! `analysis/check/builtin.rs`, so a new builtin fails here until the Book
+//! compiler knows (#224): the names come from the compiler's own list
+//! (`builtin_names`, #1196), so a new builtin fails here until the Book
 //! lists it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// Quoted lower-case names inside `fn builtin_signature` and `BIT_ACTIONS`.
+/// The names the compiler's table of builtin actions answers (#1196).
 fn compiler_names() -> BTreeSet<String> {
-    let source = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/analysis/check/builtin.rs")).unwrap();
-    let start = source.find("fn builtin_signature(").expect("builtin table");
-    let end = start + source[start..].find("\n    }\n").expect("end of the table");
-    let bits = source.find("const BIT_ACTIONS").expect("bit actions");
-    let bits = &source[bits..bits + source[bits..].find("];").unwrap()];
-    let mut names = BTreeSet::new();
-    for text in [&source[start..end], bits] {
-        for part in text.split('"').skip(1).step_by(2) {
-            if !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
-                names.insert(part.to_string());
-            }
-        }
-    }
-    names
+    okkama_compiler::analysis::check::builtin_names().iter().map(|name| name.to_string()).collect()
 }
 
 fn chapter(book: &str, heading: &str) -> String {
