@@ -119,7 +119,7 @@ board's Release field.
 - #1214 runs of the candidate (f9f6d63ca): #27 = 46385906333 (cold: no build, no corpus cache), #28 = 46402414880
   (cache hit: build + `fuzz-corpus-46385906333`). exec peak 1302 / 1310 MB (margin 738 MB to 2048), INITED rss 1246 /
   1294 MB, INITED→peak +56 / +16 MB, run 2 − run 1 +8 MB; StackDepot 4.52M ids, 118 / 119 MB (option applied);
-  avg 34 / 22 exec/s, new units 643 / 208, slowest unit < 1 s; seed corpus 1634 / 2230 files, seed pass ≈ 350 / 470 s
+  avg 34 / 22 exec/s, new units 643 / 208, slowest unit < 10 s (libFuzzer records only ≥ 10 s); seed corpus 1634 / 2230 files, seed pass ≈ 350 / 470 s
   of 600 (the growing corpus leaves ~2 min of mutation). Other targets (#28): lex 699, parse 825, analyze 931,
   ir_verify 1097 (#27 1035), spb 509, cbor 566, ext 530 MB, no findings. Criterion of this plan (≤ ~1.2 GB) not met;
   Fable's (≤ 1.6 GB, ≤ 50 MB after INITED, ≤ 100 MB between runs) met by #28 (#27: +56 after INITED). #1214 stays
@@ -127,7 +127,7 @@ board's Release field.
   coverage, a longer or split exec job: none taken without him). #30 = 46417811490 on 26fb9b4dd (#1218 fix) for the
   job-log check and a third point of the corpus growth; the nightly #29 on main runs without the option.
   #30 (cache hit `fuzz-corpus-46402414880`): seed corpus 2430 files, INITED #2544 at 1310 MB with 5 exec/s → seed
-  pass ≈ 510 s of 600; peak 1310 MB (margin 738), StackDepot 118 MB, avg 23 exec/s, new units 179, slowest 0 s, no
+  pass ≈ 510 s of 600; peak 1310 MB (margin 738), StackDepot 118 MB, avg 23 exec/s, new units 179, slowest < 10 s, no
   findings. Memory flat over three runs; the seed pass keeps growing (≈ 350 → 470 → 510 s). Recorded on #1214.
 - [#1218](https://github.com/Okkama-lang/okkama/issues/1218) closed (2026-11-30): #30's job log shows exec's INITED,
   Done, `stat::` and StackDepot lines; CHANGELOG 24cf4cbb6.
@@ -135,7 +135,16 @@ board's Release field.
   ASan stacks: compress_stack_depot=2, malloc_context_size untouched). Corpus minimization checked on an isolated copy
   only: branch experiment/1214-merge (113218b6c, never merged; worktree okkama-work/p-1214m), workflow
   fuzz-merge-1214.yml + tools/fuzz/merge-experiment.sh, run 46445315051: #30's corpus artifact → base / merge1 / cold /
-  merge2 / warm on one runner, no cache saved; Fable to review coverage, pinned inputs and the window.
+  merge2 / warm on one runner, no cache saved. Result (Fable reviewed from the raw logs): start → INITED 621 / 557 /
+  533 s (base / cold / warm; base never mutated), mutation 0 / 45 / 68 s, new units 0 / 47 / 77, cov/ft at INITED
+  89627/412641, 89610/412579, 89626/412644 (−0.02 %, no A/A noise band), peak 1302 / 1276 / 1349 MB (≤ 1.6 GB, margin
+  ≥ 699 MB to 2048); both pinned inputs present by content everywhere (the script's "missing" is its own
+  `grep -q`+pipefail bug); merge costs 515 s once and 811 s per night (run.sh re-adds 1632 seeds, cksum names vs
+  sha1). Not adopted: 13.5 min of job for ~1 min of window. The pass is dominated by large inputs (the last ~560 files
+  ≥ 6.3 KB take 66 %: cost follows the std closure an input imports), and libFuzzer re-runs ~113 inputs per pass for
+  its leak check (mallocs > frees: the lazily filled `MODULES` cache of fuzz_targets/support/linking.rs), ~93–108 s.
+  Proposed next step: fill the std cache before the first input (`fuzz_target!(init: …)`, libfuzzer-sys 0.4.13);
+  check: runs at INITED = files + 1. Slow unit: std/web/app.ok as input, 10 s (timeout 30). Awaiting Alex.
 - #1217 on Linux (Docker okkama-dev, 4 CPUs, gate profile): 100 runs of the signals binary → `sigterm_drains…` 100/100,
   one failure of `an_https_application_stops_on_sigterm` (status code None = killed by a signal, empty stdout/stderr,
   run took 3.9 s); 300 direct starts of serve.ok tls with SIGTERM right after the first connect → 300 × rc 0; TCP
