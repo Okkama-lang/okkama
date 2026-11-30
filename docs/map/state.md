@@ -145,6 +145,14 @@ board's Release field.
   its leak check (mallocs > frees: the lazily filled `MODULES` cache of fuzz_targets/support/linking.rs), ~93–108 s.
   Proposed next step: fill the std cache before the first input (`fuzz_target!(init: …)`, libfuzzer-sys 0.4.13);
   check: runs at INITED = files + 1. Slow unit: std/web/app.ok as input, 10 s (timeout 30). Awaiting Alex.
+- #1214 warm-std A/B (Alex 2026-12-01, isolated): branch experiment/1214-warm (738260a59, worktree p-1214w, never
+  merged), run 46505527325: lazy → warm INITED 493.8 → 417.5 s, mutation ≈88 → ≈169 s, re-runs 113 → 5, new units
+  134 → 194, peak 1392 / 1398 MB, cov/ft step at INITED is accounting (Fable). Fable: the old corpus still takes 69–72 %
+  (≈91 % slow runner) → owner's rule, second branch: no more optimizing. Proposal feature/1214-exec-window
+  (827c09267, worktree p-1214x, not merged): exec 3× window (1800 s), job timeout 180 min; warm_std optional rider.
+- Release prep: version 0.6.10 on release/0610 (3ed413980, local until the decision); micro toolchains
+  micro-tc/rc0610-s{1,2} from worktree okkama-work/rc0610 (detached 3ed413980); micro A/B v0.6.9 (1e6b227fd) →
+  3ed413980 running (micro-tc/abba-rc0610.log, only-rc0610.txt = 0.6.9's 66 cells).
 - #1217 on Linux (Docker okkama-dev, 4 CPUs, gate profile): 100 runs of the signals binary → `sigterm_drains…` 100/100,
   one failure of `an_https_application_stops_on_sigterm` (status code None = killed by a signal, empty stdout/stderr,
   run took 3.9 s); 300 direct starts of serve.ok tls with SIGTERM right after the first connect → 300 × rc 0; TCP
