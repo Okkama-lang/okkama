@@ -44,6 +44,15 @@ caches of lowered std in the harness (reproducibility).
 with the final rule; micro A/B v0.6.9 → candidate (incl. 0.6.9's string-concat +4% watch item); CI + Wave green;
 CHANGELOG [0.6.10], version bump (+ fuzz lock), inventory_std --check, Bible rebuild, `tools/map/gen.py --check`.
 
+**Release status (2026-12-01):** Alex authorized 0.6.10 end to end (exec window 1800 s + timeout 180 min, no
+warm_std; after green final Fuzz, CI, Audit and Wave on one candidate: merge the release PR, push the new tag v0.6.10,
+publish, check packages). Candidate = release/0610 with version 0.6.10 (3ed413980), the exec window (ba79588bd),
+CHANGELOG [0.6.10], Bible rebuilt with okkama 0.6.10 (build.py --std-index --check --pdf, 249 examples checked).
+Micro A/B v0.6.9 (1e6b227fd) → 3ed413980: −0.53% over 66 cells, none beyond noise (30 noise, 36 inconclusive);
+recheck array-literal +1.4%, string-concat −0.4% (0.6.9's watch item closed), closure-create −2.1%. Report
+okkama-docs/benchmarks/reports/2026-12-01-v0.6.10/micro.html. Toolchains okkama-work/micro-tc/{v0.6.9,rc0610}-s{1,2}.
+#1226 stays open (cause not confirmed).
+
 **Owner questions (sent 2026-11-30):** ~~#1194 error or lint and its scope~~ (answered: error, explicit drop); #1197 `\p{L}`; triage rule and timebox
 for exec findings; Fuzz as a release check (dispatch on the release head, ~2 h) and an issue opened by the workflow
 on a red nightly; 0.6.9 tails (merge main → develop = nightly, /man/, playground, cleanup); a v0.6.10 option in the

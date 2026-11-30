@@ -6,6 +6,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.10] — 2026-12-01
+
+0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,
+is a compile error (#1194, the owner's rule: the explicit drop only); two defects of the same analysis found on the way
+are fixed: a successor's Future awaited inside a `try` (#1215) and one of two bound Futures chosen by an `if` or a
+`match` (#1216). The nightly fuzzing is green again: its caches survive a red run, ASan reports name functions, the
+`exec` target keeps full-depth allocation stacks in a compressed StackDepot (peak ~1.3–1.4 GB against a 1.6 GB
+criterion under the 2 GB limit), its summary reaches the job log (#1218), and it gets three times the window, since
+replaying its corpus took most of 600 s (#1214). Speed is unchanged against 0.6.9: the micro A/B moves −0.53% over 66
+constructs with no cell beyond noise (0.6.9's `string-concat` watch item: −0.4% on recheck). The SPB format stays 19.
+
 - **Language: a statement that drops a Future is a compile error (#1194).** An async call is lazy, so
   `Worker().run();` compiled and its body never ran. Such a statement is now refused with "Future result must be used:
   an async call runs only when its Future is awaited or spawned, so this one would never run". Only that explicit
@@ -27,7 +38,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   a value each arm creates for itself (`if c { C().inc(); } else { C().inc(); }`) is unchanged.
 - **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
   whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
-  symbolizer, and a test holds the `exec` target to keeping nothing per run.
+  symbolizer, and a test holds the `exec` target to keeping nothing per run. The `exec` target, which links and
+  lowers the std closure of every input, reached the 2 GB RSS limit through ASan's StackDepot (~3M distinct
+  allocation stacks): it now runs with `compress_stack_depot=2`, which packs the depot in the background with stacks
+  of full depth (`malloc_context_size` unchanged, no check weakened) — peak 1.30–1.40 GB in the release measurements.
+  Its window is three times the others' (1800 s at 600, `EXEC_SECONDS`; the job's timeout 180 minutes): before
+  mutating, libFuzzer replays the whole restored corpus, which took 420–620 s of a 600 s window. Minimizing the
+  corpus with `-merge=1` was measured and not adopted (13 minutes of merge per night for about a minute of window).
 - **Fuzzing: the job log shows the `exec` target's summary (#1218).** The summary read `exec`'s libFuzzer log as
   binary (it holds program output), so the job log had no INITED, Done or `stat::` line for `exec`, nor the ASan
   summary of a finding; it now reads the log as text.

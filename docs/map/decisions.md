@@ -17,6 +17,16 @@ the session's memory; older rulings live in the commits and tickets named.
   before every failure point of the body; any other discharge does not count for the handler (Fable audited).
 - #1216: a branching value (`if`/`match`/`try` arms) carries a binding's obligation only when every arm that leaves
   it pending carries it.
+- #1214 (Alex, 2026-11-30/12-01): criterion = observed peak RSS of exec ≤ 1.6 GB under the unchanged 2048 MB limit;
+  full ASan stacks kept through `compress_stack_depot=2` (malloc_context_size untouched; the shortening idea dropped
+  after Fable's review). Corpus minimization (`-merge=1`) measured on an isolated copy and not adopted (811 s of merge
+  per night for ~1 min of window). Filling the harness's std cache before the first input (warm_std) measured: −16 %
+  of the seed pass, not taken into 0.6.10. Adopted: exec gets three times the window (1800 s at 600), the job 180 min;
+  other targets unchanged. Open risk: a fixed window is eaten again as the corpus grows (tripwire or a window scaled by
+  the corpus: later).
+- Release authorization (Alex, 2026-12-01, 0.6.10 only): after green final Fuzz, CI, Audit and Wave on one candidate,
+  merge the release PR into main, push the new tag v0.6.10, publish the release and check the packages. #1226 is not
+  called fixed without a confirmed cause.
 
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 
