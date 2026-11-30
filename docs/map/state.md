@@ -131,6 +131,11 @@ board's Release field.
   findings. Memory flat over three runs; the seed pass keeps growing (≈ 350 → 470 → 510 s). Recorded on #1214.
 - [#1218](https://github.com/Okkama-lang/okkama/issues/1218) closed (2026-11-30): #30's job log shows exec's INITED,
   Done, `stat::` and StackDepot lines; CHANGELOG 24cf4cbb6.
+- #1214 decided by Alex (2026-11-30): criterion = observed peak RSS ≤ 1.6 GB (runner limit 2048 MB unchanged, full
+  ASan stacks: compress_stack_depot=2, malloc_context_size untouched). Corpus minimization checked on an isolated copy
+  only: branch experiment/1214-merge (113218b6c, never merged; worktree okkama-work/p-1214m), workflow
+  fuzz-merge-1214.yml + tools/fuzz/merge-experiment.sh, run 46445315051: #30's corpus artifact → base / merge1 / cold /
+  merge2 / warm on one runner, no cache saved; Fable to review coverage, pinned inputs and the window.
 - #1217 on Linux (Docker okkama-dev, 4 CPUs, gate profile): 100 runs of the signals binary → `sigterm_drains…` 100/100,
   one failure of `an_https_application_stops_on_sigterm` (status code None = killed by a signal, empty stdout/stderr,
   run took 3.9 s); 300 direct starts of serve.ok tls with SIGTERM right after the first connect → 300 × rc 0; TCP
@@ -141,8 +146,9 @@ board's Release field.
   wave/0610-6 (1fc35185b) and CI on it green; #1217 closed 2026-11-30 with that evidence, #1226 stays open.
 - Coordination (2026-11-30): release coordination handed over by Alex. Milestones 0.6.10 #29, 0.6.11 #30, 0.6.12 #31,
   0.6.13 #32. 0.6.11 work, kept out of 0.6.10: #1196 on feature/1196-builtin-man (worktree okkama-work/p-1196, from
-  v0.6.9; 1e1eb1bac, Wave wave/0611-1196-1 red on clippy `manual_contains` only → 06df76a59, wave/0611-1196-2; Fable
-  review folded in); #1198 planned (issue comment: diff by default);
+  v0.6.9; 1e1eb1bac, Wave wave/0611-1196-1 red on clippy `manual_contains` only → 06df76a59, wave/0611-1196-2 green; Fable
+  review folded in); #1198 done on feature/1198-fmt-diff (worktree okkama-work/p-1198, from v0.6.9; adc1baf09, Wave
+  wave/0611-1198-1 green: `--check` prints a GNU `diff -u` unified diff, LCS moved to `okkama_runtime_core::lines`);
   #1195 pilot not started (Fable: wait for the owner's style-guide review; if forced, `vague-name` only); README of
   PR #1225 staged as feature/1225-readme (a983c7c1f, cherry-pick -x of 281ce2932 onto v0.6.9) → into release/0611
   before its final checks, never into main on its own; links, anchors and the /start/ model checked on 0.6.9.
