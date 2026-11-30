@@ -9,6 +9,7 @@ use super::expr::equality_kind;
 use crate::analysis::thir::{
     Builtin, Callee, CastPart, CastTarget, CompareKind, CompareOp, Expr, ExprKind,
 };
+use crate::analysis::registry::Standard;
 use crate::analysis::ty::{ObjectId, Ty};
 use crate::source::Span;
 use crate::syntax::ast;
@@ -79,6 +80,553 @@ fn cast_target(name: &str) -> Option<CastTarget> {
     }
 }
 
+/// Every name of a builtin action, of any receiver. `signature` answers only these, so an action added to its table
+/// and not here is refused everywhere and its own tests fail; `actions` lists a receiver's from them (#1196).
+const NAMES: [&str; 80] = [
+    "abs",
+    "atan2",
+    "bit_count",
+    "byte",
+    "cancel",
+    "cancelled",
+    "ceil",
+    "char",
+    "characters",
+    "chomp",
+    "clamp",
+    "code",
+    "contains",
+    "cos",
+    "cursor",
+    "denominator",
+    "done",
+    "drop",
+    "empty",
+    "ends_with",
+    "exp",
+    "find",
+    "find_last",
+    "finite",
+    "first",
+    "float",
+    "floor",
+    "greater",
+    "greater_or_equal",
+    "has",
+    "index_of",
+    "int",
+    "item",
+    "join",
+    "keys",
+    "last",
+    "leading_zeros",
+    "length",
+    "less",
+    "less_or_equal",
+    "ln",
+    "log10",
+    "log2",
+    "lower",
+    "max",
+    "min",
+    "nan",
+    "numerator",
+    "order",
+    "ordering",
+    "pow",
+    "rat",
+    "removed_at",
+    "repeat",
+    "replace",
+    "replace_first",
+    "replaced",
+    "reverse_bits",
+    "reversed",
+    "rotate_left",
+    "rotate_right",
+    "round",
+    "sign",
+    "sin",
+    "size",
+    "slice",
+    "split",
+    "sqrt",
+    "starts_with",
+    "string",
+    "swap_bytes",
+    "take",
+    "tan",
+    "trailing_zeros",
+    "trim",
+    "trim_end",
+    "trim_start",
+    "trunc",
+    "upper",
+    "values",
+];
+
+/// The signature of a builtin action: its parameters and result (`None`: no such action). The one table of the
+/// builtin actions: the checker, the "no builtin action" message and `okkama man` read it (#1196).
+fn signature(standard: &Standard, receiver: &Ty, name: &str) -> Option<(Builtin, Vec<Param>, Option<Ty>)> {
+    if NAMES.binary_search(&name).is_err() {
+        return None;
+    }
+    let int = || Param::Exact(Ty::Int);
+    let string = || Param::Exact(Ty::Str);
+    let order = standard.order.map(Ty::Enum);
+    Some(match (receiver, name) {
+        (Ty::Array(_), "size") => (Builtin::ArraySize, vec![], Some(Ty::Int)),
+        (Ty::Array(_), "slice") => (
+            Builtin::ArraySlice,
+            vec![int(), int()],
+            Some(receiver.clone()),
+        ),
+        (Ty::Array(_), "join") => (Builtin::ArrayJoin, vec![string()], Some(Ty::Str)),
+        (Ty::Array(element), "item") => {
+            (Builtin::ArrayItem, vec![int()], Some((**element).clone()))
+        }
+        (Ty::Array(element), "first") => {
+            (Builtin::ArrayFirst, vec![], Some((**element).clone()))
+        }
+        (Ty::Array(element), "last") => (Builtin::ArrayLast, vec![], Some((**element).clone())),
+        (Ty::Array(element), "cursor") => {
+            let cursor = standard.cursor?;
+            (
+                Builtin::ArrayCursor,
+                vec![],
+                Some(Ty::Role(cursor, vec![(**element).clone()])),
+            )
+        }
+        (Ty::Array(_), "ordering") => (Builtin::ArrayOrdering, vec![], Some(receiver.clone())),
+        // Search and shape (#211): equality is that of `==`.
+        (Ty::Array(element), "contains" | "index_of") => {
+            let kind = if **element == Ty::Never {
+                CompareKind::Value
+            } else {
+                equality_kind(element)?
+            };
+            if name == "contains" {
+                (Builtin::ArrayContains(kind), vec![Param::Element], Some(Ty::Bool))
+            } else {
+                (Builtin::ArrayIndexOf(kind), vec![Param::Element], Some(maybe(Ty::Int)))
+            }
+        }
+        (Ty::Array(_), "reversed") => (Builtin::ArrayReversed, vec![], Some(receiver.clone())),
+        (Ty::Array(_), "take") => (Builtin::ArrayTake, vec![int()], Some(receiver.clone())),
+        (Ty::Array(_), "drop") => (Builtin::ArrayDrop, vec![int()], Some(receiver.clone())),
+        (Ty::Array(_), "replaced") => {
+            (Builtin::ArrayReplaced, vec![int(), Param::Stored], Some(receiver.clone()))
+        }
+        (Ty::Array(_), "removed_at") => (Builtin::ArrayRemovedAt, vec![int()], Some(receiver.clone())),
+        (Ty::Map(..), "size") => (Builtin::MapSize, vec![], Some(Ty::Int)),
+        (Ty::Map(..), "has") => (Builtin::MapHas, vec![Param::Key], Some(Ty::Bool)),
+        (Ty::Map(key, _), "keys") => {
+            (Builtin::MapKeys, vec![], Some(Ty::array((**key).clone())))
+        }
+        (Ty::Map(_, value), "values") => (
+            Builtin::MapValues,
+            vec![],
+            Some(Ty::array((**value).clone())),
+        ),
+        (Ty::Str, "length") => (Builtin::StrLength, vec![], Some(Ty::Int)),
+        (Ty::Str, "empty") => (Builtin::StrEmpty, vec![], Some(Ty::Bool)),
+        (Ty::Str, "slice") => (Builtin::StrSlice, vec![int(), int()], Some(Ty::Str)),
+        (Ty::Str, "split") => (
+            Builtin::StrSplit,
+            vec![Param::Same],
+            Some(Ty::array(Ty::Str)),
+        ),
+        (Ty::Str, "replace") => (
+            Builtin::StrReplace,
+            vec![Param::Same, Param::Same],
+            Some(Ty::Str),
+        ),
+        (Ty::Str, "replace_first") => (
+            Builtin::StrReplaceFirst,
+            vec![Param::Same, Param::Same],
+            Some(Ty::Str),
+        ),
+        (Ty::Str, "trim") => (Builtin::StrTrim, vec![], Some(Ty::Str)),
+        (Ty::Str, "chomp") => (Builtin::StrChomp, vec![], Some(Ty::Str)),
+        // Search, edges, case and repetition (#210); characters (#231).
+        (Ty::Str, "contains") => (Builtin::StrContains, vec![Param::Same], Some(Ty::Bool)),
+        (Ty::Str, "starts_with") => (Builtin::StrStartsWith, vec![Param::Same], Some(Ty::Bool)),
+        (Ty::Str, "ends_with") => (Builtin::StrEndsWith, vec![Param::Same], Some(Ty::Bool)),
+        (Ty::Str, "find") => (Builtin::StrFind, vec![Param::Same], Some(maybe(Ty::Int))),
+        (Ty::Str, "find_last") => (Builtin::StrFindLast, vec![Param::Same], Some(maybe(Ty::Int))),
+        (Ty::Str, "trim_start") => (Builtin::StrTrimStart, vec![], Some(Ty::Str)),
+        (Ty::Str, "trim_end") => (Builtin::StrTrimEnd, vec![], Some(Ty::Str)),
+        (Ty::Str, "lower") => (Builtin::StrLower, vec![], Some(Ty::Str)),
+        (Ty::Str, "upper") => (Builtin::StrUpper, vec![], Some(Ty::Str)),
+        (Ty::Str, "repeat") => (Builtin::StrRepeat, vec![int()], Some(Ty::Str)),
+        (Ty::Str, "characters") => (Builtin::StrCharacters, vec![], Some(Ty::array(Ty::Char))),
+        (Ty::Char, "code") => (Builtin::CharCode, vec![], Some(Ty::Int)),
+        // Порядок строк — по code point, как у `order()` (#281); `greater`
+        // у строк нет.
+        (Ty::Str, "less" | "less_or_equal") => (
+            Builtin::StrCompare(ordering(name)?),
+            vec![Param::Same],
+            Some(Ty::Bool),
+        ),
+        (Ty::Str, "string") => (Builtin::Convert(CastTarget::Str), vec![], Some(Ty::Str)),
+        (Ty::Str | Ty::Char | Ty::Int | Ty::Float | Ty::Rat | Ty::Byte, "order") => (
+            Builtin::Order(compare_kind(receiver)?),
+            vec![Param::Same],
+            Some(order?),
+        ),
+        (
+            Ty::Int | Ty::Float | Ty::Rat | Ty::Byte,
+            "less" | "less_or_equal" | "greater" | "greater_or_equal",
+        ) => (
+            Builtin::Compare(compare_kind(receiver)?, ordering(name)?),
+            vec![Param::Same],
+            Some(Ty::Bool),
+        ),
+        (Ty::Int | Ty::Float | Ty::Rat | Ty::Byte | Ty::Bool | Ty::Char, cast)
+            if cast_target(cast).is_some() =>
+        {
+            let target = cast_target(cast)?;
+            // `bool` and `char` become text only; a `char` comes from an
+            // `int` code point (#231).
+            let allowed = match receiver {
+                Ty::Bool | Ty::Char => target == CastTarget::Str,
+                Ty::Int => true,
+                _ => target != CastTarget::Char,
+            };
+            if !allowed {
+                return None;
+            }
+            let ty = match target {
+                CastTarget::Int => Ty::Int,
+                CastTarget::Byte => Ty::Byte,
+                CastTarget::Float => Ty::Float,
+                CastTarget::Rat => Ty::Rat,
+                CastTarget::Str => Ty::Str,
+                CastTarget::Char => Ty::Char,
+            };
+            (Builtin::Convert(target), vec![], Some(ty))
+        }
+        (Ty::Int | Ty::Float, "abs") => (Builtin::Abs, vec![], Some(receiver.clone())),
+        (Ty::Rat, "abs") => (Builtin::Abs, vec![], Some(Ty::Rat)),
+        (Ty::Int | Ty::Float | Ty::Rat, "sign") => (Builtin::Sign, vec![], Some(Ty::Int)),
+        // Exact powers (#228): an int stays an int, a rat a rat.
+        (Ty::Int, "pow") => (Builtin::Pow, vec![Param::Exact(Ty::Int)], Some(Ty::Int)),
+        (Ty::Rat, "pow") => (Builtin::Pow, vec![Param::Exact(Ty::Int)], Some(Ty::Rat)),
+        (Ty::Float, "pow") => (Builtin::Pow, vec![Param::Same], Some(Ty::Float)),
+        (Ty::Int | Ty::Float, "sqrt") => (Builtin::Sqrt, vec![], Some(Ty::Float)),
+        // Elementary functions (#192): intrinsics of every engine. A result
+        // must be finite, as every float; x.atan2(y) is the angle of (x, y).
+        (
+            Ty::Float,
+            "floor" | "ceil" | "round" | "trunc" | "exp" | "ln" | "log2" | "log10" | "sin"
+            | "cos" | "tan",
+        ) => (Builtin::Math(format!("okkama.float.{name}")), vec![], Some(Ty::Float)),
+        (Ty::Float, "atan2") => {
+            (Builtin::Math("okkama.float.atan2".into()), vec![Param::Same], Some(Ty::Float))
+        }
+        (Ty::Float, "finite" | "nan") => {
+            (Builtin::Math(format!("okkama.float.{name}")), vec![], Some(Ty::Bool))
+        }
+        (Ty::Int | Ty::Float, "min" | "max") => (
+            Builtin::Math(format!("okkama.{}.{name}", if *receiver == Ty::Int { "int" } else { "float" })),
+            vec![Param::Same],
+            Some(receiver.clone()),
+        ),
+        (Ty::Int | Ty::Float, "clamp") => (
+            Builtin::Math(format!("okkama.{}.clamp", if *receiver == Ty::Int { "int" } else { "float" })),
+            vec![Param::Same, Param::Same],
+            Some(receiver.clone()),
+        ),
+        // #743: the parts of the canonical form are ints; the denominator is positive.
+        (Ty::Rat, "numerator") => (Builtin::Numerator, vec![], Some(Ty::Int)),
+        (Ty::Rat, "denominator") => (Builtin::Denominator, vec![], Some(Ty::Int)),
+        (Ty::Int | Ty::Byte, bits) if BIT_ACTIONS.contains(&bits) => {
+            let rotates = bits.starts_with("rotate");
+            let counts = matches!(bits, "bit_count" | "leading_zeros" | "trailing_zeros");
+            (
+                Builtin::Bits {
+                    name: bits.to_string(),
+                    byte: *receiver == Ty::Byte,
+                },
+                if rotates { vec![int()] } else { vec![] },
+                Some(if counts { Ty::Int } else { receiver.clone() }),
+            )
+        }
+        (Ty::Future(_), "cancel") => (Builtin::FutureCancel, vec![], Some(receiver.clone())),
+        (Ty::Future(_), "done") => (Builtin::FutureDone, vec![], Some(Ty::Bool)),
+        (Ty::Future(_), "cancelled") => (Builtin::FutureCancelled, vec![], Some(Ty::Bool)),
+        _ => return None,
+    })
+}
+
+/// The builtin actions of `receiver`, by name (#1196).
+pub fn actions(standard: &Standard, receiver: &Ty) -> Vec<&'static str> {
+    NAMES.into_iter().filter(|name| signature(standard, receiver, name).is_some()).collect()
+}
+
+/// What a "no builtin action" message adds (#1196): the receiver's actions close to `wanted` (by spelling, by a
+/// name of other languages for the same thing, `toUpper` read as `to_upper`), else all of them.
+fn known_actions(actions: &[&str], blocks: &[String], wanted: &str) -> String {
+    let snake = snake_case(wanted);
+    if blocks.iter().any(|block| *block == snake) {
+        return format!("; \"{snake}\" takes a block: {snake}() -> item {{ … }}");
+    }
+    let aliases: Vec<&str> =
+        ALIASES.iter().filter(|(other, ours)| *other == snake && actions.contains(ours)).map(|(_, ours)| *ours).collect();
+    if let [ours, ..] = aliases.as_slice() {
+        return format!("; did you mean \"{ours}\"?");
+    }
+    let mut close: Vec<(usize, &str)> = actions
+        .iter()
+        .filter_map(|name| {
+            let distance = edit_distance(name, &snake);
+            let near = distance <= if snake.chars().count() <= 4 { 1 } else { 2 };
+            let contained = name.len() >= 4 && snake.len() >= 4 && (name.contains(&*snake) || snake.contains(name));
+            (near || contained).then_some((distance, *name))
+        })
+        .collect();
+    close.sort();
+    if close.is_empty() {
+        let blocks = if blocks.is_empty() { String::new() } else { format!("; with a block: {}", blocks.join(", ")) };
+        return if actions.is_empty() { blocks } else { format!("; its builtin actions: {}{blocks}", actions.join(", ")) };
+    }
+    let mut names: Vec<String> = close.iter().take(3).map(|(_, name)| format!("\"{name}\"")).collect();
+    let last = names.pop().unwrap_or_default();
+    if names.is_empty() { format!("; did you mean {last}?") } else { format!("; did you mean {} or {last}?", names.join(", ")) }
+}
+
+/// Names other languages give the builtin actions (#1196): (theirs, ours).
+const ALIASES: [(&str, &str); 20] = [
+    ("len", "length"),
+    ("size", "length"),
+    ("count", "length"),
+    ("length", "size"),
+    ("len", "size"),
+    ("count", "size"),
+    ("sort", "ordering"),
+    ("sorted", "ordering"),
+    ("to_string", "string"),
+    ("str", "string"),
+    ("at", "item"),
+    ("get", "item"),
+    ("is_empty", "empty"),
+    ("strip", "trim"),
+    ("to_lower", "lower"),
+    ("to_upper", "upper"),
+    ("substring", "slice"),
+    ("substr", "slice"),
+    // A string has `less` and no `greater`: `a.greater(b)` is `b.less(a)`.
+    ("greater", "less"),
+    ("greater_or_equal", "less_or_equal"),
+];
+
+/// `toUpper` as `to_upper`.
+fn snake_case(name: &str) -> String {
+    let mut snake = String::new();
+    for (index, c) in name.chars().enumerate() {
+        if c.is_uppercase() {
+            if index > 0 {
+                snake.push('_');
+            }
+            snake.extend(c.to_lowercase());
+        } else {
+            snake.push(c);
+        }
+    }
+    snake
+}
+
+/// Levenshtein distance by characters.
+fn edit_distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, l) in left.chars().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, r) in right.iter().enumerate() {
+            let substitute = previous + usize::from(l != *r);
+            previous = row[j + 1];
+            row[j + 1] = substitute.min(row[j] + 1).min(previous + 1);
+        }
+    }
+    row[right.len()]
+}
+
+/// One builtin action as `okkama man` shows it (#1196).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltinAction {
+    pub name: &'static str,
+    /// The parameters, `from is int` (named as the editor's completion names them) or the type alone.
+    pub parameters: Vec<String>,
+    pub result: String,
+    /// One line on what it does, from the editor's completion; may be empty.
+    pub summary: String,
+    /// The module and type the action needs imported (`compare`, `Order`): an std type it answers or a role its
+    /// elements must do.
+    pub import: Option<(&'static str, &'static str)>,
+    /// What the receiver must be beyond its category, checked after the table (`builtin_call`).
+    pub requires: Option<&'static str>,
+}
+
+/// A form with a block (`map`, `filter`, …), parsed rather than looked up in the table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockForm {
+    pub name: String,
+    /// `find() -> item { … }`.
+    pub shape: String,
+    pub summary: String,
+}
+
+/// The page of a builtin type (#1196).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltinPage {
+    /// The type as the page writes it: `string`, `@T`, `%K:V`, `Future<T>`, `range`.
+    pub shown: &'static str,
+    pub actions: Vec<BuiltinAction>,
+    pub blocks: Vec<BlockForm>,
+}
+
+/// Every name `signature` answers, in order (#1196).
+pub fn builtin_names() -> &'static [&'static str] {
+    &NAMES
+}
+
+/// Stand-ins for the std types that `order` and `cursor` answer: the page names them without loading std.
+const PAGE_ORDER: crate::analysis::ty::EnumId = crate::analysis::ty::EnumId(usize::MAX);
+const PAGE_CURSOR: crate::analysis::ty::RoleId = crate::analysis::ty::RoleId(usize::MAX);
+
+/// The builtin type `target` names and its page: the actions with their signatures from the table the checker uses,
+/// their parameter names and summaries from the editor's completion, and the forms with a block (#1196). `string`,
+/// `@T` (any `@…`), `%K:V` (any `%…`), `Future` (any `Future…`), `range`; `array` and `map` too.
+pub fn builtin_type_page(target: &str) -> Option<BuiltinPage> {
+    use crate::analysis::ty::ParamId;
+    let t = || Box::new(Ty::Param(ParamId(0)));
+    let (shown, receiver) = match target {
+        "int" => ("int", Some(Ty::Int)),
+        "byte" => ("byte", Some(Ty::Byte)),
+        "float" => ("float", Some(Ty::Float)),
+        "rat" => ("rat", Some(Ty::Rat)),
+        "string" => ("string", Some(Ty::Str)),
+        "char" => ("char", Some(Ty::Char)),
+        "bool" => ("bool", Some(Ty::Bool)),
+        "range" => ("range", None),
+        "array" => ("@T", Some(Ty::Array(t()))),
+        "map" => ("%K:V", Some(Ty::Map(t(), Box::new(Ty::Param(ParamId(1)))))),
+        other if other.starts_with('@') => ("@T", Some(Ty::Array(t()))),
+        other if other.starts_with('%') => ("%K:V", Some(Ty::Map(t(), Box::new(Ty::Param(ParamId(1)))))),
+        other if other.starts_with("Future") => ("Future<T>", Some(Ty::Future(Some(t())))),
+        _ => return None,
+    };
+    let completions = crate::ide::builtin_members(shown);
+    let standard = Standard { order: Some(PAGE_ORDER), cursor: Some(PAGE_CURSOR), ..Standard::default() };
+    let names: &[&str] = if shown == "%K:V" { &["K", "V"] } else { &["T"] };
+    let actions = receiver.as_ref().map_or_else(Vec::new, |receiver| {
+        actions(&standard, receiver)
+            .into_iter()
+            .filter_map(|name| {
+                let (_, params, result) = signature(&standard, receiver, name)?;
+                let completion = completions
+                    .iter()
+                    .find(|completion| !is_block(completion) && completion.label == name);
+                // `(from is int, to is int) is string`: the names the editor gives the parameters.
+                let named: Vec<&str> = completion
+                    .and_then(|completion| completion.detail.strip_prefix('('))
+                    .and_then(|detail| detail.split(')').next())
+                    .map(|inside| inside.split(", ").filter(|part| !part.is_empty()).map(|part| part.split(" is ").next().unwrap_or(part)).collect())
+                    .unwrap_or_default();
+                let parameters = params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, param)| {
+                        let ty = match param {
+                            Param::Same => shown.to_string(),
+                            Param::Exact(ty) => page_type(ty, names),
+                            Param::Key => "K".to_string(),
+                            Param::Element | Param::Stored => "T".to_string(),
+                        };
+                        match named.get(index) {
+                            Some(name) if named.len() == params.len() => format!("{name} is {ty}"),
+                            _ => ty,
+                        }
+                    })
+                    .collect();
+                let import = match &result {
+                    Some(Ty::Enum(id)) if *id == PAGE_ORDER => Some(("compare", "Order")),
+                    Some(Ty::Role(id, _)) if *id == PAGE_CURSOR => Some(("collections/iteration", "Cursor")),
+                    _ if name == "ordering" => Some(("compare", "Comparing")),
+                    _ => None,
+                };
+                // The checks `builtin_call` makes after the table.
+                let requires = match name {
+                    "join" => Some("an array of string"),
+                    "ordering" => Some("elements that do Comparing<T>"),
+                    _ => None,
+                };
+                let result = result.as_ref().map_or_else(|| "void".to_string(), |ty| page_type(ty, names));
+                let summary = completion.map(|completion| completion.documentation.clone()).unwrap_or_default();
+                Some(BuiltinAction { name, parameters, result, summary, import, requires })
+            })
+            .collect()
+    });
+    let blocks = completions
+        .iter()
+        .filter(|completion| is_block(completion))
+        .map(|completion| BlockForm {
+            name: completion.label.clone(),
+            shape: completion.detail.clone(),
+            summary: completion.documentation.clone(),
+        })
+        .collect();
+    Some(BuiltinPage { shown, actions, blocks })
+}
+
+/// The forms with a block a receiver of `category` takes (`map`, `filter`, …), as the editor completes them.
+fn block_forms(category: &str) -> Vec<String> {
+    let key = match category {
+        "array" => "@T",
+        "map" => "%K:V",
+        _ => return Vec::new(),
+    };
+    crate::ide::builtin_members(key)
+        .into_iter()
+        .filter(is_block)
+        .map(|completion| completion.label)
+        .collect()
+}
+
+/// A completion of a form with a block (`map() -> item { … }`), not of an action.
+fn is_block(completion: &crate::ide::Completion) -> bool {
+    completion.detail.contains(" -> ")
+}
+
+/// A type in a builtin page's notation; `?` for a type the page cannot name (a test keeps pages free of it).
+fn page_type(ty: &Ty, names: &[&str]) -> String {
+    match ty {
+        Ty::Int => "int".into(),
+        Ty::Byte => "byte".into(),
+        Ty::Float => "float".into(),
+        Ty::Rat => "rat".into(),
+        Ty::Str => "string".into(),
+        Ty::Char => "char".into(),
+        Ty::Bool => "bool".into(),
+        Ty::Param(id) => names.get(id.0).copied().unwrap_or("?").into(),
+        Ty::Array(element) => format!("@{}", page_type(element, names)),
+        Ty::Map(key, value) => format!("%{}:{}", page_type(key, names), page_type(value, names)),
+        Ty::Enum(id) if *id == PAGE_ORDER => "Order".into(),
+        Ty::Role(id, args) if *id == PAGE_CURSOR => format!("Cursor<{}>", page_types(args, names)),
+        Ty::Variant(id, args) if matches!(maybe(Ty::Never), Ty::Variant(prelude, _) if prelude == *id) => {
+            format!("Maybe<{}>", page_types(args, names))
+        }
+        Ty::Future(Some(result)) => format!("Future<{}>", page_type(result, names)),
+        Ty::Future(None) => "Future".into(),
+        _ => "?".into(),
+    }
+}
+
+fn page_types(types: &[Ty], names: &[&str]) -> String {
+    types.iter().map(|ty| page_type(ty, names)).collect::<Vec<_>>().join(", ")
+}
+
 impl Checker<'_, '_> {
     /// Категория получателя для сообщений (`Type "string" has no …`).
     fn category(ty: &Ty) -> Option<&'static str> {
@@ -104,197 +652,8 @@ impl Checker<'_, '_> {
     }
 
     /// Сигнатура builtin-действия: параметры и результат (`None` — нет такого).
-    fn builtin_signature(
-        &self,
-        receiver: &Ty,
-        name: &str,
-    ) -> Option<(Builtin, Vec<Param>, Option<Ty>)> {
-        let int = || Param::Exact(Ty::Int);
-        let string = || Param::Exact(Ty::Str);
-        let order = self.reg.standard.order.map(Ty::Enum);
-        Some(match (receiver, name) {
-            (Ty::Array(_), "size") => (Builtin::ArraySize, vec![], Some(Ty::Int)),
-            (Ty::Array(_), "slice") => (
-                Builtin::ArraySlice,
-                vec![int(), int()],
-                Some(receiver.clone()),
-            ),
-            (Ty::Array(_), "join") => (Builtin::ArrayJoin, vec![string()], Some(Ty::Str)),
-            (Ty::Array(element), "item") => {
-                (Builtin::ArrayItem, vec![int()], Some((**element).clone()))
-            }
-            (Ty::Array(element), "first") => {
-                (Builtin::ArrayFirst, vec![], Some((**element).clone()))
-            }
-            (Ty::Array(element), "last") => (Builtin::ArrayLast, vec![], Some((**element).clone())),
-            (Ty::Array(element), "cursor") => {
-                let cursor = self.reg.standard.cursor?;
-                (
-                    Builtin::ArrayCursor,
-                    vec![],
-                    Some(Ty::Role(cursor, vec![(**element).clone()])),
-                )
-            }
-            (Ty::Array(_), "ordering") => (Builtin::ArrayOrdering, vec![], Some(receiver.clone())),
-            // Search and shape (#211): equality is that of `==`.
-            (Ty::Array(element), "contains" | "index_of") => {
-                let kind = if **element == Ty::Never {
-                    CompareKind::Value
-                } else {
-                    equality_kind(element)?
-                };
-                if name == "contains" {
-                    (Builtin::ArrayContains(kind), vec![Param::Element], Some(Ty::Bool))
-                } else {
-                    (Builtin::ArrayIndexOf(kind), vec![Param::Element], Some(maybe(Ty::Int)))
-                }
-            }
-            (Ty::Array(_), "reversed") => (Builtin::ArrayReversed, vec![], Some(receiver.clone())),
-            (Ty::Array(_), "take") => (Builtin::ArrayTake, vec![int()], Some(receiver.clone())),
-            (Ty::Array(_), "drop") => (Builtin::ArrayDrop, vec![int()], Some(receiver.clone())),
-            (Ty::Array(_), "replaced") => {
-                (Builtin::ArrayReplaced, vec![int(), Param::Stored], Some(receiver.clone()))
-            }
-            (Ty::Array(_), "removed_at") => (Builtin::ArrayRemovedAt, vec![int()], Some(receiver.clone())),
-            (Ty::Map(..), "size") => (Builtin::MapSize, vec![], Some(Ty::Int)),
-            (Ty::Map(..), "has") => (Builtin::MapHas, vec![Param::Key], Some(Ty::Bool)),
-            (Ty::Map(key, _), "keys") => {
-                (Builtin::MapKeys, vec![], Some(Ty::array((**key).clone())))
-            }
-            (Ty::Map(_, value), "values") => (
-                Builtin::MapValues,
-                vec![],
-                Some(Ty::array((**value).clone())),
-            ),
-            (Ty::Str, "length") => (Builtin::StrLength, vec![], Some(Ty::Int)),
-            (Ty::Str, "empty") => (Builtin::StrEmpty, vec![], Some(Ty::Bool)),
-            (Ty::Str, "slice") => (Builtin::StrSlice, vec![int(), int()], Some(Ty::Str)),
-            (Ty::Str, "split") => (
-                Builtin::StrSplit,
-                vec![Param::Same],
-                Some(Ty::array(Ty::Str)),
-            ),
-            (Ty::Str, "replace") => (
-                Builtin::StrReplace,
-                vec![Param::Same, Param::Same],
-                Some(Ty::Str),
-            ),
-            (Ty::Str, "replace_first") => (
-                Builtin::StrReplaceFirst,
-                vec![Param::Same, Param::Same],
-                Some(Ty::Str),
-            ),
-            (Ty::Str, "trim") => (Builtin::StrTrim, vec![], Some(Ty::Str)),
-            (Ty::Str, "chomp") => (Builtin::StrChomp, vec![], Some(Ty::Str)),
-            // Search, edges, case and repetition (#210); characters (#231).
-            (Ty::Str, "contains") => (Builtin::StrContains, vec![Param::Same], Some(Ty::Bool)),
-            (Ty::Str, "starts_with") => (Builtin::StrStartsWith, vec![Param::Same], Some(Ty::Bool)),
-            (Ty::Str, "ends_with") => (Builtin::StrEndsWith, vec![Param::Same], Some(Ty::Bool)),
-            (Ty::Str, "find") => (Builtin::StrFind, vec![Param::Same], Some(maybe(Ty::Int))),
-            (Ty::Str, "find_last") => (Builtin::StrFindLast, vec![Param::Same], Some(maybe(Ty::Int))),
-            (Ty::Str, "trim_start") => (Builtin::StrTrimStart, vec![], Some(Ty::Str)),
-            (Ty::Str, "trim_end") => (Builtin::StrTrimEnd, vec![], Some(Ty::Str)),
-            (Ty::Str, "lower") => (Builtin::StrLower, vec![], Some(Ty::Str)),
-            (Ty::Str, "upper") => (Builtin::StrUpper, vec![], Some(Ty::Str)),
-            (Ty::Str, "repeat") => (Builtin::StrRepeat, vec![int()], Some(Ty::Str)),
-            (Ty::Str, "characters") => (Builtin::StrCharacters, vec![], Some(Ty::array(Ty::Char))),
-            (Ty::Char, "code") => (Builtin::CharCode, vec![], Some(Ty::Int)),
-            // Порядок строк — по code point, как у `order()` (#281); `greater`
-            // у строк нет.
-            (Ty::Str, "less" | "less_or_equal") => (
-                Builtin::StrCompare(ordering(name)?),
-                vec![Param::Same],
-                Some(Ty::Bool),
-            ),
-            (Ty::Str, "string") => (Builtin::Convert(CastTarget::Str), vec![], Some(Ty::Str)),
-            (Ty::Str | Ty::Char | Ty::Int | Ty::Float | Ty::Rat | Ty::Byte, "order") => (
-                Builtin::Order(compare_kind(receiver)?),
-                vec![Param::Same],
-                Some(order?),
-            ),
-            (
-                Ty::Int | Ty::Float | Ty::Rat | Ty::Byte,
-                "less" | "less_or_equal" | "greater" | "greater_or_equal",
-            ) => (
-                Builtin::Compare(compare_kind(receiver)?, ordering(name)?),
-                vec![Param::Same],
-                Some(Ty::Bool),
-            ),
-            (Ty::Int | Ty::Float | Ty::Rat | Ty::Byte | Ty::Bool | Ty::Char, cast)
-                if cast_target(cast).is_some() =>
-            {
-                let target = cast_target(cast)?;
-                // `bool` and `char` become text only; a `char` comes from an
-                // `int` code point (#231).
-                let allowed = match receiver {
-                    Ty::Bool | Ty::Char => target == CastTarget::Str,
-                    Ty::Int => true,
-                    _ => target != CastTarget::Char,
-                };
-                if !allowed {
-                    return None;
-                }
-                let ty = match target {
-                    CastTarget::Int => Ty::Int,
-                    CastTarget::Byte => Ty::Byte,
-                    CastTarget::Float => Ty::Float,
-                    CastTarget::Rat => Ty::Rat,
-                    CastTarget::Str => Ty::Str,
-                    CastTarget::Char => Ty::Char,
-                };
-                (Builtin::Convert(target), vec![], Some(ty))
-            }
-            (Ty::Int | Ty::Float, "abs") => (Builtin::Abs, vec![], Some(receiver.clone())),
-            (Ty::Rat, "abs") => (Builtin::Abs, vec![], Some(Ty::Rat)),
-            (Ty::Int | Ty::Float | Ty::Rat, "sign") => (Builtin::Sign, vec![], Some(Ty::Int)),
-            // Exact powers (#228): an int stays an int, a rat a rat.
-            (Ty::Int, "pow") => (Builtin::Pow, vec![Param::Exact(Ty::Int)], Some(Ty::Int)),
-            (Ty::Rat, "pow") => (Builtin::Pow, vec![Param::Exact(Ty::Int)], Some(Ty::Rat)),
-            (Ty::Float, "pow") => (Builtin::Pow, vec![Param::Same], Some(Ty::Float)),
-            (Ty::Int | Ty::Float, "sqrt") => (Builtin::Sqrt, vec![], Some(Ty::Float)),
-            // Elementary functions (#192): intrinsics of every engine. A result
-            // must be finite, as every float; x.atan2(y) is the angle of (x, y).
-            (
-                Ty::Float,
-                "floor" | "ceil" | "round" | "trunc" | "exp" | "ln" | "log2" | "log10" | "sin"
-                | "cos" | "tan",
-            ) => (Builtin::Math(format!("okkama.float.{name}")), vec![], Some(Ty::Float)),
-            (Ty::Float, "atan2") => {
-                (Builtin::Math("okkama.float.atan2".into()), vec![Param::Same], Some(Ty::Float))
-            }
-            (Ty::Float, "finite" | "nan") => {
-                (Builtin::Math(format!("okkama.float.{name}")), vec![], Some(Ty::Bool))
-            }
-            (Ty::Int | Ty::Float, "min" | "max") => (
-                Builtin::Math(format!("okkama.{}.{name}", if *receiver == Ty::Int { "int" } else { "float" })),
-                vec![Param::Same],
-                Some(receiver.clone()),
-            ),
-            (Ty::Int | Ty::Float, "clamp") => (
-                Builtin::Math(format!("okkama.{}.clamp", if *receiver == Ty::Int { "int" } else { "float" })),
-                vec![Param::Same, Param::Same],
-                Some(receiver.clone()),
-            ),
-            // #743: the parts of the canonical form are ints; the denominator is positive.
-            (Ty::Rat, "numerator") => (Builtin::Numerator, vec![], Some(Ty::Int)),
-            (Ty::Rat, "denominator") => (Builtin::Denominator, vec![], Some(Ty::Int)),
-            (Ty::Int | Ty::Byte, bits) if BIT_ACTIONS.contains(&bits) => {
-                let rotates = bits.starts_with("rotate");
-                let counts = matches!(bits, "bit_count" | "leading_zeros" | "trailing_zeros");
-                (
-                    Builtin::Bits {
-                        name: bits.to_string(),
-                        byte: *receiver == Ty::Byte,
-                    },
-                    if rotates { vec![int()] } else { vec![] },
-                    Some(if counts { Ty::Int } else { receiver.clone() }),
-                )
-            }
-            (Ty::Future(_), "cancel") => (Builtin::FutureCancel, vec![], Some(receiver.clone())),
-            (Ty::Future(_), "done") => (Builtin::FutureDone, vec![], Some(Ty::Bool)),
-            (Ty::Future(_), "cancelled") => (Builtin::FutureCancelled, vec![], Some(Ty::Bool)),
-            _ => return None,
-        })
+    fn builtin_signature(&self, receiver: &Ty, name: &str) -> Option<(Builtin, Vec<Param>, Option<Ty>)> {
+        signature(&self.reg.standard, receiver, name)
     }
 
     /// A cap is read with `::`; it has no actions, not even its owner's.
@@ -365,9 +724,10 @@ impl Checker<'_, '_> {
                     name.text
                 ),
                 None => format!(
-                    "Type \"{}\" has no builtin action \"{}\"",
+                    "Type \"{}\" has no builtin action \"{}\"{}",
                     self.type_name(&receiver),
-                    name.text
+                    name.text,
+                    known_actions(&actions(&self.reg.standard, &receiver), &block_forms(category), &name.text)
                 ),
             };
             self.error(name.span, message);
@@ -675,5 +1035,47 @@ impl Checker<'_, '_> {
         );
         out.diverges = diverges;
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NAMES, builtin_type_page, is_block};
+    use crate::ide::builtin_members;
+
+    const PAGES: [&str; 11] = ["int", "byte", "float", "rat", "string", "char", "bool", "@T", "%K:V", "Future", "range"];
+
+    /// Sorted and unique, for `binary_search`; every name is an action of some builtin type, so the list holds no
+    /// name the table dropped (#1196).
+    #[test]
+    fn every_listed_name_is_an_action_of_a_builtin_type() {
+        assert!(NAMES.windows(2).all(|pair| pair[0] < pair[1]), "NAMES sorted and unique");
+        let named: Vec<&str> =
+            PAGES.iter().flat_map(|target| builtin_type_page(target).expect("a builtin type").actions).map(|action| action.name).collect();
+        for name in NAMES {
+            assert!(named.contains(&name), "{name} is no builtin type's action");
+        }
+    }
+
+    /// The editor completes exactly the actions the checker accepts, so neither table drifts from the other (#1196).
+    #[test]
+    fn completion_offers_the_checked_actions() {
+        for target in PAGES {
+            let page = builtin_type_page(target).expect("a builtin type");
+            let mut checked: Vec<&str> = page.actions.iter().map(|action| action.name).collect();
+            let mut completed: Vec<String> = builtin_members(page.shown)
+                .into_iter()
+                .filter(|completion| !is_block(completion))
+                .map(|completion| completion.label)
+                .collect();
+            checked.sort_unstable();
+            completed.sort_unstable();
+            completed.dedup();
+            assert_eq!(completed, checked, "{target}");
+            for action in &page.actions {
+                let line = format!("{}({}) is {}", action.name, action.parameters.join(", "), action.result);
+                assert!(!line.contains('?'), "{target}: {line}");
+            }
+        }
     }
 }

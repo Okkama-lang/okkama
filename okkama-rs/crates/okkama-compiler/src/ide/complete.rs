@@ -862,12 +862,18 @@ fn functional(name: &str, bindings: &str, initial: bool, doc: &str) -> Completio
     } else {
         format!("{name}() -> {bindings} {{\n\t$0\n}}")
     };
+    // The detail shows the bindings' names, not their snippet placeholders (`${2:item}`).
+    let names: Vec<&str> = bindings
+        .split(", ")
+        .map(|binding| binding.trim_start_matches("${").trim_end_matches('}').split(':').next_back().unwrap_or(binding))
+        .collect();
     Completion {
         label: name.to_string(),
         kind: CompletionKind::Method,
         detail: format!(
-            "{name}({}) -> {bindings} {{ … }}",
-            if initial { "initial" } else { "" }
+            "{name}({}) -> {} {{ … }}",
+            if initial { "initial" } else { "" },
+            names.join(", ")
         ),
         documentation: doc.to_string(),
         insert,
@@ -1014,6 +1020,8 @@ pub fn builtin_members(key: &str) -> Vec<Completion> {
         for bits in ["rotate_left", "rotate_right"] {
             out.push(method(bits, &["count is int"], key, ""));
         }
+        out.push(method("reverse_bits", &[], key, "the bits in reverse order"));
+        out.push(method("swap_bytes", &[], key, "the bytes in reverse order"));
     } else if key == "float" {
         compare(&mut out);
         conversions(&mut out, &["int", "byte", "float", "rat", "string"]);

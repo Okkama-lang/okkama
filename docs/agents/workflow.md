@@ -39,6 +39,9 @@ the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
 
 - `okkama man` — every std module with its one-line summary; `okkama agents std` prints the same as Markdown.
 - `okkama man MODULE` — a module's page; `okkama man MODULE NAME` — one declaration; `NAME.ACTION` — one action.
+- `okkama man string` (`char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) — a builtin
+  type's actions with their signatures and the forms with a block; `okkama man string slice` — one of them. A call of
+  an action a type does not have is refused with the close names or the type's whole list.
 - `okkama man -k QUERY` — search std's documentation.
 - `okkama env` — the version, the binary, the std directory, and what else a build depends on.
 - `okkama repl` — try an expression or a declaration live (`:help` inside).

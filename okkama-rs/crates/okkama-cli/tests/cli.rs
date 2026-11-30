@@ -2171,6 +2171,60 @@ fn man_lists_the_modules_of_a_std_group() {
     assert!(stderr(&output).contains("no module nosuchgroup"), "{}", stderr(&output));
 }
 
+/// #1196: a builtin type lists its builtin actions, from the table `okkama check` reads, and the forms with a block.
+#[test]
+fn man_lists_the_actions_of_a_builtin_type() {
+    let output = man(&["string"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let page = stdout(&output);
+    assert!(page.starts_with("string — a builtin type\n"), "{page}");
+    assert!(page.contains("    length() is int "), "{page}");
+    assert!(page.contains("    split(separator is string) is @string\n"), "{page}");
+    assert!(page.contains("order(other is string) is Order") && page.contains("import \"compare\" take Order;"), "{page}");
+    let page = stdout(&man(&["@T"]));
+    assert!(page.contains("    item(index is int) is T\n") && page.contains("needs an array of string"), "{page}");
+    assert!(page.contains("With a block:\n") && page.contains("    find() -> item { … }"), "{page}");
+    assert_eq!(stdout(&man(&["@Reading"])), page);
+    assert_eq!(stdout(&man(&["map"])), stdout(&man(&["%K:V"])));
+    assert!(stdout(&man(&["Future"])).contains("    cancel() is Future<T>"));
+    let one = stdout(&man(&["string", "slice"]));
+    assert!(one.contains("slice(from is int, to is int) is string") && !one.contains("length()"), "{one}");
+    let output = man(&["string", "size"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("builtin type string has no action `size`; it has characters, "), "{}", stderr(&output));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&man(&["--format", "json", "char"]))).expect("json");
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["builtin"], "char");
+    assert_eq!(json["actions"][0]["name"], "code");
+    assert_eq!(json["actions"][1]["import"]["module"], "compare");
+    let markdown = stdout(&man(&["--format", "markdown", "bool"]));
+    assert!(markdown.starts_with("# bool\n") && markdown.contains("string() is string"), "{markdown}");
+    let output = man(&["--format", "man", "char"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("the page of builtin type char is text, markdown or json"), "{}", stderr(&output));
+    // A module of that name: the type's page names it.
+    let dir = std::env::temp_dir().join(format!("okkama-cli-man-builtin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("char.ok"), "module char v1.0.0;\n").unwrap();
+    let output = okkama().current_dir(&dir).args(["man", "--no-pager", "char"]).env_remove("OKKAMA_IMPORT_DIRS").output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let page = stdout(&output);
+    assert!(page.contains("a builtin type") && page.contains("A module of this name is here too: okkama man "), "{page}{}", stderr(&output));
+}
+
+/// #1196: with compare loaded, `order` is one of char's actions in the message too.
+#[test]
+fn check_names_the_builtin_actions_of_a_type() {
+    let program = "module app;\nimport \"compare\" take Order;\nmain() is int { let n = 'a'.letter(); 0; }\n";
+    let output = run_stdin(&["check", "-"], program.as_bytes());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("Type \"char\" has no builtin action \"letter\"; its builtin actions: code, order, string"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 #[test]
 fn man_refuses_unknown_modules_and_names_clearly() {
     let output = man(&["no/such/module"]);

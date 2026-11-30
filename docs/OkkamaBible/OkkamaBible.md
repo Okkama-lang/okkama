@@ -20350,7 +20350,10 @@ signature, defaults included — and the errors the module throws. `okkama
 man json Json.int` narrows the page to one action; `okkama man` alone lists
 std; `--format markdown` gives the same page as Markdown, and a module of
 the program's own, `okkama man ./src/app.ok`, is documented the same way.
-The language server shows the same text on hover, from the same comments,
+A builtin type has a page too: `okkama man string` (or `char`, `int`, `@T`,
+`%K:V`, `Future`, `range`) lists its builtin actions with their signatures,
+from the very table the compiler checks a call against, and the forms that
+take a block; `okkama man string slice` shows one. The language server shows the same text on hover, from the same comments,
 so a programmer meets one description of an action whether they read the
 source, the terminal or the editor.
 
