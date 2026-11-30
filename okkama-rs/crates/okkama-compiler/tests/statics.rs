@@ -467,13 +467,13 @@ fn closure_and_cap_results_are_tracked_only_when_they_are_new() {
     ir::linearity::check(&module).expect("every new resource has an owner");
 }
 
-/// #1102: the Future of a bound async action's call is tracked in its scope like a direct call's: discarded, right
-/// after the call; awaited at once (#932), only on the await's failure path, in the landing block before the
-/// handler.
+/// #1102: the Future of a bound async action's call is tracked in its scope like a direct call's: never awaited
+/// (bound to a name nobody uses; a statement that drops it is refused since #1194), right after the call; awaited
+/// at once (#932), only on the await's failure path, in the landing block before the handler.
 #[test]
 fn a_bound_async_call_future_is_tracked_like_a_direct_calls() {
     let module = lowered(&format!("{RES} object Job {{ Job(); async take(r is Res) is int {{ r.read(); }} }} \
-        async main() is int {{ let t is async (Res) is int = Job().take; t(Res(n: 1)); await t(Res(n: 2)); }}"), "none");
+        async main() is int {{ let t is async (Res) is int = Job().take; let unused = t(Res(n: 1)); await t(Res(n: 2)); }}"), "none");
     let function = &module.functions[symbol(&module, "main")];
     let futures: Vec<ir::ValueId> = function.blocks.iter().flat_map(|block| &block.insts)
         .filter(|inst| matches!(inst.kind, ir::InstKind::CallFn { .. }))
@@ -485,7 +485,7 @@ fn a_bound_async_call_future_is_tracked_like_a_direct_calls() {
     }));
     let landing = |future: ir::ValueId| function.blocks.iter().any(|block| block.params.len() == 1
         && matches!(block.insts.as_slice(), [ir::Inst { kind: ir::InstKind::RegionTrack { value, .. }, .. }] if *value == future));
-    assert!(after_call(futures[0]) && !landing(futures[0]), "the discarded Future: {module}");
+    assert!(after_call(futures[0]) && !landing(futures[0]), "the Future never awaited: {module}");
     assert!(!after_call(futures[1]) && landing(futures[1]), "the awaited Future: {module}");
     // `Job.take` is no runtime driver: the normal path tracks the taken Future nowhere.
     let tracks = function.blocks.iter().flat_map(|block| &block.insts)

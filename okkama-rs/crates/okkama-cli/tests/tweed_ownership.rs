@@ -1027,7 +1027,8 @@ fn a_discarded_role_call_result_is_destroyed_when_its_scope_ends() {
 }
 
 /// #1102: the Future of a bound async action's call owns the call's fresh arguments (#587) like a direct call's,
-/// and is lazy: discarded, it runs nothing, and it closes with its scope, which releases what it owns. Awaited,
+/// and is lazy: never awaited (bound to a name nobody uses; a statement that drops it is refused since #1194), it
+/// runs nothing, and it closes with its scope, which releases what it owns. Awaited,
 /// bound or spawned, its argument is released once as before. Digits: 1 direct call, 2 bound call, 3 bound call in
 /// an inner block (released when that block ends: the log is 3 inside run after it), 4 awaited, 5 bound to a name,
 /// 6 spawned and awaited; `run` returns the log inside its scope.
@@ -1046,9 +1047,9 @@ fn discarded_futures(asynchronous: bool) -> ir::Module {
             let result = Probe().run(log); result * 10000000 + log.value(); }")
     };
     lower(&format!("{LEDGERS} object Taker {{ Taker(); async take(vault is Vault) is int {{ vault.balance(); }} }} \
-        object Probe {{ Probe(); {run} {{ Taker().take(Vault(log: log, id: 1)); \
-        let bound is async (Vault) is int = Taker().take; bound(Vault(log: log, id: 2)); \
-        {{ let inner is async (Vault) is int = Taker().take; inner(Vault(log: log, id: 3)); }} {awaited} \
+        object Probe {{ Probe(); {run} {{ let first = Taker().take(Vault(log: log, id: 1)); \
+        let bound is async (Vault) is int = Taker().take; let second = bound(Vault(log: log, id: 2)); \
+        {{ let inner is async (Vault) is int = Taker().take; let third = inner(Vault(log: log, id: 3)); }} {awaited} \
         log.value(); }} }} {main}"))
 }
 
