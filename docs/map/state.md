@@ -108,6 +108,14 @@ board's Release field.
   of 2147, no std site left; every remaining hit drops the result of `spawn` (conformance spawn/shutdown/destroy
   cases, Bible 20-lost, examples/web/events.ok:36) — a spawned task runs, so #1194's rule excludes spawn and then
   reports nothing in the corpora.
+- #1214 experiment (Alex 2026-11-30: ASan option as a reversible fuzz-job-only experiment, Fable review, two 600 s
+  runs). Fable (read-only): no blockers for ctx=10; try `compress_stack_depot=2` first (full depth); ≤ 1.2 GB is
+  out of reach for both (ctx=3 still 1323 MB: allocator high water), proposed criterion peak ≤ ~1.6 GB, INITED→end
+  ≤ 50 MB, run 2 − run 1 ≤ 100 MB; risks: exec's seed pass eats 440–480 s of 600 cold and grows with the restored
+  corpus, `ir_verify` not flat (666 → 1053 MB), leak reports hit hardest by ctx=10. Local probe (1833 inputs):
+  ctx30 2038 MB / depot 718 MB; ctx10 1401 / 76; compress=1 1668 / 344; compress=2 1397 / 77, same time.
+  Candidate: run.sh `asan_options` → exec only `compress_stack_depot=2:atexit=1`; log grep adds INITED, slowest
+  unit, StackDepot.
 - #1194 done (2026-11-30, Alex's decision): `Flow::dropped_future` (analysis/flow.rs) refuses an expression statement
   whose value is a `Future` made by a non-builtin call or an action-value call, not a successor's (that keeps its
   obligation error, one message). Tests: analysis `a_future_dropped_by_a_statement_is_an_error` (7 refused + last

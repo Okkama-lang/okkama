@@ -95,18 +95,33 @@ if ! CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" cargo +nightly fuzz build --targe
     exit 2
 fi
 
+# ASan options per target (#1214). exec links and lowers the std closure of every input, so ASan's StackDepot
+# keeps ~3M distinct allocation stacks (~720 MB of the 2 GB at the end of the seed pass). compress_stack_depot=2
+# packs its filled blocks with LZW in a background thread: full-depth stacks (malloc_context_size stays 30), no
+# check changed, ~720 → ~80 MB; atexit=1 prints the depot's size at the end. A reversible experiment of 0.6.10.
+asan_options() {
+    local extra=""
+    case "$1" in
+        exec) extra="compress_stack_depot=2:atexit=1" ;;
+    esac
+    echo "${ASAN_OPTIONS:-}${ASAN_OPTIONS:+${extra:+:}}$extra"
+}
+
 found=()
 coverage_failed=()
 for target in "${TARGETS[@]}"; do
     echo "==> $target (${TIME}s)"
     mkdir -p "artifacts/$target"
-    if ! cargo +nightly fuzz run --target "$HOST" "$target" "corpus/$target" -- \
+    options="$(asan_options "$target")"
+    [[ -n "$options" ]] && echo "ASAN_OPTIONS=$options"
+    if ! ASAN_OPTIONS="$options" cargo +nightly fuzz run --target "$HOST" "$target" "corpus/$target" -- \
         -max_total_time="$TIME" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
         >"logs/$target.log" 2>&1; then
         found+=("$target")
         grep -E "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20
     fi
-    grep -E "^Done|stat::(number_of_executed_units|new_units_added|peak_rss_mb)" "logs/$target.log"
+    grep -E "INITED|^Done|stat::(number_of_executed_units|new_units_added|peak_rss_mb|slowest_unit_time_sec)|StackDepot" \
+        "logs/$target.log"
     if [[ $COVERAGE -eq 1 ]]; then
         if ! "$ROOT/tools/fuzz/coverage.sh" "$HOST" "$target"; then
             coverage_failed+=("$target")
