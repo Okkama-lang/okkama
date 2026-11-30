@@ -11,9 +11,27 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
+
+/// A port nobody listens on, never one this test binary handed out before: its tests run in parallel, and two of
+/// them on one port would each reach the other's program (#1217).
+fn free_port() -> u16 {
+    static GIVEN: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+    let mut given = GIVEN.lock().expect("ports");
+    let given = given.get_or_insert_with(HashSet::new);
+    loop {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("a free port")
+            .port();
+        if given.insert(port) {
+            return port;
+        }
+    }
+}
 
 /// A running `serve.ok`; dropped while running, it is killed.
 struct App {
@@ -35,10 +53,7 @@ impl App {
     /// answers after `delay` seconds, and `tls` serves HTTPS.
     fn start(delay: u64, tls: bool) -> App {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let port = TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .expect("a free port")
-            .port();
+        let port = free_port();
         let mut command = tree::okkama();
         command
             .args(["run"])
@@ -78,6 +93,16 @@ impl App {
             sleep(Duration::from_millis(100));
         }
         app
+    }
+
+    /// Whether the program still runs, and what it wrote on stderr so far: a failed request says it (#1217).
+    fn state(&mut self) -> String {
+        let status = match self.child.try_wait() {
+            Ok(None) => "running".to_string(),
+            Ok(Some(status)) => format!("ended ({status})"),
+            Err(error) => format!("unknown ({error})"),
+        };
+        format!("the program: {status}; stderr so far:\n{}", self.stderr.lock().expect("stderr"))
     }
 
     fn signal(&self, name: &str) {
@@ -166,14 +191,16 @@ impl Drop for App {
 
 #[test]
 fn sigterm_drains_the_request_in_flight_and_listen_returns() {
-    let app = App::start(3, false);
-    let hello = app.get("/").join().expect("hello thread").expect("hello answer");
+    let mut app = App::start(3, false);
+    let hello = app.get("/").join().expect("hello thread");
+    let hello = hello.unwrap_or_else(|error| panic!("hello answer: {error}; {}", app.state()));
     assert!(hello.starts_with("HTTP/1.1 200") && hello.ends_with("hello"), "{hello}");
     let slow = app.get("/slow");
     app.slow_started(Duration::from_secs(60));
     app.signal("TERM");
     assert!(app.refusing(Duration::from_secs(30)), "still accepting after SIGTERM");
-    let answer = slow.join().expect("slow thread").expect("slow answer");
+    let answer = slow.join().expect("slow thread");
+    let answer = answer.unwrap_or_else(|error| panic!("slow answer: {error}; {}", app.state()));
     assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("slow and done"), "{answer}");
     let ended = app.ended(Duration::from_secs(60));
     assert_eq!(ended.status.code(), Some(0), "{}{}", ended.stdout, ended.stderr);
