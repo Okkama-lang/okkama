@@ -24,7 +24,7 @@ over); never move an existing tag.
 2. [#1194](https://github.com/Okkama-lang/okkama/issues/1194) a dropped Future of a non-successor action is silently
    never run. Owner question first (error vs lint, rule scope); scan done (see Progress). Front end only; no new
    syntax; escape hatches `cancel()`/`spawn`; Bible 13.14, ch. 27 and the agents' reference follow the decision.
-3. Bugs found while working (so far #1215), including what the exec target finds once it really fuzzes again. Triage rule proposed
+3. Bugs found while working (so far #1215, #1216), including what the exec target finds once it really fuzzes again. Triage rule proposed
    to Alex: crash/panic/miscompile/engine divergence → this release; a slow unit → fixed if the cause is ours;
    anything needing design → listed for Alex before the release.
 4. #1207 doc remainder only (`rt_trace` and an async body's frame). Its code items (JIT string constant per inline
@@ -73,6 +73,11 @@ board's Release field.
   result, uncaught error, memory budget, steps, stack overflow), 30 rounds after warm-up, counted bytes within
   64 KiB and Linux mappings stable; mutation (1 KiB forgotten per run in linking::run) caught (153600 bytes kept).
   Pushed release/0610 + wave/0610-1 at 118826702.
+- [#1216](https://github.com/Okkama-lang/okkama/issues/1216) found by Fable's audit (pre-existing): `await if flag { a; }
+  else { b; }` discharged both Futures (value obligations merged as a union). Fixed on feature/1216-await-if (72a3e6fde):
+  `State::merged` keeps an obligation in a branching value only if every arm leaving it pending carries it (If, Match,
+  Try). Test analysis `a_value_chosen_between_bindings_consumes_neither` (mutation caught); 75 analysis tests; corpus
+  `okkama check` (std, examples incl. Bible, t/ + t/gen, conformance): nothing newly refused against 0.6.9.
 - #1207 doc item (feature/1207-docs, 3a575bda6): `rt_trace`'s comment names the inline depth and an async body's
   heap frame.
 - [#1215](https://github.com/Okkama-lang/okkama/issues/1215) found by the #1194 scan (filed 2026-11-30): a successor's
@@ -82,7 +87,15 @@ board's Release field.
   entry minus what every failure point had discharged by an await. Test analysis
   `a_future_awaited_in_a_try_is_discharged_in_its_handlers` (mutation: non-await discharge unmarked → unsound program
   accepted, caught); 74 analysis tests; the ticket's programs run with OKKAMA_VERIFY_OWNERSHIP=1 on both engines.
-  Soundness audit by Fable requested before the wave push. #1194 rescan on top of it (same scratch widening): 8 files
+  Fable's soundness audit (2026-11-30): one hole — an Iterating source's `cursor()` runs before a `reduce`'s initial
+  value and recorded no point — fixed in 1deb285b9 (`Flow::source` records a point after Iterating/Batching; cli test
+  `check_keeps_a_future_awaited_after_a_failing_cursor_pending_in_the_handler`, mutation caught), more cases pinned,
+  Bible 13.6 + pitfalls (EN/RU) updated; await-discharges-on-failure SOUND (successor throws, Future cancelled,
+  waiter cancelled while suspended); OIR `check_obligations` tracks only `^C` on normal edges, so no later internal
+  error. RISK for the owner (with #1194): a cancellation requested earlier is raised by the next `await` before it
+  touches its operand, so that Future stays cold and a `catch Cancelled`/`Error` carries on — already so outside a
+  `try` and for `try { await C().inc() }`. Precision only (sound, still rejected): an infallible-in-fact operation
+  before the await (`let m = k + 1;`, bare `confirm`). #1194 rescan on top of it (same scratch widening): 8 files
   of 2147, no std site left; every remaining hit drops the result of `spawn` (conformance spawn/shutdown/destroy
   cases, Bible 20-lost, examples/web/events.ok:36) — a spawned task runs, so #1194's rule excludes spawn and then
   reports nothing in the corpora.
