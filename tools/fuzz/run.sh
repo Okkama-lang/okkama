@@ -118,9 +118,9 @@ for target in "${TARGETS[@]}"; do
         -max_total_time="$TIME" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
         >"logs/$target.log" 2>&1; then
         found+=("$target")
-        grep -E "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20
+        grep -aE "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20
     fi
-    grep -E "INITED|^Done|stat::(number_of_executed_units|new_units_added|peak_rss_mb|slowest_unit_time_sec)|StackDepot" \
+    grep -aE "INITED|^Done|stat::(number_of_executed_units|average_exec_per_sec|new_units_added|peak_rss_mb|slowest_unit_time_sec)|StackDepot" \
         "logs/$target.log"
     if [[ $COVERAGE -eq 1 ]]; then
         if ! "$ROOT/tools/fuzz/coverage.sh" "$HOST" "$target"; then
