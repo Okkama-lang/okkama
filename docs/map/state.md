@@ -24,7 +24,7 @@ over); never move an existing tag.
 2. [#1194](https://github.com/Okkama-lang/okkama/issues/1194) a dropped Future of a non-successor action is silently
    never run. Owner question first (error vs lint, rule scope); scan done (see Progress). Front end only; no new
    syntax; escape hatches `cancel()`/`spawn`; Bible 13.14, ch. 27 and the agents' reference follow the decision.
-3. Bugs found while working, including what the exec target finds once it really fuzzes again. Triage rule proposed
+3. Bugs found while working (so far #1215), including what the exec target finds once it really fuzzes again. Triage rule proposed
    to Alex: crash/panic/miscompile/engine divergence → this release; a slow unit → fixed if the cause is ours;
    anything needing design → listed for Alex before the release.
 4. #1207 doc remainder only (`rt_trace` and an async body's frame). Its code items (JIT string constant per inline
@@ -75,6 +75,15 @@ board's Release field.
   Pushed release/0610 + wave/0610-1 at 118826702.
 - #1207 doc item (feature/1207-docs, 3a575bda6): `rt_trace`'s comment names the inline depth and an async body's
   heap frame.
+- [#1215](https://github.com/Okkama-lang/okkama/issues/1215) found by the #1194 scan (filed 2026-11-30): a successor's
+  Future bound before a `try` and awaited inside it was rejected (every handler started from the try's entry state).
+  Fixed on feature/1215-try-await (364b36ad2): flow.rs `Failing` per open try body (entry obligations, those pending
+  at a point that can fail, `other` = discharged other than by await), `can_fail`, `discharge`; handler entry = try
+  entry minus what every failure point had discharged by an await. Test analysis
+  `a_future_awaited_in_a_try_is_discharged_in_its_handlers` (mutation: non-await discharge unmarked → unsound program
+  accepted, caught); 74 analysis tests; the ticket's programs run with OKKAMA_VERIFY_OWNERSHIP=1 on both engines.
+  Soundness audit by Fable requested before the wave push. With it, the #1194 scan's std sites (await inside try)
+  should no longer be false positives — rescan once #1194 is decided.
 - #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
   `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
   ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,
