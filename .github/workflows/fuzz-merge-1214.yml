@@ -1,0 +1,51 @@
+# #1214 experiment of 0.6.10 (branch experiment/1214-merge only, never merged): minimizing exec's accumulated corpus
+# with -merge=1 on an isolated copy. The corpus comes from the artifact of nightly-shaped run 46417811490; no cache is
+# saved, so the nightly's corpus and build caches stay as they are.
+name: Fuzz merge experiment (#1214)
+
+on:
+  push:
+    branches: ["experiment/1214-*"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  merge:
+    name: Merge experiment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup toolchain install nightly --profile minimal --component llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      # Read only: restored when there is one, never saved.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            okkama-rs/target
+            okkama-rs/fuzz/target
+          key: fuzz-build-${{ hashFiles('okkama-rs/Cargo.lock', 'okkama-rs/fuzz/Cargo.lock') }}
+          restore-keys: fuzz-build-
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuzz-46417811490
+          run-id: 46417811490
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/accumulated
+      - name: Experiment
+        run: tools/fuzz/merge-experiment.sh "$RUNNER_TEMP/accumulated/corpus/exec" "$RUNNER_TEMP/out" 600
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: merge-1214-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
