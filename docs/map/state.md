@@ -82,8 +82,10 @@ board's Release field.
   entry minus what every failure point had discharged by an await. Test analysis
   `a_future_awaited_in_a_try_is_discharged_in_its_handlers` (mutation: non-await discharge unmarked → unsound program
   accepted, caught); 74 analysis tests; the ticket's programs run with OKKAMA_VERIFY_OWNERSHIP=1 on both engines.
-  Soundness audit by Fable requested before the wave push. With it, the #1194 scan's std sites (await inside try)
-  should no longer be false positives — rescan once #1194 is decided.
+  Soundness audit by Fable requested before the wave push. #1194 rescan on top of it (same scratch widening): 8 files
+  of 2147, no std site left; every remaining hit drops the result of `spawn` (conformance spawn/shutdown/destroy
+  cases, Bible 20-lost, examples/web/events.ok:36) — a spawned task runs, so #1194's rule excludes spawn and then
+  reports nothing in the corpora.
 - #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
   `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
   ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,
