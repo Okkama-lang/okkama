@@ -98,6 +98,16 @@ impl Holds {
 }
 
 impl State {
+    /// #1216: the join of a branching expression's arms and the obligations its value carries. An obligation stays
+    /// in the value only if every arm that ends with it pending carries it in its own value: on an arm where a binding
+    /// still holds it, consuming the value does not consume it (`await if c { a; } else { b; }` discharges neither
+    /// `a` nor `b`). One an arm created for its value is pending on that arm only, and stays.
+    fn merged(states: Vec<State>, carried: Vec<Obligations>) -> Option<(State, Obligations)> {
+        let mut value: Obligations = carried.iter().flatten().copied().collect();
+        value.retain(|ob| states.iter().zip(&carried).all(|(state, own)| !state.pending.contains(ob) || own.contains(ob)));
+        Some((State::join(states)?, value))
+    }
+
     fn join(states: Vec<State>) -> Option<State> {
         let mut iter = states.into_iter();
         let mut merged = iter.next()?;
@@ -873,36 +883,40 @@ impl<'r> Flow<'r, '_> {
                     _ => {}
                 }
                 let mut arms = Vec::new();
-                let mut values = Obligations::new();
+                let mut carried = Vec::new();
                 let mut then_state = state.clone();
                 if let Some(value) = self.block(then_block, want, &mut then_state) {
-                    values.extend(value);
+                    carried.push(value);
                     arms.push(then_state);
                 }
                 let mut else_state = state.clone();
                 match else_block {
                     Some(block) => {
                         if let Some(value) = self.block(block, want, &mut else_state) {
-                            values.extend(value);
+                            carried.push(value);
                             arms.push(else_state);
                         }
                     }
-                    None => arms.push(else_state),
+                    None => {
+                        carried.push(Obligations::new());
+                        arms.push(else_state);
+                    }
                 }
-                *state = State::join(arms)?;
+                let (joined, values) = State::merged(arms, carried)?;
+                *state = joined;
                 Some(values)
             }
             ExprKind::Match(body) => {
                 let _ = self.expr(&body.subject, true, state)?;
                 let mut arms = Vec::new();
-                let mut values = Obligations::new();
+                let mut carried = Vec::new();
                 for (patterns, block) in &body.cases {
                     let mut case = state.clone();
                     if self.values(patterns, &mut case).is_none() {
                         continue;
                     }
                     if let Some(value) = self.block(block, want, &mut case) {
-                        values.extend(value);
+                        carried.push(value);
                         arms.push(case);
                     }
                 }
@@ -910,14 +924,18 @@ impl<'r> Flow<'r, '_> {
                     Some(block) => {
                         let mut other = state.clone();
                         if let Some(value) = self.block(block, want, &mut other) {
-                            values.extend(value);
+                            carried.push(value);
                             arms.push(other);
                         }
                     }
-                    None if !body.exhaustive => arms.push(state.clone()),
+                    None if !body.exhaustive => {
+                        carried.push(Obligations::new());
+                        arms.push(state.clone());
+                    }
                     None => {}
                 }
-                *state = State::join(arms)?;
+                let (joined, values) = State::merged(arms, carried)?;
+                *state = joined;
                 Some(values)
             }
             ExprKind::Try(body) => {
@@ -926,7 +944,7 @@ impl<'r> Flow<'r, '_> {
                 // отказать (#1215): `await` гасит Future и тогда, когда отказывает.
                 let entry = state.clone();
                 let mut arms = Vec::new();
-                let mut values = Obligations::new();
+                let mut carried = Vec::new();
                 let mut main = entry.clone();
                 self.failing.push(Failing {
                     entry: entry.pending.clone(),
@@ -937,7 +955,7 @@ impl<'r> Flow<'r, '_> {
                 let finished = self.block(&body.body, want, &mut main);
                 let failing = self.failing.pop().expect("pushed above");
                 if let Some(value) = finished {
-                    values.extend(value);
+                    carried.push(value);
                     arms.push(main);
                 }
                 let mut caught = entry;
@@ -952,11 +970,12 @@ impl<'r> Flow<'r, '_> {
                     self.scopes.pop();
                     self.defers.pop();
                     if let Some(value) = result {
-                        values.extend(value);
+                        carried.push(value);
                         arms.push(handler);
                     }
                 }
-                *state = State::join(arms)?;
+                let (joined, values) = State::merged(arms, carried)?;
+                *state = joined;
                 Some(values)
             }
             ExprKind::Loop(block) => {

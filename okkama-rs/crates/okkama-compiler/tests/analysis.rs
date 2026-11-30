@@ -548,6 +548,41 @@ fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
     assert_eq!(messages(&format!("{COUNTER} {tail} main() is int {{ {body} }}")), [leaked("c")], "{body}");
 }
 
+/// #1216: the value of a branching expression carries an obligation only when every arm that ends with it pending
+/// carries it: consuming a value chosen between two bound Futures consumes neither binding.
+#[test]
+fn a_value_chosen_between_bindings_consumes_neither() {
+    let tail = "enum Stop is Error = (stop);";
+    let leaked = |name: &str| {
+        format!("Successor action result must be used; binding \"{name}\" can leave scope without consumption")
+    };
+    for (body, names) in [
+        ("let a = C().inc(); let b = C().inc(); let x = await if 1 > 0 { a; } else { b; }; x.value();", ["b", "a"]),
+        (
+            "let a = C().inc(); let b = C().inc(); let x = await try { a; } catch e is Stop { b; }; x.value();",
+            ["b", "a"],
+        ),
+        (
+            "let a = C().inc(); let b = C().inc(); let x = await match 1 { case 1 { a; } else { b; } }; x.value();",
+            ["b", "a"],
+        ),
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert_eq!(found, names.map(leaked), "{body}");
+    }
+    for body in [
+        // Each arm creates the Future its value carries.
+        "let f = if 1 > 0 { C().inc(); } else { C().inc(); }; let c = await f; c.value();",
+        // The same binding on every arm.
+        "let a = C().inc(); let x = await if 1 > 0 { a; } else { a; }; x.value();",
+        // The other binding consumed on its own arm.
+        "let a = C().inc(); let b = C().inc(); let x = await if 1 > 0 { b.cancel(); a; } else { a.cancel(); b; }; x.value();",
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.

@@ -2,9 +2,9 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 36 files, 22513 lines
+## front — 36 files, 22527 lines
 
-- `okkama-compiler/src/analysis/flow.rs` 1080 — Проверки потока по THIR (после типизации).
+- `okkama-compiler/src/analysis/flow.rs` 1094 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 109 — Семантический анализ: всё, что можно проверить до исполнения.
 - `okkama-compiler/src/analysis/once.rs` 119 — `once let` (#491): a kept value must not depend on effects. A value that
 - `okkama-compiler/src/analysis/registry.rs` 3096 — Таблица объявлений программы: модули, объекты, роли, enum, natives.

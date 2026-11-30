@@ -12,6 +12,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   before the await. A handler now starts without the obligations an `await` discharged before every point of the body
   that can fail (an await discharges its Future also when the successor fails); any other discharge in the body, such
   as passing the value to a call whose later argument fails first, still leaves the obligation to the handler.
+- **Fixed: awaiting one of two bound Futures chosen by an `if` dropped the other (#1216).** `let x = await if flag
+  { a; } else { b; };` was accepted and discharged both `a` and `b`, so the Future not chosen never ran and nothing
+  said so; the same for the value of a `match` or a `try`/`catch`. A branching value now carries a binding's
+  obligation only when every arm that leaves it pending carries it, so the program is reported at `a` and `b`;
+  a value each arm creates for itself (`if c { C().inc(); } else { C().inc(); }`) is unchanged.
 - **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
   whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
   symbolizer, and a test holds the `exec` target to keeping nothing per run.
