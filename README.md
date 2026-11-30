@@ -2,7 +2,7 @@
 
 # 🧿 Okkama
 
-**A statically typed language for backend workflows with rules about what can happen next.**
+**A general-purpose, statically typed language designed for complex backend software.**
 
 [![CI](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml)
 [![Packages](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml)
@@ -23,25 +23,25 @@
 
 ---
 
-A payment must be authorized before it can be captured. An order must be shipped before it can be delivered. When every caller sees the same actions, those rules end up scattered across status checks and tests.
+Backend code has to represent missing data, handle failure, and keep business rules intact as the codebase grows. Okkama makes those rules part of the program, so some mistakes are caught before it runs and others are handled where they happen.
 
-**Okkama lets you put the rule in the types.** Give each stage only the actions that make sense there. Calling the wrong action becomes a compile error, wherever the calling code lives.
+- **Make state changes visible.** Immutable objects keep their original state. Actions that return an updated object make callers use the result.
+- **Make callers handle the cases you modeled.** Use `Maybe<T>` for absence and enums for outcomes with data. An exhaustive `match` checks that no case was forgotten.
+- **Keep components honest about their dependencies.** Roles say what a caller may do. Objects hide their fields, and implementations are composed without inheritance.
+
+For example, code that works with a queued background job can start it, but cannot mark it complete. That operation becomes available on the value returned by `start()`:
 
 ```okkama
-let created = Payments().create();
-let authorized = created.authorize();
-let captured = authorized.capture();  // OK
+let queued = Jobs().enqueue();
+let running = queued.start();
+let completed = running.complete();  // OK
 
-// let captured = created.capture();  // Compile error: Created has no capture()
+// let completed = queued.complete(); // Compile error: Queued has no complete()
 ```
 
-This is the calling code, not a payment integration. [Run the complete model and see the compiler reject the invalid version](https://okkama-lang.github.io/start/#run).
+[Download the complete job example](https://okkama-lang.github.io/examples/job-lifecycle.ok) and run it with `okkama job-lifecycle.ok`. The same pattern can describe an import, a document review, or a payment. This is a model of the state in one program; it does not supply a queue, protect a transaction, or deduplicate retries.
 
-- **Make workflow rules visible at the call site.** Authorization returns a value that exposes `capture()`; the original value still represents a newly created payment.
-- **Keep absence and failure explicit.** Use `Maybe<T>` for a value that may be absent and enums for outcomes with data. For a closed set of alternatives, `match` checks that every case is covered.
-- **Keep implementation details behind a boundary.** Objects hold their state; roles expose only the actions callers need. Compose implementations without inheritance.
-
-**Who it’s for:** backend engineers modeling multi-step business processes such as payments, orders, and approvals, and developers exploring domain-driven design in a statically typed language. Okkama is still early-stage; try it on one workflow before betting a service on it. The compiler checks the program’s local workflow, not whether an external payment succeeded or whether a request ran twice. Those still need ordinary integration and persistence safeguards.
+Okkama is general-purpose. It is designed with backend engineers in mind, especially teams maintaining services where rules about state, errors, and component boundaries change over time. It is still early-stage: try it on a small program first.
 
 ## Install
 
@@ -113,9 +113,9 @@ okkama build hello.ok -o hello.spb && sparrow hello.spb
 
 ## How the model works
 
-A **role** is a named contract. In the payment example, `Created` has `authorize()` and `Authorized` has `capture()`. The caller sees the contract for its current stage, not every action on the implementation.
+A **role** is a named contract. In the job example, `Queued` has `start()` and `Running` has `complete()`. The caller sees the contract for its current stage, not every action on the implementation.
 
-A **successor** is the value returned by a state-changing action. It represents the next state without modifying the old value, and the compiler requires the caller to use the result. The `^` in a signature such as `authorize() is ^Authorized` marks that obligation. There is no need to learn the syntax to read the three calls above; the [workflow tutorial](https://okkama-lang.github.io/tutorial/) builds it up step by step.
+A **successor** is the value returned by a state-changing action. It represents the next state without modifying the old value, and the compiler requires the caller to use the result. The `^` in a signature such as `start() is ^Running` marks that obligation. There is no need to learn the syntax to read the three calls above; the [workflow tutorial](https://okkama-lang.github.io/tutorial/) builds it up step by step.
 
 Immutable objects and composition draw on Yegor Bugayenko’s *Elegant Objects*. See [The Okkama Book](docs/OkkamaBook.md) for the design trade-offs and [state views](#state-views--typestate-without-new-syntax) for the detailed example.
 
