@@ -2885,6 +2885,37 @@ fn help_pages_are_complete_and_check_refuses_format() {
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
 }
 
+/// #1198: `fmt --check` prints a unified diff of what it would change (exit status 1), nothing for a formatted file
+/// (0); standard input is named `<stdin>`, and several files give their diffs in order.
+#[test]
+fn fmt_check_prints_what_would_change() {
+    let unformatted = "module app v1.0.0;\n\nmain() is int {\n    let x = 1;\n    if x == 1 { x = 2; } else { x = 3; }\n    \
+                       let h = [1,2];   \n    0;\n}";
+    let file = TempFile::new("fmt-check-diff.ok", unformatted.as_bytes());
+    let output = run(&["fmt", "--check", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let name = file.path();
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "--- {name}\n+++ {name}\t(formatted)\n@@ -2,7 +2,12 @@\n \n main() is int {{\n     let x = 1;\n\
+             -    if x == 1 {{ x = 2; }} else {{ x = 3; }}\n-    let h = [1,2];···\n+    if x == 1 {{\n+        x = 2;\n\
+             +    }}\n+    else {{\n+        x = 3;\n+    }}\n+    let h = [1, 2];\n     0;\n-}}\n\
+             \\ No newline at end of file\n+}}\n"
+        )
+    );
+    let formatted = "module app v1.0.0;\n\nmain() is int {\n    0;\n}\n";
+    let clean = TempFile::new("fmt-check-clean.ok", formatted.as_bytes());
+    let output = run(&["fmt", "--check", clean.path()]);
+    assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
+    let output = run_stdin(&["fmt", "--check", "-", clean.path(), file.path()], b"module app v1.0.0;\nmain() is int { 0; }\n");
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    let headers: Vec<&str> = text.lines().filter(|line| line.starts_with("--- ")).collect();
+    assert_eq!(headers, ["--- <stdin>".to_string(), format!("--- {name}")], "{text}");
+    assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,5 @@\n module app v1.0.0;\n"), "{text}");
+}
+
 /// #1017: standard input that cannot be read as text is an input/output
 /// error for `fmt -` (3), as an unreadable file is; it was 1.
 #[test]

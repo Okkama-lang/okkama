@@ -14,7 +14,8 @@ a later error is often a consequence of an earlier one. Exit status 0 means the 
 ## 2. `okkama fmt -w FILE.ok`
 
 Rewrites the file in the one canonical layout (4-space indentation, one statement or member per line, `else` and
-`catch` on their own line). Only whitespace changes. Always run it; `okkama fmt --check FILE.ok` only reports.
+`catch` on their own line). Only whitespace changes. Always run it; `okkama fmt --check FILE.ok` changes nothing
+and prints a unified diff of what `-w` would change (exit status 1 if anything would).
 
 ## 3. `okkama lint FILE.ok`
 

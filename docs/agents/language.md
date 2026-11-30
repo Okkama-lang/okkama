@@ -1373,7 +1373,7 @@ main() is int {
 | `okkama run app.ok [ARGS…]` | compile and run `main` |
 | `okkama run -t app.ok [--filter TEXT]` | run the tests and doc examples instead of `main` |
 | `okkama check app.ok` | report every compile-time error; run nothing |
-| `okkama fmt -w app.ok` | format in place (`--check` only reports) |
+| `okkama fmt -w app.ok` | format in place (`--check` prints the diff instead) |
 | `okkama lint app.ok` | errors, warnings and lint findings |
 | `okkama man [module [Name.action]]` | the reference of std or of your own module |
 | `okkama build app.ok -o app.spb`, `okkama exec app.spb` | compile to bytecode, run it |

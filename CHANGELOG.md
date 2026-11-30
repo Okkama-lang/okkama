@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **`okkama fmt --check` shows what would change (#1198).** It printed only the name of a file that is not formatted,
+  so learning the layout took `fmt -w` on a copy and a manual diff. It now prints a unified diff per such file
+  (`--- FILE`, `+++ FILE<TAB>(formatted)`, three lines of context, the hunks GNU `diff -u` gives); the exit status
+  is unchanged (1 if any file would change). Formatting only changes whitespace, so in a changed line trailing spaces
+  show as `·`, trailing tabs as `→` and a carriage return as `␍`, and `\ No newline at end of file` marks a last line
+  without one. The line matching is the runtime's `runtime/diff` LCS, moved to `okkama_runtime_core::lines` so the
+  compiler (wasm32 too) shares it, without the 512-line limit of the std API.
+
 ## [0.6.9] — 2026-11-30
 
 0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what

@@ -20,6 +20,7 @@ use okkama_devtrace::env_switch;
 
 pub use okkama_runtime_abi as abi;
 pub mod integer;
+pub mod lines;
 pub mod scalar;
 pub mod sched;
 pub mod stdout;
