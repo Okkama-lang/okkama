@@ -58,6 +58,31 @@ fn std_module(path: &str) -> Option<Parsed> {
     Some(parsed.clone())
 }
 
+/// Every module of the std tree parsed into the cache of `std_module` before the first input (#1214 experiment,
+/// branch experiment/1214-warm): filled lazily, the cache grows while the seed pass runs, so libFuzzer takes those
+/// inputs for possible leaks (more mallocs than frees) and runs each again. Returns how many modules parsed.
+pub fn warm_std() -> usize {
+    let Some(root) = std_root() else { return 0 };
+    let mut directories = vec![root.to_path_buf()];
+    let mut parsed = 0;
+    while let Some(directory) = directories.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "ok")
+                && let Some(name) = path.strip_prefix(root).ok().and_then(Path::to_str)
+                && matches!(std_module(name), Some(Ok(_)))
+            {
+                parsed += 1;
+            }
+        }
+    }
+    parsed
+}
+
 /// A loader with the std tree as its only modules.
 struct StdTree;
 
