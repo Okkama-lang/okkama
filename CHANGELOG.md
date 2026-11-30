@@ -14,6 +14,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `length`, `length`, `upper`, `slice`) or else lists all of them: `Type "char" has no builtin action "letter"; its
   builtin actions: code, string`. The editor's completion now offers `reverse_bits` and `swap_bytes` too, and a test
   keeps it and the compiler's table in step. Whether `char` gets a `letter()` question is left to the owner.
+- **`okkama fmt --check` shows what would change (#1198).** It printed only the name of a file that is not formatted,
+  so learning the layout took `fmt -w` on a copy and a manual diff. It now prints a unified diff per such file
+  (`--- FILE`, `+++ FILE<TAB>(formatted)`, three lines of context, the hunks GNU `diff -u` gives); the exit status
+  is unchanged (1 if any file would change). Formatting only changes whitespace, so in a changed line trailing spaces
+  show as `·`, trailing tabs as `→` and a carriage return as `␍`, and `\ No newline at end of file` marks a last line
+  without one. The line matching is the runtime's `runtime/diff` LCS, moved to `okkama_runtime_core::lines` so the
+  compiler (wasm32 too) shares it, without the 512-line limit of the std API.
 
 ## [0.6.10] — 2026-12-01
 
