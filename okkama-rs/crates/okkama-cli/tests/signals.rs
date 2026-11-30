@@ -42,6 +42,7 @@ struct App {
     errors: Option<JoinHandle<()>>,
 }
 
+/// How the program ended; `status` displays the signal that killed it, if one did (#1217).
 struct Ended {
     status: ExitStatus,
     stdout: String,
@@ -203,7 +204,7 @@ fn sigterm_drains_the_request_in_flight_and_listen_returns() {
     let answer = answer.unwrap_or_else(|error| panic!("slow answer: {error}; {}", app.state()));
     assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("slow and done"), "{answer}");
     let ended = app.ended(Duration::from_secs(60));
-    assert_eq!(ended.status.code(), Some(0), "{}{}", ended.stdout, ended.stderr);
+    assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
 }
 
@@ -216,7 +217,7 @@ fn a_second_signal_during_the_drain_ends_the_process_at_once() {
     assert!(app.refusing(Duration::from_secs(30)), "still accepting after SIGINT");
     app.signal("INT");
     let ended = app.ended(Duration::from_secs(10));
-    assert_ne!(ended.status.code(), Some(0), "{}{}", ended.stdout, ended.stderr);
+    assert_ne!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert!(!ended.stdout.contains("stopped"), "{}", ended.stdout);
     let _ = slow.join();
 }
@@ -226,7 +227,7 @@ fn an_https_application_stops_on_sigterm() {
     let app = App::start(3, true);
     app.signal("TERM");
     let ended = app.ended(Duration::from_secs(60));
-    assert_eq!(ended.status.code(), Some(0), "{}{}", ended.stdout, ended.stderr);
+    assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
 }
 
@@ -263,7 +264,7 @@ fn an_https_application_stops_on_sigterm_during_tls_handshakes() {
     let _ = hanging_up.shutdown(std::net::Shutdown::Both);
     app.signal("TERM");
     let ended = app.ended(Duration::from_secs(60));
-    assert_eq!(ended.status.code(), Some(0), "{}{}", ended.stdout, ended.stderr);
+    assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
     drop((silent, partial, hanging_up, refused));
 }
