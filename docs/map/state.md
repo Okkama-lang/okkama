@@ -22,8 +22,9 @@ over); never move an existing tag.
    "last Fuzz on main green". **Not a fix (hiding):** ASAN_OPTIONS quarantine/release knobs, -ignore_ooms, fork mode,
    restarts every N runs, fewer std seeds, lower -max_len, looser -timeout, a higher -rss_limit_mb, lower budgets.
 2. [#1194](https://github.com/Okkama-lang/okkama/issues/1194) a dropped Future of a non-successor action is silently
-   never run. Owner question first (error vs lint, rule scope); scan done (see Progress). Front end only; no new
-   syntax; escape hatches `cancel()`/`spawn`; Bible 13.14, ch. 27 and the agents' reference follow the decision.
+   never run. **Decided by Alex 2026-11-30: compile error for the explicit drop only** (an expression statement whose
+   value is a Future made by a call); spawn results may be dropped; no ambiguous cases (unused binding stays legal);
+   cancellation semantics unchanged. DONE locally (see Progress); Wave pending.
 3. Bugs found while working (so far #1215, #1216), including what the exec target finds once it really fuzzes again. Triage rule proposed
    to Alex: crash/panic/miscompile/engine divergence → this release; a slow unit → fixed if the cause is ours;
    anything needing design → listed for Alex before the release.
@@ -43,7 +44,7 @@ caches of lowered std in the harness (reproducibility).
 with the final rule; micro A/B v0.6.9 → candidate (incl. 0.6.9's string-concat +4% watch item); CI + Wave green;
 CHANGELOG [0.6.10], version bump (+ fuzz lock), inventory_std --check, Bible rebuild, `tools/map/gen.py --check`.
 
-**Owner questions (sent 2026-11-30):** #1194 error or lint and its scope; #1197 `\p{L}`; triage rule and timebox
+**Owner questions (sent 2026-11-30):** ~~#1194 error or lint and its scope~~ (answered: error, explicit drop); #1197 `\p{L}`; triage rule and timebox
 for exec findings; Fuzz as a release check (dispatch on the release head, ~2 h) and an issue opened by the workflow
 on a red nightly; 0.6.9 tails (merge main → develop = nightly, /man/, playground, cleanup); a v0.6.10 option in the
 board's Release field.
@@ -107,6 +108,16 @@ board's Release field.
   of 2147, no std site left; every remaining hit drops the result of `spawn` (conformance spawn/shutdown/destroy
   cases, Bible 20-lost, examples/web/events.ok:36) — a spawned task runs, so #1194's rule excludes spawn and then
   reports nothing in the corpora.
+- #1194 done (2026-11-30, Alex's decision): `Flow::dropped_future` (analysis/flow.rs) refuses an expression statement
+  whose value is a `Future` made by a non-builtin call or an action-value call, not a successor's (that keeps its
+  obligation error, one message). Tests: analysis `a_future_dropped_by_a_statement_is_an_error` (7 refused + last
+  statement of a void async action + sync main; 17 accepted: await incl. `try`, spawn, return, tail value, pass,
+  store, unused let, cancel, done, array, branch value; mutation caught), cli
+  `check_refuses_a_dropped_future_and_accepts_a_used_one`, conformance `L08.future.dropped-statement` (L08.future 6/6
+  PASS with `never-awaited` still accepted). Scan with the real rule: 2422 .ok files (std, examples, okkama-rs
+  examples, t/ with t/gen, conformance, docs) → 0 hits. Bible 20.1, 20.16, 13.14 EN/RU (`build.py --check` rc 0),
+  docs/agents/language.md, CHANGELOG. Ch. 27 untouched (its lists are the audit's and the Book's findings; #1194 came
+  from the style guide).
 - #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
   `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
   ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,

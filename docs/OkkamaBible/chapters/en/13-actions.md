@@ -473,7 +473,9 @@ A successor that has to wait before it can build the new state is declared
   call. Until it is awaited, the obligation belongs to the Future, which
   must be awaited or handed on: passed, returned, stored or spawned. A
   Future bound to a name and then dropped is rejected at the binding, and
-  so is one that is only asked `done()` or `cancelled()`.
+  so is one that is only asked `done()` or `cancelled()`. The future of any
+  other action is refused only where a statement drops it, since its body
+  would never run (Section 20.1); bound to a name and left alone, it is not.
 - **Cancelling is a decision.** `f.cancel()` discharges the obligation.
   The program says in its text that the transition will not happen, so
   there is nothing left to lose, and no `await` is needed just to observe

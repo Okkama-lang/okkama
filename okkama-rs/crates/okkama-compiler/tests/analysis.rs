@@ -583,6 +583,64 @@ fn a_value_chosen_between_bindings_consumes_neither() {
     }
 }
 
+/// #1194 (owner's decision of 2026-11-30): an async call is lazy, so an expression statement that drops the Future
+/// of a call is an error, its body would never run. Only that explicit drop: an unused binding, a Future awaited
+/// (in a `try` too), spawned, returned, passed, stored or cancelled is accepted, and a successor's Future keeps its
+/// one obligation error.
+#[test]
+fn a_future_dropped_by_a_statement_is_an_error() {
+    let objects = format!(
+        "{ASYNC_COUNTER} enum Stop is Error = (stop); \
+         object W {{ W(); async run() is int {{ 1; }} async quiet() is void {{ }} \
+           give() is Future<int> {{ return W().run(); }} tail() is Future<int> {{ W().run(); }} \
+           use(f is Future<int>) is int {{ 0; }} }} \
+         object Keeper {{ has f is Future<int>; Keeper(:f); async value() is int {{ await f; }} }}"
+    );
+    let dropped = "Future result must be used: an async call runs only when its Future is awaited or spawned, so this one would never run; await it, spawn it, return it, pass it on or store it";
+    for body in [
+        "W().run(); 0;",
+        "W().quiet(); 0;",
+        "W().give(); 0;",
+        "let a is async () is int = W().run; a(); 0;",
+        "if 1 > 0 { W().run(); } 0;",
+        "W().run() if 1 > 0; 0;",
+        "try { W().run(); } catch e is Stop { } 0;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert_eq!(found, [dropped], "{body}");
+    }
+    // The last statement of an action without a value drops it too, and so does a synchronous body.
+    let found = messages(&format!("{objects} object L {{ L(); async go() is void {{ W().run(); }} }} main() is int {{ 0; }}"));
+    assert_eq!(found, [dropped]);
+    let found = messages(&format!("{objects} main() is int {{ W().run(); 0; }}"));
+    assert_eq!(found, [dropped]);
+    for body in [
+        "await W().run();",
+        "await W().run(); 0;",
+        "await W().quiet(); 0;",
+        "let a is async () is int = W().run; await a();",
+        "spawn W().run(); 0;",
+        "let a is async () is int = W().run; spawn a(); 0;",
+        "await W().give();",
+        "await W().tail();",
+        "W().use(f: W().run());",
+        "let k = Keeper(f: W().run()); await k.value();",
+        "let f = W().run(); 0;",
+        "let f = W().run(); f.cancel(); 0;",
+        "let f = W().run(); f.done(); 0;",
+        "let all = [W().run(), W().run()]; 0;",
+        "try { await W().run(); } catch e is Stop { 0; };",
+        "try { await W().run(); } catch e is Stop { } 0;",
+        "await (if 1 > 0 { W().run(); } else { W().give(); });",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    // A successor's Future: its obligation error only, not a second one.
+    let found = messages(&format!("{objects} async main() is int {{ C().inc(); 0; }}"));
+    assert_eq!(found, ["Successor action result must be used"]);
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.

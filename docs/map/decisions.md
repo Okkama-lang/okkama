@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.6.10: stability (2026-11-30; owner through Alex, scope by me with Fable's review)
+
+- Scope and checks: docs/map/state.md "Release 0.6.10". Same authorization pattern as 0.6.9 but nothing carries over:
+  merge to main and the tag v0.6.10 wait for Alex's separate permission; existing tags are never moved.
+- #1194 (Alex, 2026-11-30): a compile error for an expression statement that drops a Future made by a call
+  (`Worker().run();`), in `Flow::dropped_future` (analysis/flow.rs). Not extended to ambiguous cases: an unused
+  binding stays legal (conformance `L08.future.never-awaited` pins it), the result of `spawn` may be dropped (the task
+  runs), `cancel()` is a builtin giving back the same Future, a successor's Future keeps its obligation error.
+  Cancellation semantics unchanged (an earlier cancel raised by the next `await` stays as it is).
+- #1215: `await` discharges its Future also on failure, so a `try` handler starts without the obligations awaited
+  before every failure point of the body; any other discharge does not count for the handler (Fable audited).
+- #1216: a branching value (`if`/`match`/`try` arms) carries a binding's obligation only when every arm that leaves
+  it pending carries it.
+
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 
 - Scope: regressions, correctness, stability, user blockers from the open issues across milestones (#1206 #1199 #1204

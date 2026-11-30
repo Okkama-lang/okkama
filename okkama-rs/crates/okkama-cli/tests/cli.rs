@@ -1439,6 +1439,37 @@ fn check_keeps_a_future_awaited_after_a_failing_cursor_pending_in_the_handler() 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
 }
 
+/// #1194: `okkama check` refuses a statement that drops a lazy Future and accepts the ways of using one.
+#[test]
+fn check_refuses_a_dropped_future_and_accepts_a_used_one() {
+    let program = |body: &str| {
+        format!(
+            "module app v1.0.0; enum Stop is Error = (stop); \
+             object W {{ W(); async run() is int {{ 1; }} give() is Future<int> {{ W().run(); }} \
+               use(f is Future<int>) is int {{ 0; }} }} \
+             async main() is int {{ {body} }}"
+        )
+    };
+    let output = run_stdin(&["check", "-"], program("W().run(); 0;").as_bytes());
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("semantic error: Future result must be used: an async call runs only when its Future is awaited or spawned"),
+        "{}",
+        stderr(&output)
+    );
+    for body in [
+        "await W().run();",
+        "try { await W().run(); } catch e is Stop { 0; };",
+        "spawn W().run(); 0;",
+        "await W().give();",
+        "W().use(f: W().run());",
+        "let f = W().run(); f.cancel(); 0;",
+    ] {
+        let output = run_stdin(&["check", "-"], program(body).as_bytes());
+        assert_eq!(output.status.code(), Some(0), "{body}: {}", stderr(&output));
+    }
+}
+
 #[test]
 fn check_reports_warnings_without_failing() {
     let source = "module app v1.0.0; main() is int { let n = 2; for 0..n -> index { index; } }";

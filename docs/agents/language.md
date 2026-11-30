@@ -648,12 +648,13 @@ main() is int {
 - `await` is allowed only in an `async` action, `async main` or `async test`.
   It returns the value or rethrows the failure. `await x + 1` is
   `(await x) + 1`.
-- A `Future<T>` has only `done()`, `cancel()` and `cancelled()`. The
-  compiler insists on an `await` only for the future of a successor action
-  (it carries the receiver's next value). Any other future may be dropped
-  without a word, and since the call is lazy its body then never runs:
-  `Worker().run();` does nothing. Await it, hand it on (return, pass,
-  store) or `spawn` it.
+- A `Future<T>` has only `done()`, `cancel()` and `cancelled()`. A
+  statement that drops a future is a compile error, since the call is lazy
+  and its body would never run: `Worker().run();` is refused (#1194). Await
+  it, hand it on (return, pass, store) or `spawn` it; the result of `spawn`
+  may be dropped. A successor action's future must be awaited or handed on
+  even when bound to a name (it carries the receiver's next value); any other
+  future bound to a name and never used compiles, and its body never runs.
 - `spawn Receiver(…).action(…)` starts a call now. An async action becomes a
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps

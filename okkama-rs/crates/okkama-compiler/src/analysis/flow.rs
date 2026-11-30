@@ -17,6 +17,12 @@
 //! возврат, `spawn`) уносит его, явный `cancel()` гасит. `done()` и
 //! `cancelled()` только читают.
 //!
+//! **Dropped Future (#1194).** An async call is lazy: its body runs only when the Future is awaited or spawned. An
+//! expression statement whose value is a Future made by a call drops it, so the body never runs: an error. Only
+//! that explicit drop is refused: a binding that is never used, a Future handed on, returned or stored, the result
+//! of `spawn` (the task already runs) and `cancel()` (the same Future) are not. A successor's Future keeps its
+//! obligation error above.
+//!
 //! **`try` (#1215).** Обработчик начинается из состояния входа в `try` без
 //! тех обязательств входа, что погашены `await` до каждой точки тела, где
 //! оно может отказать: `await` гасит Future и тогда, когда тот отказывает.
@@ -467,6 +473,23 @@ impl<'r> Flow<'r, '_> {
         }
     }
 
+    /// #1194: an expression statement that drops a Future made by a call. The call is lazy, so its body would never
+    /// run. `spawn` is not a call (its task runs) and `cancel()` is a builtin that gives back the same Future; a
+    /// successor's Future is refused by [`Flow::discard`] already.
+    fn dropped_future(&mut self, expr: &Expr) {
+        let call = match &expr.kind {
+            ExprKind::Call { callee, .. } => !matches!(callee, Callee::Builtin { .. }),
+            ExprKind::CallValue { .. } => true,
+            _ => false,
+        };
+        if call && matches!(expr.ty, Some(Ty::Future(_))) && !successor_future(expr.ty.as_ref()) {
+            self.error(
+                expr.span,
+                "Future result must be used: an async call runs only when its Future is awaited or spawned, so this one would never run; await it, spawn it, return it, pass it on or store it",
+            );
+        }
+    }
+
     // ----- блоки и операторы -----
 
     /// Блок с новой областью; `None` — управление ушло.
@@ -557,6 +580,7 @@ impl<'r> Flow<'r, '_> {
                 let value = self.expr(expr, want, state)?;
                 if !want {
                     self.discard(state, &value, expr.span);
+                    self.dropped_future(expr);
                     return Some(Obligations::new());
                 }
                 Some(value)

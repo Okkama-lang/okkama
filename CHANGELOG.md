@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **Language: a statement that drops a Future is a compile error (#1194).** An async call is lazy, so
+  `Worker().run();` compiled and its body never ran. Such a statement is now refused with "Future result must be used:
+  an async call runs only when its Future is awaited or spawned, so this one would never run". Only that explicit
+  drop is refused (owner's decision): awaiting the Future (in a `try` too), spawning it, returning it, passing it on,
+  storing it or cancelling it is unchanged, the result of `spawn` may still be dropped since the task already runs,
+  and a binding that holds a Future and is never used still compiles (the linter reports it). A successor's Future
+  keeps its own error. No file of std, the examples, t/ or the conformance suite drops a Future this way; the suite
+  gains `L08.future.dropped-statement`.
 - **Fixed: a successor's Future awaited inside a `try` was rejected (#1215).** `let p = account.deposited(900);
   let n = try { (await p).balance(); } catch e is Refused { 0; };` failed with "binding \"p\" can leave scope
   without consumption": every handler started from the state at the entry of the `try`, as if the body could fail
