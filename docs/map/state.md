@@ -78,6 +78,14 @@ board's Release field.
   `State::merged` keeps an obligation in a branching value only if every arm leaving it pending carries it (If, Match,
   Try). Test analysis `a_value_chosen_between_bindings_consumes_neither` (mutation caught); 75 analysis tests; corpus
   `okkama check` (std, examples incl. Bible, t/ + t/gen, conformance): nothing newly refused against 0.6.9.
+- [#1217](https://github.com/Okkama-lang/okkama/issues/1217) found on wave/0610-2 (pre-existing flake, 2 of 40 Wave runs):
+  signals test's first request refused/reset before any signal. feature/1217-signals-ports (5eed99e4d): `free_port`
+  never repeats a port within the binary, a failed request prints the program's state and stderr. Stays open until it
+  stays quiet or the new output names the cause.
+- Waves: wave/0610-1 (118826702) green; wave/0610-2 (e55b55c64) CI + Audit green, Wave red only on #1217;
+  wave/0610-3 = release/0610 (5eed99e4d) CI + Audit + Wave green. #1215, #1216 closed (Done).
+- Scratch (untracked, not to commit): okkama-compiler/tests/zz_fuzz_memory_probe.rs, zz_fuzz_phase_probe.rs (the
+  #1214 probes; targets t-0610-asan, t-0610-tally, t-0610-da); remove once #1214 is decided and verified.
 - #1207 doc item (feature/1207-docs, 3a575bda6): `rt_trace`'s comment names the inline depth and an async body's
   heap frame.
 - [#1215](https://github.com/Okkama-lang/okkama/issues/1215) found by the #1194 scan (filed 2026-11-30): a successor's
