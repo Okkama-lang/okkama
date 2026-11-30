@@ -368,7 +368,7 @@ pub fn actions(standard: &Standard, receiver: &Ty) -> Vec<&'static str> {
 /// name of other languages for the same thing, `toUpper` read as `to_upper`), else all of them.
 fn known_actions(actions: &[&str], blocks: &[String], wanted: &str) -> String {
     let snake = snake_case(wanted);
-    if blocks.iter().any(|block| *block == snake) {
+    if blocks.contains(&snake) {
         return format!("; \"{snake}\" takes a block: {snake}() -> item {{ … }}");
     }
     let aliases: Vec<&str> =
