@@ -256,7 +256,10 @@ it is *consumed*. A result is consumed when it is:
 `let unused = bottle.open();` is not enough if `unused` then leaves its
 scope without a use. Every normal path has to consume the value. A use
 only inside a `try` does not count for the path through its `catch`, which
-starts from what was pending when the `try` began. That is why the example
+starts from what was pending when the `try` began: the body may have failed
+before the use. The one exception is awaiting a successor's Future
+(§13.14), which discharges it even when the successor fails, so the `catch`
+counts it when nothing that can fail runs before the `await` (#1215). That is why the example
 calls `done.summary()` once before the `try`. Without that line, the
 compiler reports that `done` "can leave scope without consumption", at the
 binding (before 0.5.0 it pointed at the first line of `main`, #272).
@@ -533,7 +536,8 @@ reachable only what its author named.
   writes `count++`. `Cell` exists for the cases where that ceremony buys
   nothing.
 - **The must-use check is conservative.** A use only inside a `try` does not
-  count for the `catch` path, and loops cannot prove a use by mentioning
+  count for the `catch` path (an `await` of a successor's Future before
+  anything that can fail is the exception), and loops cannot prove a use by mentioning
   the value in a body that may not run. Sometimes the fix is an extra use
   that a human can see is unnecessary.
 - **No setters, by rule.** A team used to builders and `withX` methods has

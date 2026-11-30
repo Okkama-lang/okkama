@@ -494,7 +494,7 @@ fn successor_futures_carry_the_obligation_until_awaited() {
 /// later operand can fail first.
 #[test]
 fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
-    let tail = "enum Stop is Error = (stop); \
+    let tail = "enum Stop is Error = (stop); enum Other is Error = (other); \
                 object R { R(); risky() is int { throw Stop.stop if 1 > 0; 1; } keep(c is C, n is int) is int { c.value() + n; } }";
     let leaked = |name: &str| {
         format!("Successor action result must be used; binding \"{name}\" can leave scope without consumption")
@@ -504,6 +504,8 @@ fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
         "let pending = C().inc(); let n = try { let c = await pending; c.value() + R().risky(); } catch e is Stop { 0; }; n;",
         // Through a nested `try`, whose handler does not take every failure.
         "let pending = C().inc(); let n = try { try { (await pending).value(); } catch e is Stop { 1; } } catch e is Error { 0; }; n;",
+        // `try?` is a `try` too.
+        "let pending = C().inc(); let n = try? (await pending).value() else 0; n;",
     ] {
         let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
         assert!(found.is_empty(), "{body}: {found:?}");
@@ -517,6 +519,25 @@ fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
              catch e is Stop { 0; }; n;",
             "pending",
         ),
+        // A nested `try` whose handler does not take the failure: the outer handler sees it too.
+        (
+            "let pending = C().inc(); let n = try { try { R().risky(); (await pending).value(); } catch e is Other { (await pending).value(); } } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+        // Statements that throw on a condition the compiler cannot decide.
+        ("let flag = R().risky() > 0; let pending = C().inc(); let n = try { throw Stop.stop if flag; (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        ("let flag = R().risky() > 0; let pending = C().inc(); let n = try { confirm flag else throw Stop.stop; (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        // Another await first: it can fail before this one.
+        (
+            "let slow = C().inc(); let pending = C().inc(); let n = try { let k = (await slow).value(); (await pending).value() + k; } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+        // Handed on into an aggregate, which the failure then drops.
+        ("let pending = C().inc(); let n = try { let all = [pending]; R().risky(); } catch e is Stop { 0; }; n;", "pending"),
+        // `try?`: a failure before the await.
+        ("let pending = C().inc(); let n = try? (R().risky() + (await pending).value()) else 0; n;", "pending"),
     ] {
         let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
         assert_eq!(found, [leaked(name)], "{body}");

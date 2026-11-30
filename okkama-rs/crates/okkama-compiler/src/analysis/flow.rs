@@ -1185,8 +1185,14 @@ impl<'r> Flow<'r, '_> {
                 self.expr(start, true, state)?;
                 self.expr(end, true, state)?;
             }
-            Source::Array(value) | Source::Map(value) | Source::Iterating(value) | Source::Batching(value) => {
+            Source::Array(value) | Source::Map(value) => {
                 self.expr(value, true, state)?;
+            }
+            Source::Iterating(value) | Source::Batching(value) => {
+                self.expr(value, true, state)?;
+                // #1215: the role's `cursor()`/`batch()` runs right after the source, before a `reduce`'s initial
+                // value, and can fail; a role-typed local or field as the source records no point of its own.
+                self.can_fail(state);
             }
             Source::Varargs(_) => {}
         }
