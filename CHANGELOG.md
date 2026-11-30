@@ -28,6 +28,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
   whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
   symbolizer, and a test holds the `exec` target to keeping nothing per run.
+- **Fuzzing: the job log shows the `exec` target's summary (#1218).** The summary read `exec`'s libFuzzer log as
+  binary (it holds program output), so the job log had no INITED, Done or `stat::` line for `exec`, nor the ASan
+  summary of a finding; it now reads the log as text.
 
 ## [0.6.9] — 2026-11-30
 
