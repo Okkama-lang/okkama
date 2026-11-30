@@ -3,7 +3,8 @@
 #
 #     tools/fuzz/run.sh [SECONDS] [--coverage]
 #
-# Runs every target of okkama-rs/fuzz for SECONDS (default 300) each:
+# Runs every target of okkama-rs/fuzz for SECONDS (default 300) each, exec for EXEC_SECONDS (default three times
+# SECONDS, #1214):
 # lex, parse (drops the AST, re-parses formatted source), analyze (lowering
 # verifies), ir_verify (mutated OIR), spb (decode, verify, intrinsic
 # contracts), exec (programs linked against the repository's std, on the
@@ -25,6 +26,10 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TIME="${1:-300}"
+# exec's window (#1214): before mutating, libFuzzer runs every file of the restored corpus once, and an exec input
+# links and lowers its std closure, so that pass alone took 420–620 s of a 600 s window on CI runners (0–3 min of
+# mutation left, the other targets mutate 570–599 s). Three times the window gives exec comparable mutation time.
+EXEC_TIME="${EXEC_SECONDS:-$((TIME * 3))}"
 COVERAGE=0
 [[ "${2:-}" == "--coverage" ]] && COVERAGE=1
 FUZZ="$ROOT/okkama-rs/fuzz"
@@ -110,12 +115,14 @@ asan_options() {
 found=()
 coverage_failed=()
 for target in "${TARGETS[@]}"; do
-    echo "==> $target (${TIME}s)"
+    seconds="$TIME"
+    [[ "$target" == exec ]] && seconds="$EXEC_TIME"
+    echo "==> $target (${seconds}s)"
     mkdir -p "artifacts/$target"
     options="$(asan_options "$target")"
     [[ -n "$options" ]] && echo "ASAN_OPTIONS=$options"
     if ! ASAN_OPTIONS="$options" cargo +nightly fuzz run --target "$HOST" "$target" "corpus/$target" -- \
-        -max_total_time="$TIME" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
+        -max_total_time="$seconds" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
         >"logs/$target.log" 2>&1; then
         found+=("$target")
         grep -aE "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20

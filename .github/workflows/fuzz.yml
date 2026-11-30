@@ -9,14 +9,15 @@ on:
   workflow_dispatch:
     inputs:
       seconds:
-        description: Seconds per target
+        description: Seconds per target (exec three times as long)
         default: "600"
 
 jobs:
   fuzz:
     name: Fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # exec runs three times the window (#1214): ~116 min cached, ~125 cold at 600 s per target.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
       - name: Rust
