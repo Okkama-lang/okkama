@@ -488,6 +488,45 @@ fn successor_futures_carry_the_obligation_until_awaited() {
     }
 }
 
+/// #1215: a `try`'s handler starts without the entry obligations that an `await` discharged before every point of
+/// the body that can fail — an `await` discharges its Future also when the successor fails. Any other discharge in
+/// the body does not count for the handler: a `Take` discharges its value before the call that takes it, and a
+/// later operand can fail first.
+#[test]
+fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
+    let tail = "enum Stop is Error = (stop); \
+                object R { R(); risky() is int { throw Stop.stop if 1 > 0; 1; } keep(c is C, n is int) is int { c.value() + n; } }";
+    let leaked = |name: &str| {
+        format!("Successor action result must be used; binding \"{name}\" can leave scope without consumption")
+    };
+    for body in [
+        "let pending = C().inc(); let n = try { (await pending).value(); } catch e is Stop { 0; }; n;",
+        "let pending = C().inc(); let n = try { let c = await pending; c.value() + R().risky(); } catch e is Stop { 0; }; n;",
+        // Through a nested `try`, whose handler does not take every failure.
+        "let pending = C().inc(); let n = try { try { (await pending).value(); } catch e is Stop { 1; } } catch e is Error { 0; }; n;",
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    for (body, name) in [
+        // The body can fail before the await.
+        ("let pending = C().inc(); let n = try { R().risky(); (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        // ... or on the branch that does not await.
+        (
+            "let pending = C().inc(); let n = try { if 1 > 0 { (await pending).value(); } else { R().risky(); let all = [pending]; 0; } } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert_eq!(found, [leaked(name)], "{body}");
+    }
+    // A successor taken by a call whose later argument fails first was never taken (the receiver is a local, so the
+    // `Take` of `c` is the first thing in the body).
+    let body = "let r = R(); let c = C().inc(); let n = try { r.keep(c, r.risky()); } catch e is Stop { 0; }; n;";
+    assert_eq!(messages(&format!("{COUNTER} {tail} main() is int {{ {body} }}")), [leaked("c")], "{body}");
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.

@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+- **Fixed: a successor's Future awaited inside a `try` was rejected (#1215).** `let p = account.deposited(900);
+  let n = try { (await p).balance(); } catch e is Refused { 0; };` failed with "binding \"p\" can leave scope
+  without consumption": every handler started from the state at the entry of the `try`, as if the body could fail
+  before the await. A handler now starts without the obligations an `await` discharged before every point of the body
+  that can fail (an await discharges its Future also when the successor fails); any other discharge in the body, such
+  as passing the value to a call whose later argument fails first, still leaves the obligation to the handler.
+- **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
+  whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
+  symbolizer, and a test holds the `exec` target to keeping nothing per run.
+
 ## [0.6.9] — 2026-11-30
 
 0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what

@@ -17,6 +17,13 @@
 //! возврат, `spawn`) уносит его, явный `cancel()` гасит. `done()` и
 //! `cancelled()` только читают.
 //!
+//! **`try` (#1215).** Обработчик начинается из состояния входа в `try` без
+//! тех обязательств входа, что погашены `await` до каждой точки тела, где
+//! оно может отказать: `await` гасит Future и тогда, когда тот отказывает.
+//! Иное погашение в теле (`Take`, передача, `cancel()`, вызов
+//! значения-действия) для обработчика не считается: операция, уносящая
+//! значение, могла и не состояться, а отказать — следующий операнд.
+//!
 //! **Значения-действия (§11.1, #322, #324).** Анонимное действие несёт
 //! непогашенные обязательства тех захваченных привязок, которые его тело
 //! использует на всех нормальных путях (повторный тихий проход тела с
@@ -136,6 +143,24 @@ struct Flow<'r, 'a> {
     /// errors are reported once.
     deferring: bool,
     defer_errors: Vec<(Span, String)>,
+    /// #1215: the `try` bodies being walked, innermost last: the obligations pending at the entry of each and those
+    /// of them still pending at some point of its body that can fail. A handler starts from the entry without the
+    /// entry's obligations that every such point had discharged.
+    failing: Vec<Failing>,
+}
+
+/// A `try` body being walked (#1215).
+struct Failing {
+    /// Pending when the body starts.
+    entry: Obligations,
+    /// Entry obligations pending at some point of the body that can fail.
+    pending: Obligations,
+    /// Entry obligations the body discharged other than by `await`: a `Take` discharges its value before the
+    /// call or aggregate that takes it exists, and a later operand can still fail, so these count as pending at
+    /// every point after.
+    other: Obligations,
+    /// Whether the body has a point that can fail.
+    seen: bool,
 }
 
 /// Проверки потока одного тела; ошибки — в `reg`.
@@ -154,6 +179,7 @@ pub(super) fn check(reg: &mut Registry<'_>, body: &Body) {
         exits: Vec::new(),
         deferring: false,
         defer_errors: Vec::new(),
+        failing: Vec::new(),
     };
     let mut state = State {
         pending: Obligations::new(),
@@ -288,6 +314,7 @@ impl<'r> Flow<'r, '_> {
             exits: Vec::new(),
             deferring: false,
             defer_errors: Vec::new(),
+            failing: Vec::new(),
         };
         let mut start = State {
             pending: Obligations::new(),
@@ -563,17 +590,24 @@ impl<'r> Flow<'r, '_> {
                 let mut failed = state.clone();
                 match fallback {
                     Some(Fallback::Throw(value) | Fallback::Panic(value)) => {
-                        let _ = self.expr(value, true, &mut failed);
+                        if self.expr(value, true, &mut failed).is_some() {
+                            self.can_fail(&failed);
+                        }
                     }
-                    None => {}
+                    None => self.can_fail(&failed),
                 }
                 Some(Obligations::new())
             }
             StmtKind::Throw(value) => {
-                let _ = self.expr(value, true, state);
+                if self.expr(value, true, state).is_some() {
+                    self.can_fail(state);
+                }
                 None
             }
-            StmtKind::Rethrow => None,
+            StmtKind::Rethrow => {
+                self.can_fail(state);
+                None
+            }
             StmtKind::BindField { field, value } | StmtKind::StageField { field, value } => {
                 self.transfer(value, state)?;
                 if let Some(bound) = state.fields.get_mut(*field) {
@@ -652,6 +686,20 @@ impl<'r> Flow<'r, '_> {
     /// Обязательства значения выражения; `None` — управление ушло.
     fn expr(&mut self, expr: &'r Expr, want: bool, state: &mut State) -> Option<Obligations> {
         let value = self.expr_inner(expr, want, state)?;
+        // #1215: the expression's own operation can fail here, after its operands and before a result exists;
+        // reading a local, a constant or a field cannot.
+        if !matches!(
+            expr.kind,
+            ExprKind::Local(_)
+                | ExprKind::Constant(_)
+                | ExprKind::SelfValue
+                | ExprKind::Field(_)
+                | ExprKind::OwnerField(_)
+                | ExprKind::PendingField(_)
+                | ExprKind::EnumCase { .. }
+        ) {
+            self.can_fail(state);
+        }
         if expr.diverges {
             return None;
         }
@@ -677,6 +725,28 @@ impl<'r> Flow<'r, '_> {
         Some(value)
     }
 
+    /// #1215: `state` is that of a point where the code can fail: an entry obligation of every `try` around it that
+    /// is still pending here reaches that `try`'s handlers. The point also fails out of the inner `try`s whose
+    /// handlers do not take its failure, so every open `try` notes it.
+    fn can_fail(&mut self, state: &State) {
+        for failing in &mut self.failing {
+            failing.seen = true;
+            let pending = failing.entry.iter().filter(|ob| state.pending.contains(ob) || failing.other.contains(ob));
+            failing.pending.extend(pending.copied());
+        }
+    }
+
+    /// Discharge `ob` other than by `await`: for the `try`s around, it stays pending where their bodies can fail
+    /// (#1215, [`Failing::other`]).
+    fn discharge(&mut self, state: &mut State, ob: u32) {
+        state.pending.remove(&ob);
+        for failing in &mut self.failing {
+            if failing.entry.contains(&ob) {
+                failing.other.insert(ob);
+            }
+        }
+    }
+
     fn values(
         &mut self,
         exprs: impl IntoIterator<Item = &'r Expr>,
@@ -695,7 +765,7 @@ impl<'r> Flow<'r, '_> {
         let held = self.expr(expr, true, state)?;
         if carries(expr) {
             for ob in &held {
-                state.pending.remove(ob);
+                self.discharge(state, *ob);
             }
         }
         Some(())
@@ -747,7 +817,7 @@ impl<'r> Flow<'r, '_> {
                 let held = self.expr(value, true, state)?;
                 if *coercion == Coercion::Take {
                     for ob in &held {
-                        state.pending.remove(ob);
+                        self.discharge(state, *ob);
                     }
                     return none();
                 }
@@ -784,7 +854,9 @@ impl<'r> Flow<'r, '_> {
                 none()
             }
             ExprKind::Panic(message) => {
-                let _ = self.expr(message, true, state);
+                if self.expr(message, true, state).is_some() {
+                    self.can_fail(state);
+                }
                 None
             }
             ExprKind::Block(block) => self.block(block, want, state),
@@ -849,18 +921,31 @@ impl<'r> Flow<'r, '_> {
                 Some(values)
             }
             ExprKind::Try(body) => {
-                // Каждый catch — из состояния входа в `try`: операция могла
-                // отказать до любого использования.
+                // Каждый catch — из состояния входа в `try`, без тех его
+                // обязательств, что погашены в каждой точке тела, где оно может
+                // отказать (#1215): `await` гасит Future и тогда, когда отказывает.
                 let entry = state.clone();
                 let mut arms = Vec::new();
                 let mut values = Obligations::new();
                 let mut main = entry.clone();
-                if let Some(value) = self.block(&body.body, want, &mut main) {
+                self.failing.push(Failing {
+                    entry: entry.pending.clone(),
+                    pending: Obligations::new(),
+                    other: Obligations::new(),
+                    seen: false,
+                });
+                let finished = self.block(&body.body, want, &mut main);
+                let failing = self.failing.pop().expect("pushed above");
+                if let Some(value) = finished {
                     values.extend(value);
                     arms.push(main);
                 }
+                let mut caught = entry;
+                if failing.seen {
+                    caught.pending.retain(|ob| failing.pending.contains(ob));
+                }
                 for catch in &body.catches {
-                    let mut handler = entry.clone();
+                    let mut handler = caught.clone();
                     self.scopes.push(vec![catch.local]);
                     self.defers.push(Vec::new());
                     let result = self.block(&catch.body, want, &mut handler);
@@ -931,7 +1016,7 @@ impl<'r> Flow<'r, '_> {
                 if let Some(value) = &end {
                     // Значение блока уходит в результат операции: потреблено.
                     for ob in value {
-                        body_state.pending.remove(ob);
+                        self.discharge(&mut body_state, *ob);
                     }
                 }
                 self.scopes.pop();
@@ -954,7 +1039,7 @@ impl<'r> Flow<'r, '_> {
                             if *op == Builtin::FutureCancel {
                                 // Явная отмена — решение о переходе: гасит (#754).
                                 for ob in &held {
-                                    state.pending.remove(ob);
+                                    self.discharge(state, *ob);
                                 }
                             } else {
                                 // `done()`/`cancelled()` только читают: временный
@@ -975,7 +1060,7 @@ impl<'r> Flow<'r, '_> {
                 self.transfers(args, state)?;
                 // Вызов значения-действия использует то, что оно несёт (#322).
                 for ob in &carried {
-                    state.pending.remove(ob);
+                    self.discharge(state, *ob);
                 }
                 none()
             }
