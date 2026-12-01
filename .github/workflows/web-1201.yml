@@ -15,7 +15,7 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
@@ -37,7 +37,7 @@ jobs:
           "$BIN/okkama" build tools/bench/web-1201/server.ok -o "$OUT/server.spb"
           { uname -a; lscpu | grep -E 'Model name|^CPU\(s\)'; free -m; uptime; "$BIN/sparrow" --version; ab -V | head -1; sha256sum "$BIN/sparrow" "$OUT/server.spb"; } >"$OUT/env.txt" 2>&1
           for batch in a b; do
-            bash tools/bench/web-1201/bench.sh "$BIN/sparrow" "$OUT/server.spb" "$OUT/run-$batch" 8 20000 32 none log sync handler
+            bash tools/bench/web-1201/bench.sh "$BIN/sparrow" "$OUT/server.spb" "$OUT/run-$batch" 8 20000 32 none log log-null log-fmt handler handler-null handler-fmt sync
             python3 tools/bench/web-1201/summarize.py "$OUT/run-$batch" | tee "$OUT/run-$batch/summary.txt"
           done
       - if: always()

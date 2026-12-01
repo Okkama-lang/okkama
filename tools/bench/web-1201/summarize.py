@@ -18,7 +18,7 @@ for line in open(os.path.join(out, "rss.txt")):
     rss.setdefault(d["mode"], []).append(int(d["rss_hwm_kb"] or 0) / 1024)
 base = st.median(r["rps"] for r in rows["none"])
 summary = {}
-for mode in ("none", "log", "sync", "handler"):
+for mode in ["none"] + sorted(m for m in rows if m != "none"):
     if mode not in rows: continue
     v = rows[mode]; rps = [x["rps"] for x in v]
     summary[mode] = {"n": len(v), "rps_median": st.median(rps), "rps_min": min(rps), "rps_max": max(rps),
