@@ -9,12 +9,17 @@ public-contract change is raised, not fixed silently; merge/tag only after confi
 public release is checked. 0.7.2 = stabilization, no features; experimental fuzzing paused (#35 closed out: #1231 no-go).
 Worktree okkama-work/p-0700. Version 0.7.0: d1e56527d (CI 46753583766, Audit 46753583720 green; Packages dispatch
 46753595295 green, gate green, Publish skipped).
-**#1236 (macOS arm64 done, Linux x86_64 not covered):** published v0.6.11 vs candidate d1e5652 (same runtime code →
-control), both Packages builds; same precompiled .spb, warm page cache, fresh processes, n=1000 (start) / 200 (RSS):
-every difference within noise (−0.33…+0.56%, CIs straddle 0; RSS within 0.5 MiB). An apparent +0.9% on 00-hello was
-the 3-build ABBA order bias (fixed). Raw data, method and commands: okkama-docs/benchmarks/startup-1236. Linux x86_64:
-no comparable host (Mac/Docker are arm64; a GitHub runner would need okkama-docs programs, which stay local) — owner's
-call. Still open in #1236: benchmark report page, follow-ups for #1173/#1185.
+**#1236 (report done; open for the owner's call on Linux):** standard report pages (artifact VtMpUuxyWFLHnNQmu16JRf;
+okkama-docs/benchmarks/reports/2026-12-02-v0.7.0-1236): macOS ladder, Linux x86_64 and macOS public-fixture
+baselines (experiment/1236-linux; runs 46765201785 Intel, 46764114960 AMD). Published v0.6.11 vs candidate packages,
+same SPB, warm cache, fresh processes: all within noise (control). Linux RSS bimodal (06: 58/72 MiB; direction of
+the pgo-06 wall shift flips between runners). Follow-ups: #1173 Linux --version 14 MiB RSS vs 3.3 on macOS; #1185
+bimodal Linux RSS. Gap: no Linux ladder (okkama-docs stays local) — owner accepts the public baseline or gives an
+x86_64 host. #1236 comment 7328700481.
+**#1201 (control measurement done; target is the owner's):** experiment/1201-baseline, run 46767013270 (Linux x86_64
+candidate package): paired tax log −17.7% (IQR −18.7…−15.1), sync −12.8%, handler −12.6%, n=16; p50/p99 in the
+comment 7329050009. Docker on the Mac (original protocol): log −23.4%, bimodal host (P/E cores). Not measured: GC
+share/allocations per request, no keep-alive. No optimization, behaviour or threshold change.
 
 ## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 
