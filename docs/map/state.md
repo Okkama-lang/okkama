@@ -1,5 +1,21 @@
 # State (update at the end of every task)
 
+## Release 0.7.0 (release/070, from main a8eb1359e = v0.6.11): stable baseline — in progress (2026-12-02)
+
+**Milestone #31:** #1236 (baseline of Sparrow start and peak RSS), #1201 (web logging tax: baseline and only measured,
+behaviour-preserving changes; target to be agreed). Order 0.7.0 → 0.7.1 → 0.7.2 (Alex, 2026-12-02): each version
+finishes its milestone and the confirmed defects found on the way (own ticket, regression test); scope growth or a
+public-contract change is raised, not fixed silently; merge/tag only after confirmation; next version only after the
+public release is checked. 0.7.2 = stabilization, no features; experimental fuzzing paused (#35 closed out: #1231 no-go).
+Worktree okkama-work/p-0700. Version 0.7.0: d1e56527d (CI 46753583766, Audit 46753583720 green; Packages dispatch
+46753595295 green, gate green, Publish skipped).
+**#1236 (macOS arm64 done, Linux x86_64 not covered):** published v0.6.11 vs candidate d1e5652 (same runtime code →
+control), both Packages builds; same precompiled .spb, warm page cache, fresh processes, n=1000 (start) / 200 (RSS):
+every difference within noise (−0.33…+0.56%, CIs straddle 0; RSS within 0.5 MiB). An apparent +0.9% on 00-hello was
+the 3-build ABBA order bias (fixed). Raw data, method and commands: okkama-docs/benchmarks/startup-1236. Linux x86_64:
+no comparable host (Mac/Docker are arm64; a GitHub runner would need okkama-docs programs, which stay local) — owner's
+call. Still open in #1236: benchmark report page, follow-ups for #1173/#1185.
+
 ## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 
 **Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
