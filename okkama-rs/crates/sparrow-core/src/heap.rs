@@ -191,7 +191,8 @@ pub(crate) fn length(len: usize) -> u32 {
 /// #1171: the capacity of a builder buffer for at least `at_least` elements: a small cell's whole room (its class
 /// less the header), or exactly that many in a large cell.
 fn builder_room(at_least: usize) -> usize {
-    match Heap::class_of(at_least + 1) {
+    // Saturating: a room of usize::MAX fails its layout instead of wrapping to a small cell (32-bit, #1233).
+    match Heap::class_of(at_least.saturating_add(1)) {
         Some(class) => CLASSES[class] - 1,
         None => at_least,
     }
@@ -2656,7 +2657,7 @@ fn payload_bytes(payload: &dyn Payload) -> usize {
 }
 
 /// Rust memory of the digits of a big integer and its box.
-pub(crate) fn big_bytes(n: &BigInt) -> usize {
+fn big_bytes(n: &BigInt) -> usize {
     (n.bits() / 8) as usize + 32
 }
 

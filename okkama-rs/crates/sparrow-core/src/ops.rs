@@ -1323,8 +1323,8 @@ pub extern "C" fn rt_trie_get(ctx: *mut Ctx, array: Word, position: u64) -> Word
 }
 
 /// #1233: what `builder.range` adds, known before a single element is built: the elements from `first`, how many
-/// (saturated at `u64::MAX`), and how many of them are big integers (past the inline ones), each a cell and a box of
-/// at most `big_bytes`. `first` is None for inline endpoints, whose elements are all inline from `small_first`.
+/// (saturated at `u64::MAX`), and how many of them are big integers (past the inline ones), each at most `big_bytes`:
+/// its cell, its box and its digits. `first` is None for inline endpoints, whose elements are all inline from `small_first`.
 pub(crate) struct RangeSize {
     pub(crate) small_first: i64,
     pub(crate) first: Option<BigInt>,
@@ -1357,7 +1357,8 @@ impl RangeSize {
         let big = saturated(&(&total - (high - low + 1u8).max(BigInt::ZERO)));
         let count = saturated(&total);
         let widest = first.abs().max(stop.abs());
-        let big_bytes = 16 + heap::big_bytes(&widest) as u64;
+        // A two-word cell, the boxed BigInt (a vector and a sign) and its 64-bit digits, rounded up.
+        let big_bytes = 16 + std::mem::size_of::<BigInt>() as u64 + widest.bits().div_ceil(64) * 8;
         Some(Self { small_first: 0, first: Some(first), count, big, big_bytes })
     }
 
@@ -1370,7 +1371,8 @@ impl RangeSize {
     /// The builder's length with the range added, when it stays within the length limit of an array (#1033).
     pub(crate) fn fits(&self, runtime: &Runtime, builder: Word) -> Option<usize> {
         let total = usize::try_from(self.count).ok()?.checked_add(runtime.heap.builder_length(builder))?;
-        (!heap::passes_length_limit(total)).then_some(total)
+        // Below usize::MAX too: on 32-bit targets the length limit is usize::MAX itself.
+        (!heap::passes_length_limit(total) && total < usize::MAX).then_some(total)
     }
 }
 
@@ -1529,11 +1531,13 @@ fn result_bytes(runtime: &Runtime, instruction: &I, value: &dyn Fn(&okkama_sparr
             Some(text(source).len() as u64 + text(replacement).len() as u64)
         }
         // #1233: a range's elements and big integers, before any is built. A range past the length limit or with
-        // its start past its end is not measured: the instruction fails without allocating.
+        // its start past its end is not measured: the instruction fails without allocating. Below the heap watch's
+        // probing step a range is not measured either: probing is a system call (mimalloc's process info), and the
+        // watch bounds such growth as it bounds any other allocation.
         I::BuilderRange { builder, start, end, inclusive, .. } => {
             let size = RangeSize::of(runtime, value(start), value(end), *inclusive)?;
             size.fits(runtime, value(builder))?;
-            Some(size.bytes(runtime, value(builder)))
+            Some(size.bytes(runtime, value(builder))).filter(|&bytes| bytes >= crate::budget::PROBE_BYTES as u64)
         }
         _ => None,
     }

@@ -890,10 +890,11 @@ entry f4
 }
 
 /// #1233: `builder.range` on both engines, under a budget of 1 MiB: ranges that fit give their arrays as before —
-/// empty, inline, across the inline integers into big ones and back — and one past the budget or past the length
-/// limit fails, the same on the interpreter (with and without GC stress) as on the JIT.
+/// empty, inline, across the inline integers into big ones and back — and one past the budget fails, the same on the
+/// interpreter (with and without GC stress) as on the JIT. (Past the length limit: `jit::range_1233_tests`, through the
+/// same helper, with the limit lowered so that nothing huge ever runs.)
 #[test]
-fn ranges_fit_the_budget_and_the_length_limit_on_both_engines() {
+fn ranges_fit_the_budget_on_both_engines() {
     let budget = Limits { memory: Some(1 << 20), memory_scope: crate::budget::MemoryScope::Runtime, ..Limits::default() };
     // The range's length, then its last element less its first.
     let range = |start: &str, end: &str, inclusive: bool| {
@@ -934,16 +935,8 @@ entry f4
     }
     let stopped = engines_with(&range("0", "1000000", false), budget.clone());
     assert!(stopped.result.as_ref().is_err_and(|error| error.contains("Execution budget exhausted: memory")), "{stopped:?}");
-    let big = engines_with(&range("4611686018427387904", "4611686018427407904", false), budget.clone());
+    let big = engines_with(&range("4611686018427387904", "4611686018427407904", false), budget);
     assert!(big.result.as_ref().is_err_and(|error| error.contains("Execution budget exhausted: memory")), "{big:?}");
-    // The fuzz input's range runs only once it is known not to fit (#1233: checked without building anything).
-    let text = range("0", "4611686018427387906", false);
-    let mut guard = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::new(okkama_sparrow::assemble(&text).unwrap())).unwrap());
-    let (start, end) = (guard.heap.int(0), guard.heap.big("4611686018427387906".parse().unwrap()));
-    let builder = guard.heap.allocate_builder(crate::word::Repr::Int, 0);
-    assert!(crate::ops::RangeSize::of(&guard, start, end, false).unwrap().fits(&guard, builder).is_none());
-    let long = engines_with(&text, budget);
-    assert!(long.result.as_ref().is_err_and(|error| error.contains("elements an array can hold")), "{long:?}");
 }
 
 /// #1121: a failure at an instruction a handler covers goes to the handler, with the failure in its register;

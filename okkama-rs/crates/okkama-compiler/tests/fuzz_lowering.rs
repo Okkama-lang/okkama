@@ -5,7 +5,7 @@ mod lowering;
 mod linking;
 use lowering as support;
 use okkama_compiler::{SourceFile, lowering::{self as compiler, LoweringError}, syntax::{self, ParseOptions, prune}};
-use sparrow_core::budget::{Counted, counted_bytes, set_memory_probe};
+use sparrow_core::budget::{Counted, cap_counted_bytes, counted_bytes, set_memory_probe};
 
 // The exec target's memory budget reads this allocator, as in the target.
 #[global_allocator]
@@ -164,11 +164,18 @@ fn the_differential_mode_compares_the_engines_and_passes_the_known_divergences()
     assert_eq!(linking::differ(not_a_program), None);
 }
 
-/// #1233 (found by fuzz exec): a range whose end passes the inline integers, `[0..4611686018427387906]`, used to be
-/// built element by element past every budget (an out-of-memory at the 2 GB RSS limit). Under the exec target's
-/// budgets it now fails the program before a single element is built: past the length limit of an array.
+/// #1233 (found by fuzz exec): a range expanded into an array used to be built element by element past every budget
+/// (the input below, `[0..4611686018427387906]`, reached the 2 GB RSS limit). Under the exec target's budgets — 64 MiB
+/// on the process meter, this allocator — a range past the budget now stops the run with nothing built. The binary is
+/// capped at 1 GiB first, so two hundred million ints (1.6 GB if built) abort it on a regression instead of being
+/// built; only then the fuzz input, whose range passes the array length limit, fails the program before a single
+/// element is built.
 #[test]
-fn a_range_past_the_array_length_limit_fails_the_program() {
+fn a_range_is_held_to_the_exec_budgets_before_it_is_built() {
+    cap_counted_bytes(1 << 30);
+    let program = b"module app v1.0.0;\n\nmain() is int {\n    let xs is @int = [0..200000000];\n    xs.size();\n}\n";
+    let error = run(program).expect("a program").expect_err("past the budget").0;
+    assert!(error.contains("Execution budget exhausted: memory"), "{error}");
     let data = include_bytes!("../../../fuzz/regressions/exec/oom-76e8c403710046ea678a5b85831ef259f930386e");
     let error = run(data).expect("a program").expect_err("the range fails").0;
     assert!(error.contains("the result would pass the 4294967295 elements an array can hold"), "{error}");
