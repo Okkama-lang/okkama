@@ -23,7 +23,7 @@ def run_once(argv, env):
     finally:
         os.close(devnull)
     rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-    return wall, rss, os.waitstatus_to_exitcode(status)
+    return wall, rss, os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime
 
 def pct(values, p):
     ordered = sorted(values)
@@ -48,7 +48,7 @@ def main():
     cases.append((a.startup_spb, [spbs[a.startup_spb]], a.startup_n))
     cases += [(name, [path], a.rss_n) for name, path in spbs.items() if name != a.startup_spb]
     result = {"host": {"platform": platform.platform(), "machine": platform.machine(), "python": platform.python_version(),
-                       "uname": " ".join(os.uname())}, "builds": {}, "cases": {}, "units": {"wall": "ns", "rss": "bytes"},
+                       "uname": " ".join(os.uname())}, "builds": {}, "cases": {}, "units": {"wall": "ns", "rss": "bytes", "cpu": "s (user+sys)"}, "raw_columns": ["wall_ns", "rss_bytes", "exit", "cpu_s"],
               "method": __doc__.strip(), "env": env, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
               "loadavg_start": os.getloadavg()}
     for name, bindir in builds.items():
