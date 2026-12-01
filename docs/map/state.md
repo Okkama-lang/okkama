@@ -52,6 +52,12 @@ Micro A/B v0.6.9 (1e6b227fd) → 3ed413980: −0.53% over 66 cells, none beyond 
 recheck array-literal +1.4%, string-concat −0.4% (0.6.9's watch item closed), closure-create −2.1%. Report
 okkama-docs/benchmarks/reports/2026-12-01-v0.6.10/micro.html. Toolchains okkama-work/micro-tc/{v0.6.9,rc0610}-s{1,2}.
 #1226 stays open (cause not confirmed).
+**Blocker and fix (2026-12-01):** the final Fuzz on e9ee535d1 (46519361791) was red: exec OOM, `malloc(2 GiB)` on
+`[0..4611686018427387906]` (a range expanded past the memory budget and the length limit; 0.6.9 too). CI, Audit, Wave
+and PR #1228 were green; nothing merged or tagged. #1233 fixed in 0.6.10 (feature/1233-range-budget f69247ba1 +
+82feeb9c4, Fable reviewed), the input pinned in fuzz/regressions/exec; Alex moved the authorization to the fixed
+candidate. That run's #1214 numbers: corpus cache missing on main (cold run, 1634 seed files), seed pass ~400–440 s,
+~1400 s of mutation, +1711 units (corp 1511 → 2859), RSS ≤ 1450 MB before the OOM input.
 
 **Owner questions (sent 2026-11-30):** ~~#1194 error or lint and its scope~~ (answered: error, explicit drop); #1197 `\p{L}`; triage rule and timebox
 for exec findings; Fuzz as a release check (dispatch on the release head, ~2 h) and an issue opened by the workflow

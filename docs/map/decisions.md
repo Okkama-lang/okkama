@@ -27,6 +27,14 @@ the session's memory; older rulings live in the commits and tickets named.
 - Release authorization (Alex, 2026-12-01, 0.6.10 only): after green final Fuzz, CI, Audit and Wave on one candidate,
   merge the release PR into main, push the new tag v0.6.10, publish the release and check the packages. #1226 is not
   called fixed without a confirmed cause.
+- #1233 (Alex, 2026-12-01: «делаем»): the final Fuzz on e9ee535d1 (run 46519361791) found exec OOM on a range past
+  the inline integers; fixed in 0.6.10 — `builder.range` checks the length limit (builder + range) and, under a
+  budget, measures the buffer's real growth and the big integers before building (below the watch's 256 KiB probing
+  step not measured: the watch bounds it). Ordinary ranges unchanged on both engines; under a budget ~+10 ns per
+  range expansion (release), no change without one; no micro or ladder program expands a range, so no new A/B.
+  Fable's review: no blocker; S1–S3 and N1/N3 applied, N4 (exact reserve, a part after a large range doubles the
+  buffer: #1171's policy) noted on the ticket. The authorization moves to the fixed candidate only (Alex): one new
+  candidate, full Fuzz, CI, Audit and Wave again.
 
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 
