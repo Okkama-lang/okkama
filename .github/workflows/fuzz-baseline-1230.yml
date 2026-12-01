@@ -1,0 +1,53 @@
+# #1230 baseline (branch experiment/1230-baseline only, never merged): useful exec time after corpus loading, on a
+# fixed snapshot of the accumulated corpus (the artifact of the 0.6.10 final Fuzz, run 46596574564) against the seeds
+# alone. Two runners of the nightly's class, each with its own build and the arms in opposite orders. No cache is
+# restored or saved: the nightly's corpus and build caches stay untouched; the build is timed cold.
+name: Fuzz baseline (#1230)
+
+on:
+  push:
+    branches: ["experiment/1230-baseline"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  baseline:
+    name: Baseline ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: r1
+            order: acc seeds seeds acc
+          - runner: r2
+            order: seeds acc acc seeds
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup toolchain install nightly --profile minimal --component llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Verify locked fuzz dependencies
+        working-directory: okkama-rs/fuzz
+        run: cargo metadata --locked --format-version 1 >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuzz-46596574564
+          run-id: 46596574564
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/snapshot
+      - name: Baseline
+        run: tools/fuzz/baseline-1230.sh "$RUNNER_TEMP/snapshot/corpus/exec" "$RUNNER_TEMP/out" 1800 ${{ matrix.order }}
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: baseline-1230-${{ matrix.runner }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
