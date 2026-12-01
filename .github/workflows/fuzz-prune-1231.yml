@@ -1,0 +1,52 @@
+# #1231 stage 1 (branch experiment/1231-prune only, never merged): one offline -merge=1 pass over a copy of the #1230
+# snapshot (artifact of the 0.6.10 final Fuzz, run 46596574564), coverage replays of the full and pruned copies as
+# exact sets, and load-only runs. No mutation series. The nightly toolchain and cargo-fuzz are pinned to #1230's
+# baseline (rustc 75a3786af, cargo-fuzz 0.13.2). No cache is restored or saved.
+name: Fuzz prune stage 1 (#1231)
+
+on:
+  push:
+    branches: ["experiment/1231-prune"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prune:
+    name: Prune stage 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust (nightly pinned to the #1230 baseline)
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for day in 2026-12-01 2026-11-30 2026-12-02; do
+            rustup toolchain install "nightly-$day" --profile minimal --component llvm-tools-preview || continue
+            if rustc "+nightly-$day" -V | grep -q 75a3786af; then
+              ln -s "$HOME/.rustup/toolchains/nightly-$day-x86_64-unknown-linux-gnu" "$HOME/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu"
+              break
+            fi
+          done
+          rustc +nightly -V | tee /dev/stderr | grep -q 75a3786af
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - name: Verify locked fuzz dependencies
+        working-directory: okkama-rs/fuzz
+        run: cargo metadata --locked --format-version 1 >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: fuzz-46596574564
+          run-id: 46596574564
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/snapshot
+      - name: Stage 1
+        run: tools/fuzz/prune-1231.sh "$RUNNER_TEMP/snapshot/corpus/exec" "$RUNNER_TEMP/out"
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: prune-1231-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
