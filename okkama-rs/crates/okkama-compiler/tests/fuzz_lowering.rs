@@ -163,3 +163,13 @@ fn the_differential_mode_compares_the_engines_and_passes_the_known_divergences()
     let not_a_program = b"module app; main() is int { unknown; }";
     assert_eq!(linking::differ(not_a_program), None);
 }
+
+/// #1233 (found by fuzz exec): a range whose end passes the inline integers, `[0..4611686018427387906]`, used to be
+/// built element by element past every budget (an out-of-memory at the 2 GB RSS limit). Under the exec target's
+/// budgets it now fails the program before a single element is built: past the length limit of an array.
+#[test]
+fn a_range_past_the_array_length_limit_fails_the_program() {
+    let data = include_bytes!("../../../fuzz/regressions/exec/oom-76e8c403710046ea678a5b85831ef259f930386e");
+    let error = run(data).expect("a program").expect_err("the range fails").0;
+    assert!(error.contains("the result would pass the 4294967295 elements an array can hold"), "{error}");
+}

@@ -1549,6 +1549,31 @@ impl Heap {
         }
     }
 
+    /// #1233: the bytes [`Heap::builder_reserve`] would newly allocate for `extra` more elements, by its rule: none
+    /// with room left or with a spare buffer that fits, a large buffer's growth, else a whole new buffer. `u64::MAX`
+    /// when the length would not fit a `usize`.
+    pub fn builder_growth(&self, builder: Word, extra: usize) -> u64 {
+        let (length, capacity, buffer) = Self::builder_parts(builder);
+        let Some(needed) = length.checked_add(extra) else {
+            return u64::MAX;
+        };
+        if needed <= capacity {
+            return 0;
+        }
+        let wanted = needed.max(capacity.saturating_mul(2)).max(BUILDER_FIRST);
+        if wanted == usize::MAX {
+            return u64::MAX;
+        }
+        let room = builder_room(wanted);
+        if buffer != 0 && Self::class_of(capacity + 1).is_none() {
+            return ((room - capacity) as u64).saturating_mul(8);
+        }
+        if self.spare_buffers.iter().any(|&(spare, _)| spare >= wanted) {
+            return 0;
+        }
+        (room as u64 + 1).saturating_mul(8)
+    }
+
     /// The most recent spare buffer with room for `wanted` elements.
     fn take_spare_buffer(&mut self, wanted: usize) -> Option<(usize, Word)> {
         let position = self.spare_buffers.iter().rposition(|&(capacity, _)| capacity >= wanted)?;
@@ -2631,7 +2656,7 @@ fn payload_bytes(payload: &dyn Payload) -> usize {
 }
 
 /// Rust memory of the digits of a big integer and its box.
-fn big_bytes(n: &BigInt) -> usize {
+pub(crate) fn big_bytes(n: &BigInt) -> usize {
     (n.bits() / 8) as usize + 32
 }
 

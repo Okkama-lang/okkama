@@ -11,7 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,
 is a compile error (#1194, the owner's rule: the explicit drop only); two defects of the same analysis found on the way
 are fixed: a successor's Future awaited inside a `try` (#1215) and one of two bound Futures chosen by an `if` or a
-`match` (#1216). The nightly fuzzing is green again: its caches survive a red run, ASan reports name functions, the
+`match` (#1216). A range expanded into an array now keeps to the memory budget and the array length limit (#1233,
+found by the release's own fuzzing). The nightly fuzzing is green again: its caches survive a red run, ASan reports name functions, the
 `exec` target keeps full-depth allocation stacks in a compressed StackDepot (peak ~1.3–1.4 GB against a 1.6 GB
 criterion under the 2 GB limit), its summary reaches the job log (#1218), and it gets three times the window, since
 replaying its corpus took most of 600 s (#1214). Speed is unchanged against 0.6.9: the micro A/B moves −0.53% over 66
@@ -36,6 +37,15 @@ constructs with no cell beyond noise (0.6.9's `string-concat` watch item: −0.4
   said so; the same for the value of a `match` or a `try`/`catch`. A branching value now carries a binding's
   obligation only when every arm that leaves it pending carries it, so the program is reported at `a` and `b`;
   a value each arm creates for itself (`if c { C().inc(); } else { C().inc(); }`) is unchanged.
+- **Fixed: a range expanded into an array ignored the memory budget and the length limit (#1233).**
+  `[0..4611686018427387903]` under `--max-memory 64M` grew to 19 GB within seconds, and a range whose end passes the
+  inline integers was first collected in a host vector outside every budget; found by the `exec` fuzz target at the
+  2 GB RSS limit (in 0.6.9 as well). `builder.range` now checks the whole array before building any of it: past the
+  length limit (what the builder holds and the range together) it fails with the error `builder.finish` gives, and
+  under a memory budget its bytes — the buffer's real growth and each big integer — are measured first, so a range
+  past the budget stops the run with "Execution budget exhausted: memory" and nothing built. The builder then grows
+  once and is written in place, with no staging vector. Ranges within the limits give the same arrays as before, on
+  the JIT and on the interpreter alike; the fuzz input is pinned in `fuzz/regressions/exec`.
 - **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
   whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
   symbolizer, and a test holds the `exec` target to keeping nothing per run. The `exec` target, which links and
