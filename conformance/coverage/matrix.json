@@ -545,10 +545,12 @@
     "invalid": {
      "cases": [
       "L08.future.cancel-unstarted",
+      "L08.future.dropped-statement",
       "L08.future.no-implicit-await"
      ],
      "mandatory_cases": [
       "L08.future.cancel-unstarted",
+      "L08.future.dropped-statement",
       "L08.future.no-implicit-await"
      ],
      "requirement": "required"
@@ -9545,6 +9547,41 @@
    ],
    "status": "mandatory",
    "title": "std calendar public contract (CalendarMonth, CalendarWeek, InvalidCalendarMonth, InvalidIsoWeek, InvalidYearMonth, IsoWeek, MonthDates, Year, YearMonth)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.CBOR",
+   "discrepancies": [],
+   "family": "Standard library: cbor",
+   "spec_refs": [
+    "std/cbor.ok"
+   ],
+   "status": "mandatory",
+   "title": "std cbor public contract (Cbor, CborEntry, CborError, CborItems, CborKind, CborMaybeReader, ParsedCbor)"
   },
   {
    "aspects": {
@@ -18762,6 +18799,39 @@
    "aspects": {
     "boundary": {
      "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.LOGGING",
+   "discrepancies": [],
+   "family": "Standard library: logging",
+   "spec_refs": [
+    "std/logging.ok"
+   ],
+   "status": "mandatory",
+   "title": "std logging public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
      "gap": true,
      "mandatory_cases": [],
      "requirement": "required"
@@ -19246,7 +19316,7 @@
     "std/logging/stream.ok"
    ],
    "status": "mandatory",
-   "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, TextStreamLogs, TextTerminalLogs)"
+   "title": "std logging/stream public contract (InvalidLogStyles, JsonStreamLogs, JsonTerminalLogs, LogStyle, LogStyles, StderrLogs, TextStreamLogs, TextTerminalLogs)"
   },
   {
    "aspects": {
@@ -21632,6 +21702,41 @@
      "requirement": "required"
     },
     "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.OS.PORT",
+   "discrepancies": [],
+   "family": "Standard library: os",
+   "spec_refs": [
+    "std/os/port.ok"
+   ],
+   "status": "mandatory",
+   "title": "std os/port public contract (Port, PortCodec, PortFailure, PortReply)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
      "cases": [
       "L10.process.capture"
      ],
@@ -22528,6 +22633,38 @@
    ],
    "status": "informative",
    "title": "std runtime/bytes public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.RUNTIME.CBOR",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "spec_refs": [
+    "std/runtime/cbor.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/cbor public contract (no public declarations)"
   },
   {
    "aspects": {
@@ -26555,6 +26692,41 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.WEB.INTERNAL.REQUEST_LOG",
+   "discrepancies": [],
+   "family": "Standard library: web",
+   "spec_refs": [
+    "std/web/internal/request_log.ok"
+   ],
+   "status": "mandatory",
+   "title": "std web/internal/request_log public contract (RequestLog)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.WEB.REPLY",
    "discrepancies": [],
    "family": "Standard library: web",
@@ -29918,6 +30090,9 @@
    "STD.CALENDAR [normal]",
    "STD.CALENDAR [boundary]",
    "STD.CALENDAR [invalid]",
+   "STD.CBOR [normal]",
+   "STD.CBOR [boundary]",
+   "STD.CBOR [invalid]",
    "STD.CELL [boundary]",
    "STD.CHECKSUM.ADLER32 [invalid]",
    "STD.CHECKSUM.STATE [normal]",
@@ -30570,6 +30745,7 @@
    "STD.LOCALE.TAG [normal]",
    "STD.LOCALE.TAG [boundary]",
    "STD.LOCALE.TAG [invalid]",
+   "STD.LOGGING [normal]",
    "STD.LOGGING.ENRICHMENT [normal]",
    "STD.LOGGING.ENRICHMENT [boundary]",
    "STD.LOGGING.ENRICHMENT [invalid]",
@@ -30780,6 +30956,9 @@
    "STD.OS.PLATFORM [normal]",
    "STD.OS.PLATFORM [boundary]",
    "STD.OS.PLATFORM [invalid]",
+   "STD.OS.PORT [normal]",
+   "STD.OS.PORT [boundary]",
+   "STD.OS.PORT [invalid]",
    "STD.OS.PROCESS [boundary]",
    "STD.OS.PROCESS [invalid]",
    "STD.OS.RUN [normal]",
@@ -30961,6 +31140,9 @@
    "STD.WEB.INTERNAL.REPLY [normal]",
    "STD.WEB.INTERNAL.REPLY [boundary]",
    "STD.WEB.INTERNAL.REPLY [invalid]",
+   "STD.WEB.INTERNAL.REQUEST_LOG [normal]",
+   "STD.WEB.INTERNAL.REQUEST_LOG [boundary]",
+   "STD.WEB.INTERNAL.REQUEST_LOG [invalid]",
    "STD.WEB.REPLY [normal]",
    "STD.WEB.REPLY [boundary]",
    "STD.WEB.REPLY [invalid]",
@@ -31005,6 +31187,7 @@
    "STD.ASYNC.LOCK",
    "STD.ASYNC.SEMAPHORE",
    "STD.CALENDAR",
+   "STD.CBOR",
    "STD.CHECKSUM.STATE",
    "STD.CLI.COMMAND",
    "STD.COLLECTIONS.COMBINATORICS",
@@ -31215,6 +31398,7 @@
    "STD.LOCALE.NUMBER",
    "STD.LOCALE.SYSTEM",
    "STD.LOCALE.TAG",
+   "STD.LOGGING",
    "STD.LOGGING.ENRICHMENT",
    "STD.LOGGING.FIELD",
    "STD.LOGGING.FILE",
@@ -31282,6 +31466,7 @@
    "STD.OS.DIRECTORY",
    "STD.OS.PIPELINE_CAPTURE",
    "STD.OS.PLATFORM",
+   "STD.OS.PORT",
    "STD.OS.RUN",
    "STD.OS.SIGNAL",
    "STD.OS.STORAGE",
@@ -31338,6 +31523,7 @@
    "STD.WEB.AROUND",
    "STD.WEB.EXCEPTION",
    "STD.WEB.INTERNAL.REPLY",
+   "STD.WEB.INTERNAL.REQUEST_LOG",
    "STD.WEB.REPLY",
    "STD.WEB.REQUEST",
    "STD.WEB.ROUTING",
@@ -31353,5 +31539,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c35f5ceb42e69da32077c42b5e663ac502b518978c948c83fac035905edbff04"
+ "suite_tree_sha256": "1404445a1741af47700d8c715f319c3129acd98924232f051dc6aabd9692e81c"
 }

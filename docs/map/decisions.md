@@ -4,6 +4,38 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.6.10: stability (2026-11-30; owner through Alex, scope by me with Fable's review)
+
+- Scope and checks: docs/map/state.md "Release 0.6.10". Same authorization pattern as 0.6.9 but nothing carries over:
+  merge to main and the tag v0.6.10 wait for Alex's separate permission; existing tags are never moved.
+- #1194 (Alex, 2026-11-30): a compile error for an expression statement that drops a Future made by a call
+  (`Worker().run();`), in `Flow::dropped_future` (analysis/flow.rs). Not extended to ambiguous cases: an unused
+  binding stays legal (conformance `L08.future.never-awaited` pins it), the result of `spawn` may be dropped (the task
+  runs), `cancel()` is a builtin giving back the same Future, a successor's Future keeps its obligation error.
+  Cancellation semantics unchanged (an earlier cancel raised by the next `await` stays as it is).
+- #1215: `await` discharges its Future also on failure, so a `try` handler starts without the obligations awaited
+  before every failure point of the body; any other discharge does not count for the handler (Fable audited).
+- #1216: a branching value (`if`/`match`/`try` arms) carries a binding's obligation only when every arm that leaves
+  it pending carries it.
+- #1214 (Alex, 2026-11-30/12-01): criterion = observed peak RSS of exec ≤ 1.6 GB under the unchanged 2048 MB limit;
+  full ASan stacks kept through `compress_stack_depot=2` (malloc_context_size untouched; the shortening idea dropped
+  after Fable's review). Corpus minimization (`-merge=1`) measured on an isolated copy and not adopted (811 s of merge
+  per night for ~1 min of window). Filling the harness's std cache before the first input (warm_std) measured: −16 %
+  of the seed pass, not taken into 0.6.10. Adopted: exec gets three times the window (1800 s at 600), the job 180 min;
+  other targets unchanged. Open risk: a fixed window is eaten again as the corpus grows (tripwire or a window scaled by
+  the corpus: later).
+- Release authorization (Alex, 2026-12-01, 0.6.10 only): after green final Fuzz, CI, Audit and Wave on one candidate,
+  merge the release PR into main, push the new tag v0.6.10, publish the release and check the packages. #1226 is not
+  called fixed without a confirmed cause.
+- #1233 (Alex, 2026-12-01: «делаем»): the final Fuzz on e9ee535d1 (run 46519361791) found exec OOM on a range past
+  the inline integers; fixed in 0.6.10 — `builder.range` checks the length limit (builder + range) and, under a
+  budget, measures the buffer's real growth and the big integers before building (below the watch's 256 KiB probing
+  step not measured: the watch bounds it). Ordinary ranges unchanged on both engines; under a budget ~+10 ns per
+  range expansion (release), no change without one; no micro or ladder program expands a range, so no new A/B.
+  Fable's review: no blocker; S1–S3 and N1/N3 applied, N4 (exact reserve, a part after a large range doubles the
+  buffer: #1171's policy) noted on the ticket. The authorization moves to the fixed candidate only (Alex): one new
+  candidate, full Fuzz, CI, Audit and Wave again.
+
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 
 - Scope: regressions, correctness, stability, user blockers from the open issues across milestones (#1206 #1199 #1204

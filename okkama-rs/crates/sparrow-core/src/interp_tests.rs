@@ -889,6 +889,56 @@ entry f4
     );
 }
 
+/// #1233: `builder.range` on both engines, under a budget of 1 MiB: ranges that fit give their arrays as before —
+/// empty, inline, across the inline integers into big ones and back — and one past the budget fails, the same on the
+/// interpreter (with and without GC stress) as on the JIT. (Past the length limit: `jit::range_1233_tests`, through the
+/// same helper, with the limit lowered so that nothing huge ever runs.)
+#[test]
+fn ranges_fit_the_budget_on_both_engines() {
+    let budget = Limits { memory: Some(1 << 20), memory_scope: crate::budget::MemoryScope::Runtime, ..Limits::default() };
+    // The range's length, then its last element less its first.
+    let range = |start: &str, end: &str, inclusive: bool| {
+        program("type t5 array t0\ntype t6 builder t0", "", &format!(r#"
+function f4 "main" {{
+    registers [t0, t6, t0, t0, t5, t0, t0, t0]
+    params []
+    result t0
+    0: builder.new r1
+    1: const r2, int {start}
+    2: const r3, int {end}
+    3: builder.range r1, r1, r2, r3, {inclusive}
+    4: builder.finish r4, r1
+    5: arr.len r0, r4
+    6: call _, f1, [r0]
+    7: const r5, int 1
+    8: int.sub r6, r0, r5
+    9: arr.get r6, r4, r6
+    10: const r7, int 0
+    11: arr.get r7, r4, r7
+    12: int.sub r6, r6, r7
+    13: call _, f1, [r6]
+    14: ret r5
+}}
+entry f4
+"#))
+    };
+    for (start, end, inclusive, output) in [
+        ("5", "6", false, "1\n0\n"),
+        ("-3", "2", true, "6\n5\n"),
+        ("0", "70000", false, "70000\n69999\n"),
+        ("4611686018427387900", "4611686018427387906", true, "7\n6\n"),
+        ("-4611686018427387906", "-4611686018427387901", false, "5\n4\n"),
+        ("1000000000000000000000000000000", "1000000000000000000000000000004", true, "5\n4\n"),
+    ] {
+        let outcome = engines_with(&range(start, end, inclusive), budget.clone());
+        assert_eq!((outcome.result, outcome.output.as_str()), (Ok(1), output), "{start}..{end} inclusive={inclusive}");
+    }
+    let stopped = engines_with(&range("0", "1000000", false), budget.clone());
+    assert!(stopped.result.as_ref().is_err_and(|error| error.contains("Execution budget exhausted: memory")), "{stopped:?}");
+    let big = engines_with(&range("4611686018427387904", "4611686018427407904", false), budget);
+    assert!(big.result.as_ref().is_err_and(|error| error.contains("Execution budget exhausted: memory")), "{big:?}");
+}
+
 /// #1121: a failure at an instruction a handler covers goes to the handler, with the failure in its register;
 /// one outside every range leaves the function.
 #[test]

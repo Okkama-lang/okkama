@@ -1,7 +1,7 @@
 //! Allocation accounting and memory scope shared with Sparrow.
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 
 /// What a memory budget measures (#269).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -23,6 +23,15 @@ thread_local! {
     static THREAD_NET: Cell<isize> = const { Cell::new(0) };
 }
 
+/// Net bytes past which [`Counted`] aborts the process ([`cap_counted_bytes`]); none by default.
+static CAP: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// #1233: abort the process once [`Counted`] holds more than `bytes` net — for test binaries whose programs a
+/// regression could let grow without bound, so that they fail instead of exhausting the machine.
+pub fn cap_counted_bytes(bytes: usize) {
+    CAP.store(bytes, Ordering::Relaxed);
+}
+
 /// A counting global allocator for embedders without a probe of their own
 /// (and tests): [`counted_bytes`] is its process probe and
 /// [`thread_counted_bytes`] measures allocations on this thread.
@@ -33,7 +42,10 @@ pub struct Counted<A>(pub A);
 
 #[inline]
 fn count(bytes: isize) {
-    NET.fetch_add(bytes, Ordering::Relaxed);
+    let now = NET.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes);
+    if bytes > 0 && now > 0 && now as usize > CAP.load(Ordering::Relaxed) {
+        std::process::abort();
+    }
     // A thread being torn down has no counter left to keep.
     let _ = THREAD_NET.try_with(|net| net.set(net.get() + bytes));
 }

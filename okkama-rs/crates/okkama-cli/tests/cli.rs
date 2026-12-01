@@ -1413,6 +1413,63 @@ fn check_reports_errors_that_only_lowering_finds() {
     assert!(stderr(&output).contains("Infinite recursion"), "{}", stderr(&output));
 }
 
+/// #1215 (Fable's audit): an `Iterating` source calls the role's `cursor()` right after the source, before a
+/// `reduce`'s initial value, and that call can fail: a Future awaited in the initial value is not yet awaited in the
+/// handler, so it is reported.
+#[test]
+fn check_keeps_a_future_awaited_after_a_failing_cursor_pending_in_the_handler() {
+    let program = |source: &str| format!("module app v1.0.0; \
+        import \"collections/iteration\" take Cursor, Iterating; \
+        enum Stop is Error = (stop); \
+        object C {{ has n is int = 0; C(); async inc() is ^C {{ ^n = n + 1; }} value() is int {{ n; }} }} \
+        object Bad does Iterating<int> {{ Bad(); cursor() is Cursor<int> {{ throw Stop.stop if 1 > 0; [1, 2].cursor(); }} }} \
+        async main() is int {{ let items is Iterating<int> = Bad(); let pending = C().inc(); \
+        let n = try {{ {source} }} catch e is Stop {{ 7; }}; n; }}");
+    let reduced = program("items.reduce((await pending).value()) -> sum, x { sum + x; };");
+    let output = run_stdin(&["check", "-"], reduced.as_bytes());
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("binding \"pending\" can leave scope without consumption"),
+        "{}",
+        stderr(&output)
+    );
+    // Awaited before the source is read, it is discharged in the handler.
+    let awaited = program("let first = (await pending).value(); items.reduce(first) -> sum, x { sum + x; };");
+    let output = run_stdin(&["check", "-"], awaited.as_bytes());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+}
+
+/// #1194: `okkama check` refuses a statement that drops a lazy Future and accepts the ways of using one.
+#[test]
+fn check_refuses_a_dropped_future_and_accepts_a_used_one() {
+    let program = |body: &str| {
+        format!(
+            "module app v1.0.0; enum Stop is Error = (stop); \
+             object W {{ W(); async run() is int {{ 1; }} give() is Future<int> {{ W().run(); }} \
+               use(f is Future<int>) is int {{ 0; }} }} \
+             async main() is int {{ {body} }}"
+        )
+    };
+    let output = run_stdin(&["check", "-"], program("W().run(); 0;").as_bytes());
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("semantic error: Future result must be used: an async call runs only when its Future is awaited or spawned"),
+        "{}",
+        stderr(&output)
+    );
+    for body in [
+        "await W().run();",
+        "try { await W().run(); } catch e is Stop { 0; };",
+        "spawn W().run(); 0;",
+        "await W().give();",
+        "W().use(f: W().run());",
+        "let f = W().run(); f.cancel(); 0;",
+    ] {
+        let output = run_stdin(&["check", "-"], program(body).as_bytes());
+        assert_eq!(output.status.code(), Some(0), "{body}: {}", stderr(&output));
+    }
+}
+
 #[test]
 fn check_reports_warnings_without_failing() {
     let source = "module app v1.0.0; main() is int { let n = 2; for 0..n -> index { index; } }";

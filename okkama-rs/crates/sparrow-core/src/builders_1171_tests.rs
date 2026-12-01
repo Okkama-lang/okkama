@@ -174,3 +174,38 @@ fn a_sized_builder_takes_its_count_as_room_within_bounds() {
     assert_eq!(room(&mut runtime, word::small(1_000_000).unwrap()), 0);
     assert_eq!(room(&mut runtime, word::small(100_000).unwrap()), 100_000);
 }
+
+/// #1233: `builder_growth` is what `builder_reserve` then allocates — a fresh buffer of its room, the growth of a large
+/// buffer, nothing with room left or a spare buffer that fits — through small and large buffers and spare reuse.
+#[test]
+fn builder_growth_is_what_reserve_allocates() {
+    let mut heap = Heap::new(Layouts::default());
+    let check = |heap: &mut Heap, builder: Word, extra: usize| {
+        let predicted = heap.builder_growth(builder, extra);
+        let (_, capacity, buffer) = Heap::builder_parts(builder);
+        let spares = heap.spare_buffers.len();
+        heap.builder_reserve(builder, extra);
+        let (_, grown, moved) = Heap::builder_parts(builder);
+        let expected = if grown == capacity {
+            0
+        } else if buffer != 0 && Heap::class_of(capacity + 1).is_none() {
+            (grown - capacity) as u64 * 8
+        } else if heap.spare_buffers.len() < spares + usize::from(buffer != 0) {
+            0
+        } else {
+            (grown as u64 + 1) * 8
+        };
+        assert_eq!(predicted, expected, "extra {extra}: capacity {capacity} -> {grown} (buffer moved: {})", moved != buffer);
+        heap.builder_fill(builder, extra, |n| word::small(n as i64).unwrap());
+    };
+    let first = heap.allocate_builder(Repr::Int, 0);
+    for extra in [1, 3, 10, 100, 1_000, 10_000, 70_000, 5, 300_000] {
+        check(&mut heap, first, extra);
+    }
+    // A second builder takes the first one's spare buffers.
+    let second = heap.allocate_builder(Repr::Int, 0);
+    for extra in [2, 20, 200, 2_000] {
+        check(&mut heap, second, extra);
+    }
+    assert_eq!(heap.builder_growth(second, usize::MAX), u64::MAX, "a length past a usize");
+}

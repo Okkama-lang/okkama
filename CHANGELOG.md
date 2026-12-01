@@ -6,6 +6,59 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.10] — 2026-12-01
+
+0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,
+is a compile error (#1194, the owner's rule: the explicit drop only); two defects of the same analysis found on the way
+are fixed: a successor's Future awaited inside a `try` (#1215) and one of two bound Futures chosen by an `if` or a
+`match` (#1216). A range expanded into an array now keeps to the memory budget and the array length limit (#1233,
+found by the release's own fuzzing). The nightly fuzzing is green again: its caches survive a red run, ASan reports name functions, the
+`exec` target keeps full-depth allocation stacks in a compressed StackDepot (peak ~1.3–1.4 GB against a 1.6 GB
+criterion under the 2 GB limit), its summary reaches the job log (#1218), and it gets three times the window, since
+replaying its corpus took most of 600 s (#1214). Speed is unchanged against 0.6.9: the micro A/B moves −0.53% over 66
+constructs with no cell beyond noise (0.6.9's `string-concat` watch item: −0.4% on recheck). The SPB format stays 19.
+
+- **Language: a statement that drops a Future is a compile error (#1194).** An async call is lazy, so
+  `Worker().run();` compiled and its body never ran. Such a statement is now refused with "Future result must be used:
+  an async call runs only when its Future is awaited or spawned, so this one would never run". Only that explicit
+  drop is refused (owner's decision): awaiting the Future (in a `try` too), spawning it, returning it, passing it on,
+  storing it or cancelling it is unchanged, the result of `spawn` may still be dropped since the task already runs,
+  and a binding that holds a Future and is never used still compiles (the linter reports it). A successor's Future
+  keeps its own error. No file of std, the examples, t/ or the conformance suite drops a Future this way; the suite
+  gains `L08.future.dropped-statement`.
+- **Fixed: a successor's Future awaited inside a `try` was rejected (#1215).** `let p = account.deposited(900);
+  let n = try { (await p).balance(); } catch e is Refused { 0; };` failed with "binding \"p\" can leave scope
+  without consumption": every handler started from the state at the entry of the `try`, as if the body could fail
+  before the await. A handler now starts without the obligations an `await` discharged before every point of the body
+  that can fail (an await discharges its Future also when the successor fails); any other discharge in the body, such
+  as passing the value to a call whose later argument fails first, still leaves the obligation to the handler.
+- **Fixed: awaiting one of two bound Futures chosen by an `if` dropped the other (#1216).** `let x = await if flag
+  { a; } else { b; };` was accepted and discharged both `a` and `b`, so the Future not chosen never ran and nothing
+  said so; the same for the value of a `match` or a `try`/`catch`. A branching value now carries a binding's
+  obligation only when every arm that leaves it pending carries it, so the program is reported at `a` and `b`;
+  a value each arm creates for itself (`if c { C().inc(); } else { C().inc(); }`) is unchanged.
+- **Fixed: a range expanded into an array ignored the memory budget and the length limit (#1233).**
+  `[0..4611686018427387903]` under `--max-memory 64M` grew to 19 GB within seconds, and a range whose end passes the
+  inline integers was first collected in a host vector outside every budget; found by the `exec` fuzz target at the
+  2 GB RSS limit (in 0.6.9 as well). `builder.range` now checks the whole array before building any of it: past the
+  length limit (what the builder holds and the range together) it fails with the error `builder.finish` gives, and
+  under a memory budget its bytes — the buffer's real growth and each big integer — are measured first, so a range
+  past the budget stops the run with "Execution budget exhausted: memory" and nothing built. The builder then grows
+  once and is written in place, with no staging vector. Ranges within the limits give the same arrays as before, on
+  the JIT and on the interpreter alike; the fuzz input is pinned in `fuzz/regressions/exec`.
+- **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
+  whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
+  symbolizer, and a test holds the `exec` target to keeping nothing per run. The `exec` target, which links and
+  lowers the std closure of every input, reached the 2 GB RSS limit through ASan's StackDepot (~3M distinct
+  allocation stacks): it now runs with `compress_stack_depot=2`, which packs the depot in the background with stacks
+  of full depth (`malloc_context_size` unchanged, no check weakened) — peak 1.30–1.40 GB in the release measurements.
+  Its window is three times the others' (1800 s at 600, `EXEC_SECONDS`; the job's timeout 180 minutes): before
+  mutating, libFuzzer replays the whole restored corpus, which took 420–620 s of a 600 s window. Minimizing the
+  corpus with `-merge=1` was measured and not adopted (13 minutes of merge per night for about a minute of window).
+- **Fuzzing: the job log shows the `exec` target's summary (#1218).** The summary read `exec`'s libFuzzer log as
+  binary (it holds program output), so the job log had no INITED, Done or `stat::` line for `exec`, nor the ASan
+  summary of a finding; it now reads the log as text.
+
 ## [0.6.9] — 2026-11-30
 
 0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what

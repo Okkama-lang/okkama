@@ -4446,6 +4446,9 @@ mod pointer_free_tests;
 #[path = "dispatch_537_tests.rs"]
 mod dispatch_537_tests;
 #[cfg(test)]
+#[path = "range_1233_tests.rs"]
+mod range_1233_tests;
+#[cfg(test)]
 #[path = "scalar_inline_tests.rs"]
 mod scalar_inline_tests;
 

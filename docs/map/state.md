@@ -1,5 +1,209 @@
 # State (update at the end of every task)
 
+## Release 0.6.10 (release/0610, from main 1e6b227fd = v0.6.9): stability — plan
+
+**Goal (2026-11-30, Alex's brief):** the nightly Fuzz is green again with margin and guards releases; no code is
+silently left unrun. Regressions, correctness, stability and real user blockers first; no large initiatives. Chosen
+from the 51 open issues; independent read-only review by Fable (2026-11-30) folded in below. Worktree
+okkama-work/p-0610, targets okkama-work/t-0610 (gate), t-0610-asan (ASan probe), t-0610-da. Main checkout (develop)
+and the 0.6.9 worktrees untouched. Pushing release/0610 and wave/0610-* for CI is allowed by the brief; merge into main
+and the NEW tag v0.6.10 only after a status report and Alex's separate permission (the v0.6.9 one does not carry
+over); never move an existing tag.
+
+**Scope (in order):**
+1. [#1214](https://github.com/Okkama-lang/okkama/issues/1214) (P0) nightly Fuzz red since 0.6.6: exec reaches
+   ~2 GB peak RSS during the seed pass, at 3–17 exec/s. Window (Fable, from the artifacts): c729e7d06 (#1089) still
+   39k execs flat at 734 MB; first OOM 418da2b86, so the suspect is #1091 (exec links and lowers the std closure of
+   every input; 08a63b30b was red for other reasons). Done = margin and throughput, not one lucky green run:
+   exec peak ≤ ~1.2 GB and flat after INITED, two consecutive green dispatches of fuzz.yml on the release branch at
+   600 s (the second with the corpus cache restored), exec/s and slowest unit reported; a regression test that
+   per-run retention returns to baseline (counted bytes; mappings). Folded in: the fuzz caches miss on main (every
+   nightly is cold, seeds only), ASan stacks unsymbolized, nothing alerts on a red nightly, release checklist item
+   "last Fuzz on main green". **Not a fix (hiding):** ASAN_OPTIONS quarantine/release knobs, -ignore_ooms, fork mode,
+   restarts every N runs, fewer std seeds, lower -max_len, looser -timeout, a higher -rss_limit_mb, lower budgets.
+2. [#1194](https://github.com/Okkama-lang/okkama/issues/1194) a dropped Future of a non-successor action is silently
+   never run. **Decided by Alex 2026-11-30: compile error for the explicit drop only** (an expression statement whose
+   value is a Future made by a call); spawn results may be dropped; no ambiguous cases (unused binding stays legal);
+   cancellation semantics unchanged. DONE locally (see Progress); Wave pending.
+3. Bugs found while working (so far #1215, #1216), including what the exec target finds once it really fuzzes again. Triage rule proposed
+   to Alex: crash/panic/miscompile/engine divergence → this release; a slow unit → fixed if the cause is ours;
+   anything needing design → listed for Alex before the release.
+4. #1207 doc remainder only (`rt_trace` and an async body's frame). Its code items (JIT string constant per inline
+   site, one `abi_matches`/`Typing::abi` helper) are deferred: no regression, and the second changes an extension load
+   gate the ticket calls deliberately different (Fable). Diagnosis for later: `Emitter::constant_text`
+   (sparrow-core/src/jit.rs:1915) allocates per emitted `const str`, so each inline site and each recompile adds one;
+   a runtime map (function, pc) → word shared with `interp::make_plan` fixes it.
+
+**Deferred / owner:** #1197 `\p{L}` (std decision; the only other open `bug` — asked, not deferred silently) and
+part 4; #1198, #1196, #1195 (DX); #1201 (owner's options); #1202 (perf, soundness-sensitive); Performance #1170
+#1172 #1173 #1182–#1186; Standalone #1154–#1165; Fuzzing #58–#67 (incl. nightly differential mode); #884 (frozen);
+#925; #457; #945; #287–#289; #7; #1046; #1084. Must not grow into the release: Fuzzing program, #457, cross-exec
+caches of lowered std in the harness (reproducibility).
+
+**Release checks:** #1214 as above; #1194 scan over std, examples, t/ (incl. `tools/t/gen.py`), Bible, conformance
+with the final rule; micro A/B v0.6.9 → candidate (incl. 0.6.9's string-concat +4% watch item); CI + Wave green;
+CHANGELOG [0.6.10], version bump (+ fuzz lock), inventory_std --check, Bible rebuild, `tools/map/gen.py --check`.
+
+**Release status (2026-12-01):** Alex authorized 0.6.10 end to end (exec window 1800 s + timeout 180 min, no
+warm_std; after green final Fuzz, CI, Audit and Wave on one candidate: merge the release PR, push the new tag v0.6.10,
+publish, check packages). Candidate = release/0610 with version 0.6.10 (3ed413980), the exec window (ba79588bd),
+CHANGELOG [0.6.10], Bible rebuilt with okkama 0.6.10 (build.py --std-index --check --pdf, 249 examples checked).
+Micro A/B v0.6.9 (1e6b227fd) → 3ed413980: −0.53% over 66 cells, none beyond noise (30 noise, 36 inconclusive);
+recheck array-literal +1.4%, string-concat −0.4% (0.6.9's watch item closed), closure-create −2.1%. Report
+okkama-docs/benchmarks/reports/2026-12-01-v0.6.10/micro.html. Toolchains okkama-work/micro-tc/{v0.6.9,rc0610}-s{1,2}.
+#1226 stays open (cause not confirmed).
+**Blocker and fix (2026-12-01):** the final Fuzz on e9ee535d1 (46519361791) was red: exec OOM, `malloc(2 GiB)` on
+`[0..4611686018427387906]` (a range expanded past the memory budget and the length limit; 0.6.9 too). CI, Audit, Wave
+and PR #1228 were green; nothing merged or tagged. #1233 fixed in 0.6.10 (feature/1233-range-budget f69247ba1 +
+82feeb9c4, Fable reviewed), the input pinned in fuzz/regressions/exec; Alex moved the authorization to the fixed
+candidate. That run's #1214 numbers: corpus cache missing on main (cold run, 1634 seed files), seed pass ~400–440 s,
+~1400 s of mutation, +1711 units (corp 1511 → 2859), RSS ≤ 1450 MB before the OOM input.
+
+**Owner questions (sent 2026-11-30):** ~~#1194 error or lint and its scope~~ (answered: error, explicit drop); #1197 `\p{L}`; triage rule and timebox
+for exec findings; Fuzz as a release check (dispatch on the release head, ~2 h) and an issue opened by the workflow
+on a red nightly; 0.6.9 tails (merge main → develop = nightly, /man/, playground, cleanup); a v0.6.10 option in the
+board's Release field.
+
+**Progress:**
+- #1214 diagnosis (2026-11-30): scratch probe (okkama-compiler/tests/zz_fuzz_memory_probe.rs, not committed) runs
+  `linking::run` over the red run's exec corpus (1833 inputs, sorted by size like the seed pass). Without ASan:
+  retained heap 75 MB (the std AST cache), per-input peak ≤ 80 MB, RSS 229 MB; debug-assertions change nothing
+  (249 MB). With ASan (nightly -Zsanitizer=address, macOS): RSS 1962 MB at the end with the same 75 MB retained —
+  reproduced locally. One input ×400: RSS 46 → 401 MB plateau with zero retained heap; with quarantine off
+  (diagnostic only) flat 45 MB — no per-exec leak; the growth is ASan's quarantine and free pools filled by the
+  allocation churn of linking and lowering the std closure per exec.
+  ASan exit stats over the corpus: 21 GB malloced (6.4 GB red zones), allocator high water 1093 MB (quarantine
+  included), **StackDepot 718 MB** (3.0M unique allocation/free stacks: deep recursive lowering over std ASTs); the
+  libFuzzer OOM report of the CI run agrees (live heap 147 MB, quarantined 238 MB). Allocation by phase (no ASan,
+  1091 programs): link+lower 11.9 GB (std AST clones 1.2 GB), codegen+encode 3.2 GB, run 2.7 GB; sampled by call
+  site it is spread over check_object (~17%), lower_method, ownership::analyze, cfg passes, dominators, the OIR and
+  SPB verifiers and register allocation — no single wasteful site. The product is fine: `okkama build std/web/app.ok`
+  0.34 s, 124 MB peak. Diagnostic variants (not applied): malloc_context_size=10 → 1399 MB (depot 76 MB),
+  =3 → 1323 MB; no std AST cache → 1980 MB (retained 3.8 MB; the cache is not the cause), no cache + context 10 →
+  1327 MB. So within the harness the remaining ~1.3 GB is ASan's allocator high water from the transient compile
+  peaks of the heaviest inputs (mutated std modules such as web/app). Main dispatch 46315365267 (v0.6.9): exec OOM
+  at 6074 units, 2085 MB; the other seven targets green (peaks 479–1092 MB). Options → Alex (2026-11-30).
+- #1214 infrastructure (feature/1214-fuzz-memory, 118826702): fuzz.yml restores and saves the build and corpus
+  caches as separate steps, saved whatever the outcome; run.sh exports ASAN_SYMBOLIZER_PATH; test
+  okkama-compiler `tests/fuzz_exec_retention.rs` (own binary): five programs over a run's outcomes (std async
+  result, uncaught error, memory budget, steps, stack overflow), 30 rounds after warm-up, counted bytes within
+  64 KiB and Linux mappings stable; mutation (1 KiB forgotten per run in linking::run) caught (153600 bytes kept).
+  Pushed release/0610 + wave/0610-1 at 118826702.
+- [#1216](https://github.com/Okkama-lang/okkama/issues/1216) found by Fable's audit (pre-existing): `await if flag { a; }
+  else { b; }` discharged both Futures (value obligations merged as a union). Fixed on feature/1216-await-if (72a3e6fde):
+  `State::merged` keeps an obligation in a branching value only if every arm leaving it pending carries it (If, Match,
+  Try). Test analysis `a_value_chosen_between_bindings_consumes_neither` (mutation caught); 75 analysis tests; corpus
+  `okkama check` (std, examples incl. Bible, t/ + t/gen, conformance): nothing newly refused against 0.6.9.
+- [#1217](https://github.com/Okkama-lang/okkama/issues/1217) found on wave/0610-2 (pre-existing flake, 2 of 40 Wave runs):
+  signals test's first request refused/reset before any signal. feature/1217-signals-ports (5eed99e4d): `free_port`
+  never repeats a port within the binary, a failed request prints the program's state and stderr. Stays open until it
+  stays quiet or the new output names the cause.
+- Waves: wave/0610-1 (118826702) green; wave/0610-2 (e55b55c64) CI + Audit green, Wave red only on #1217;
+  wave/0610-3 = release/0610 (5eed99e4d) CI + Audit + Wave green. #1215, #1216 closed (Done).
+- Scratch (untracked, not to commit): okkama-compiler/tests/zz_fuzz_memory_probe.rs, zz_fuzz_phase_probe.rs (the
+  #1214 probes; targets t-0610-asan, t-0610-tally, t-0610-da); remove once #1214 is decided and verified.
+- #1207 doc item (feature/1207-docs, 3a575bda6): `rt_trace`'s comment names the inline depth and an async body's
+  heap frame.
+- [#1215](https://github.com/Okkama-lang/okkama/issues/1215) found by the #1194 scan (filed 2026-11-30): a successor's
+  Future bound before a `try` and awaited inside it was rejected (every handler started from the try's entry state).
+  Fixed on feature/1215-try-await (364b36ad2): flow.rs `Failing` per open try body (entry obligations, those pending
+  at a point that can fail, `other` = discharged other than by await), `can_fail`, `discharge`; handler entry = try
+  entry minus what every failure point had discharged by an await. Test analysis
+  `a_future_awaited_in_a_try_is_discharged_in_its_handlers` (mutation: non-await discharge unmarked → unsound program
+  accepted, caught); 74 analysis tests; the ticket's programs run with OKKAMA_VERIFY_OWNERSHIP=1 on both engines.
+  Fable's soundness audit (2026-11-30): one hole — an Iterating source's `cursor()` runs before a `reduce`'s initial
+  value and recorded no point — fixed in 1deb285b9 (`Flow::source` records a point after Iterating/Batching; cli test
+  `check_keeps_a_future_awaited_after_a_failing_cursor_pending_in_the_handler`, mutation caught), more cases pinned,
+  Bible 13.6 + pitfalls (EN/RU) updated; await-discharges-on-failure SOUND (successor throws, Future cancelled,
+  waiter cancelled while suspended); OIR `check_obligations` tracks only `^C` on normal edges, so no later internal
+  error. RISK for the owner (with #1194): a cancellation requested earlier is raised by the next `await` before it
+  touches its operand, so that Future stays cold and a `catch Cancelled`/`Error` carries on — already so outside a
+  `try` and for `try { await C().inc() }`. Precision only (sound, still rejected): an infallible-in-fact operation
+  before the await (`let m = k + 1;`, bare `confirm`). #1194 rescan on top of it (same scratch widening): 8 files
+  of 2147, no std site left; every remaining hit drops the result of `spawn` (conformance spawn/shutdown/destroy
+  cases, Bible 20-lost, examples/web/events.ok:36) — a spawned task runs, so #1194's rule excludes spawn and then
+  reports nothing in the corpora.
+- #1214 experiment (Alex 2026-11-30: ASan option as a reversible fuzz-job-only experiment, Fable review, two 600 s
+  runs). Fable (read-only): no blockers for ctx=10; try `compress_stack_depot=2` first (full depth); ≤ 1.2 GB is
+  out of reach for both (ctx=3 still 1323 MB: allocator high water), proposed criterion peak ≤ ~1.6 GB, INITED→end
+  ≤ 50 MB, run 2 − run 1 ≤ 100 MB; risks: exec's seed pass eats 440–480 s of 600 cold and grows with the restored
+  corpus, `ir_verify` not flat (666 → 1053 MB), leak reports hit hardest by ctx=10. Local probe (1833 inputs):
+  ctx30 2038 MB / depot 718 MB; ctx10 1401 / 76; compress=1 1668 / 344; compress=2 1397 / 77, same time.
+  Candidate: run.sh `asan_options` → exec only `compress_stack_depot=2:atexit=1`; log grep adds INITED, slowest
+  unit, StackDepot.
+- #1214 runs of the candidate (f9f6d63ca): #27 = 46385906333 (cold: no build, no corpus cache), #28 = 46402414880
+  (cache hit: build + `fuzz-corpus-46385906333`). exec peak 1302 / 1310 MB (margin 738 MB to 2048), INITED rss 1246 /
+  1294 MB, INITED→peak +56 / +16 MB, run 2 − run 1 +8 MB; StackDepot 4.52M ids, 118 / 119 MB (option applied);
+  avg 34 / 22 exec/s, new units 643 / 208, slowest unit < 10 s (libFuzzer records only ≥ 10 s); seed corpus 1634 / 2230 files, seed pass ≈ 350 / 470 s
+  of 600 (the growing corpus leaves ~2 min of mutation). Other targets (#28): lex 699, parse 825, analyze 931,
+  ir_verify 1097 (#27 1035), spb 509, cbor 566, ext 530 MB, no findings. Criterion of this plan (≤ ~1.2 GB) not met;
+  Fable's (≤ 1.6 GB, ≤ 50 MB after INITED, ≤ 100 MB between runs) met by #28 (#27: +56 after INITED). #1214 stays
+  open: Alex decides the criterion and what to do about the seed pass (corpus minimization with `-merge` keeping
+  coverage, a longer or split exec job: none taken without him). #30 = 46417811490 on 26fb9b4dd (#1218 fix) for the
+  job-log check and a third point of the corpus growth; the nightly #29 on main runs without the option.
+  #30 (cache hit `fuzz-corpus-46402414880`): seed corpus 2430 files, INITED #2544 at 1310 MB with 5 exec/s → seed
+  pass ≈ 510 s of 600; peak 1310 MB (margin 738), StackDepot 118 MB, avg 23 exec/s, new units 179, slowest < 10 s, no
+  findings. Memory flat over three runs; the seed pass keeps growing (≈ 350 → 470 → 510 s). Recorded on #1214.
+- [#1218](https://github.com/Okkama-lang/okkama/issues/1218) closed (2026-11-30): #30's job log shows exec's INITED,
+  Done, `stat::` and StackDepot lines; CHANGELOG 24cf4cbb6.
+- #1214 decided by Alex (2026-11-30): criterion = observed peak RSS ≤ 1.6 GB (runner limit 2048 MB unchanged, full
+  ASan stacks: compress_stack_depot=2, malloc_context_size untouched). Corpus minimization checked on an isolated copy
+  only: branch experiment/1214-merge (113218b6c, never merged; worktree okkama-work/p-1214m), workflow
+  fuzz-merge-1214.yml + tools/fuzz/merge-experiment.sh, run 46445315051: #30's corpus artifact → base / merge1 / cold /
+  merge2 / warm on one runner, no cache saved. Result (Fable reviewed from the raw logs): start → INITED 621 / 557 /
+  533 s (base / cold / warm; base never mutated), mutation 0 / 45 / 68 s, new units 0 / 47 / 77, cov/ft at INITED
+  89627/412641, 89610/412579, 89626/412644 (−0.02 %, no A/A noise band), peak 1302 / 1276 / 1349 MB (≤ 1.6 GB, margin
+  ≥ 699 MB to 2048); both pinned inputs present by content everywhere (the script's "missing" is its own
+  `grep -q`+pipefail bug); merge costs 515 s once and 811 s per night (run.sh re-adds 1632 seeds, cksum names vs
+  sha1). Not adopted: 13.5 min of job for ~1 min of window. The pass is dominated by large inputs (the last ~560 files
+  ≥ 6.3 KB take 66 %: cost follows the std closure an input imports), and libFuzzer re-runs ~113 inputs per pass for
+  its leak check (mallocs > frees: the lazily filled `MODULES` cache of fuzz_targets/support/linking.rs), ~93–108 s.
+  Proposed next step: fill the std cache before the first input (`fuzz_target!(init: …)`, libfuzzer-sys 0.4.13);
+  check: runs at INITED = files + 1. Slow unit: std/web/app.ok as input, 10 s (timeout 30). Awaiting Alex.
+- #1214 warm-std A/B (Alex 2026-12-01, isolated): branch experiment/1214-warm (738260a59, worktree p-1214w, never
+  merged), run 46505527325: lazy → warm INITED 493.8 → 417.5 s, mutation ≈88 → ≈169 s, re-runs 113 → 5, new units
+  134 → 194, peak 1392 / 1398 MB, cov/ft step at INITED is accounting (Fable). Fable: the old corpus still takes 69–72 %
+  (≈91 % slow runner) → owner's rule, second branch: no more optimizing. Proposal feature/1214-exec-window
+  (827c09267, worktree p-1214x, not merged): exec 3× window (1800 s), job timeout 180 min; warm_std optional rider.
+- Release prep: version 0.6.10 on release/0610 (3ed413980, local until the decision); micro toolchains
+  micro-tc/rc0610-s{1,2} from worktree okkama-work/rc0610 (detached 3ed413980); micro A/B v0.6.9 (1e6b227fd) →
+  3ed413980 running (micro-tc/abba-rc0610.log, only-rc0610.txt = 0.6.9's 66 cells).
+- #1217 on Linux (Docker okkama-dev, 4 CPUs, gate profile): 100 runs of the signals binary → `sigterm_drains…` 100/100,
+  one failure of `an_https_application_stops_on_sigterm` (status code None = killed by a signal, empty stdout/stderr,
+  run took 3.9 s); 300 direct starts of serve.ok tls with SIGTERM right after the first connect → 300 × rc 0; TCP
+  self-connect ruled out (0 in 80 000 connects to a freed port). feature/1217-exit-signal: the exit asserts print the
+  status (signal name); 300 more runs of the binary → 300/300. Total 400 runs: #1217's test 400/400 on Linux; the
+  https failure filed as [#1226](https://github.com/Okkama-lang/okkama/issues/1226) (milestone 0.6.10; open until it
+  recurs with the signal named or the waves stay quiet).
+  wave/0610-6 (1fc35185b) and CI on it green; #1217 closed 2026-11-30 with that evidence, #1226 stays open.
+- Coordination (2026-11-30): release coordination handed over by Alex. Milestones 0.6.10 #29, 0.6.11 #30, 0.6.12 #31,
+  0.6.13 #32. 0.6.11 work, kept out of 0.6.10: #1196 on feature/1196-builtin-man (worktree okkama-work/p-1196, from
+  v0.6.9; 1e1eb1bac, Wave wave/0611-1196-1 red on clippy `manual_contains` only → 06df76a59, wave/0611-1196-2 green; Fable
+  review folded in); #1198 done on feature/1198-fmt-diff (worktree okkama-work/p-1198, from v0.6.9; adc1baf09, Wave
+  wave/0611-1198-1 green: `--check` prints a GNU `diff -u` unified diff, LCS moved to `okkama_runtime_core::lines`);
+  #1195 pilot not started (Fable: wait for the owner's style-guide review; if forced, `vague-name` only); README of
+  PR #1225 staged as feature/1225-readme (a983c7c1f, cherry-pick -x of 281ce2932 onto v0.6.9) → into release/0611
+  before its final checks, never into main on its own; links, anchors and the /start/ model checked on 0.6.9.
+- #1194 done (2026-11-30, Alex's decision): `Flow::dropped_future` (analysis/flow.rs) refuses an expression statement
+  whose value is a `Future` made by a non-builtin call or an action-value call, not a successor's (that keeps its
+  obligation error, one message). Tests: analysis `a_future_dropped_by_a_statement_is_an_error` (7 refused + last
+  statement of a void async action + sync main; 17 accepted: await incl. `try`, spawn, return, tail value, pass,
+  store, unused let, cancel, done, array, branch value; mutation caught), cli
+  `check_refuses_a_dropped_future_and_accepts_a_used_one`, conformance `L08.future.dropped-statement` (L08.future 6/6
+  PASS with `never-awaited` still accepted). Scan with the real rule: 2422 .ok files (std, examples, okkama-rs
+  examples, t/ with t/gen, conformance, docs) → 0 hits. Bible 20.1, 20.16, 13.14 EN/RU (`build.py --check` rc 0),
+  docs/agents/language.md, CHANGELOG. Ch. 27 untouched (its lists are the audit's and the Book's findings; #1194 came
+  from the style guide).
+- #1194 scan (2026-11-30): `successor_future` (analysis/flow.rs:184) widened to any `Future` in a scratch build,
+  `okkama check` over std, examples, t/ (with t/gen), conformance: 63 files refused only by the widened rule, from
+  ~9 std sites (async/channel.ok:423, http/sse.ok:736, http/websocket_session.ok:235 and :303,
+  http/internal/http2_input.ok:218 and :246, http/internal/http2_sending.ok:477, http/xmlrpc.ok:2233,
+  io/decorators.ok:816), Bible examples 10-tasks and 20-lost, ~10 conformance cases (some test unawaited futures on
+  purpose). The std sites read are false positives: the Future is awaited first thing inside a `try`
+  (`let p = …; try { [await p]; } catch …`), which the obligation flow treats as a possible exit. An error-level
+  rule therefore needs either that precision fixed or a narrower rule (an expression statement / a binding never
+  awaited, handed on, cancelled or spawned anywhere).
+
 ## Release 0.6.9 (release/069, from main 3b71c7eb0 = v0.6.8): stabilization — plan
 
 **Goal (2026-11-29, owner's request through Alex):** fix the regressions and correctness defects of 0.6.7–0.6.8 and
