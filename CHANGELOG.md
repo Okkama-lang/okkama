@@ -6,6 +6,36 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.11] — 2026-12-01
+
+0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
+types, and a call of an action a builtin type lacks names the close ones or lists them all (#1196); `okkama fmt
+--check` shows what would change as a unified diff, with its exit status unchanged (#1198). The README leads with what
+Okkama is for — a general-purpose language for complex backend software — and the background job lifecycle (#1225).
+The compiled code is the same as 0.6.10's: every micro and ladder program builds to identical bytecode, and the runtime
+crates are unchanged, so speed is unchanged.
+
+- **README: a general-purpose language for complex backend software (#1225).** The introduction leads with the
+  problems backend code shares (absence, failure, business rules that must hold as the code grows) and shows them on a
+  background job that can be started but not completed before it runs (`queued.complete()` does not compile); the
+  [complete example](https://okkama-lang.github.io/examples/job-lifecycle.ok) runs as it is. The payment example that
+  opened the README is gone, and with it the one-line compact `if` of #1227.
+- **Tooling: builtin types in `okkama man`, and their actions in "no builtin action" errors (#1196).** `okkama man
+  string` (or `char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) lists the type's builtin
+  actions with their signatures — from the table the compiler checks calls against, with the editor's parameter names
+  and summaries — and the forms that take a block; `okkama man string slice` shows one, `--format json` gives them as
+  data. A call of an action the type lacks names the close ones (`"lenght"`, `size`, `toUpper`, `substring` →
+  `length`, `length`, `upper`, `slice`) or else lists all of them: `Type "char" has no builtin action "letter"; its
+  builtin actions: code, string`. The editor's completion now offers `reverse_bits` and `swap_bytes` too, and a test
+  keeps it and the compiler's table in step. Whether `char` gets a `letter()` question is left to the owner.
+- **`okkama fmt --check` shows what would change (#1198).** It printed only the name of a file that is not formatted,
+  so learning the layout took `fmt -w` on a copy and a manual diff. It now prints a unified diff per such file
+  (`--- FILE`, `+++ FILE<TAB>(formatted)`, three lines of context, the hunks GNU `diff -u` gives); the exit status
+  is unchanged (1 if any file would change). Formatting only changes whitespace, so in a changed line trailing spaces
+  show as `·`, trailing tabs as `→` and a carriage return as `␍`, and `\ No newline at end of file` marks a last line
+  without one. The line matching is the runtime's `runtime/diff` LCS, moved to `okkama_runtime_core::lines` so the
+  compiler (wasm32 too) shares it, without the 512-line limit of the std API.
+
 ## [0.6.10] — 2026-12-01
 
 0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,
@@ -9645,7 +9675,9 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...HEAD
+[0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
+[0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7

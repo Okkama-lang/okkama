@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.6.11: first hour with Okkama (2026-12-01; owner through Alex)
+
+- Scope fixed by Alex: #1196, #1198 and #1225's README; #1195, #1234 and milestone #35 stay out. No merge into main,
+  tag or publication without a separate permission.
+- README: the final edition of #1225 (e5b43efa6), positioning "a general-purpose language for complex backend
+  software" opened by the background job lifecycle; payments do not open the README. #1227 (merged by Alex into main)
+  changed one line of the payment example #1225 removes, so that line is not carried over and the payment example is
+  not brought back for it. The file is taken whole from e5b43efa6, not cherry-picked from the stale feature/1225-readme.
+- Speed evidence without a micro A/B: byte-identical bytecode for every micro and ladder program between 0.6.10 and
+  the candidate, unchanged std and runtime crates. A micro A/B would measure noise and binary layout only; it can be run
+  on request.
+
 ## Release 0.6.10: stability (2026-11-30; owner through Alex, scope by me with Fable's review)
 
 - Scope and checks: docs/map/state.md "Release 0.6.10". Same authorization pattern as 0.6.9 but nothing carries over:
@@ -35,6 +47,9 @@ the session's memory; older rulings live in the commits and tickets named.
   Fable's review: no blocker; S1–S3 and N1/N3 applied, N4 (exact reserve, a part after a large range doubles the
   buffer: #1171's policy) noted on the ticket. The authorization moves to the fixed candidate only (Alex): one new
   candidate, full Fuzz, CI, Audit and Wave again.
+- Release 0.6.10 shipped 2026-12-01 under Alex's authorization (only this release): all final checks green on
+  f269f7c6f → PR #1228 merged normally (merge ac0d85252), new tag v0.6.10 pushed, packages published and checked.
+  #1214 kept open until a green nightly on main (its two-green-dispatches criterion is met once); #1226 kept open.
 
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 

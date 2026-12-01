@@ -1,5 +1,42 @@
 # State (update at the end of every task)
 
+## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
+
+**Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
+types and a "no builtin action" error names the right action (#1196); `okkama fmt --check` shows the change, not only
+the file name (#1198); the README says what Okkama is for (#1225). Commands verified against the clean package, EN/RU
+docs where they apply, formatter exit codes unchanged. Worktree okkama-work/p-0611, target okkama-work/t-0611.
+**Scope (exact):** #1196 (1e1eb1bac + 06df76a59 → 4378b350b, 468879e40), #1198 (adc1baf09 → d85b3220b), #1225's
+README (be9d45774), version 0.6.11 (e4dc2bd00), release commit (CHANGELOG [0.6.11], Bible, maps). Conflicts of the
+cherry-picks only in CHANGELOG and the generated files.md.
+**README (Alex: README with 0.6.11; general-purpose language for complex backend software; payments do not open it):**
+main held #1227 only (e316b1907, one compact `if` in the payment example), not #1225. The README is exactly
+e5b43efa6's file (#1225's head, the background job lifecycle); #1227's line goes with the payment example #1225
+replaces; the stale first edition (281ce2932 / feature/1225-readme a983c7c1f) is not used. Checked: 34 relative links
+and anchors, 12 external URLs (200), the site's job-lifecycle.ok runs on the candidate (queued / running / completed),
+`queued.complete()` is rejected (`Role "Queued" has no action "complete"`).
+**Not taken (Alex, 2026-12-01):** #1195, #1234; milestone #35 after 0.6.11. No merge into main, tag or publication.
+**Checks:** first pass on 04ad4b729 — Wave 46627605592, CI 46627596260, Audit 46627596232 green. Locally: Bible
+rebuilt with okkama 0.6.11 (`--std-index --check --pdf`, 249 examples), inventory_std --check, fmt --check exit codes
+equal to the published 0.6.10 (0 / 1 / 1 on a syntax error / 3 missing / 1 for several files), man pages and JSON.
+Speed: no micro A/B — the 779 micro and 12 ladder programs build to byte-identical bytecode with 0.6.10 and the
+candidate, std and the runtime crates (sparrow-core, okkama-sparrow) are unchanged; runtime-core only moves
+`runtime/diff`'s LCS (no micro program uses it). Final checks on the release commit: see the release PR.
+
+## Release 0.6.10: published (2026-12-01)
+
+**v0.6.10 = merge ac0d85252** (PR #1228, candidate f269f7c6f), tag pushed by me with Alex's authorization (new tag,
+none moved); [release](https://github.com/Okkama-lang/okkama/releases/tag/v0.6.10) Latest, 20 assets, sha256 checked,
+the macOS aarch64 binary smoke-run (version, a range, #1233's two ranges under `--max-memory 64M`). Packages run
+46616324536 (build ×3, gate, publish) green; main CI 46616269454 and Audit 46616269470 green.
+Final checks on f269f7c6f: Fuzz 46596574564 (all targets green, no findings; exec 1800 s window, corpus cache hit,
+INITED ≈ 640–790 s, then ~44k runs, 455 NEW + 203 REDUCE, peak 1458 MB ≤ 1.6 GB), CI 46596560681/46596568158, Audit
+46596560707/46596568239, Wave 46596568207, Miri 46596568261.
+**Open after the release:** #1214 (one green final Fuzz of the two its criterion asks; closes after a green nightly
+on main with 0.6.10); #1226 (flaky signals test, cause not confirmed, not called fixed); #1234 (unverified unbounded
+allocation candidates, 0.6.11). Not done (outside the authorization, as in 0.6.9): main → develop, install-pgo,
+/man/ and playground updates.
+
 ## Release 0.6.10 (release/0610, from main 1e6b227fd = v0.6.9): stability — plan
 
 **Goal (2026-11-30, Alex's brief):** the nightly Fuzz is green again with margin and guards releases; no code is

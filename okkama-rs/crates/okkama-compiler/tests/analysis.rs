@@ -1664,7 +1664,7 @@ fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     }
     assert_eq!(
         messages("main() is int { let a is any = 1; let xs is @any = [a]; let b = xs.contains(a); 0; }"),
-        ["Type \"@any\" has no builtin action \"contains\""]
+        ["Type \"@any\" has no builtin action \"contains\"; its builtin actions: drop, first, item, join, last, ordering, removed_at, replaced, reversed, size, slice, take; with a block: map, filter, reduce, any, all, find"]
     );
 }
 
@@ -1996,6 +1996,74 @@ fn call_messages_list_the_spread_argument() {
     assert_eq!(first("let words is @string = [\"a\"]; K().join(\"b\", words...);"), "");
 }
 
+/// #1196: a call of a builtin action that does not exist names the receiver's actions close to it (by spelling,
+/// by another language's name for it, `toUpper` read as `to_upper`), else all of them.
+#[test]
+fn a_missing_builtin_action_names_the_close_ones_or_all() {
+    for (body, expected) in [
+        ("let n = \"ab\".lenght();", "Type \"string\" has no builtin action \"lenght\"; did you mean \"length\"?"),
+        ("let n = \"ab\".size();", "Type \"string\" has no builtin action \"size\"; did you mean \"length\"?"),
+        ("let n = [1].length();", "Type \"@int\" has no builtin action \"length\"; did you mean \"size\"?"),
+        ("let n = [1].sort();", "Type \"@int\" has no builtin action \"sort\"; did you mean \"ordering\"?"),
+        ("let n = \"ab\".toUpper();", "Type \"string\" has no builtin action \"toUpper\"; did you mean \"upper\"?"),
+        ("let n = \"ab\".substring(0, 1);", "Type \"string\" has no builtin action \"substring\"; did you mean \"slice\"?"),
+        ("let n = 1.5.round2();", "Type \"float\" has no builtin action \"round2\"; did you mean \"round\"?"),
+        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string"),
+        ("let n = [1: 2].first();", "Type \"%int:int\" has no builtin action \"first\"; its builtin actions: has, keys, size, values; with a block: map, filter, reduce, any, all"),
+        ("let n = [1].find(1);", "Type \"@int\" has no builtin action \"find\"; \"find\" takes a block: find() -> item { … }"),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} 0; }}")), [expected], "{body}");
+    }
+}
+
+/// #1196: `okkama man string` and the others read the checker's table, with the editor's parameter names.
+#[test]
+fn a_builtin_type_page_lists_the_checked_actions() {
+    use okkama_compiler::analysis::check::{BuiltinPage, builtin_type_page};
+    let lines = |page: &BuiltinPage| -> Vec<String> {
+        page.actions.iter().map(|action| format!("{}({}) is {}", action.name, action.parameters.join(", "), action.result)).collect()
+    };
+    let page = builtin_type_page("string").expect("string");
+    assert_eq!(page.shown, "string");
+    let shown = lines(&page);
+    for line in ["length() is int", "split(separator is string) is @string", "find(part is string) is Maybe<int>", "order(other is string) is Order", "slice(from is int, to is int) is string"] {
+        assert!(shown.contains(&line.to_string()), "{line}: {shown:?}");
+    }
+    assert!(!shown.iter().any(|line| line.starts_with("greater")), "{shown:?}");
+    let order = page.actions.iter().find(|action| action.name == "order").expect("order");
+    assert_eq!(order.import, Some(("compare", "Order")));
+    assert!(page.blocks.is_empty());
+    let page = builtin_type_page("@Reading").expect("an array");
+    assert_eq!(page.shown, "@T");
+    let shown = lines(&page);
+    for line in ["item(index is int) is T", "contains(value is T) is bool", "cursor() is Cursor<T>", "replaced(index is int, value is T) is @T"] {
+        assert!(shown.contains(&line.to_string()), "{line}: {shown:?}");
+    }
+    assert_eq!(page.actions.iter().find(|action| action.name == "join").expect("join").requires, Some("an array of string"));
+    let blocks: Vec<&str> = page.blocks.iter().map(|block| block.name.as_str()).collect();
+    assert_eq!(blocks, ["map", "filter", "reduce", "any", "all", "find"]);
+    let page = builtin_type_page("map").expect("map");
+    assert_eq!(page.shown, "%K:V");
+    assert_eq!(lines(&page), ["has(key is K) is bool", "keys() is @K", "size() is int", "values() is @V"]);
+    assert_eq!(lines(&builtin_type_page("char").unwrap()), ["code() is int", "order(other is char) is Order", "string() is string"]);
+    assert_eq!(lines(&builtin_type_page("bool").unwrap()), ["string() is string"]);
+    assert_eq!(lines(&builtin_type_page("Future").unwrap()), ["cancel() is Future<T>", "cancelled() is bool", "done() is bool"]);
+    let range = builtin_type_page("range").unwrap();
+    assert!(range.actions.is_empty() && range.blocks.len() == 6);
+    assert!(lines(&builtin_type_page("int").unwrap()).contains(&"char() is char".to_string()));
+    assert!(!lines(&builtin_type_page("float").unwrap()).iter().any(|line| line.starts_with("char(")));
+    assert!(builtin_type_page("Order").is_none() && builtin_type_page("strings").is_none());
+}
+
+/// #1196: what a page says a receiver needs beyond its category, the checker refuses without it.
+#[test]
+fn a_builtin_page_requirement_is_checked() {
+    assert_eq!(messages("main() is int { let s = [1, 2].join(\",\"); 0; }"), ["Builtin action \"join\" requires an array of string, got @int"]);
+    let found = messages("object P { P() { } } main() is int { let s = [P()].ordering(); 0; }");
+    assert!(found.len() == 1 && found[0].contains("Builtin action \"ordering\"") && found[0].contains("Comparing"), "{found:?}");
+}
+
+
 /// #952: `order(other)` and an array's `cursor()` return std types, so without
 /// those types loaded the message names the import instead of saying the
 /// action does not exist.
@@ -2010,7 +2078,7 @@ fn order_and_cursor_name_the_import_they_need() {
         assert_eq!(messages(&format!("main() is int {{ {body} 0; }}")), [expected], "{body}");
     }
     // A missing action stays a missing action.
-    assert_eq!(messages("main() is int { let x = true.order(false); 0; }"), ["Type \"bool\" has no builtin action \"order\""]);
+    assert_eq!(messages("main() is int { let x = true.order(false); 0; }"), ["Type \"bool\" has no builtin action \"order\"; its builtin actions: string"]);
 }
 
 /// #954: a map literal names each key once. Keys the compiler can compute

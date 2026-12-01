@@ -47,7 +47,7 @@ cat examples/arithmetic.ok | cargo run -p okkama-cli -- ir -
 cargo run -p okkama-cli -- ast examples/tests-and-fakes.ok --mode production
 cargo run -p okkama-cli -- ast examples/tests-and-fakes.ok --mode production --prune-tests
 
-# форматирование (perlstyle): вывод, запись на месте, проверка
+# форматирование (perlstyle): вывод, запись на месте, проверка (unified diff того, что изменится; код 1)
 okkama fmt examples/hello.ok
 okkama fmt -w src/*.ok
 okkama fmt --check src/*.ok

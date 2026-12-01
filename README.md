@@ -2,8 +2,7 @@
 
 # 🧿 Okkama
 
-**A statically typed object language where the Elegant Objects discipline
-is enforced by the runtime — not by code review.**
+**A general-purpose, statically typed language designed for complex backend software.**
 
 [![CI](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml)
 [![Packages](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml)
@@ -24,59 +23,25 @@ is enforced by the runtime — not by code review.**
 
 ---
 
-Okkama has no `null`, no inheritance, no setters and no hidden mutation —
-and still reads like a modern expressive language. Absence is a typed
-`Maybe<T>`, failures are enums you `match` on, choices are one-liners, and the
-compiler checks that every case is handled.
+Backend code has to represent missing data, handle failure, and keep business rules intact as the codebase grows. Okkama makes those rules part of the program, so some mistakes are caught before it runs and others are handled where they happen.
+
+- **Make state changes visible.** Immutable objects keep their original state. Actions that return an updated object make callers use the result.
+- **Make callers handle the cases you modeled.** Use `Maybe<T>` for absence and enums for outcomes with data. An exhaustive `match` checks that no case was forgotten.
+- **Keep components honest about their dependencies.** Roles say what a caller may do. Objects hide their fields, and implementations are composed without inheritance.
+
+For example, code that works with a queued background job can start it, but cannot mark it complete. That operation becomes available on the value returned by `start()`:
 
 ```okkama
-module shop v1.0.0;
+let queued = Jobs().enqueue();
+let running = queued.start();
+let completed = running.complete();  // OK
 
-import "io/stdout" take Stdout;
-
-enum PaymentError is Error = (              // an error is just an enum with payloads
-    declined(reason is string),
-    timeout(ms is int)
-);
-
-object Gateway {
-    Gateway();
-
-    charge(cents is int) is string {
-        confirm cents > 0 else throw PaymentError.declined("empty cart");
-        "receipt #" + cents.string();
-    }
-}
-
-main() is int {
-    let out = Stdout();
-    let gateway = Gateway();
-
-    let receipt = try? gateway.charge(1500) else "no receipt";   // error → Maybe → fallback
-    out.writeln(receipt);                                         // receipt #1500
-
-    try {
-        gateway.charge(0);
-    }
-    catch PaymentError.declined(reason) { out.writeln("declined: " + reason); }
-    catch PaymentError.timeout(_) { out.writeln("try again later"); }
-
-    out.writeln(if receipt.length() > 10: "paid" else: "unpaid");
-    0;
-}
+// let completed = queued.complete(); // Compile error: Queued has no complete()
 ```
 
+[Download the complete job example](https://okkama-lang.github.io/examples/job-lifecycle.ok) and run it with `okkama job-lifecycle.ok`. The same pattern can describe an import, a document review, or a payment. This is a model of the state in one program; it does not supply a queue, protect a transaction, or deduplicate retries.
 
-| ✨ | What you get |
-|---|---|
-| **Enums with payloads** | `enum Shape = (circle(radius is float), point);` and an exhaustive `match` |
-| **`Maybe<T>` / `Presence<T>`** | explicit absence instead of `null`; `value else fallback`; *missing* ≠ *null* ≠ *value* |
-| **Compact match cases** | `match maybe { case Maybe.some(v): v; case Maybe.none: 0; }`, mixed freely with block cases |
-| **Errors are enums** | `enum DbError is Error = (...)`, generated `text()`, causes as payloads |
-| **`try?` / `try!`** | Swift-style: an error becomes `Maybe.none`, or a panic when it "cannot happen" |
-| **Catch by case** | `catch DbError.query(sql, code)`, `catch DbError.closed, NetError.reset`, `catch e is A, B` |
-| **Immutable objects + successors** | state changes return a new object, and the compiler makes you use it |
-| **[State views](#state-views--typestate-without-new-syntax)** | `Created` → `Authorized` → `Captured`: a wrong transition does not compile |
+Okkama is general-purpose. It is designed with backend engineers in mind, especially teams maintaining services where rules about state, errors, and component boundaries change over time. It is still early-stage: try it on a small program first.
 
 ## Install
 
@@ -146,51 +111,13 @@ okkama lint hello.ok              # errors, warnings, lint findings
 okkama build hello.ok -o hello.spb && sparrow hello.spb
 ```
 
-## Why Okkama
+## How the model works
 
-Okkama is built around four ideas:
+A **role** is a named contract. In the job example, `Queued` has `start()` and `Running` has `complete()`. The caller sees the contract for its current stage, not every action on the implementation.
 
-```text
-Objects expose behavior, not state.
-Object state is declared with has.
-Objects are immutable after construction.
-State changes are represented by successor objects.
-```
+A **successor** is the value returned by a state-changing action. It represents the next state without modifying the old value, and the compiler requires the caller to use the result. The `^` in a signature such as `start() is ^Running` marks that obligation. There is no need to learn the syntax to read the three calls above; the [workflow tutorial](https://okkama-lang.github.io/tutorial/) builds it up step by step.
 
-If you have read *Elegant Objects* by Yegor Bugayenko, this will feel
-familiar. In Java or C# that discipline must be enforced by convention and
-code review. Okkama turns it into **language rules that the runtime checks
-for you** — the "right" object-oriented style is not a matter of taste; it is
-the only style the language accepts.
-
-| Elegant Objects principle | Okkama language rule |
-|---|---|
-| Never use `null` | There is no `null` or `nil`. Absence is an explicit `Maybe<T>` / `Presence<T>` that you must unwrap. |
-| Controlled field access | Fields are private through ordinary references. Caps expose explicit computed contracts; there is no setter syntax. |
-| Objects are immutable | Fields bind during construction. After that — no mutation. |
-| State change returns a new object | Successor actions (`is ^Type`) return a new object; the compiler rejects code that drops the result. |
-| No inheritance | No `extends`, `isa`, `super`, `abstract`. Composition and roles instead. |
-| Interfaces everywhere | Roles are nominal contracts, implemented explicitly with `does`. |
-| Fake objects instead of mocks | Every role ships its own test-only `fake` — the reference test double. |
-| Constructors bind and validate | Constructors bind fields and check invariants with `confirm ... else throw`. |
-| Fail fast | `confirm` checks invariants; use `else throw` for typed errors, otherwise failure panics. |
-| Objects manage resources | `destroy` runs deterministically when the owning scope exits — not when a GC feels like it. |
-
-### What Okkama refuses to have
-
-Okkama is defined as much by what it removes as by what it provides.
-These are decisions, not gaps:
-
-- ❌ `null` in any spelling — absence is a typed `Maybe<T>`, never a hidden value; no `?.` chaining
-- ❌ inheritance — behavior is shared through roles and composition
-- ❌ truthiness — every condition is a real `bool`
-- ❌ implicit conversions — `1 == 1.0` is an *error*, not `false`
-- ❌ getters, setters, public fields — objects expose behavior
-- ❌ hidden state changes — mutations are visible in signatures (`is ^Type`) and at call sites
-- ❌ standalone named/free functions — named behavior lives on objects;
-  compact first-class computations use object-shaped anonymous actions
-- ❌ catch-all `catch`, `finally`, untyped exceptions
-- ❌ `while` loops, string interpolation, wildcard imports
+Immutable objects and composition draw on Yegor Bugayenko’s *Elegant Objects*. See [The Okkama Book](docs/OkkamaBook.md) for the design trade-offs and [state views](#state-views--typestate-without-new-syntax) for the detailed example.
 
 ## A taste of the language
 
@@ -562,8 +489,7 @@ Okkama is new, so an agent cannot know it from its training. The toolchain teach
 
 ## Status
 
-Okkama is **experimental**: the language and the standard library still
-evolve, and nothing is stable yet. The implementation runs the whole language
+Okkama is **early-stage**. The language and standard library still evolve. Check release notes for compatibility before upgrading. The implementation runs the whole language
 and standard library: the conformance suite passes 1051/1051 cases on
 Sparrow (0.6.2). See
 [Appendix B of the Book](docs/OkkamaBook.md#appendix-b-implementation-status)
