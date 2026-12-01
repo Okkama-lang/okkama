@@ -61,7 +61,7 @@ main() is int {
     catch PaymentError.declined(reason) { out.writeln("declined: " + reason); }
     catch PaymentError.timeout(_) { out.writeln("try again later"); }
 
-    out.writeln(receipt.length() > 10 ?? "paid" !! "unpaid");    // a ternary, typed
+    out.writeln(if receipt.length() > 10: "paid" else: "unpaid");    // a ternary, typed
     0;
 }
 ```
