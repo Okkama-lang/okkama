@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## Release 0.6.10: published (2026-12-01)
+
+**v0.6.10 = merge ac0d85252** (PR #1228, candidate f269f7c6f), tag pushed by me with Alex's authorization (new tag,
+none moved); [release](https://github.com/Okkama-lang/okkama/releases/tag/v0.6.10) Latest, 20 assets, sha256 checked,
+the macOS aarch64 binary smoke-run (version, a range, #1233's two ranges under `--max-memory 64M`). Packages run
+46616324536 (build ×3, gate, publish) green; main CI 46616269454 and Audit 46616269470 green.
+Final checks on f269f7c6f: Fuzz 46596574564 (all targets green, no findings; exec 1800 s window, corpus cache hit,
+INITED ≈ 640–790 s, then ~44k runs, 455 NEW + 203 REDUCE, peak 1458 MB ≤ 1.6 GB), CI 46596560681/46596568158, Audit
+46596560707/46596568239, Wave 46596568207, Miri 46596568261.
+**Open after the release:** #1214 (one green final Fuzz of the two its criterion asks; closes after a green nightly
+on main with 0.6.10); #1226 (flaky signals test, cause not confirmed, not called fixed); #1234 (unverified unbounded
+allocation candidates, 0.6.11). Not done (outside the authorization, as in 0.6.9): main → develop, install-pgo,
+/man/ and playground updates.
+
 ## Release 0.6.10 (release/0610, from main 1e6b227fd = v0.6.9): stability — plan
 
 **Goal (2026-11-30, Alex's brief):** the nightly Fuzz is green again with margin and guards releases; no code is

@@ -35,6 +35,9 @@ the session's memory; older rulings live in the commits and tickets named.
   Fable's review: no blocker; S1–S3 and N1/N3 applied, N4 (exact reserve, a part after a large range doubles the
   buffer: #1171's policy) noted on the ticket. The authorization moves to the fixed candidate only (Alex): one new
   candidate, full Fuzz, CI, Audit and Wave again.
+- Release 0.6.10 shipped 2026-12-01 under Alex's authorization (only this release): all final checks green on
+  f269f7c6f → PR #1228 merged normally (merge ac0d85252), new tag v0.6.10 pushed, packages published and checked.
+  #1214 kept open until a green nightly on main (its two-green-dispatches criterion is met once); #1226 kept open.
 
 ## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
 
