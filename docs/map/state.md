@@ -1,22 +1,27 @@
 # State (update at the end of every task)
 
-## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — in progress
+## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 
 **Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
 types and a "no builtin action" error names the right action (#1196); `okkama fmt --check` shows the change, not only
-the file name (#1198). Commands verified against the clean package, EN/RU docs where they apply, formatter exit codes
-unchanged. Worktree okkama-work/p-0611, target okkama-work/t-0611.
-**Scope (exact):** #1196 (1e1eb1bac + 06df76a59 → 4378b350b, 468879e40) and #1198 (adc1baf09 → d85b3220b),
-cherry-picked onto main; conflicts only in CHANGELOG (both entries under [Unreleased]) and the generated files.md.
-**README / PR #1225:** main holds #1227 only (one line in the payment example, e316b1907), not #1225. #1225's final
-edition is its head e5b43efa6 (two commits); feature/1225-readme (a983c7c1f) is the stale first commit and is not
-used. #1225 replaces the payment example, so #1227's line goes with it: the resolved README is e5b43efa6's file.
-Waiting for Alex's choice; not in the candidate yet.
+the file name (#1198); the README says what Okkama is for (#1225). Commands verified against the clean package, EN/RU
+docs where they apply, formatter exit codes unchanged. Worktree okkama-work/p-0611, target okkama-work/t-0611.
+**Scope (exact):** #1196 (1e1eb1bac + 06df76a59 → 4378b350b, 468879e40), #1198 (adc1baf09 → d85b3220b), #1225's
+README (be9d45774), version 0.6.11 (e4dc2bd00), release commit (CHANGELOG [0.6.11], Bible, maps). Conflicts of the
+cherry-picks only in CHANGELOG and the generated files.md.
+**README (Alex: README with 0.6.11; general-purpose language for complex backend software; payments do not open it):**
+main held #1227 only (e316b1907, one compact `if` in the payment example), not #1225. The README is exactly
+e5b43efa6's file (#1225's head, the background job lifecycle); #1227's line goes with the payment example #1225
+replaces; the stale first edition (281ce2932 / feature/1225-readme a983c7c1f) is not used. Checked: 34 relative links
+and anchors, 12 external URLs (200), the site's job-lifecycle.ok runs on the candidate (queued / running / completed),
+`queued.complete()` is rejected (`Role "Queued" has no action "complete"`).
 **Not taken (Alex, 2026-12-01):** #1195, #1234; milestone #35 after 0.6.11. No merge into main, tag or publication.
-**Local checks (d85b3220b):** release build; Bible regenerated with no drift, `--check` on the 69 rejected examples;
-okkama-compiler --lib builtin (2), format_diff (3); cli man_/fmt_check/check_names (19); book_builtins,
-lowering_collections, analysis builtin (17); fmt --check exit codes equal to the published 0.6.10 (formatted 0,
-unformatted 1, syntax error 1, missing file 3, several files 1).
+**Checks:** first pass on 04ad4b729 — Wave 46627605592, CI 46627596260, Audit 46627596232 green. Locally: Bible
+rebuilt with okkama 0.6.11 (`--std-index --check --pdf`, 249 examples), inventory_std --check, fmt --check exit codes
+equal to the published 0.6.10 (0 / 1 / 1 on a syntax error / 3 missing / 1 for several files), man pages and JSON.
+Speed: no micro A/B — the 779 micro and 12 ladder programs build to byte-identical bytecode with 0.6.10 and the
+candidate, std and the runtime crates (sparrow-core, okkama-sparrow) are unchanged; runtime-core only moves
+`runtime/diff`'s LCS (no micro program uses it). Final checks on the release commit: see the release PR.
 
 ## Release 0.6.10: published (2026-12-01)
 

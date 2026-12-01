@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.6.11] — 2026-12-01
+
+0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
+types, and a call of an action a builtin type lacks names the close ones or lists them all (#1196); `okkama fmt
+--check` shows what would change as a unified diff, with its exit status unchanged (#1198). The README leads with what
+Okkama is for — a general-purpose language for complex backend software — and the background job lifecycle (#1225).
+The compiled code is the same as 0.6.10's: every micro and ladder program builds to identical bytecode, and the runtime
+crates are unchanged, so speed is unchanged.
+
+- **README: a general-purpose language for complex backend software (#1225).** The introduction leads with the
+  problems backend code shares (absence, failure, business rules that must hold as the code grows) and shows them on a
+  background job that can be started but not completed before it runs (`queued.complete()` does not compile); the
+  [complete example](https://okkama-lang.github.io/examples/job-lifecycle.ok) runs as it is. The payment example that
+  opened the README is gone, and with it the one-line compact `if` of #1227.
 - **Tooling: builtin types in `okkama man`, and their actions in "no builtin action" errors (#1196).** `okkama man
   string` (or `char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) lists the type's builtin
   actions with their signatures — from the table the compiler checks calls against, with the editor's parameter names
@@ -9661,7 +9675,9 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...HEAD
+[0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
+[0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
