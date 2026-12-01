@@ -1,0 +1,65 @@
+# #1236 Linux x86_64 public-fixture baseline (branch experiment/1236-linux only, never merged). Published v0.6.11
+# against the 0.7.0 candidate's Packages build (dispatch 46753595295, release/070 d1e56527d), both release tarballs of
+# the same workflow. Programs are public fixtures of this repository — NOT the okkama-docs ladder: examples/hello.ok,
+# the PGO workloads 06-collections and 08-roles, bench/ownership/ownership.ok. They are compiled once with v0.6.11's
+# okkama; both builds run the same .spb.
+name: Startup baseline (#1236, Linux public fixtures)
+
+on:
+  push:
+    branches: ["experiment/1236-linux"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Published v0.6.11
+        run: |
+          mkdir -p "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
+          gh release download v0.6.11 -R "$GITHUB_REPOSITORY" -p 'okkama-0.6.11-linux-x86_64.tar.gz*'
+          sha256sum -c okkama-0.6.11-linux-x86_64.tar.gz.sha256
+          tar -xzf okkama-0.6.11-linux-x86_64.tar.gz
+      - uses: actions/download-artifact@v4
+        with:
+          name: okkama-linux-x86_64
+          run-id: 46753595295
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/cand
+      - name: Candidate 0.7.0 (d1e5652)
+        run: |
+          cd "$RUNNER_TEMP/cand"
+          f=$(ls okkama-0.7.0-nightly.*-linux-x86_64.tar.gz)
+          sha256sum -c "$f.sha256"
+          tar -xzf "$f"
+      - name: Measure
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT/spb"
+          A=$(ls -d "$RUNNER_TEMP"/pub/okkama-0.6.11-linux-x86_64)/bin
+          B=$(ls -d "$RUNNER_TEMP"/cand/okkama-0.7.0-nightly.*-linux-x86_64)/bin
+          { uname -a; cat /etc/os-release; lscpu; free -m; nproc; uptime; sha256sum "$A/sparrow" "$B/sparrow"; "$A/sparrow" --version; "$B/sparrow" --version; } >"$OUT/env.txt" 2>&1
+          declare -A SRC=([hello]=okkama-rs/examples/hello.ok [pgo-06-collections]=okkama-rs/tools/pgo/workloads/06-collections/main.ok
+                          [pgo-08-roles]=okkama-rs/tools/pgo/workloads/08-roles/main.ok [bench-ownership]=bench/ownership/ownership.ok)
+          args=()
+          for name in hello pgo-06-collections pgo-08-roles bench-ownership; do
+            "$A/okkama" build "${SRC[$name]}" -o "$OUT/spb/$name.spb"
+            "$B/okkama" build "${SRC[$name]}" -o "$RUNNER_TEMP/$name-b.spb"
+            cmp "$OUT/spb/$name.spb" "$RUNNER_TEMP/$name-b.spb" && echo "$name: candidate spb identical" | tee -a "$OUT/env.txt"
+            args+=(--spb "$name=$OUT/spb/$name.spb")
+          done
+          for round in 1 2; do
+            python3 -I tools/bench/startup-1236.py "$OUT/linux-round-$round.json" --build v0.6.11="$A" --build 0.7.0-d1e5652="$B" \
+              "${args[@]}" --startup-spb hello --startup-n 500 --rss-n 200 --warmup 10 | tee -a "$OUT/summary.txt"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: startup-1236-linux-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
