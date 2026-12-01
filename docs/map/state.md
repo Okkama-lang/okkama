@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — in progress
+
+**Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
+types and a "no builtin action" error names the right action (#1196); `okkama fmt --check` shows the change, not only
+the file name (#1198). Commands verified against the clean package, EN/RU docs where they apply, formatter exit codes
+unchanged. Worktree okkama-work/p-0611, target okkama-work/t-0611.
+**Scope (exact):** #1196 (1e1eb1bac + 06df76a59 → 4378b350b, 468879e40) and #1198 (adc1baf09 → d85b3220b),
+cherry-picked onto main; conflicts only in CHANGELOG (both entries under [Unreleased]) and the generated files.md.
+**README / PR #1225:** main holds #1227 only (one line in the payment example, e316b1907), not #1225. #1225's final
+edition is its head e5b43efa6 (two commits); feature/1225-readme (a983c7c1f) is the stale first commit and is not
+used. #1225 replaces the payment example, so #1227's line goes with it: the resolved README is e5b43efa6's file.
+Waiting for Alex's choice; not in the candidate yet.
+**Not taken (Alex, 2026-12-01):** #1195, #1234; milestone #35 after 0.6.11. No merge into main, tag or publication.
+**Local checks (d85b3220b):** release build; Bible regenerated with no drift, `--check` on the 69 rejected examples;
+okkama-compiler --lib builtin (2), format_diff (3); cli man_/fmt_check/check_names (19); book_builtins,
+lowering_collections, analysis builtin (17); fmt --check exit codes equal to the published 0.6.10 (formatted 0,
+unformatted 1, syntax error 1, missing file 3, several files 1).
+
 ## Release 0.6.10: published (2026-12-01)
 
 **v0.6.10 = merge ac0d85252** (PR #1228, candidate f269f7c6f), tag pushed by me with Alex's authorization (new tag,
