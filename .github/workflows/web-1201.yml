@@ -1,0 +1,47 @@
+# #1201 control measurement (branch experiment/1201-baseline only, never merged): the web logging tax on the 0.7.0
+# candidate's Linux x86_64 Packages build (dispatch 46753595295, release/070 d1e56527d). One GET route answering
+# "hello"; the logger chosen once at start: none / log / sync / handler. ab -k -n 20000 -c 32 after a 2000-request
+# warm-up, the order of modes rotated each round. No behaviour or threshold changes.
+name: Web logging tax (#1201)
+
+on:
+  push:
+    branches: ["experiment/1201-baseline"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: okkama-linux-x86_64
+          run-id: 46753595295
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/cand
+      - name: Candidate and ab
+        run: |
+          cd "$RUNNER_TEMP/cand"
+          f=$(ls okkama-0.7.0-nightly.*-linux-x86_64.tar.gz)
+          sha256sum -c "$f.sha256" && tar -xzf "$f"
+          sudo apt-get update -qq && sudo apt-get install -y -qq apache2-utils >/dev/null
+      - name: Measure
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          BIN=$(ls -d "$RUNNER_TEMP"/cand/okkama-0.7.0-nightly.*-linux-x86_64)/bin
+          "$BIN/okkama" build tools/bench/web-1201/server.ok -o "$OUT/server.spb"
+          { uname -a; lscpu | grep -E 'Model name|^CPU\(s\)'; free -m; uptime; "$BIN/sparrow" --version; ab -V | head -1; sha256sum "$BIN/sparrow" "$OUT/server.spb"; } >"$OUT/env.txt" 2>&1
+          for batch in a b; do
+            bash tools/bench/web-1201/bench.sh "$BIN/sparrow" "$OUT/server.spb" "$OUT/run-$batch" 8 20000 32 none log sync handler
+            python3 tools/bench/web-1201/summarize.py "$OUT/run-$batch" | tee "$OUT/run-$batch/summary.txt"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: web-1201-${{ github.run_id }}
+          path: ${{ runner.temp }}/out

@@ -1,0 +1,58 @@
+module bench/web1201 v1.0.0;
+
+// #1201 control measurement: one GET route answering "hello", the logger chosen once at start by the first argument.
+//   none    — WebApplication(routes:) (the default silent logger, DiscardingLogs)
+//   log     — WebApplication(…, logger: Logger("shop")): the request line, StderrLogs
+//   sync    — the same request line through TextStreamLogs(Stderr())
+//   handler — no request line; the route itself calls Logger("shop").info(…, JsonField) (StderrLogs)
+// It listens on 0.0.0.0:8080.
+
+import "web/app" take WebApplication;
+import "web/routing" take WebRoutes, Get;
+import "web/request" take WebRequest;
+import "web/reply" take TextReply;
+import "http/message" take Responding;
+import "logging/logger" take Logger;
+import "logging/stream" take TextStreamLogs;
+import "json" take JsonField;
+import "io/stdout" take Stderr;
+import "cli/arguments" take ProcessArguments;
+
+object Plain {
+    Plain();
+
+    async hello(request is WebRequest) is Responding {
+        TextReply("hello");
+    }
+}
+
+object Logged {
+    has log is Logger;
+
+    Logged(log is Logger) {
+        self.log = log;
+    }
+
+    async hello(request is WebRequest) is Responding {
+        log.info("hello", JsonField("path", "/"));
+        TextReply("hello");
+    }
+}
+
+async main() is int {
+    let args = ProcessArguments().strings();
+    let mode = if args.size() > 0 { args[0]; } else { "none"; };
+    let plain = Plain();
+    let routes = WebRoutes(Get(path: "/", endpoint: plain.hello));
+    if mode == "log" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop")).listen("0.0.0.0", 8080);
+    } else if mode == "sync" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop", destination: TextStreamLogs(Stderr()))).listen("0.0.0.0", 8080);
+    } else if mode == "handler" {
+        let logged = Logged(Logger(name: "shop"));
+        await WebApplication(routes: WebRoutes(Get(path: "/", endpoint: logged.hello))).listen("0.0.0.0", 8080);
+    } else {
+        await WebApplication(routes: routes).listen("0.0.0.0", 8080);
+    }
+    0;
+}
