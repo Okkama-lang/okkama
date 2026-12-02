@@ -58,6 +58,10 @@ configs + Full verify, Bible 248/252 examples, SPB identity 1258 identical / 0 d
 inner loops keep their jumps (fix/1246-defer-exit 646c9132d + 0700e2f39, fix/1246-defer-jumps bdba82bcb/ce9b4d7ab/
 e4aafbdce; Fable: three rounds, no must-fix left). Book, Bible 11/13, docs/agents and the external spec (local) changed.
 Open in 0.7.1: #1247 (exit_scopes/run_defers_from guards, after #1245); #1245 (region identity) with the agent.
+**Candidate (2026-12-03):** release/071 after #1245 (region identity: CleanupId, the failure path keeps the scope on
+the stack, homes are the innermost open cleanup; Fable two rounds, no must-fix left) and #1247 (flow and lowering
+guards against an exit re-running its defer). CHANGELOG [0.7.1]; Bible rebuilt with okkama 0.7.1 (std index 464
+modules, html/pdf EN+RU, `--check`). Final checks on the release commit: see the PR.
 **For the owner:** two diagnostic texts outside decision 5 ("Payload-free enum patterns are not supported inside a
 variant pattern", "Case guards are not supported; test the binding inside the case."). Follow-ups #1241 (literal
 subpatterns), #1242 (guards); findings #1243 (0.7.0 ownership: a match-bound payload kept after destroy), #1244

@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-03
+
+0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum
+case may now carry its own enum, so trees and syntax trees are declared directly, and a `match` takes them apart with
+nested patterns, its coverage checked case by case with a missing value named. It also fixes three ownership defects
+found while preparing it: a value kept by a rebound successor outlived the scope that destroyed it, `defer`s on the
+failure path closed the wrong regions, and a `return`, `next` or `last` inside a `defer` crashed the compiler.
+
 ### Added
 
 - **Recursive variants (#287).** A case may carry its own enum, directly or through an array, a `Maybe`, an object's
@@ -69,6 +77,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   destroyed and `OKKAMA_VERIFY_OWNERSHIP=1` refused the program. Only failure paths change in compiled code: 99
   functions in std, each with the same calls, one fewer empty region in 46.
 
+- **A yanked dependency is replaced.** `pin-project-lite` 0.2.17 was yanked with every release before 0.2.19; the
+  workspace and fuzz lockfiles take 0.2.19 (`cargo audit --deny warnings` refused the yanked one).
 - **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
   nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:
   `Constant "zero" cannot be rebound by a pattern; bind another name`. Other names bind as before; literal patterns
@@ -9773,7 +9783,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
