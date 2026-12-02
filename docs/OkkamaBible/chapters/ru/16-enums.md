@@ -175,7 +175,11 @@ let state = match stage {
   предел вложенности парсера:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. Число образцов должно совпадать с
   числом полей: `Wrong number of variant pattern bindings`. Связанное имя
-  существует только внутри своей ветви.
+  существует только внутри своей ветви. Образец никогда не переопределяет
+  константу: при видимой `const zero = 0` образец `case Shape.circle(zero)`
+  отвергается (`Constant "zero" cannot be rebound by a pattern; bind another
+  name`), а не читается как новое имя, скрывающее константу, или как
+  сравнение (#1244).
 
 Все ветви `match`, дающего значение, должны давать один тип:
 

@@ -355,7 +355,19 @@ impl Checker<'_, '_> {
         let (callee, args) = match &inner.kind {
             ast::ExprKind::Name(name) if name.text == "_" => return pat(PatKind::Wild),
             ast::ExprKind::Name(name) => {
-                let local = self.declare(name, ty.clone(), false);
+                // #1244: a pattern never rebinds a constant. A name that is a constant of the module is refused, not
+                // silently turned into a new binding that hides it; the binding is still declared, with the error
+                // type, so the arm reports nothing more.
+                let bound = if self.reg.find_const(self.module, &name.text).is_some() {
+                    self.error(
+                        name.span,
+                        format!("Constant \"{}\" cannot be rebound by a pattern; bind another name", name.text),
+                    );
+                    Ty::Error
+                } else {
+                    ty.clone()
+                };
+                let local = self.declare(name, bound, false);
                 bindings.push(Stmt {
                     kind: StmtKind::Let { local, value: at, once: false },
                     span,

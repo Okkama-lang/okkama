@@ -170,7 +170,10 @@ Patterns are of two kinds:
   allows:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
-  exists only inside its branch.
+  exists only inside its branch. A pattern never rebinds a constant: with
+  `const zero = 0` in scope, `case Shape.circle(zero)` is refused
+  (`Constant "zero" cannot be rebound by a pattern; bind another name`)
+  rather than read as a new name that hides it or as a comparison (#1244).
 
 All branches of a `match` that produces a value must produce one type:
 
