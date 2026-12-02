@@ -31,6 +31,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **A value an inner scope owns, kept by a rebound successor, lives as long as the binding (#1243).** A payload a
+  `match` bound, a value a holder lends or a block's `let`, passed to a successor that stores it
+  (`keeper = keeper.keep(item)`) where `keeper` was declared in an outer scope, was still destroyed when the inner
+  scope ended, so the kept object reached a destroyed value afterwards. This predates 0.7.1's nested patterns.
+  A rebind now takes ownership of what the new value holds from nested scopes, as a constructor's field and a
+  `reduce` step's result already did: each nested scope hands it to the next one out, so a holder an inner scope
+  made keeps what it holds from a scope between too (constructor fields follow the same chain now), and the
+  binding's scope destroys it once, when it ends, after its last use. Nothing is destroyed twice, values the
+  successor does not keep still go with their own scope, and no program is refused. This replaces the earlier
+  ruling (#592) that a rebound value is always fresh. One std path changes: `Redirecting.response` keeps the
+  responses of earlier hops, which the final `ClientResponse` holds in its history, until that response is
+  released (their bodies are still closed at the hop). A loop that keeps a value per iteration while its body owns
+  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms. #1245 (a block inside a `defer` on the failure path
+  leaves its region open) is not fixed here: a rebind in such a defer still does not take from the region being
+  unwound.
+
 - **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
   nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:
   `Constant "zero" cannot be rebound by a pattern; bind another name`. Other names bind as before; literal patterns

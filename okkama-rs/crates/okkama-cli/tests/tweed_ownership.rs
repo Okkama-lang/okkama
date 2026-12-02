@@ -1064,3 +1064,160 @@ fn a_bound_async_action_releases_its_argument_once_however_its_future_is_used() 
     // Inside run: 3 (inner block), 4 (awaited), 6 (spawned, awaited); at run's end, newest first, 5, 2, 1.
     support::assert_value(&discarded_futures(true), "3460346521");
 }
+
+/// #1243: a value a nested scope owns, stored by a successor into an object an outer binding keeps, moves to the
+/// binding's scope with the rebind: usable while the keeper lives, destroyed once at the keeper's scope's end,
+/// after its last use. Digits: a use logs the tag's id, its destroy id + 5, 9 marks the end of the loop or blocks.
+const KEEPER: &str = r#"
+    object Tag {
+        has log is Log;
+        has id is int;
+        Tag(:log, :id);
+        use() is int { log.add(id); id; }
+        destroy { log.add(id + 5); }
+    }
+    object Holder {
+        has tag is Tag;
+        Holder(:tag);
+        lent() is Tag { tag; }
+    }
+    enum Slot = (full(tag is Tag), pair(first is Tag, second is Tag));
+    object Keeper {
+        has kept is @Tag = [];
+        has holders is @Holder = [];
+        Keeper();
+        keep(t is Tag) is ^Keeper { ^kept = kept + [t]; }
+        hold(h is Holder) is ^Keeper { ^holders = holders + [h]; }
+        total() is int {
+            let direct = kept.reduce(0) -> s, t { s + t.use(); };
+            let held = holders.reduce(0) -> s, h { s + h.lent().use(); };
+            direct + held;
+        }
+    }
+"#;
+
+#[test]
+fn a_payload_a_match_binds_and_a_successor_keeps_closes_with_the_rebound_binding() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                for 0..2 -> n {
+                    let s = if n == 0 { Slot.full(Tag(log: log, id: 1)); } else { Slot.pair(Tag(log: log, id: 2), Tag(log: log, id: 3)); };
+                    match s {
+                        case Slot.full(t) { keeper = keeper.keep(t); }
+                        case Slot.pair(a, b) { keeper = keeper.keep(b); }
+                    }
+                }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000000 + log.value();
+        }
+    "#));
+    // The unkept 2 closes with its iteration (7); 9; the uses 1, 3; at run's end 3 (8), then 1 (6).
+    support::assert_value(&module, "4791386");
+}
+
+#[test]
+fn a_field_or_a_let_a_successor_keeps_closes_with_the_rebound_binding() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                { let h = Holder(tag: Tag(log: log, id: 1)); keeper = keeper.keep(h.lent()); }
+                { let t = Tag(log: log, id: 2); keeper = keeper.keep(t); }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000000 + log.value();
+        }
+    "#));
+    // Nothing closes with the blocks; 9; the uses 1, 2; at run's end 2 (7), then 1 (6).
+    support::assert_value(&module, "3091276");
+}
+
+/// #1243 review: the transfers of a rebind are chained, so a holder an inner arm makes keeps the payload the loop's
+/// body owns (straight to the binding's scope, the holder moved without it); and a defer that stores a block's `let`
+/// as the block ends keeps it.
+#[test]
+fn a_holder_an_inner_arm_makes_and_a_defer_keep_what_outer_scopes_own() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                for 0..2 -> n {
+                    let s = Slot.full(Tag(log: log, id: n + 1));
+                    match s {
+                        case Slot.full(t) { let h = Holder(tag: t); keeper = keeper.hold(h); }
+                        case Slot.pair(a, b) { log.add(0); }
+                    }
+                }
+                {
+                    let t = Tag(log: log, id: 3);
+                    defer if true { keeper = keeper.keep(t); 0; } else { 1; };
+                }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 10000000 + log.value();
+        }
+    "#));
+    // Nothing closes before 9; the uses 3, then 1, 2; at run's end 3 (8), 2 (7), 1 (6).
+    support::assert_value(&module, "69312876");
+}
+
+/// #1243 review: a constructor binds a field, two branches deep, to a holder of a value the outer branch owns. The
+/// field's transfers are chained to the constructor's root, so the value leaves the branch with the holder, moves to
+/// the caller with the object and closes once, after its last use.
+#[test]
+fn a_field_bound_deep_in_a_constructor_keeps_what_an_outer_branch_owns() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Built {
+            has holder is Holder;
+            Built(log is Log) {
+                if log.value() == 0 {
+                    let t = Tag(log: log, id: 1);
+                    if true {
+                        let h = Holder(tag: t);
+                        holder = h;
+                    }
+                }
+                else {
+                    holder = Holder(tag: Tag(log: log, id: 2));
+                }
+            }
+            use() is int { holder.lent().use(); }
+        }
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let b = Built(log);
+                log.add(9);
+                b.use();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let used = Probe().run(log);
+            used * 1000 + log.value();
+        }
+    "#));
+    // 9; the use 1; at run's end 1 closes (6).
+    support::assert_value(&module, "1916");
+}

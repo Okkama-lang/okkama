@@ -154,6 +154,9 @@ struct BodyLowerer<'c, 'r, 'a> {
     /// While an early exit runs the defers of scope `n`, the scopes deeper than `n` are already closed: fresh values
     /// are tracked no deeper than `n` (#910 found them tracked in a closed region).
     exiting: Option<usize>,
+    /// Cleanups an exit has already closed while it runs a defer (#1243): a
+    /// transfer never takes from their regions.
+    left: Vec<std::ops::Range<usize>>,
     /// Значения, которые следующая блочная область примет при открытии
     /// (пойманный Error для тела `catch`).
     pending_adopt: Vec<Typed>,
@@ -308,6 +311,7 @@ fn lowerer_for<'c, 'r, 'a>(
         tries: Vec::new(),
         cleanups: vec![scopes::Cleanup::default()],
         exiting: None,
+        left: Vec::new(),
         pending_adopt: Vec::new(),
         taken_from: HashMap::new(),
         proven: Vec::new(),
@@ -2167,8 +2171,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let Some(typed) = self.value(value)? else {
             return Ok(Out::Diverged);
         };
-        // Rebind принимает новое значение в регион исходной привязки (§7).
-        self.adopt_into(self.vars[var].scope, &typed, value.span);
+        // Rebind принимает новое значение в регион исходной привязки (§7),
+        // вместе с тем, чем из него владеют вложенные области (#1243).
+        self.hand_to(self.vars[var].scope, &typed, value.span);
         self.vars[var].value = Some(typed);
         self.assigned(var);
         Ok(Out::Unit)

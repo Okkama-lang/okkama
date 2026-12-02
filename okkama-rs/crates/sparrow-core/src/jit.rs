@@ -3293,8 +3293,14 @@ impl Emitter<'_, '_> {
                 self.builder.ins().jump(done, &[]);
                 self.builder.switch_to_block(done);
             }
-            I::RegionTransfer { to, .. } if !self.plain => {
-                // #530: a transfer into a region not made yet makes it first, then runs as before.
+            I::RegionTransfer { from, to, .. } if !self.plain => {
+                // #530: a region never made holds nothing to transfer (the helper would skip it too), so nothing
+                // is made or called (#1243: every nested rebind transfers). A transfer into a region not made yet
+                // makes it first, then runs as before.
+                let source = self.get(from);
+                let (transfer, done) = (self.builder.create_block(), self.builder.create_block());
+                self.builder.ins().brif(source, transfer, &[], done, &[]);
+                self.builder.switch_to_block(transfer);
                 let target = self.get(to);
                 let (make, ready) = (self.builder.create_block(), self.builder.create_block());
                 self.builder.ins().brif(target, ready, &[], make, &[]);
@@ -3314,6 +3320,8 @@ impl Emitter<'_, '_> {
                 let at = self.iconst(pc as i64);
                 self.helper(|h| h.failure_op, &[ctx, function, at, address]);
                 self.check(pc);
+                self.builder.ins().jump(done, &[]);
+                self.builder.switch_to_block(done);
             }
             other if failure_or_region(other) => {
                 let mut uses = Vec::new();

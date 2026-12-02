@@ -11,6 +11,22 @@ a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (
 times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
 (main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
 
+## #1243 (0.7.1): a rebound successor keeps what nested scopes owned — fixed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0710-1243, branch fix/1243-payload-lifetime from release/071 acb86179c; targets
+okkama-work/t-0710-1243 (release, `--cfg okkama_release`; `base/okkama` = acb86179c) and t-0710-1243-test (no
+release cfg, honours OKKAMA_VERIFY_OWNERSHIP). Rounds: 13d49bfbd/1900192b2/c0ea202b0; Fable's first review
+8fcd660fb/e102ea992/9d28ea53e (chained transfers incl. constructor fields, closed regions skipped, builder guard,
+JIT tests the source region first, docs: Bible 13.5 EN/RU, docs/agents/language.md, OIR-2 §3.3/§9.1 in okkama-docs,
+uncommitted there); second review: the #1245 part taken out again (#1245 open), constructor-chain tests added.
+Tests: lowering_ownership, tweed_ownership (payload, field/let, holder chain + defer, constructor chain),
+t/lang/stored-payload.ok, kept-by-successor.ok, kept-chained.ok. Perf for the owner: keep_8000 (one resource in the
+loop body) 341 → 482 ms, a walk of the growing keeper per iteration; http micro cells (local macOS release builds,
+5 alternating pairs, ~1 s each) within noise: http1 cells calling Http1RequestStart.new −1.4…+0.2 %, cache/static
+−1.5/+1.3 %, spreads 0.7–4.2 %; no micro cell calls HttpServerDeadline.new. Open: #1245 (a block in a failure-path defer leaves its region open; defer shapes with a reachable
+failure path still fail Full); http redirect path not run locally; `return` inside a `defer` overflows the
+compiler's stack (pre-existing, no ticket yet). No push.
+
 ## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — implemented, reviewed, not pushed (2026-12-02)
 
 Worktree okkama-work/p-0710 (feature/287-288-patterns, merged into release/071 locally); #288 built in

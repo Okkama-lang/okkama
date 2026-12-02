@@ -188,22 +188,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return;
         };
         self.note_owned(&value.ty);
-        let nested: Vec<ValueId> = self
-            .cleanups
-            .iter()
-            .skip(1)
-            .filter_map(|cleanup| cleanup.region)
-            .filter(|region| *region != root)
-            .collect();
-        for from in nested.into_iter().rev() {
-            self.b.emit_void(
-                InstKind::RegionTransfer {
-                    from,
-                    to: root,
-                    value: value.value,
-                },
-                span,
-            );
+        self.transfer_out(0, root, value, span);
+    }
+
+    /// Transfer what the open regions deeper than scope `scope` own of
+    /// `value` to `home`, chained (#1243): each region hands it to the next
+    /// one out, the last to `home`, as the exits of those scopes would. A
+    /// transfer moves only what its walk reaches through values free or owned
+    /// by its source: straight to `home`, a holder an inner scope owns would
+    /// move without what it holds from a scope between. Regions a defer runs
+    /// after (`left`) are closed already and take no part.
+    fn transfer_out(&mut self, scope: usize, home: ValueId, value: &Typed, span: Span) {
+        let mut nested: Vec<ValueId> = Vec::new();
+        for index in scope + 1..self.cleanups.len() {
+            if self.left.iter().any(|left| left.contains(&index)) {
+                continue;
+            }
+            if let Some(region) = self.cleanups[index].region
+                && region != home
+                && nested.last() != Some(&region)
+            {
+                nested.push(region);
+            }
+        }
+        let mut to = home;
+        let mut chain: Vec<(ValueId, ValueId)> = Vec::new();
+        for &from in &nested {
+            chain.push((from, to));
+            to = from;
+        }
+        for (from, to) in chain.into_iter().rev() {
+            self.b.emit_void(InstKind::RegionTransfer { from, to, value: value.value }, span);
         }
     }
 
@@ -212,22 +227,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// step's region keeps only what its result reaches, and a builder is
     /// never walked. The nested regions transfer what they own, and the
     /// scope's region adopts what is free.
+    ///
+    /// A rebind hands its value the same way (#1243): the successor it binds
+    /// may hold a value a nested scope owns (a payload a `match` bound, a
+    /// field, a `let`), and the binding outlives that scope.
     pub(super) fn hand_to(&mut self, scope: usize, value: &Typed, span: Span) {
-        if self.ctx.is_plain(&value.ty) {
+        // A builder is never walked: what it holds was handed over on push.
+        if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
             return;
         }
         let Some(home) = self.region_at(scope) else {
             return;
         };
         self.note_owned(&value.ty);
-        let nested: Vec<ValueId> = self.cleanups[scope + 1..]
-            .iter()
-            .filter_map(|cleanup| cleanup.region)
-            .filter(|region| *region != home)
-            .collect();
-        for from in nested.into_iter().rev() {
-            self.b.emit_void(InstKind::RegionTransfer { from, to: home, value: value.value }, span);
-        }
+        self.transfer_out(scope, home, value, span);
         self.adopt(home, value, span);
     }
 
@@ -335,7 +348,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     self.retarget();
                     let defer = self.cleanups[index].defers[k - 1];
                     let outer = self.exiting.replace(index);
+                    // The scopes deeper than `index` are closed on this path (#1243).
+                    self.left.push(index + 1..self.cleanups.len());
                     let finished = self.lower_defer(defer);
+                    self.left.pop();
                     self.exiting = outer;
                     if !finished? {
                         self.tries = saved;
