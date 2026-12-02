@@ -37,7 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   from itself, and a loop inside a `defer` keeps its own `next` and `last`, as before. A `next` or `last` that would
   leave a `defer` for a loop outside it re-ran the same defer in the same way; it is refused too (`` `next` cannot
   leave a `defer` for a loop outside it ``), and a `next`/`last` refused for any reason (outside a loop, directly in
-  a functional block) no longer reaches later passes as a jump.
+  a functional block) no longer reaches later passes as a jump. Should an exit ever reach a running defer again, the compiler
+  now stops with an internal error instead of overflowing its stack (#1247).
 
 - **A value an inner scope owns, kept by a rebound successor, lives as long as the binding (#1243).** A payload a
   `match` bound, a value a holder lends or a block's `let`, passed to a successor that stores it
