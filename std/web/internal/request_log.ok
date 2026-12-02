@@ -84,7 +84,12 @@ object RequestLog {
         let seconds = clock.monotonic_instant().minus(start)::Span::seconds;
         let target = request::Head::target.string();
         let method = MethodName(request::Head::method).string();
-        let took = if seconds >= 0.rat() { RequestMillis(seconds).string(); } else { RequestMillis(seconds).exact(); };
+        let took = if seconds >= 0.rat() {
+            RequestMillis(seconds).string();
+        }
+        else {
+            RequestMillis(seconds).exact();
+        };
         prefix + quote + method + " " + target + quote + " " + status + " " + took + " ms";
     }
 }
@@ -104,7 +109,12 @@ hidden object RequestMillis {
     string() is string {
         let digits = (seconds * 1000000000.rat()).int().string();
         let length = digits.length();
-        let micros = if length > 3 { digits.slice(0, length - 3); } else { "0"; };
+        let micros = if length > 3 {
+            digits.slice(0, length - 3);
+        }
+        else {
+            "0";
+        };
         let count = micros.length();
         if count > 3 {
             micros.slice(0, count - 3) + "." + micros.slice(count - 3, count);
@@ -123,7 +133,20 @@ hidden object RequestMillis {
 }
 
 test "request durations as milliseconds agree with the exact arithmetic (#1201)" {
-    for [0, 1, 999, 1000, 1999, 999999, 1000000, 33723000, 123456789, 999999999, 1000000000, 86400000000001] -> nanos {
+    for [
+        0,
+        1,
+        999,
+        1000,
+        1999,
+        999999,
+        1000000,
+        33723000,
+        123456789,
+        999999999,
+        1000000000,
+        86400000000001
+    ] -> nanos {
         let seconds = rat(nanos, 1000000000);
         test.is(RequestMillis(seconds).string(), RequestMillis(seconds).exact());
     }

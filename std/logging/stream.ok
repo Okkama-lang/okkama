@@ -458,17 +458,29 @@ async test "stderr ignores formatting failures before reaching the host" {
 // Rfc3339, over a corpus of messages, names, fields, zones and times.
 test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
     let messages = [
-        "", "plain", "slow \"query\" \\ path", "tab\there\nnewline\rreturn",
-        "c0 " + 1.char().string() + 31.char().string(), "del " + 127.char().string(),
-        "c1 " + 133.char().string(), "sep " + 8232.char().string() + 8233.char().string(),
-        "кириллица и 🙂 астральные", "nul " + 0.char().string()
+        "",
+        "plain",
+        "slow \"query\" \\ path",
+        "tab\there\nnewline\rreturn",
+        "c0 " + 1.char().string() + 31.char().string(),
+        "del " + 127.char().string(),
+        "c1 " + 133.char().string(),
+        "sep " + 8232.char().string() + 8233.char().string(),
+        "кириллица и 🙂 астральные",
+        "nul " + 0.char().string()
     ];
     let names = [LogName("shop"), LogName("app", "db"), LogName("we\"ird", "имя")];
     let fields = [
         LogFields(),
         LogFields(JsonField("ms", 900)),
-        LogFields(JsonField("address", "127.0.0.1"), JsonField("vip", true), JsonField("note", "a\"b" + 2.char().string())),
-        LogFields(JsonField("nested", Json(JsonField("list", Json(items: [Json(1), Json("x"), Json()]))))),
+        LogFields(
+            JsonField("address", "127.0.0.1"),
+            JsonField("vip", true),
+            JsonField("note", "a\"b" + 2.char().string())
+        ),
+        LogFields(
+            JsonField("nested", Json(JsonField("list", Json(items: [Json(1), Json("x"), Json()]))))
+        ),
         LogFields(JsonField("sep", "x" + 8232.char().string())),
         LogFields(JsonField("price", Decimal("12.50")), JsonField("ratio", 0.25))
     ];
@@ -486,7 +498,13 @@ test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
         Instant(Duration(seconds: 253402300799.rat())),
         Instant(Duration(seconds: 253402300800.rat()))
     ];
-    let levels = [LogLevel.debug, LogLevel.info, LogLevel.warning, LogLevel.error, LogLevel.critical];
+    let levels = [
+        LogLevel.debug,
+        LogLevel.info,
+        LogLevel.warning,
+        LogLevel.error,
+        LogLevel.critical
+    ];
     let made = Atomic(0);
     let declined = Atomic(0);
     for messages -> message {
@@ -509,11 +527,17 @@ test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
                             message,
                             given.values()::Node::state
                         );
-                        let time_text = rfc3339_text(time.unix_duration()::Span::seconds, zone.offset(time)::Span::seconds);
-                        let raw = time_text + " level=" + LogLevelName(record::Entry::level).string() + " name=" +
-                            json_quoted(name.string()) + " process=4194304 message=" + json_quoted(message) +
-                            " fields=" + given.values().string();
-                        if time_text == "" || display_invalid_index(raw) >= 0 || raw.length() > 262144 {
+                        let time_text = rfc3339_text(
+                            time.unix_duration()::Span::seconds,
+                            zone.offset(time)::Span::seconds
+                        );
+                        let raw = time_text + " level=" +
+                            LogLevelName(record::Entry::level).string() + " name=" +
+                            json_quoted(name.string()) + " process=4194304 message=" +
+                            json_quoted(message) + " fields=" + given.values().string();
+                        if time_text == ""
+                            || display_invalid_index(raw) >= 0
+                            || raw.length() > 262144 {
                             declined.replace(declined.value() + 1);
                             test.is(bytes.size(), 0);
                         }
@@ -536,7 +560,8 @@ test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
     let fill = "x".repeat(262144 - bare.length());
     let longest = log_text_line(0.rat(), 0.rat(), "INFO", "a", 1, fill, empty);
     test.is(longest.size(), 262145);
-    test.ok(longest == Utf8Encoded(bare.replace("message=\"\"", "message=\"" + fill + "\"") + "\n").bytes());
+    test.ok(longest ==
+        Utf8Encoded(bare.replace("message=\"\"", "message=\"" + fill + "\"") + "\n").bytes());
     test.is(log_text_line(0.rat(), 0.rat(), "INFO", "a", 1, fill + "x", empty).size(), 0);
     let over = LogRecord(
         occurred: Instant(Duration(seconds: 0.rat())),
@@ -544,15 +569,32 @@ test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
         message: fill + "x",
         context: LogContext(name: LogName("a"), fields: LogFields(), process: 1)
     );
-    test.is(TextLogLine(origin: over, zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))).string().length(), 262145);
+    test.is(
+        TextLogLine(origin: over, zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())))
+            .string()
+            .length(),
+        262145
+    );
     // Process ids at the ends of 64 bits and beyond are written in decimal.
     for [0, 9223372036854775807] -> pid {
         test.ok(log_text_line(0.rat(), 0.rat(), "INFO", "a", pid, "m", empty) ==
-            Utf8Encoded("1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + pid.string() + " message=\"m\" fields={}\n").bytes());
+            Utf8Encoded("1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + pid.string() +
+            " message=\"m\" fields={}\n").bytes());
     }
     let big = 9223372036854775807 * 4;
     test.is(
-        Utf8Decoded(log_text_line(0.rat(), 0.rat(), "INFO", "a", big, "m", LogFields().values()::Node::state)).string(),
-        "1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + big.string() + " message=\"m\" fields={}\n"
+        Utf8Decoded(
+            log_text_line(
+                0.rat(),
+                0.rat(),
+                "INFO",
+                "a",
+                big,
+                "m",
+                LogFields().values()::Node::state
+            )
+        ).string(),
+        "1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + big.string() +
+            " message=\"m\" fields={}\n"
     );
 }
