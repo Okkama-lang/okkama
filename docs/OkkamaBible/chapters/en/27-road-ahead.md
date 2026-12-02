@@ -78,24 +78,21 @@ finding.
 
 ## 27.2 Missing from the language
 
-Three open issues describe what the language plans to have and lacks. All
-three are about enums and patterns, and together they are the largest
-difference between Okkama's enums and the algebraic data types of ML, Rust
-or Haskell (Section 16.7).
+Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
+were the largest difference between Okkama's enums and the algebraic data
+types of ML, Rust or Haskell (Section 16.7). What remains is smaller:
 
-- **Recursive variants (#287).** A case cannot carry a value of its own
-  enum, so a tree or an expression type cannot be declared directly. Today
-  such a structure is an object graph built from roles, or an array of nodes
-  that refer to each other by index.
-- **Nested patterns (#288).** `case Pair.both(Maybe.some(x), y)` is
-  rejected; the inner value is taken apart by a second `match` in the body.
+- **Literal patterns and guards.** A literal or a payload-free enum case
+  inside a variant pattern (`case Reading.value(0)`, #1241) and a guard
+  (`case Maybe.some(x) if x > 0`, #1242) are refused; the field is bound and
+  compared in the branch. The pattern checker was built so that literals can join it
+  without another rewrite.
 - **Variants as map keys (#289).** A payload-free enum can key a map; a
   variant cannot, even when its payloads could.
 
-The first two are the ones that matter for programs. Interpreters, parsers
-and compilers are the classic programs written with recursive types and
-nested patterns, and in Okkama they are written today with more objects and
-more `match`es than in the languages Okkama compares itself with.
+Interpreters, parsers and compilers are the classic programs written with
+recursive types and nested patterns, and both are now declared and matched
+directly (Section 16.3).
 
 ## 27.3 The library and the tools
 

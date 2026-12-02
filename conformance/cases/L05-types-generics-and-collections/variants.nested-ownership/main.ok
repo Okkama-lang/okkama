@@ -1,0 +1,49 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Resource {
+    has n is int;
+
+    Resource(n is int) {
+        self.n = n;
+    }
+
+    number() is int {
+        n;
+    }
+
+    destroy {
+        Stdout().writeln("closed");
+    }
+}
+
+enum Held = (empty, held(resource is Resource, rest is Held));
+
+object Reader {
+    Reader();
+
+    pair(h is Held) is int {
+        match h {
+            case Held.held(a, Held.held(b, Held.empty)) {
+                a.number() * 10 + b.number();
+            }
+            case Held.held(a, _) {
+                a.number();
+            }
+            case Held.empty {
+                0;
+            }
+        }
+    }
+}
+
+main() is int {
+    {
+        let h = Held.held(Resource(1), Held.held(Resource(2), Held.empty));
+        let single = Held.held(Resource(9), Held.empty);
+        let r = Reader();
+        Stdout().writeln((r.pair(h) + r.pair(single)).string());
+    }
+    0;
+}

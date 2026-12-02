@@ -162,3 +162,108 @@ fn an_enum_with_one_case_lowers() {
         ir::verify(&module).unwrap_or_else(|error| panic!("{decl}: {error}"));
     }
 }
+
+/// The listing of action `name` in `text`.
+fn action_listing(text: &str, name: &str) -> String {
+    let text = listing(text);
+    let start = text.find(&format!("func @{name}")).expect("the action is printed");
+    let end = start + text[start..].find("\n}\n").expect("end of the action") + 3;
+    text[start..end].to_string()
+}
+
+/// #288: a flat variant match reads the tag once, tests the cases in source
+/// order, skips the last test when the cases are complete, and reads a
+/// payload only in the arm whose case was proven.
+#[test]
+fn a_flat_variant_match_tests_the_tag_in_order() {
+    let text = "module app v1.0.0; enum Shape = (dot, circle(r is int), rect(w is int, h is int)); \
+                object G { G(); area(s is Shape) is int { match s { case Shape.circle(r) { r; } \
+                case Shape.rect(w, _) { w; } case Shape.dot { 0; } } } } main() is int { G().area(Shape.dot); }";
+    assert_eq!(
+        action_listing(text, "G.area"),
+        concat!(
+            "func @G.area(%0: G, %1: $variant_Shape_0) -> int [method G] {\n",
+            "^b0:\n",
+            "    %2: int = variant.tag %1\n",
+            "    %3: int = const 1\n",
+            "    %4: bool = int.eq %2, %3\n",
+            "    cond %4, ^b1, ^b2\n",
+            "^b1:\n",
+            "    %5: int = variant.get %1, 1.0\n",
+            "    br ^b5(%5)\n",
+            "^b2:\n",
+            "    %6: int = const 2\n",
+            "    %7: bool = int.eq %2, %6\n",
+            "    cond %7, ^b3, ^b4\n",
+            "^b3:\n",
+            "    %8: int = variant.get %1, 2.0\n",
+            "    br ^b5(%8)\n",
+            "^b4:\n",
+            "    %9: int = const 0\n",
+            "    br ^b5(%9)\n",
+            "^b5(%10: int):\n",
+            "    ret %10\n",
+            "}\n",
+        )
+    );
+}
+
+/// #288: a nested match follows a decision tree. Each payload it tests is
+/// read once on a path, under the branch that proved its parent's case, and
+/// its tag read once; an arm's binding reuses the payload the tree read; an
+/// arm several paths reach is lowered once, in its own block.
+#[test]
+fn a_nested_variant_match_reads_each_payload_once_under_its_case() {
+    let text = "module app v1.0.0; enum Pair = (both(first is Maybe<int>, second is Maybe<int>), none); \
+                object G { G(); pick(p is Pair) is int { match p { case Pair.both(Maybe.some(x), Maybe.none) { x; } \
+                case Pair.both(_, Maybe.some(y)) { y; } case Pair.both(_, _) { 7; } case Pair.none { 0; } } } } \
+                main() is int { G().pick(Pair.none); }";
+    assert_eq!(
+        action_listing(text, "G.pick"),
+        concat!(
+            "func @G.pick(%0: G, %1: $variant_Pair_0) -> int [method G] {\n",
+            "^b0:\n",
+            "    %2: int = variant.tag %1\n",
+            "    %3: int = const 0\n",
+            "    %4: bool = int.eq %2, %3\n",
+            "    cond %4, ^b1, ^b7\n",
+            // `first` is read only once the case `both` is proven; `some` is case 0.
+            "^b1:\n",
+            "    %5: $variant_Maybe_1 = variant.get %1, 0.0\n",
+            "    %6: int = variant.tag %5\n",
+            "    %7: int = const 0\n",
+            "    %8: bool = int.eq %6, %7\n",
+            "    cond %8, ^b2, ^b4\n",
+            "^b2:\n",
+            "    %9: $variant_Maybe_1 = variant.get %1, 0.1\n",
+            "    %10: int = variant.tag %9\n",
+            "    %11: int = const 1\n",
+            "    %12: bool = int.eq %10, %11\n",
+            "    cond %12, ^b3, ^b5\n",
+            // `x` is the payload of the `first` the tree read.
+            "^b3:\n",
+            "    %13: int = variant.get %5, 0.0\n",
+            "    br ^b8(%13)\n",
+            "^b4:\n",
+            "    %14: $variant_Maybe_1 = variant.get %1, 0.1\n",
+            "    %15: int = variant.tag %14\n",
+            "    %16: int = const 0\n",
+            "    %17: bool = int.eq %15, %16\n",
+            "    cond %17, ^b5, ^b6\n",
+            // The arm `both(_, some(y))`, reached from two paths, lowered once.
+            "^b5:\n",
+            "    %18: $variant_Maybe_1 = variant.get %1, 0.1\n",
+            "    %19: int = variant.get %18, 0.0\n",
+            "    br ^b8(%19)\n",
+            "^b6:\n",
+            "    %20: int = const 7\n",
+            "    br ^b8(%20)\n",
+            "^b7:\n",
+            "    %21: int = const 0\n",
+            "    br ^b8(%21)\n",
+            "^b8(%22: int):\n",
+            "    ret %22\n",
+            "}\n",
+        )
+    );
+}

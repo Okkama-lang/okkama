@@ -180,7 +180,7 @@ fn destroy_rules_are_semantic_errors() {
 fn regions_without_identities_are_elided() {
     let module = module(&format!(
         "{RES} object Point {{ has x is int; Point(:x); sum(b is int) is int {{ x + b; }} }} \
-         object Holder {{ has res is Res; Holder(:res); }} \
+         object Holder {{ has res is Res; Holder(:res); lent() is Res {{ res; }} }} \
          main() is int {{ let r = Res(n: 1); let h = Holder(res: Res(n: 3)); Point(x: 2).sum(1); }}"
     ));
     // Только скаляры: регионы не открываются вовсе.
@@ -311,6 +311,186 @@ fn reduce_builders_hand_pushed_resources_to_their_scope() {
     }
     let bound = function(&built, "Maker.bound");
     assert!(count(bound, |kind| matches!(kind, InstKind::RegionTransfer { .. })) >= 1, "{text}");
+}
+
+/// A rebind hands its successor to the binding's scope (#1243): what the
+/// successor reaches that a nested scope owns (a payload a `match` bound, a
+/// holder's field, a `let`) is transferred out of every nested region, each to
+/// the next one out, so the binding's scope, not the nested one, destroys it.
+/// A rebind in the binding's own scope has nothing nested to take from.
+#[test]
+fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
+    let built = module(&format!(
+        "{RES} enum Slot = (full(res is Res), empty); \
+         object Holder {{ has res is Res; Holder(:res); lent() is Res {{ res; }} }} \
+         object Keeper {{ has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper {{ ^kept = kept + [r]; }} \
+         size() is int {{ kept.size(); }} }} \
+         object Probe {{ Probe(); \
+         payload() is int {{ let keeper = Keeper(); for 0..2 -> n {{ let s = Slot.full(Res(n: n + 1)); \
+         match s {{ case Slot.full(r) {{ keeper = keeper.keep(r); }} case Slot.empty {{ }} }} }} keeper.size(); }} \
+         field() is int {{ let keeper = Keeper(); {{ let h = Holder(res: Res(n: 1)); keeper = keeper.keep(h.lent()); }} keeper.size(); }} \
+         flat() is int {{ let keeper = Keeper(); let r = Res(n: 1); keeper = keeper.keep(r); keeper.size(); }} }} \
+         main() is int {{ let p = Probe(); p.payload() + p.field() + p.flat(); }}"
+    ));
+    let text = built.to_string();
+    // Each rebind's transfers form one chain in one block, right before the adopt of the same value: the
+    // innermost region to the next one out, …, the outermost nested region to the region that adopts (#1243).
+    for (symbol, depth) in [("Probe.payload", 3), ("Probe.field", 1)] {
+        let body = function(&built, symbol);
+        let mut chains = 0;
+        for block in &body.blocks {
+            let insts = &block.insts;
+            let mut at = 0;
+            while at < insts.len() {
+                let InstKind::RegionTransfer { from, value, .. } = insts[at].kind else {
+                    at += 1;
+                    continue;
+                };
+                let (mut expected, start) = (from, at);
+                while let Some(InstKind::RegionTransfer { from, to, value: moved }) = insts.get(at).map(|inst| &inst.kind) {
+                    assert_eq!((*from, *moved), (expected, value), "{symbol}: a broken chain: {text}");
+                    assert_ne!(from, to, "{symbol}: {text}");
+                    expected = *to;
+                    at += 1;
+                }
+                assert_eq!(at - start, depth, "{symbol}: one transfer per nested scope: {text}");
+                assert!(
+                    matches!(insts.get(at).map(|inst| &inst.kind),
+                        Some(InstKind::RegionAdopt { region, value: adopted }) if *region == expected && *adopted == value),
+                    "{symbol}: the chain ends where the adopt of its value follows: {text}"
+                );
+                chains += 1;
+            }
+        }
+        assert_eq!(chains, 1, "{symbol}: {text}");
+    }
+    let flat = function(&built, "Probe.flat");
+    assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
+}
+
+const DEFER_KEEPER: &str = "object Keeper { has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper { ^kept = kept + [r]; } \
+     size() is int { kept.size(); } } enum Stop is Error = (now);";
+
+/// Lower `text`, which the ownership linearity check must accept whatever the build (#1245: every defer here is
+/// lowered twice, for the normal exit and for the failure path).
+fn checked(text: &str) -> ir::Module {
+    let built = module(text);
+    ir::linearity::check(&built).unwrap_or_else(|error| panic!("{error}: {built}"));
+    built
+}
+
+/// A rebind in a defer that runs after a `next` left an inner block (#1243): the defer transfers only from the
+/// regions still open, not from that block's, closed already; and its failure-path copy closes the scopes it opens
+/// (#1245).
+#[test]
+fn a_rebind_in_a_defer_takes_only_from_open_regions() {
+    let built = checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         by_next() is int {{ let keeper = Keeper(); for 0..2 -> n {{ let r = Res(n: n + 1); \
+         defer if true {{ keeper = keeper.keep(r); 0; }} else {{ 1; }}; if n == 0 {{ next; }} }} keeper.size(); }} }} \
+         main() is int {{ Probe().by_next(); }}"
+    ));
+    let by_next = function(&built, "Probe.by_next");
+    assert!(count(by_next, |kind| matches!(kind, InstKind::RegionTransfer { .. })) >= 1, "{built}");
+}
+
+/// The regions a rebind's chain of transfers ends in: each `region.adopt` right after a `region.transfer` of the
+/// same value, one per lowered copy of the rebind.
+fn rebind_homes(body: &ir::Function) -> Vec<ir::ValueId> {
+    let mut homes = Vec::new();
+    for block in &body.blocks {
+        for pair in block.insts.windows(2) {
+            if let (InstKind::RegionTransfer { value: moved, .. }, InstKind::RegionAdopt { region, value }) =
+                (&pair[0].kind, &pair[1].kind)
+                && moved == value
+            {
+                homes.push(*region);
+            }
+        }
+    }
+    homes
+}
+
+/// #1245: a binding a scope declares, rebound in that scope's defer. The defer runs on the normal exit and on the
+/// failure path; on both the rebound keeper belongs to the scope's own region (one region for every adopt), which
+/// is still open (F_0 unwinds it after the defers).
+#[test]
+fn a_binding_rebound_in_its_scopes_defer_stays_with_that_scope_on_both_paths() {
+    let built = checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         run(stop is bool) is int {{ {{ let k = Keeper(); \
+         defer if true {{ k = k.keep(Res(n: 1)); k.size(); }} else {{ 0; }}; \
+         if stop {{ throw Stop.now; }} }} 0; }} }} \
+         main() is int {{ Probe().run(false); }}"
+    ));
+    let run = function(&built, "Probe.run");
+    // The defer was lowered twice, and both copies of the rebind hand the keeper to the same region.
+    let homes = rebind_homes(run);
+    assert_eq!(homes.len(), 2, "{built}");
+    assert_eq!(homes[0], homes[1], "one home on both paths: {built}");
+}
+
+/// #1245: a binding declared inside a defer and rebound in a block nested below it, on both paths.
+#[test]
+fn a_binding_declared_in_a_defer_and_rebound_below_it_stays_with_the_defers_block() {
+    checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         run(stop is bool) is int {{ {{ let r = Res(n: 2); \
+         defer if true {{ let k = Keeper(); {{ k = k.keep(r); {{ k = k.keep(Res(n: 3)); }} }} k.size(); }} else {{ 0; }}; \
+         if stop {{ throw Stop.now; }} }} 0; }} }} \
+         main() is int {{ Probe().run(true); }}"
+    ));
+}
+
+/// #1245: a loop left by `next` and `last` inside a defer, on the normal exit and on the failure path: each exit
+/// closes exactly the iteration's scopes.
+#[test]
+fn a_loop_left_early_inside_a_failure_path_defer_closes_its_iteration() {
+    checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         run(stop is bool) is int {{ let keeper = Keeper(); {{ let r = Res(n: 1); \
+         defer if true {{ for 0..3 -> i {{ let t = Res(n: i + 1); if i == 0 {{ next; }} \
+         keeper = keeper.keep(r); if i == 2 {{ last; }} }} 0; }} else {{ 1; }}; \
+         if stop {{ throw Stop.now; }} }} keeper.size(); }} }} \
+         main() is int {{ Probe().run(true); }}"
+    ));
+}
+
+/// #1245: an awaited bound Future inside a defer, on both paths.
+#[test]
+fn a_bound_await_inside_a_defer_is_closed_on_both_paths() {
+    checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         async work(n is int) is int {{ n + 1; }} \
+         async run(stop is bool) is int {{ {{ let r = Res(n: 1); \
+         defer if true {{ let f = self.work(1); let got = await f; got; }} else {{ 0; }}; \
+         if stop {{ throw Stop.now; }} }} 0; }} }} \
+         async main() is int {{ await Probe().run(true); }}"
+    ));
+}
+
+/// #1245: what a defer makes directly, outside a block of its own (a reduce or a map collecting resources, an
+/// await of a started Future), belongs to the innermost scope still open; when `next` has left an inner block first,
+/// that block's region is closed and takes nothing. The check accepts every exit.
+#[test]
+fn what_a_defer_makes_directly_goes_to_an_open_scope_on_every_exit() {
+    checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         count(items is @Res) is int {{ items.size(); }} one(r is Res) is int {{ 1; }} \
+         found(m is Maybe<Res>) is int {{ 1; }} \
+         start(n is int) is Future<Res> {{ self.fresh(n); }} \
+         async fresh(n is int) is Res {{ Res(n: n); }} \
+         folded(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); let start is @Res = []; \
+         defer self.count((0..2).reduce(start) -> kept, i {{ kept + [Res(n: i + 1)]; }}); \
+         defer self.count((0..2).map() -> i {{ Res(n: i + 5); }}); \
+         let items is @Res = [Res(n: 92), Res(n: 93)]; \
+         defer self.found(items.find() -> x {{ true; }}); \
+         if mode == 1 {{ if n == 0 {{ next; }} }} if mode == 2 {{ throw Stop.now; }} }} 0; }} \
+         async awaited(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); \
+         defer self.one(await self.start(3)); \
+         if mode == 1 {{ if n == 0 {{ next; }} }} if mode == 2 {{ throw Stop.now; }} }} 0; }} }} \
+         async main() is int {{ Probe().folded(1) + await Probe().awaited(1); }}"
+    ));
 }
 
 /// Whether `function` closes its regions with `region.settle` (#328): every

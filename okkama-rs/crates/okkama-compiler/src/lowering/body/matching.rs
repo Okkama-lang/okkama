@@ -6,13 +6,33 @@
 
 use super::calls::ir_compare;
 use super::{Arm, BodyLowerer, Out, TryCtx, Typed};
-use crate::analysis::thir::{self, ArithOp, BinaryOp, BitOp, CompareKind, NumericKind, UnaryOp};
+use crate::analysis::patterns::Decision;
+use crate::analysis::thir::{self, ArithOp, BinaryOp, BitOp, CompareKind, ExprKind, NumericKind, UnaryOp};
 use crate::ir::{
     self, CatchType, Constant, InstKind, IntBinaryOp, IntUnaryOp, IntValue, Target, TermKind,
     Type,
 };
 use crate::lowering::{LoweringError, Result};
 use crate::source::Span;
+
+/// The state of lowering one variant match's decision tree (#288).
+struct TreeWalk<'r> {
+    body: &'r thir::Match,
+    tree: &'r thir::VariantTree,
+    want: bool,
+    /// Each occurrence's value and tag while the path under it is lowered.
+    values: Vec<Option<Typed>>,
+    tags: Vec<Option<Typed>>,
+    /// How many leaves reach each arm (the `else` last), and the block of an
+    /// arm several leaves reach.
+    leaves: Vec<usize>,
+    shared: Vec<Option<ir::BlockId>>,
+    /// The block of each shared subtree once a path reaches it, and those not
+    /// lowered yet.
+    subtrees: Vec<Option<ir::BlockId>>,
+    pending: Vec<usize>,
+    arms: Vec<Arm>,
+}
 
 /// Сравнение двух значений одной категории `kind`.
 pub(super) fn compare_inst(
@@ -499,19 +519,29 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         want: bool,
         span: Span,
     ) -> Result<Out> {
+        if let Some(tree) = &body.tree {
+            return self.variant_match(body, tree, want, span);
+        }
+        // Only a variant match takes a payload apart, and only through its
+        // tree: a case pattern here would lose its payload tests (the last
+        // arm of a covering match below is not tested at all).
+        if let Some(pat) = body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_))) {
+            return Err(LoweringError::internal(pat.span, "a variant pattern in a match without a decision tree"));
+        }
         let Some(subject) = self.value(&body.subject)? else {
             return Ok(Out::Diverged);
         };
         let subject = self.take(subject, body.subject.span);
         let base = self.vars.len();
         let mut arms: Vec<Arm> = Vec::new();
-        for (index, (patterns, block)) in body.cases.iter().enumerate() {
-            if body.exhaustive && index + 1 == body.cases.len() {
+        for (index, arm) in body.arms.iter().enumerate() {
+            let block = &arm.body;
+            if body.exhaustive && index + 1 == body.arms.len() {
                 let out = self.branch(block, want)?;
                 arms.extend(self.arm(out));
                 return self.join(arms, base, want, span);
             }
-            let Some(hit) = self.case_matches(&subject, patterns, span)? else {
+            let Some(hit) = self.case_matches(&subject, &arm.pats, span)? else {
                 // Образец ушёл (`return` в нём): дальше case недостижимы.
                 return self.join(arms, base, want, span);
             };
@@ -544,13 +574,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     fn case_matches(
         &mut self,
         subject: &Typed,
-        patterns: &'r [thir::Expr],
+        patterns: &'r [thir::Pat],
         span: Span,
     ) -> Result<Option<Typed>> {
         let base = self.vars.len();
         let mut arms: Vec<Arm> = Vec::new();
         let first_span = patterns.first().map_or(span, |pattern| pattern.span);
         for (index, pattern) in patterns.iter().enumerate() {
+            let thir::PatKind::Value(pattern) = &pattern.kind else {
+                return Err(LoweringError::internal(pattern.span, "a scalar match holds value patterns"));
+            };
             let Some(value) = self.value(pattern)? else {
                 break;
             };
@@ -578,6 +611,201 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             Out::Value(value) => Some(value),
             _ => None,
         })
+    }
+
+    /// A variant match (#288) follows the decision tree analysis built: the
+    /// subject's tag is read once, each tested payload is read once on a path
+    /// and only under the branch that proved its case, and every arm is
+    /// lowered once — inline under its only leaf, or in a block of its own
+    /// that several leaves branch to. The tree's code reads tags and payloads,
+    /// compares and branches, and nothing else, so its blocks take the
+    /// match's unwind target unchanged; the arms bind payloads by borrowing.
+    fn variant_match(
+        &mut self,
+        body: &'r thir::Match,
+        tree: &'r thir::VariantTree,
+        want: bool,
+        span: Span,
+    ) -> Result<Out> {
+        let ExprKind::VariantTag(variant) = &body.subject.kind else {
+            return Err(LoweringError::internal(body.subject.span, "a variant match reads its subject's tag"));
+        };
+        let Some(subject) = self.value(variant)? else {
+            return Ok(Out::Diverged);
+        };
+        let tag = self.emit(InstKind::VariantTag(subject.value), Type::Int, body.subject.span);
+        let base = self.vars.len();
+        let entry = self.snapshot();
+        let counts = tree.tree.leaves(tree.rows.len());
+        let mut leaves = vec![0; body.arms.len() + 1];
+        for (row, count) in counts.iter().enumerate() {
+            let owner = tree.rows.get(row).copied().unwrap_or(body.arms.len());
+            leaves[owner] += count;
+        }
+        let occurrences = tree.tree.occurrences.len();
+        let mut walk = TreeWalk {
+            body,
+            tree,
+            want,
+            values: vec![None; occurrences],
+            tags: vec![None; occurrences],
+            shared: vec![None; leaves.len()],
+            leaves,
+            subtrees: vec![None; tree.tree.shared.len()],
+            pending: Vec::new(),
+            arms: Vec::new(),
+        };
+        walk.values[0] = Some(subject.clone());
+        walk.tags[0] = Some(tag.clone());
+        let proven = self.proven.len();
+        self.decision(&tree.tree.decision, &mut walk)?;
+        self.proven.truncate(proven);
+        // A shared subtree starts from the subject alone: what the paths to
+        // it read is not available on all of them, so it reads again what it
+        // needs (the cases it reads under are proven on every path).
+        while let Some(index) = walk.pending.pop() {
+            let block = walk.subtrees[index].expect("a pending subtree has its block");
+            self.b.switch_to(block);
+            self.restore(&entry);
+            walk.values.iter_mut().for_each(|value| *value = None);
+            walk.tags.iter_mut().for_each(|tag| *tag = None);
+            walk.values[0] = Some(subject.clone());
+            walk.tags[0] = Some(tag.clone());
+            self.decision(&tree.tree.shared[index], &mut walk)?;
+            self.proven.truncate(proven);
+        }
+        for (index, block) in walk.shared.clone().into_iter().enumerate() {
+            let Some(block) = block else {
+                continue;
+            };
+            self.b.switch_to(block);
+            self.restore(&entry);
+            let out = self.arm_body(index, &walk)?;
+            walk.arms.extend(self.arm(out));
+        }
+        self.join(walk.arms, base, want, span)
+    }
+
+    /// Arm `index` of the match, or its `else` (one past the last arm).
+    fn arm_body(&mut self, index: usize, walk: &TreeWalk<'r>) -> Result<Out> {
+        match walk.body.arms.get(index) {
+            Some(arm) => self.branch(&arm.body, walk.want),
+            None => match &walk.body.else_block {
+                Some(block) => self.branch(block, walk.want),
+                None => Ok(Out::Unit),
+            },
+        }
+    }
+
+    fn decision(&mut self, node: &'r Decision, walk: &mut TreeWalk<'r>) -> Result<()> {
+        let (occurrence, branches, default) = match node {
+            Decision::Leaf(row) => return self.leaf(walk.tree.rows[*row], walk),
+            Decision::Fail => return self.leaf(walk.body.arms.len(), walk),
+            Decision::Shared(index) => {
+                let block = match walk.subtrees[*index] {
+                    Some(block) => block,
+                    None => {
+                        let block = self.b.new_block();
+                        walk.subtrees[*index] = Some(block);
+                        walk.pending.push(*index);
+                        block
+                    }
+                };
+                self.b.terminate(TermKind::Br(Target::new(block)), walk.body.subject.span);
+                return Ok(());
+            }
+            Decision::Switch { occurrence, branches, default } => (*occurrence, branches, default),
+        };
+        let mut read = Vec::new();
+        if walk.tags[occurrence].is_none() {
+            self.read_occurrence(occurrence, branches[0].span, walk, &mut read)?;
+            let value = walk.values[occurrence].clone().expect("just read");
+            let tag = self.emit(InstKind::VariantTag(value.value), Type::Int, branches[0].span);
+            walk.tags[occurrence] = Some(tag);
+        }
+        let tag = walk.tags[occurrence].clone().expect("the tag of a tested occurrence");
+        for (index, branch) in branches.iter().enumerate() {
+            // The cases are complete: the last one needs no test.
+            if default.is_none() && index + 1 == branches.len() {
+                self.decision(&branch.then, walk)?;
+                break;
+            }
+            let case = IntValue::parse(&branch.case.to_string())
+                .ok_or_else(|| LoweringError::internal(branch.span, "malformed integer constant"))?;
+            let value = self.constant(Constant::Int(case), branch.span);
+            let equal = self.pattern_equal(&tag, value, branch.span)?;
+            let taken = self.b.new_block();
+            let next = self.b.new_block();
+            let arm = walk.tree.rows[branch.row];
+            self.b.terminate(
+                TermKind::Cond {
+                    condition: equal.value,
+                    then_target: Target::new(taken),
+                    else_target: Target::new(next),
+                },
+                walk.body.arms[arm].body.span,
+            );
+            let env = self.snapshot();
+            self.b.switch_to(taken);
+            self.decision(&branch.then, walk)?;
+            self.restore(&env);
+            self.b.switch_to(next);
+        }
+        if let Some(default) = default {
+            self.decision(default, walk)?;
+        }
+        walk.tags[occurrence] = None;
+        for found in read {
+            walk.values[found] = None;
+            self.proven.pop();
+        }
+        if occurrence == 0 {
+            walk.tags[0] = Some(tag);
+        }
+        Ok(())
+    }
+
+    /// Read payload `occurrence`, and first its parents not read on this
+    /// path (in a shared subtree). Every parent's case is proven on the path,
+    /// and an arm's binding of the same payload reuses the value. `read`
+    /// collects the occurrences read here, innermost last.
+    fn read_occurrence(&mut self, occurrence: usize, span: Span, walk: &mut TreeWalk<'r>, read: &mut Vec<usize>) -> Result<()> {
+        if walk.values[occurrence].is_some() {
+            return Ok(());
+        }
+        let found = &walk.tree.tree.occurrences[occurrence];
+        let (parent, case, field) = found
+            .parent
+            .ok_or_else(|| LoweringError::internal(span, "the subject is read before the tree"))?;
+        self.read_occurrence(parent, span, walk, read)?;
+        let parent = walk.values[parent].clone().expect("the parent was read");
+        let ty = self.ir_type(&walk.tree.tree.occurrences[occurrence].ty, span)?;
+        let value = self.emit(InstKind::VariantGet { value: parent.value, case, field }, ty, span);
+        self.proven.push((parent.value, case, field, value.clone()));
+        walk.values[occurrence] = Some(value);
+        read.push(occurrence);
+        Ok(())
+    }
+
+    /// A leaf: arm `index` (or the `else`, one past the last arm) runs here,
+    /// or, when other leaves reach it too, in its own block.
+    fn leaf(&mut self, index: usize, walk: &mut TreeWalk<'r>) -> Result<()> {
+        if walk.leaves[index] > 1 {
+            let span = walk.body.arms.get(index).map_or(walk.body.subject.span, |arm| arm.body.span);
+            let block = match walk.shared[index] {
+                Some(block) => block,
+                None => {
+                    let block = self.b.new_block();
+                    walk.shared[index] = Some(block);
+                    block
+                }
+            };
+            self.b.terminate(TermKind::Br(Target::new(block)), span);
+            return Ok(());
+        }
+        let out = self.arm_body(index, walk)?;
+        walk.arms.extend(self.arm(out));
+        Ok(())
     }
 
     /// Переменные, которые меняются в теле `try` или `catch` и видны после него.

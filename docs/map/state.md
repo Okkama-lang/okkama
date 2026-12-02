@@ -1,5 +1,72 @@
 # State (update at the end of every task)
 
+## Release 0.7.0: published (2026-12-02)
+
+**v0.7.0 = merge 32047a14b** (PR #1240 from release/070b, candidate a5ce92b58, tree identical). The tag was moved
+from the unpublished first one (834e4521b on 020f09458; its Packages 46846186381 cancelled before the gate) by a
+targeted `--force-with-lease` on that exact object, with the owner's permission; no release or package existed for
+it. Packages 46898967737 (gate and Publish green) published "Okkama 0.7.0", Latest, 20 assets; downloaded
+anonymously, every SHA-256 checked; macOS arm64 and Linux (ubuntu:22.04, no network) packages smoke-run. Checks on
+a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (macOS arm64 runners refused three
+times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
+(main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
+
+## #1245 (0.7.1): failure-path defers by scope identity — fixed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0710-1245, branch fix/1245-region-identity from 0df9163ff, release/071 9b0153609 (#1246)
+merged in; targets okkama-work/t-0710-1245 (release; `base/okkama` = 9b0153609) and t-0710-1245-test (verify).
+Fable's review: direct forms in a defer (reduce/map/filter/find/await outside a block) took a closed scope as home on
+`next`; homes and tracking now skip `left` cleanups; t/lang/defer-direct.ok (18) and a lowering test cover them.
+After the merge, against 9b0153609: SPB 1015 identical, 105 differ (2 t files, the same 99 std functions as before,
+only region bookkeeping), 71 fail on both; keep_8000 491/492 ms, http cells −1.2…+0.4 % (noise).
+Design in decisions.md. Tests: lowering_ownership (defer rebinds on both paths, a binding declared in a defer, a loop
+left early in a failure-path defer, a bound await in a defer), tweed_ownership (failure-path keep, loop in a defer
+on both paths), t/lang/defer-regions.ok (15, from Fable's positive programs and new ones); each mutation-checked.
+SPB against 0df9163ff over bench/t/examples: 1014 identical, 104 differ (99 std functions; the same calls and
+instructions, only region bookkeeping: 53 track a failure-path defer's temporary in the defer's scope instead of the
+one around it, 46 also lose a region that only that track used), 71 fail on both. Perf base vs fixed: keep_8000
+494/491 ms, six http cells −1.3…+1.0 % (noise). No push.
+
+## #1243 (0.7.1): a rebound successor keeps what nested scopes owned — fixed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0710-1243, branch fix/1243-payload-lifetime from release/071 acb86179c; targets
+okkama-work/t-0710-1243 (release, `--cfg okkama_release`; `base/okkama` = acb86179c) and t-0710-1243-test (no
+release cfg, honours OKKAMA_VERIFY_OWNERSHIP). Rounds: 13d49bfbd/1900192b2/c0ea202b0; Fable's first review
+8fcd660fb/e102ea992/9d28ea53e (chained transfers incl. constructor fields, closed regions skipped, builder guard,
+JIT tests the source region first, docs: Bible 13.5 EN/RU, docs/agents/language.md, OIR-2 §3.3/§9.1 in okkama-docs,
+uncommitted there); second review: the #1245 part taken out again (#1245 open), constructor-chain tests added.
+Tests: lowering_ownership, tweed_ownership (payload, field/let, holder chain + defer, constructor chain),
+t/lang/stored-payload.ok, kept-by-successor.ok, kept-chained.ok. Perf for the owner: keep_8000 (one resource in the
+loop body) 341 → 482 ms, a walk of the growing keeper per iteration; http micro cells (local macOS release builds,
+5 alternating pairs, ~1 s each) within noise: http1 cells calling Http1RequestStart.new −1.4…+0.2 %, cache/static
+−1.5/+1.3 %, spreads 0.7–4.2 %; no micro cell calls HttpServerDeadline.new. Open: http redirect path not run locally; `return` inside a `defer`
+overflows the compiler's stack (#1246). Merged into release/071 as 0df9163ff.
+
+## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — implemented, reviewed, not pushed (2026-12-02)
+
+Worktree okkama-work/p-0710 (feature/287-288-patterns, merged into release/071 locally); #288 built in
+okkama-work/p-0710-288 by an Opus agent. **#287** recursive variants: 8ab6f6cd0 + Fable's review fixes 0f2a9e582
+(size cap, all type parts walked, == only on comparable payloads). **#288** nested variant patterns per the approved
+design: 560b4d796 (typed THIR Pat, analysis/patterns.rs usefulness + decision tree, lowering by the tree, old
+desugaring removed), 81c7923f7 (guards refused by name), 536918763 (t/, 5 L05 cases), c21758216 (Bible, CHANGELOG),
+review fixes 288690cb3/53e4181d2/21162e8a2 (flat matches outside the budget, shared subtrees, grouped bindings
+refused, cascade fixed, t/lang/nested-patterns.ok, Book and docs/agents) and d37cab2b5 (a partial witness list
+ends with "…"). Fable: two review rounds, no must-fix; 2,000 + 1,000 oracle-fuzzer seeds, SPB identity 1,067/1,067.
+Checks: lib patterns 12, analysis 83, lowering_match 7, parser_statements 20, sparrow_variants 25, t/ 107 on 4
+configs + Full verify, Bible 248/252 examples, SPB identity 1258 identical / 0 differ against 0f2a9e582.
+**#1246** (owner's rulings): `return`, and `next`/`last` that leave a `defer` for an outer loop, are semantic errors;
+inner loops keep their jumps (fix/1246-defer-exit 646c9132d + 0700e2f39, fix/1246-defer-jumps bdba82bcb/ce9b4d7ab/
+e4aafbdce; Fable: three rounds, no must-fix left). Book, Bible 11/13, docs/agents and the external spec (local) changed.
+Open in 0.7.1: #1247 (exit_scopes/run_defers_from guards, after #1245); #1245 (region identity) with the agent.
+**Candidate (2026-12-03):** release/071 after #1245 (region identity: CleanupId, the failure path keeps the scope on
+the stack, homes are the innermost open cleanup; Fable two rounds, no must-fix left) and #1247 (flow and lowering
+guards against an exit re-running its defer). CHANGELOG [0.7.1]; Bible rebuilt with okkama 0.7.1 (std index 464
+modules, html/pdf EN+RU, `--check`). Final checks on the release commit: see the PR.
+**For the owner:** two diagnostic texts outside decision 5 ("Payload-free enum patterns are not supported inside a
+variant pattern", "Case guards are not supported; test the binding inside the case."). Follow-ups #1241 (literal
+subpatterns), #1242 (guards); findings #1243 (0.7.0 ownership: a match-bound payload kept after destroy), #1244
+(a constant's name in a pattern binds). No push, merge, tag or publication without the owner's permission.
+
 ## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
 
 **Why:** after PR #1239 was merged and v0.7.0 tagged on its merge 020f09458, Alex decided #1201 is part of 0.7.0;

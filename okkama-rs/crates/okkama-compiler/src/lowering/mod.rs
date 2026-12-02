@@ -1169,6 +1169,47 @@ mod internal_error_tests {
         assert!(std::panic::catch_unwind(|| crate::fuzz_lowering_policy::accepted(Err(error))).is_err());
     }
 
+    /// #288: a variant match lowers only through its decision tree. One that
+    /// lost it is an internal error before any code, never a match whose last
+    /// arm runs untested.
+    #[test]
+    fn a_variant_match_without_its_tree_is_an_internal_error() {
+        fn strip(block: &mut crate::analysis::thir::Block, stripped: &mut usize) {
+            use crate::analysis::thir::{ExprKind, StmtKind};
+            for stmt in &mut block.stmts {
+                let (StmtKind::Expr(expr) | StmtKind::Let { value: expr, .. }) = &mut stmt.kind else {
+                    continue;
+                };
+                match &mut expr.kind {
+                    ExprKind::Block(inner) => strip(inner, stripped),
+                    ExprKind::Match(found) => {
+                        *stripped += usize::from(found.tree.take().is_some());
+                        for arm in &mut found.arms {
+                            strip(&mut arm.body, stripped);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let text = "module app; enum P = (both(a is Maybe<int>, b is int), none); \
+                    main() is int { let p is P = P.none; match p { case P.both(Maybe.some(x), y) { x + y; } \
+                    case P.both(Maybe.none, _) { 1; } case P.none { 0; } } }";
+        let source = SourceFile::new("test.ok", text).unwrap();
+        let ast = syntax_program(&source);
+        let modules = vec![crate::analysis::SourceModule { path: modules::module_path(&ast), program: &ast, imports: Vec::new() }];
+        let mut analysis = crate::analysis::analyze_mode(modules, 1, false).unwrap();
+        assert!(lower_analyzed(&analysis, &ast, Vec::new(), false, false).is_ok());
+        let mut stripped = 0;
+        for body in &mut analysis.bodies {
+            strip(&mut body.block, &mut stripped);
+        }
+        assert_eq!(stripped, 1);
+        let (_, error) = lower_analyzed(&analysis, &ast, Vec::new(), false, false).unwrap_err();
+        assert!(matches!(error, LoweringError::Internal { .. }), "{error:?}");
+        assert!(error.message().contains("a variant pattern in a match without a decision tree"), "{error}");
+    }
+
     /// #1093: an internal error names its kind once. The message is the bare text, as a caller that prints
     /// "KIND: message" (the CLI) expects; the error as a whole reads "internal compiler error: …".
     #[test]

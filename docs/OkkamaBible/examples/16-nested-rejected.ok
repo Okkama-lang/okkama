@@ -1,0 +1,22 @@
+module bible/nested v1.0.0;
+
+enum Reading = (missing, value(amount is Maybe<int>, unit is string));
+
+object Report {
+    Report();
+
+    text(reading is Reading) is string {
+        match reading {
+            case Reading.value(Maybe.some(amount), unit) {
+                amount.string() + " " + unit;
+            }
+            case Reading.missing {
+                "-";
+            }
+        }
+    }
+}
+
+main() is int {
+    0;
+}

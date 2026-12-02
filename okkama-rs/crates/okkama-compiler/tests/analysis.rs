@@ -397,6 +397,71 @@ fn successor_obligations_are_checked_before_lowering() {
     }
 }
 
+/// #1246 (owner's ruling): deferred code runs as its block ends and cannot leave the action, so `return` inside a
+/// `defer` is a semantic error, with or without a value and at any depth inside the deferred expression. A separate
+/// anonymous action inside the defer returns from itself as usual, and a loop inside the defer keeps its own
+/// `next`/`last`.
+#[test]
+fn a_return_cannot_leave_the_action_from_a_defer() {
+    let refused = "`return` cannot leave the action from a `defer`; the deferred code runs as its block ends";
+    for body in [
+        "defer if 1 > 0 { return 1; } else { }; 0;",
+        "defer if 1 > 0 { if 2 > 1 { return; } else { } } else { }; 0;",
+        "for 1..=3 -> i { defer if i == 2 { return 9; } else { }; } 0;",
+        // The postfix form, and a value position that reports nothing more than the refusal.
+        "defer if 1 > 0 { return 4 if 2 > 1; } else { }; 0;",
+        "defer if 1 > 0 { let v = if 2 > 1 { return 1; } else { 2; }; v; } else { 0; }; 0;",
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), [refused], "{body}");
+    }
+    // A successor's bare `return` is refused in its defer too.
+    assert_eq!(
+        messages("object T { has n is int; T(:n); bump() is ^T { defer if n > 0 { return; } else { }; ^n = n + 1; } } main() is int { 0; }"),
+        [refused]
+    );
+    for body in [
+        "defer (() is int { return 7; })(); 0;",
+        "defer if 1 > 0 { for 0..5 -> i { next if i == 1; last if i == 3; } } else { }; 0;",
+        "defer if 1 > 0 { (() is void { return; })(); } else { }; return 3;",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+/// Proposed with #1246, for the owner: `next`/`last` inside a `defer` cannot leave it for a loop outside it; a loop
+/// inside the defer keeps its own.
+#[test]
+fn next_and_last_cannot_leave_a_defer_for_an_outer_loop() {
+    for (body, keyword) in [
+        ("for 1..=3 -> i { defer if i == 2 { next; } else { }; } 0;", "next"),
+        ("for 1..=3 -> i { defer if i == 2 { last; } else { }; } 0;", "last"),
+    ] {
+        assert_eq!(
+            messages(&format!("main() is int {{ {body} }}")),
+            [format!("`{keyword}` cannot leave a `defer` for a loop outside it")],
+            "{body}"
+        );
+    }
+    for (body, expected) in [
+        ("for 1..=3 -> i { defer if i == 2 { next if i > 1; } else { }; } 0;", "`next` cannot leave a `defer` for a loop outside it"),
+        ("let v = loop { defer if 1 > 0 { last 3; } else { }; last 1; }; v;", "`last` cannot leave a `defer` for a loop outside it"),
+        // A functional block inside the defer, and a defer inside a functional block: refused as a functional jump,
+        // never bound to the outer loop.
+        ("for 1..=3 -> i { defer [1, 2].map() -> x { next; x; }; } 0;", "`next` cannot be used directly in a functional block"),
+        ("for 1..=3 -> i { let ys = [1, 2].map() -> x { defer if x > 1 { next; } else { }; x; }; } 0;", "`next` cannot be used directly in a functional block"),
+        // A loop begun inside a defer, left from a defer nested in it.
+        ("defer if 1 > 0 { for 0..2 -> j { defer if j > 0 { next; } else { }; } } else { }; 0;", "`next` cannot leave a `defer` for a loop outside it"),
+        // A statement `loop`, and `last` with a value that is a call (no second error).
+        ("loop { defer if 1 > 0 { last; } else { }; last; } 0;", "`last` cannot leave a `defer` for a loop outside it"),
+        ("for 1..=3 -> i { defer if i > 1 { last i.string(); } else { }; } 0;", "`last` cannot leave a `defer` for a loop outside it"),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), [expected], "{body}");
+    }
+    let found = messages("main() is int { for 1..=3 -> i { defer if i == 2 { for 0..3 -> j { next if j == 1; last; } } else { }; } 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// A `defer` counts on every exit of its scope, as it runs on every exit:
 /// `return`, `next` and `last` run the defers of the scopes they leave,
 /// innermost first, before the scopes are checked (#997).
@@ -2309,4 +2374,197 @@ fn find_takes_the_expected_element_as_a_boundary() {
         let found = messages(&format!("{decls} main() is int {{ {body} 0; }}"));
         assert!(found.is_empty(), "{body}: {found:?}");
     }
+}
+
+/// #288: a nested variant pattern names what is missing by a witness, an arm
+/// that earlier arms cover together is unreachable, and what this release
+/// does not take inside a variant pattern is a semantic error. Flat matches
+/// keep their wording.
+#[test]
+fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
+    let program = |body: &str| {
+        format!(
+            "enum Pair = (both(first is Maybe<int>, second is int), none); enum Op = (plus, minus); \
+             enum E = (bin(op is Op, l is int), opt(m is Maybe<int>)); \
+             object Q {{ Q(); f(p is Pair, e is E) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        (
+            "match p { case Pair.both(Maybe.some(x), y) { x + y; } case Pair.none { 0; } }",
+            "Non-exhaustive match: missing Pair.both(Maybe.none, _)",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(_), 1) { 0; } else { 1; } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(-1), _) { 0; } else { 1; } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match e { case E.bin(Op.plus, _) { 0; } else { 1; } }",
+            "Payload-free enum patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match e { case E.opt(Presence.some(x)) { 0; } else { 1; } }",
+            "Pattern Presence.some(x) cannot match payload \"m\" of type Maybe<int>",
+        ),
+        (
+            "match e { case E.bin(_, Maybe.none) { 0; } else { 1; } }",
+            "Pattern Maybe.none cannot match payload \"l\" of type int",
+        ),
+        (
+            "match e { case E.opt(Maybe.some(a, b)) { 0; } else { 1; } }",
+            "Wrong number of variant pattern bindings",
+        ),
+        (
+            "match e { case E.opt(Maybe.other) { 0; } else { 1; } }",
+            "Unknown enum variant",
+        ),
+        (
+            "match e { case E.opt(Maybe<string>.none) { 0; } else { 1; } }",
+            "Pattern has different enum type arguments",
+        ),
+        // Two earlier arms cover the third together; it names its bindings.
+        (
+            "match p { case Pair.both(Maybe.some(_), _) { 0; } case Pair.both(Maybe.none, _) { 1; } \
+             case Pair.both(m, n) { 2; } case Pair.none { 3; } }",
+            "Unreachable case: earlier cases already cover Pair.both(m, n)",
+        ),
+        (
+            "match p { case Pair.both(m, _) { 0; } case Pair.both(Maybe.none, _) { 1; } case Pair.none { 2; } }",
+            "Unreachable case: earlier cases already cover Pair.both(Maybe.none, _)",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(_), _) { 0; } case Pair.both(Maybe.none, _) { 1; } \
+             case Pair.none { 2; } else { 3; } }",
+            "Unreachable else: the cases already cover every value",
+        ),
+        // Flat matches keep their texts.
+        ("match p { case Pair.both(m, _) { 0; } case Pair.both(_, n) { 1; } case Pair.none { 2; } }", "Duplicate variant pattern"),
+        ("match p { case Pair.both(m, _) { 0; } }", "Non-exhaustive match: missing none"),
+    ] {
+        assert_eq!(messages(&program(body)), [expected], "{body}");
+    }
+    // A reported pattern leaves no gap and hides nothing: one message each.
+    assert_eq!(
+        messages(&program("match e { case E.opt(Maybe.some(0)) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
+        ["Literal patterns are not supported inside a variant pattern"]
+    );
+    assert_eq!(
+        messages(&program("match p { case Pair.both(m, 1) { 0; } case Pair.none { 1; } else { 2; } }")),
+        ["Literal patterns are not supported inside a variant pattern"]
+    );
+    // Valid nested matches, generic and recursive, check cleanly.
+    let valid = "enum Expr = (num(v is int), add(l is Expr, r is Expr), neg(e is Expr)); \
+                 object W { W(); f(x is Expr, m is Maybe<Maybe<int>>) is int { \
+                 let a = match x { case Expr.add(Expr.num(a), Expr.neg(Expr.num(_))) { a; } case Expr.add(_, _) { 1; } \
+                 case Expr.neg(Expr.neg(e)) { self.f(e, m); } case Expr.neg(_) { 2; } case Expr.num(v) { v; } }; \
+                 let b = match m { case Maybe.some(Maybe.some(v)) { v; } case Maybe.some(Maybe.none) { 0; } case Maybe.none { -1; } }; \
+                 a + b; } } main() is int { 0; }";
+    assert_eq!(messages(valid), Vec::<String>::new());
+}
+
+/// #288: a match whose decision tree would grow past its budget is a semantic
+/// error naming the way out, not a hang or a crash. Each arm tests field `i`
+/// for `none` and field `i + 16` for `some`: no two paths share a subtree, so
+/// the tree doubles with every two fields.
+#[test]
+fn a_nested_match_too_large_to_check_is_a_semantic_error() {
+    let n = 32;
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i} is Maybe<int>")).collect();
+    let mut cases = String::new();
+    for i in 0..n {
+        let args: Vec<&str> = (0..n)
+            .map(|j| if j == i { "Maybe.none" } else if j == (i + n / 2) % n { "Maybe.some(_)" } else { "_" })
+            .collect();
+        cases.push_str(&format!("case W.w({}) {{ {i}; }} ", args.join(", ")));
+    }
+    let text = format!(
+        "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {cases} else {{ -1; }} }} }} }} main() is int {{ 0; }}",
+        fields.join(", ")
+    );
+    assert_eq!(messages(&text), ["Match is too complex to check; split it into nested matches"]);
+}
+
+/// #288 review: what the base compiler accepted stays accepted. A flat match
+/// over 20,001 cases checks without the budget, and arms that each test two
+/// adjacent fields of a wide case (a tree that would grow like Fibonacci)
+/// share their equal subtrees.
+#[test]
+fn large_flat_and_wide_nested_matches_are_accepted() {
+    // A variant: the first case carries a payload.
+    let mut cases: Vec<String> = (0..20_001).map(|i| format!("c{i}")).collect();
+    let mut arms: Vec<String> = cases.iter().map(|case| format!("case Big.{case}: 1;")).collect();
+    cases[0] = "c0(n is int)".to_string();
+    arms[0] = "case Big.c0(n): n;".to_string();
+    let text = format!(
+        "enum Big = ({}); object Q {{ Q(); f(b is Big) is int {{ match b {{ {} }} }} }} main() is int {{ 0; }}",
+        cases.join(", "),
+        arms.join(" ")
+    );
+    assert_eq!(messages(&text), Vec::<String>::new());
+    for n in [20, 28] {
+        let fields: Vec<String> = (0..n).map(|i| format!("a{i} is Maybe<int>")).collect();
+        let mut arms = String::new();
+        for i in 0..n - 1 {
+            let args: Vec<&str> = (0..n).map(|j| if j == i || j == i + 1 { "Maybe.none" } else { "_" }).collect();
+            arms.push_str(&format!("case W.w({}): {i}; ", args.join(", ")));
+        }
+        let text = format!(
+            "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {arms} case _: -1; }} }} }} main() is int {{ 0; }}",
+            fields.join(", ")
+        );
+        assert_eq!(messages(&text), Vec::<String>::new(), "n={n}");
+    }
+}
+
+/// #288 review: a payload pattern is not grouped, in a match or a catch, as
+/// before nesting; a catch takes no nested pattern; a refused nested pattern
+/// leaves its names defined; a long list of missing values ends in "…"; an
+/// error enum that is not recursive can be taken apart in a nested position.
+#[test]
+fn nested_pattern_edges_from_the_review() {
+    let decls = "enum Shape = (dot, circle(r is int)); enum Bad is Error = (low, high(level is Maybe<int>)); \
+                 enum Outcome = (done(v is int), failed(e is Bad)); \
+                 enum K = (k0(x is int), k1(x is int), k2(x is int), k3(x is int), k4(x is int), k5(x is int), k6(x is int)); \
+                 enum W = (w(a is Maybe<K>));";
+    let program = |body: &str| format!("{decls} object Q {{ Q(); f(s is Shape, o is Outcome, w is W) is int {{ {body} }} }} main() is int {{ 0; }}");
+    for (body, expected) in [
+        ("match s { case Shape.circle((r)) { r; } case Shape.dot { 0; } }", vec!["Expected a binding or _ in variant pattern"]),
+        ("try { throw Bad.low; } catch Bad.high((x)) { 1; } catch Bad.low { 2; }", vec!["Expected a binding or _ in variant pattern"]),
+        (
+            "try { throw Bad.low; } catch Bad.high(Maybe.some(x)) { x; } catch Bad.low { 2; }",
+            vec!["Expected a binding or _ in variant pattern"],
+        ),
+        (
+            "match s { case Shape.circle(Maybe.some(r)) { r; } case Shape.circle(_) { 1; } case Shape.dot { 0; } }",
+            vec!["Pattern Maybe.some(r) cannot match payload \"r\" of type int"],
+        ),
+        // A call or a field of a local is no pattern at all.
+        (
+            "let q = 3; match s { case Shape.circle(q.string()) { 0; } case Shape.circle(q.foo) { 1; } case Shape.dot { 2; } }",
+            vec!["Expected a binding or _ in variant pattern", "Expected a binding or _ in variant pattern"],
+        ),
+        (
+            "match o { case Outcome.failed(Bad.high(Maybe.some(level))) { level; } case Outcome.failed(Bad.high(Maybe.none)) { -1; } \
+             case Outcome.failed(Bad.low) { -2; } case Outcome.done(v) { v; } }",
+            vec![],
+        ),
+        (
+            "match o { case Outcome.failed(Bad.high(Maybe.some(level))) { level; } case Outcome.done(v) { v; } }",
+            // A witness, not every gap: `Bad.high(Maybe.none)` is named once `low` is handled, so the list ends
+            // with "…" (a complete list, as `Pair.both(Maybe.none, _)` above, does not).
+            vec!["Non-exhaustive match: missing Outcome.failed(Bad.low), …"],
+        ),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    let found = messages(&program("match w { case W.w(Maybe.none) { 0; } case W.w(Maybe.some(K.k0(_))) { 1; } }"));
+    assert_eq!(
+        found,
+        ["Non-exhaustive match: missing W.w(Maybe.some(K.k1(_))), W.w(Maybe.some(K.k2(_))), W.w(Maybe.some(K.k3(_))), \
+          W.w(Maybe.some(K.k4(_))), W.w(Maybe.some(K.k5(_))), …"]
+    );
 }

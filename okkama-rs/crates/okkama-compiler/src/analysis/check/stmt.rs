@@ -181,7 +181,9 @@ impl Checker<'_, '_> {
                 }
             }
             ast::StmtKind::Defer { value } => {
+                self.deferred += 1;
                 let value = self.expr(value, false, None);
+                self.deferred -= 1;
                 (StmtKind::Defer(value), Flow::unit())
             }
             ast::StmtKind::Throw { value, condition: None } => self.throw(value.as_ref(), span),
@@ -488,6 +490,19 @@ impl Checker<'_, '_> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
+        // #1246: deferred code runs while its block is already ending; it cannot leave the action. An anonymous
+        // action inside the defer returns from itself as usual (it has a checker of its own).
+        if self.deferred > 0 {
+            self.error(span, "`return` cannot leave the action from a `defer`; the deferred code runs as its block ends");
+            if let Some(expr) = value {
+                let _ = self.value(expr, None);
+            }
+            // No `Return` reaches later passes (a return that runs the defers would run this one again); the
+            // refused statement still diverges, so a value position reports nothing more.
+            let mut refused = Self::typed(ExprKind::Unreachable, Ty::Error, span);
+            refused.diverges = true;
+            return (StmtKind::Expr(refused), Flow::diverged());
+        }
         match self.kind {
             Kind::Ctor => {
                 self.error(span, "`return` is not allowed in a constructor");
@@ -630,8 +645,37 @@ impl Checker<'_, '_> {
         Some(frame)
     }
 
+    /// Whether `next`/`last` would leave the `defer` being checked for a loop that began outside it: refused, and
+    /// the statement becomes a poisoned expression, so no jump out of the defer reaches later passes (which would
+    /// run the same defer again on the way out).
+    fn leaves_defer(&mut self, condition: Option<&ast::Expr>, span: Span, keyword: &str) -> Option<(StmtKind, Flow)> {
+        let outside = self.loops.last().is_some_and(|frame| !frame.functional && frame.deferred < self.deferred);
+        if !outside {
+            return None;
+        }
+        self.error(span, format!("`{keyword}` cannot leave a `defer` for a loop outside it"));
+        Some(self.refused_jump(condition, span))
+    }
+
+    /// A refused `next`/`last` (outside a loop, directly in a functional block or leaving a `defer`): its condition is
+    /// still checked, and it becomes a diverging poisoned expression, never a jump, so flow and lowering cannot bind it
+    /// to an enclosing loop.
+    fn refused_jump(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
+        if let Some(condition) = condition {
+            let _ = self.value(condition, None);
+        }
+        let mut refused = Self::typed(ExprKind::Unreachable, Ty::Error, span);
+        refused.diverges = true;
+        (StmtKind::Expr(refused), Flow::diverged())
+    }
+
     fn next(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
-        let _ = self.innermost_loop(span, "next");
+        if let Some(refused) = self.leaves_defer(condition, span, "next") {
+            return refused;
+        }
+        if self.innermost_loop(span, "next").is_none() {
+            return self.refused_jump(condition, span);
+        }
         match condition {
             None => (StmtKind::Next, Flow::diverged()),
             Some(condition) => self.guarded(condition, "Next condition", span, |_| {
@@ -646,7 +690,19 @@ impl Checker<'_, '_> {
         condition: Option<&ast::Expr>,
         span: Span,
     ) -> (StmtKind, Flow) {
+        if let Some(refused) = self.leaves_defer(condition, span, "last") {
+            if let Some(expr) = value {
+                let _ = self.expr(expr, false, None);
+            }
+            return refused;
+        }
         let frame = self.innermost_loop(span, "last");
+        if frame.is_none() {
+            if let Some(expr) = value {
+                let _ = self.expr(expr, false, None);
+            }
+            return self.refused_jump(condition, span);
+        }
         let leave = |checker: &mut Self| {
             let want = frame.is_some_and(|frame| checker.loops[frame].want);
             let target = frame.and_then(|frame| checker.loops[frame].expected.clone());

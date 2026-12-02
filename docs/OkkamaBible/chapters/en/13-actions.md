@@ -54,8 +54,8 @@ first_negative(values is @int) is int {
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
   itself stays alive for the caller.
-- `return` is not allowed directly in a constructor, a `destroy` or a test
-  body.
+- `return` is not allowed directly in a constructor, a `destroy`, a test
+  body or a `defer` (Chapter 11).
 
 `void` is a result marker, not a type. There is no `void` value, no `Unit`
 and no `null` behind it. A field, a parameter, a variable or a collection
@@ -295,6 +295,11 @@ along a path of states the author designed. `n = n + 1` has no such path:
 - The new value must satisfy the declared type of the binding.
 - A rebind in a nested scope updates the scope that declared the name. That
   is what makes the loop above work: each iteration is its own scope.
+- A rebind also takes ownership of what the new value holds from the nested
+  scopes. A successor may keep a value an inner scope owns: a payload a
+  `match` bound, an object a holder lends, an iteration's `let`. That value
+  then belongs to the scope that declared the name and lives until it ends,
+  however early the inner scope closes (Chapter 11).
 - The previous value is not destroyed early. If it owns resources, its
   `destroy` runs at the normal end of its owner's scope (Chapter 11).
 

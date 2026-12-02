@@ -1,0 +1,38 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Expr = (num(value is int), add(left is Expr, right is Expr), neg(inner is Expr));
+
+object Eval {
+    Eval();
+
+    run(e is Expr) is int {
+        match e {
+            case Expr.add(Expr.num(a), Expr.neg(Expr.num(b))) {
+                a - b;
+            }
+            case Expr.neg(Expr.neg(inner)) {
+                self.run(inner);
+            }
+            case Expr.add(l, r) {
+                self.run(l) + self.run(r);
+            }
+            case Expr.neg(x) {
+                0 - self.run(x);
+            }
+            case Expr.num(v) {
+                v;
+            }
+        }
+    }
+}
+
+main() is int {
+    let e = Eval();
+    Stdout().writeln(
+        e.run(Expr.add(Expr.num(2), Expr.neg(Expr.add(Expr.num(3), Expr.num(4))))).string()
+    );
+    Stdout().writeln(e.run(Expr.add(Expr.num(50), Expr.neg(Expr.num(8)))).string());
+    0;
+}

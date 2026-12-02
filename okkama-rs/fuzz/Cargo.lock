@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-compiler"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "okkama-devtrace",
  "okkama-runtime-core",
@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-devtrace"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "okkama-fuzz"
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-native"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1172,15 +1172,15 @@ dependencies = [
 
 [[package]]
 name = "okkama-persistent"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "okkama-runtime-abi"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "okkama-runtime-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "brotli",
  "libc",
@@ -1200,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-sparrow"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "okkama-runtime-abi",
 ]
@@ -1284,9 +1284,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs8"
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "sparrow-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aliasable",
  "cranelift-codegen",

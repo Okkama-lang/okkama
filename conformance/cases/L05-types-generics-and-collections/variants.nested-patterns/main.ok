@@ -1,0 +1,49 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Pair<T> = (both(first is Maybe<T>, second is T), none);
+
+object Pick {
+    Pick();
+
+    pick(p is Pair<int>) is int {
+        match p {
+            case Pair.both(Maybe.some(x), y) {
+                x + y;
+            }
+            case Pair.both(Maybe.none, _) {
+                -1;
+            }
+            case Pair.none {
+                -2;
+            }
+        }
+    }
+
+    depth(m is Maybe<Maybe<Maybe<int>>>) is int {
+        match m {
+            case Maybe.some(Maybe.some(Maybe.some(_))) {
+                3;
+            }
+            case Maybe.some(Maybe.some(Maybe.none)) {
+                2;
+            }
+            case Maybe.some(Maybe.none) {
+                1;
+            }
+            case Maybe.none {
+                0;
+            }
+        }
+    }
+}
+
+main() is int {
+    let p = Pick();
+    Stdout().writeln(p.pick(Pair.both(Maybe.some(3), 4)).string());
+    Stdout().writeln(p.pick(Pair.both(Maybe.none, 4)).string());
+    Stdout().writeln(p.pick(Pair<int>.none).string());
+    Stdout().writeln(p.depth(Maybe.some(Maybe.some(Maybe.some(9)))).string());
+    0;
+}

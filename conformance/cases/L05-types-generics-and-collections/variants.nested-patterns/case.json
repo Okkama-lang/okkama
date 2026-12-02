@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.variants.nested-patterns",
+  "title": "variants.nested-patterns",
+  "purpose": "Verify nested patterns with bindings and _ through generic variants.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "7\n-1\n-2\n3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/okkama-spec-11072026.md#15"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for nested variant patterns (#288)",
+    "expected_basis": "Nested variant patterns: the first arm whose whole pattern matches runs; usefulness checks exhaustiveness and redundancy."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

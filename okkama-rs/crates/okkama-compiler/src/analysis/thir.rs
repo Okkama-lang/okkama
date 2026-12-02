@@ -579,10 +579,67 @@ pub enum Builtin {
 #[derive(Clone, Debug)]
 pub struct Match {
     pub subject: Expr,
-    pub cases: Vec<(Vec<Expr>, Block)>,
+    pub arms: Vec<MatchArm>,
     pub else_block: Option<Block>,
     /// Образцы-константы покрывают все значения: последний case без проверки.
     pub exhaustive: bool,
+    /// A variant match (#288): its subject is the variant, and lowering
+    /// follows this decision tree.
+    pub tree: Option<Box<VariantTree>>,
+}
+
+/// `case p1, p2 { body }`: the arm runs when any of its patterns matches.
+/// A variant arm's bindings are `let`s at the head of `body`, reading the
+/// payloads its pattern proved.
+#[derive(Clone, Debug)]
+pub struct MatchArm {
+    pub pats: Vec<Pat>,
+    pub body: Block,
+}
+
+impl MatchArm {
+    /// The value patterns of a scalar match, compared with `==`.
+    pub fn values(&self) -> impl Iterator<Item = &Expr> {
+        self.pats.iter().filter_map(|pat| match &pat.kind {
+            PatKind::Value(value) => Some(value),
+            _ => None,
+        })
+    }
+}
+
+/// A typed pattern (#288).
+#[derive(Clone, Debug)]
+pub struct Pat {
+    pub kind: PatKind,
+    pub ty: Ty,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatKind {
+    /// `_`.
+    Wild,
+    /// A name: the arm's `let` of that local reads the value here.
+    Bind(LocalId),
+    /// `Enum.case(p, …)`: case `case` of `Enum<args>`, one pattern per payload field.
+    Case {
+        id: EnumId,
+        args: Vec<Ty>,
+        case: usize,
+        fields: Vec<Pat>,
+    },
+    /// A value a scalar match compares with `==`.
+    Value(Expr),
+    /// A pattern already reported.
+    Error,
+}
+
+/// The decision tree of a variant match: row `i` of the tree is pattern
+/// `i` of the arms in order, and `rows[i]` its arm.
+#[derive(Clone, Debug)]
+pub struct VariantTree {
+    pub tree: super::patterns::Tree<Ty>,
+    pub rows: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -712,7 +769,7 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         }
         ExprKind::Match(found) => {
             expr_uses_receiver(&found.subject)
-                || found.cases.iter().any(|(patterns, block)| any(patterns) || block_uses_receiver(block))
+                || found.arms.iter().any(|arm| arm.values().any(expr_uses_receiver) || block_uses_receiver(&arm.body))
                 || found.else_block.as_ref().is_some_and(block_uses_receiver)
         }
         ExprKind::Loop(block) | ExprKind::Block(block) => block_uses_receiver(block),
@@ -809,7 +866,7 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
             linear_block(then_block, acc, map, allowed) && linear_block(else_block, acc, map, allowed)
         }
         ExprKind::Match(found) if found.else_block.is_some() || found.exhaustive => {
-            found.cases.iter().all(|(_, block)| linear_block(block, acc, map, allowed))
+            found.arms.iter().all(|arm| linear_block(&arm.body, acc, map, allowed))
                 && found.else_block.as_ref().is_none_or(|block| linear_block(block, acc, map, allowed))
         }
         ExprKind::Block(block) => linear_block(block, acc, map, allowed),
@@ -892,7 +949,7 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         }
         ExprKind::Match(found) => {
             one(&found.subject)
-                + found.cases.iter().map(|(patterns, body)| all(patterns) + block(body)).sum::<usize>()
+                + found.arms.iter().map(|arm| arm.values().map(one).sum::<usize>() + block(&arm.body)).sum::<usize>()
                 + found.else_block.as_ref().map_or(0, block)
         }
         ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
@@ -1059,9 +1116,9 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
         }
         ExprKind::Match(found) => {
             visit(&found.subject);
-            for (patterns, block) in &found.cases {
-                patterns.iter().for_each(&mut *visit);
-                each_block_expr(block, visit);
+            for arm in &found.arms {
+                arm.values().for_each(&mut *visit);
+                each_block_expr(&arm.body, visit);
             }
             if let Some(block) = &found.else_block {
                 each_block_expr(block, visit);

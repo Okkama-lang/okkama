@@ -1,0 +1,42 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.variants.nested-redundant",
+  "title": "variants.nested-redundant",
+  "purpose": "Verify a nested arm that earlier arms cover is rejected.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ]
+    }
+  },
+  "spec_refs": [
+    "docs/okkama-spec-11072026.md#15"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for nested variant patterns (#288)",
+    "expected_basis": "Nested variant patterns: the first arm whose whole pattern matches runs; usefulness checks exhaustiveness and redundancy."
+  },
+  "status": "mandatory"
+}
