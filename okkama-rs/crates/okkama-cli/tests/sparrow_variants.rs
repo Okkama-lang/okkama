@@ -133,6 +133,31 @@ fn recursive_variants_match_and_compare() {
     );
 }
 
+/// #1244: a pattern never rebinds a constant; a binding of another name beside one is as before.
+#[test]
+fn patterns_refuse_a_constant_name_and_bind_others() {
+    check(
+        "const zero = 0; enum Shape = (dot, circle(r is int)); enum Wrap = (w(inner is Maybe<Shape>)); \
+         main() is int { let s = Wrap.w(Maybe.some(Shape.circle(42))); match s { \
+         case Wrap.w(Maybe.some(Shape.circle(radius))) { radius + zero; } \
+         case Wrap.w(Maybe.some(Shape.dot)) { 1; } case Wrap.w(Maybe.none) { 2; } } }",
+        "42",
+    );
+    for source in [
+        "const zero = 0; enum Shape = (dot, circle(r is int)); \
+         main() is int { match Shape.circle(5) { case Shape.circle(zero) { zero; } case Shape.dot { 1; } } }",
+        "const zero = 0; enum Shape = (dot, circle(r is int)); enum Wrap = (w(inner is Maybe<Shape>)); \
+         main() is int { match Wrap.w(Maybe.none) { case Wrap.w(Maybe.some(Shape.circle(zero))) { 100 + zero; } \
+         case Wrap.w(Maybe.some(_)) { 1; } case Wrap.w(Maybe.none) { 2; } } }",
+        "const zero = 0; enum Bad is Error = (low, high(level is int)); \
+         main() is int { try { throw Bad.high(3); } catch Bad.high(zero) { zero; } catch Bad.low { 0; } }",
+    ] {
+        let error = lower(source).unwrap_err();
+        assert!(error.contains("cannot be rebound by a pattern; bind another name"), "{source}\n{error}");
+        assert!(!error.contains("Undefined variable") && !error.contains("Non-exhaustive"), "{error}");
+    }
+}
+
 #[test]
 fn bad_patterns_and_recursive_variants_are_rejected() {
     for (source, diagnostic) in [

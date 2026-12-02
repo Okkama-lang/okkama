@@ -28,6 +28,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   inside a variant pattern (#1241), case guards (`Case guards are not supported`, #1242), nested patterns in `catch`;
   a match too large to check is refused with `Match is too complex to check; split it into nested matches`.
 
+
+### Fixed
+
+- **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
+  nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:
+  `Constant "zero" cannot be rebound by a pattern; bind another name`. Other names bind as before; literal patterns
+  stay out of scope (#1241).
+
 ## [0.7.0] — 2026-12-02
 
 0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11

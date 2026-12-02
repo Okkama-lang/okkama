@@ -507,7 +507,9 @@ name, `_` or a variant pattern (nested up to the parser's depth limit); the
 first case whose whole pattern matches runs. Refused inside a variant
 pattern: literals (`Literal patterns are not supported inside a variant
 pattern`), payload-free enum cases, guards (`case p if c`), grouping
-(`(x)`); a `catch` pattern binds names and `_` only. A gap is named by a
+(`(x)`), and a constant's name (`Constant "zero" cannot be rebound by a
+pattern; bind another name`: a pattern never rebinds a constant); a `catch`
+pattern binds names and `_` only. A gap is named by a
 witness, and a case earlier cases cover is an error:
 
 ```okkama,run
