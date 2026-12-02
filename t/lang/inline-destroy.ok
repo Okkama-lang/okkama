@@ -1,0 +1,78 @@
+module t v1.0.0;
+
+// t/lang: #1202 — in a program with a destroy, small plain constructors,
+// successors and accessors still meet in their caller (inline, scalars), and a
+// resource in the same function is destroyed exactly once on every path: the
+// normal end, a failure after the plain chain, and a loop that carries the
+// plain object. The passes-off configuration gives the same TAP.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+object Point {
+    has x is int;
+    has y is int;
+    Point(:x, :y);
+    sum() is int { x + y; }
+    moved(dx is int) is ^Point { ^x = x + dx; }
+}
+
+object Res {
+    has name is string;
+    has log is Atomic<string>;
+    Res(:name, :log);
+    label() is string { name; }
+    destroy { log.replace(log.value() + name); }
+}
+
+object Work {
+    Work();
+
+    // No resource here: an independent function in a program with a destroy.
+    plain() is int { Point(x: 3, y: 4).moved(2).sum(); }
+
+    owned(log is Atomic<string>) is int {
+        let r = Res(name: "R", log: log);
+        Point(x: 3, y: 4).moved(2).sum() + r.label().length();
+    }
+
+    failing(log is Atomic<string>, stop is bool) is int {
+        let r = Res(name: "F", log: log);
+        let total = Point(x: 1, y: 2).moved(3).sum();
+        if stop {
+            throw Stop.now;
+        }
+        total;
+    }
+
+    looped(log is Atomic<string>, n is int) is int {
+        let r = Res(name: "L", log: log);
+        let p = Point(x: 0, y: 1);
+        for 0..n -> step {
+            p = p.moved(step);
+        }
+        p.sum();
+    }
+}
+
+main() is int {
+    let t = Tap(9);
+    let log = Atomic("");
+    defer log.close();
+    let work = Work();
+    t = t.is(work.plain(), 9, "an independent plain chain computes its value");
+    t = t.is(log.value(), "", "and touches no resource");
+    t = t.is(work.owned(log), 10, "a plain chain beside a resource computes its value");
+    t = t.is(log.value(), "R", "the resource is destroyed once at the normal end");
+    log.replace("");
+    t = t.is(work.failing(log, false), 6, "the chain before a possible failure computes its value");
+    t = t.is(log.value(), "F", "the resource is destroyed once when nothing fails");
+    log.replace("");
+    let caught = try { work.failing(log, true); } catch _stopped is Stop { -1; };
+    t = t.is(log.value(), "F", "the resource is destroyed once when a failure leaves the function");
+    log.replace("");
+    t = t.is(work.looped(log, 5) * 10 + caught + 1, 110, "a loop-carried plain object keeps its fields");
+    t = t.is(log.value(), "L", "the resource is destroyed once after the loop");
+    0;
+}
