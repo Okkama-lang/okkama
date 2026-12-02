@@ -497,8 +497,11 @@ impl Checker<'_, '_> {
             if let Some(expr) = value {
                 let _ = self.value(expr, None);
             }
-            // No `Return` reaches later passes: a return that runs the defers would run this one again.
-            return (StmtKind::Expr(Self::poisoned(span)), Flow::unit());
+            // No `Return` reaches later passes (a return that runs the defers would run this one again); the
+            // refused statement still diverges, so a value position reports nothing more.
+            let mut refused = Self::typed(ExprKind::Unreachable, Ty::Error, span);
+            refused.diverges = true;
+            return (StmtKind::Expr(refused), Flow::diverged());
         }
         match self.kind {
             Kind::Ctor => {

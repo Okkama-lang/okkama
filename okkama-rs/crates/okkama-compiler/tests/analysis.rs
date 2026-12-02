@@ -408,9 +408,17 @@ fn a_return_cannot_leave_the_action_from_a_defer() {
         "defer if 1 > 0 { return 1; } else { }; 0;",
         "defer if 1 > 0 { if 2 > 1 { return; } else { } } else { }; 0;",
         "for 1..=3 -> i { defer if i == 2 { return 9; } else { }; } 0;",
+        // The postfix form, and a value position that reports nothing more than the refusal.
+        "defer if 1 > 0 { return 4 if 2 > 1; } else { }; 0;",
+        "defer if 1 > 0 { let v = if 2 > 1 { return 1; } else { 2; }; v; } else { 0; }; 0;",
     ] {
         assert_eq!(messages(&format!("main() is int {{ {body} }}")), [refused], "{body}");
     }
+    // A successor's bare `return` is refused in its defer too.
+    assert_eq!(
+        messages("object T { has n is int; T(:n); bump() is ^T { defer if n > 0 { return; } else { }; ^n = n + 1; } } main() is int { 0; }"),
+        [refused]
+    );
     for body in [
         "defer (() is int { return 7; })(); 0;",
         "defer if 1 > 0 { for 0..5 -> i { next if i == 1; last if i == 3; } } else { }; 0;",
