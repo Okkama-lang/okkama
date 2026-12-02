@@ -485,9 +485,17 @@ impl Checker<'_, '_> {
         // A recursive variant compares with the runtime's deep equality (#287): expanding it field by field would
         // not end.
         if left == right && matches!(op, B::Equal | B::NotEqual)
-            && let Ty::Variant(id, types) = &left
-            && !self.reg.enums[id.0].recursive {
-                return self.variant_compare(lhs, rhs, *id, types.clone(), op == B::NotEqual, span);
+            && let Ty::Variant(id, types) = &left {
+                if !self.reg.enums[id.0].recursive {
+                    return self.variant_compare(lhs, rhs, *id, types.clone(), op == B::NotEqual, span);
+                }
+                // The runtime compares what the expansion would have compared: a payload that `==` refuses (an
+                // `any`) is refused here as it would be there, not at run time.
+                if let Some(refused) = self.uncomparable_payload(&left) {
+                    let name = self.type_name(&refused);
+                    self.error(span, format!("Cannot compare {name} and {name}"));
+                    return Self::poisoned(span);
+                }
             }
         if left.is_error() || right.is_error() {
             return Self::poisoned(span);
@@ -2118,6 +2126,30 @@ pub(super) fn conflict(types: &[Ty]) -> (Ty, Ty) {
 
 /// Как сравниваются на равенство два значения типа `ty` (`==`, `contains`).
 /// `any` не распаковывается: коллекция из `any` не сравнима никогда.
+impl Checker<'_, '_> {
+    /// The first payload type, at any depth of a variant, that `==` cannot compare (#287).
+    fn uncomparable_payload(&self, ty: &Ty) -> Option<Ty> {
+        let mut seen = Vec::new();
+        let mut stack = vec![ty.clone()];
+        while let Some(ty) = stack.pop() {
+            match &ty {
+                Ty::Variant(id, args) => {
+                    if seen.contains(&ty) {
+                        continue;
+                    }
+                    seen.push(ty.clone());
+                    let decl = &self.reg.enums[id.0];
+                    let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
+                    stack.extend(decl.payloads.iter().flatten().map(|(_, field)| field.subst(&env)));
+                }
+                other if equality_kind(other).is_none() => return Some(other.clone()),
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
 pub(super) fn equality_kind(ty: &Ty) -> Option<CompareKind> {
     if holds_any(ty) {
         return None;

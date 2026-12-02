@@ -154,6 +154,24 @@ fn bad_patterns_and_recursive_variants_are_rejected() {
             "enum Nest<T> = (leaf(value is T), nest(inner is Nest<@T>)); main() is int { 0; }",
             "grows its type arguments without bound",
         ),
+        // Review of #287: a substitution that doubles the type, growth through an action, a future or a role, and
+        // an uncomparable payload of a recursive variant are refused at compile time, not by memory or at run time.
+        (
+            "enum Two<A, B> = (two(a is A, b is B)); enum Bomb<T> = (stop, more(x is Bomb<Two<T, T>>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum Rec<T> = (stop, same(r is Rec<T>), more(f is () is Rec<@T>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum Rec<T> = (stop, more(f is Future<Rec<@T>>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum P = (box(v is any), other, more(p is P)); main() is int { if P.other == P.other { 1; } else { 0; } }",
+            "Cannot compare any and any",
+        ),
         (
             "main() is int { match Maybe.some(1) { case Maybe.some(a) { a; } case Maybe.some(b) { b; } case Maybe.none { 0; } } }",
             "Duplicate variant",

@@ -1678,10 +1678,10 @@ impl<'a> Registry<'a> {
             let (span, module, name) = (decl.span, decl.module, decl.name.clone());
             let message = if decl.error {
                 Some(format!("Recursive variant \"{name}\" is an error enum; an error cannot contain itself"))
-            } else if !inhabited(self, &own(self, index), &mut Vec::new()) {
-                Some(format!("Recursive variant \"{name}\" has no case that ends the recursion"))
             } else if !bounded(self, index, &recursive) {
                 Some(format!("Recursive variant \"{name}\" grows its type arguments without bound"))
+            } else if !inhabited(self, &own(self, index), &mut Vec::new(), &mut HashSet::new()) {
+                Some(format!("Recursive variant \"{name}\" has no case that ends the recursion"))
             } else {
                 None
             };
@@ -1715,19 +1715,46 @@ impl<'a> Registry<'a> {
                             stack.extend(reg.objects[id.0].fields.iter().map(|field| &field.ty));
                         }
                     }
-                    Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => stack.push(inner),
-                    Ty::Map(key, value) => stack.extend([&**key, &**value]),
-                    _ => {}
+                    other => parts(other, &mut stack),
                 }
             }
             false
         }
 
+        /// The types a type is made of, other than a variant's or an object's own payloads and fields: element,
+        /// key and value, type arguments (of roles and caps too), an action's parameters and result, a future's
+        /// value.
+        fn parts<'t>(ty: &'t Ty, out: &mut Vec<&'t Ty>) {
+            match ty {
+                Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => out.push(inner),
+                Ty::Map(key, value) => out.extend([&**key, &**value]),
+                Ty::Future(inner) => out.extend(inner.iter().map(|inner| &**inner)),
+                Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => out.extend(args.iter()),
+                Ty::Action(action) => out.extend(action.params.iter().chain(action.result.iter())),
+                _ => {}
+            }
+        }
+
+        /// The number of nodes in `ty`, counted up to `cap` (a substitution can double a type each time).
+        fn size_up_to(ty: &Ty, cap: usize) -> usize {
+            let mut count = 0;
+            let mut stack = vec![ty];
+            while let Some(ty) = stack.pop() {
+                count += 1;
+                if count > cap {
+                    break;
+                }
+                parts(ty, &mut stack);
+            }
+            count
+        }
+
         /// Whether a value of `ty` can be built without one of the types on `building` (least fixpoint): an empty
         /// array or map, any scalar, a type parameter or a role stands for itself; an object needs every field and a
         /// variant one case with every field.
-        fn inhabited(reg: &Registry<'_>, ty: &Ty, building: &mut Vec<Ty>) -> bool {
+        fn inhabited(reg: &Registry<'_>, ty: &Ty, building: &mut Vec<Ty>, known: &mut HashSet<Ty>) -> bool {
             match ty {
+                Ty::Variant(..) | Ty::Object(..) if known.contains(ty) => true,
                 Ty::Variant(..) | Ty::Object(..) if building.contains(ty) || building.len() > MAX_TYPE_DEPTH => false,
                 Ty::Variant(id, args) => {
                     let decl = &reg.enums[id.0];
@@ -1736,16 +1763,22 @@ impl<'a> Registry<'a> {
                     let found = decl
                         .payloads
                         .iter()
-                        .any(|fields| fields.iter().all(|(_, field)| inhabited(reg, &field.subst(&env), building)));
+                        .any(|fields| fields.iter().all(|(_, field)| inhabited(reg, &field.subst(&env), building, known)));
                     building.pop();
+                    if found {
+                        known.insert(ty.clone());
+                    }
                     found
                 }
                 Ty::Object(id, args) => {
                     let decl = &reg.objects[id.0];
                     let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
                     building.push(ty.clone());
-                    let found = decl.fields.iter().all(|field| inhabited(reg, &field.ty.subst(&env), building));
+                    let found = decl.fields.iter().all(|field| inhabited(reg, &field.ty.subst(&env), building, known));
                     building.pop();
+                    if found {
+                        known.insert(ty.clone());
+                    }
                     found
                 }
                 _ => true,
@@ -1773,28 +1806,30 @@ impl<'a> Registry<'a> {
                     }
                     _ => Vec::new(),
                 };
-                let mut parts: Vec<Ty> = fields;
-                while let Some(part) = parts.pop() {
+                let mut pending: Vec<Ty> = fields;
+                while let Some(part) = pending.pop() {
+                    // A type past these limits is the growth itself, whatever kind of type carries it.
+                    if size_up_to(&part, 4096) > 4096 || part.depth_up_to(MAX_TYPE_DEPTH) > MAX_TYPE_DEPTH {
+                        return false;
+                    }
+                    let mut inner = Vec::new();
+                    parts(&part, &mut inner);
+                    pending.extend(inner.into_iter().cloned());
                     match &part {
-                        Ty::Variant(id, args) => {
-                            parts.extend(args.iter().cloned());
-                            if recursive[id.0] && !seen.contains(&part) {
-                                if seen.len() >= 1024 || part.depth_up_to(MAX_TYPE_DEPTH) > MAX_TYPE_DEPTH {
-                                    return false;
-                                }
-                                seen.push(part.clone());
-                                queue.push(part.clone());
+                        Ty::Variant(id, _) if recursive[id.0] && !seen.contains(&part) => {
+                            if seen.len() >= 1024 {
+                                return false;
                             }
+                            seen.push(part.clone());
+                            queue.push(part.clone());
                         }
-                        Ty::Object(_, args) => {
-                            parts.extend(args.iter().cloned());
-                            if !objects.contains(&part) && objects.len() < 1024 {
-                                objects.push(part.clone());
-                                queue.push(part.clone());
+                        Ty::Object(..) if !objects.contains(&part) => {
+                            if objects.len() >= 1024 {
+                                return false;
                             }
+                            objects.push(part.clone());
+                            queue.push(part.clone());
                         }
-                        Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => parts.push((**inner).clone()),
-                        Ty::Map(key, value) => parts.extend([(**key).clone(), (**value).clone()]),
                         _ => {}
                     }
                 }
