@@ -397,6 +397,30 @@ fn successor_obligations_are_checked_before_lowering() {
     }
 }
 
+/// #1246 (owner's ruling): deferred code runs as its block ends and cannot leave the action, so `return` inside a
+/// `defer` is a semantic error, with or without a value and at any depth inside the deferred expression. A separate
+/// anonymous action inside the defer returns from itself as usual, and a loop inside the defer keeps its own
+/// `next`/`last`.
+#[test]
+fn a_return_cannot_leave_the_action_from_a_defer() {
+    let refused = "`return` cannot leave the action from a `defer`; the deferred code runs as its block ends";
+    for body in [
+        "defer if 1 > 0 { return 1; } else { }; 0;",
+        "defer if 1 > 0 { if 2 > 1 { return; } else { } } else { }; 0;",
+        "for 1..=3 -> i { defer if i == 2 { return 9; } else { }; } 0;",
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), [refused], "{body}");
+    }
+    for body in [
+        "defer (() is int { return 7; })(); 0;",
+        "defer if 1 > 0 { for 0..5 -> i { next if i == 1; last if i == 3; } } else { }; 0;",
+        "defer if 1 > 0 { (() is void { return; })(); } else { }; return 3;",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 /// A `defer` counts on every exit of its scope, as it runs on every exit:
 /// `return`, `next` and `last` run the defers of the scopes they leave,
 /// innermost first, before the scopes are checked (#997).

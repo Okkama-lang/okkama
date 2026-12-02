@@ -96,6 +96,9 @@ pub(super) struct Checker<'r, 'a> {
     pub locals: Vec<Local>,
     pub scopes: Vec<HashMap<String, LocalId>>,
     pub loops: Vec<LoopCtx>,
+    /// The `defer` expressions being checked around the current point (#1246); an anonymous action inside one is a
+    /// checker of its own and starts at zero.
+    pub deferred: usize,
     /// Глубина тел `catch`: `throw;` допустим только внутри.
     pub catch_depth: usize,
     /// Текст ошибки `role.narrow` для текущей границы (`let x is R = …`).
@@ -475,6 +478,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             locals: Vec::new(),
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+            deferred: 0,
             catch_depth: 0,
             narrow_message: None,
             unbounded: Vec::new(),

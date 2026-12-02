@@ -181,7 +181,9 @@ impl Checker<'_, '_> {
                 }
             }
             ast::StmtKind::Defer { value } => {
+                self.deferred += 1;
                 let value = self.expr(value, false, None);
+                self.deferred -= 1;
                 (StmtKind::Defer(value), Flow::unit())
             }
             ast::StmtKind::Throw { value, condition: None } => self.throw(value.as_ref(), span),
@@ -488,6 +490,16 @@ impl Checker<'_, '_> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
+        // #1246: deferred code runs while its block is already ending; it cannot leave the action. An anonymous
+        // action inside the defer returns from itself as usual (it has a checker of its own).
+        if self.deferred > 0 {
+            self.error(span, "`return` cannot leave the action from a `defer`; the deferred code runs as its block ends");
+            if let Some(expr) = value {
+                let _ = self.value(expr, None);
+            }
+            // No `Return` reaches later passes: a return that runs the defers would run this one again.
+            return (StmtKind::Expr(Self::poisoned(span)), Flow::unit());
+        }
         match self.kind {
             Kind::Ctor => {
                 self.error(span, "`return` is not allowed in a constructor");

@@ -1217,7 +1217,9 @@ nobody; hello, Ada; none
 ```
 
 **`return value;`** leaves the action from any depth; it is not allowed in a
-constructor, a `destroy` or a test body. **`defer expr;`** runs `expr` when
+constructor, a `destroy`, a test body or inside a `defer` (`` `return` cannot
+leave the action from a `defer`; … ``; an anonymous action inside a `defer`
+returns from itself). **`defer expr;`** runs `expr` when
 the current block ends (7).
 
 ## 6. Errors and failures

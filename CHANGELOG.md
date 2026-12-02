@@ -31,6 +31,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **`return` inside a `defer` is a semantic error (#1246).** Deferred code runs as its block ends and cannot leave
+  the action; such a `return` made the compiler overflow its stack. It is now refused: `` `return` cannot leave the
+  action from a `defer`; the deferred code runs as its block ends ``. An anonymous action inside a `defer` returns
+  from itself, and a loop inside a `defer` keeps its own `next` and `last`, as before.
+
 - **A value an inner scope owns, kept by a rebound successor, lives as long as the binding (#1243).** A payload a
   `match` bound, a value a holder lends or a block's `let`, passed to a successor that stores it
   (`keeper = keeper.keep(item)`) where `keeper` was declared in an outer scope, was still destroyed when the inner
