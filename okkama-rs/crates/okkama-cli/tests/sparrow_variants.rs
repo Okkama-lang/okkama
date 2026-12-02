@@ -122,15 +122,37 @@ fn fallback_can_throw_and_does_not_catch_errors_from_the_left() {
 }
 
 #[test]
+fn recursive_variants_match_and_compare() {
+    check(
+        "enum E = (num(v is int), add(l is E, r is E)); object W { W(); run(e is E) is int { match e { case E.num(v) { v; } case E.add(l, r) { self.run(l) + self.run(r); } } } } main() is int { let e = E.add(E.num(40), E.add(E.num(1), E.num(1))); if e == E.add(E.num(40), E.add(E.num(1), E.num(1))) && e != E.num(42) { W().run(e); } else { 0; } }",
+        "42",
+    );
+    check(
+        "enum A = (link(value is Maybe<A>)); main() is int { if A.link(Maybe.some(A.link(Maybe.none))) == A.link(Maybe.some(A.link(Maybe.none))) { 42; } else { 0; } }",
+        "42",
+    );
+}
+
+#[test]
 fn bad_patterns_and_recursive_variants_are_rejected() {
     for (source, diagnostic) in [
+        // #287: a recursive variant needs a case that ends it, cannot be an error, and cannot grow its type
+        // arguments; `enum A = (link(value is Maybe<A>))` ends with Maybe.none and is accepted.
         (
             "enum Recursive = (link(value is Recursive)); main() is int { 0; }",
-            "Recursive variant",
+            "has no case that ends the recursion",
         ),
         (
-            "enum A = (link(value is Maybe<A>)); main() is int { 0; }",
-            "Recursive variant",
+            "enum Loop = (one(other is Pair)); enum Pair = (two(back is Loop)); main() is int { 0; }",
+            "has no case that ends the recursion",
+        ),
+        (
+            "enum Bad is Error = (wrap(inner is Bad), leaf); main() is int { 0; }",
+            "is an error enum; an error cannot contain itself",
+        ),
+        (
+            "enum Nest<T> = (leaf(value is T), nest(inner is Nest<@T>)); main() is int { 0; }",
+            "grows its type arguments without bound",
         ),
         (
             "main() is int { match Maybe.some(1) { case Maybe.some(a) { a; } case Maybe.some(b) { b; } case Maybe.none { 0; } } }",

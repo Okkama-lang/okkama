@@ -343,10 +343,11 @@ Okkama's enum joins two lines of descent.
 
 Okkama takes the closed set from Pascal without the order: cases have no
 ordinal and no `<` (§16.1). It takes payloads from HOPE and ML, and checked
-coverage for every `match` that produces a value. It does not yet take
-recursive datatypes (#287) or nested patterns (#288), the two features
-that make algebraic data types the natural way to write trees and
-interpreters in ML and Haskell.
+coverage for every `match` that produces a value, and since 0.7.1 the
+recursive datatypes of ML (#287): a case may carry its own enum, so a tree or
+an expression is declared directly. It does not yet take nested patterns
+(#288), the other feature that makes algebraic data types the natural way to
+write interpreters in ML and Haskell.
 
 ## 16.8 Enums elsewhere
 
@@ -356,24 +357,29 @@ interpreters in ML and Haskell.
 | Ordering operators | no | yes | yes | `compareTo` | if derived | if derived | yes |
 | Data per case | variants | no (unions are separate and untagged) | variant records, unchecked tag | sealed classes and records | yes | yes | no |
 | Exhaustiveness checked | yes; lint only for statement matches over payload-free enums | no | no | `switch` expressions and pattern `switch` | yes | warning (`-Wincomplete-patterns`) | no |
-| Recursive data | no (#287) | through pointers | through pointers | yes | through `Box` | yes | — |
+| Recursive data | yes | through pointers | through pointers | yes | through `Box` | yes | — |
 | Nested patterns | no (#288) | — | — | yes | yes | yes | — |
 | Actions on cases | no | — | — | yes | `impl` blocks | type classes | methods on the type |
 
 Okkama's enum keeps the type safety of the Haskell and Rust column. It leaves
-out what those languages build on top of it: nested patterns, recursion,
-derived orderings and methods. The first two are missing for now. The last
-two are left out on purpose, for the reasons in §16.1.
+out what those languages build on top of it: nested patterns, derived
+orderings and methods. The first is missing for now. The last two are left
+out on purpose, for the reasons in §16.1.
 
 ## 16.9 Limits
 
-- **No recursive variants.** A case cannot carry its own enum, directly or
-  indirectly:
+- **A recursive variant needs a case that ends it.** A case may carry its own
+  enum, directly or through an array, a `Maybe`, an object or another variant
+  (#287); `match` takes it apart and `==` compares it at any depth:
+
+{{example:16-recursive-tree}}
+
+  A variant none of whose cases can be built without itself has no values and
+  is refused, and so are an error enum that contains itself and a generic
+  variant whose recursive uses grow its type arguments (`Nest<@T>` inside
+  `Nest<T>`):
 
 {{example:16-recursive-rejected}}
-
-  Trees, lists and expression syntax trees, the classic uses of algebraic
-  data types since HOPE, have to be built from objects for now (issue #287).
 - **No nested patterns.** `case Pair.both(Maybe.some(x), y)` is rejected:
   `Expected a binding or _ in variant pattern`. A second `match` on the bound
   field does the same job in more lines (issue #288).

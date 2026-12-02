@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **Recursive variants (#287).** A case may carry its own enum, directly or through an array, a `Maybe`, an object's
+  field, a type argument or another variant: `enum Tree = (leaf, node(left is Tree, value is int, right is Tree))`.
+  `match` takes such a value apart, and `==` and `!=` compare it by case and payload at any depth with the runtime's
+  deep equality (a comparison expanded field by field would not end). Nothing changes at run time: a payload is
+  one reference, which the collector, `destroy` and equality already walk without a depth limit. Three kinds are
+  refused with their own error: a variant no case of which can be built without itself, an error enum that contains
+  itself, and a generic variant whose recursive uses grow its type arguments (`Nest<@T>` inside `Nest<T>`).
+
 ## [0.7.0] — 2026-12-02
 
 0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11

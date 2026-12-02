@@ -482,8 +482,11 @@ impl Checker<'_, '_> {
             (lhs, rhs)
         };
         let (left, right) = (Self::ty_of(&lhs).taken(), Self::ty_of(&rhs).taken());
+        // A recursive variant compares with the runtime's deep equality (#287): expanding it field by field would
+        // not end.
         if left == right && matches!(op, B::Equal | B::NotEqual)
-            && let Ty::Variant(id, types) = &left {
+            && let Ty::Variant(id, types) = &left
+            && !self.reg.enums[id.0].recursive {
                 return self.variant_compare(lhs, rhs, *id, types.clone(), op == B::NotEqual, span);
             }
         if left.is_error() || right.is_error() {
