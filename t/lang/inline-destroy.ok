@@ -1,0 +1,168 @@
+module t v1.0.0;
+
+// t/lang: #1202 — in a program with a destroy, small plain constructors,
+// successors and accessors still meet in their caller (inline, scalars), and a
+// resource in the same function is destroyed exactly once on every path: the
+// normal end, a failure after the plain chain, and a loop that carries the
+// plain object. The passes-off configuration gives the same TAP.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+object Point {
+    has x is int;
+    has y is int;
+    Point(:x, :y);
+    sum() is int { x + y; }
+    moved(dx is int) is ^Point { ^x = x + dx; }
+    // A branched successor (#1112 stage 2).
+    clamped(limit is int) is ^Point {
+        if x > limit {
+            ^x = limit;
+        }
+        else {
+            ^y = y + 1;
+        }
+    }
+}
+
+object Holder {
+    has res is Res;
+    Holder(:res);
+    label() is string { res.label(); }
+}
+
+object Res {
+    has name is string;
+    has log is Atomic<string>;
+    Res(:name, :log);
+    label() is string { name; }
+    destroy { log.replace(log.value() + name); }
+}
+
+object Work {
+    Work();
+
+    // No resource here: an independent function in a program with a destroy.
+    plain() is int { Point(x: 3, y: 4).moved(2).sum(); }
+
+    owned(log is Atomic<string>) is int {
+        let r = Res(name: "R", log: log);
+        Point(x: 3, y: 4).moved(2).sum() + r.label().length();
+    }
+
+    failing(log is Atomic<string>, stop is bool) is int {
+        let r = Res(name: "F", log: log);
+        let total = Point(x: 1, y: 2).moved(3).sum();
+        if stop {
+            throw Stop.now;
+        }
+        total;
+    }
+
+    // A throwing call before and inside the chain's expression.
+    mixed(log is Atomic<string>, stop is bool) is int {
+        let r = Res(name: "M", log: log);
+        Point(x: self.maybe(stop), y: 4).moved(self.maybe(false)).sum() + self.maybe(stop);
+    }
+
+    maybe(stop is bool) is int {
+        if stop {
+            throw Stop.now;
+        }
+        1;
+    }
+
+    // A resource held through an object field.
+    held(log is Atomic<string>, stop is bool) is int {
+        let h = Holder(res: Res(name: "H", log: log));
+        let total = Point(x: 2, y: 2).moved(1).sum() + h.label().length();
+        if stop {
+            throw Stop.now;
+        }
+        total;
+    }
+
+    // A resource made on each iteration, beside the chain.
+    each(log is Atomic<string>, n is int, stop_at is int) is int {
+        let total = Atomic(0);
+        defer total.close();
+        for 0..n -> step {
+            let r = Res(name: step.string(), log: log);
+            total.replace(total.value() + Point(x: step, y: 1).moved(1).sum());
+            if step == stop_at {
+                throw Stop.now;
+            }
+        }
+        total.value();
+    }
+
+    // try/catch and defer in the same function, with a branched successor.
+    guarded(log is Atomic<string>, stop is bool) is int {
+        let r = Res(name: "G", log: log);
+        defer log.replace(log.value() + "d");
+        let value = try {
+            Point(x: 9, y: 0).clamped(5).sum() + self.maybe(stop);
+        }
+        catch _stopped is Stop {
+            Point(x: 1, y: 0).clamped(5).sum();
+        };
+        value;
+    }
+
+    looped(log is Atomic<string>, n is int) is int {
+        let r = Res(name: "L", log: log);
+        let p = Point(x: 0, y: 1);
+        for 0..n -> step {
+            p = p.moved(step);
+        }
+        p.sum();
+    }
+}
+
+main() is int {
+    let t = Tap(23);
+    let log = Atomic("");
+    defer log.close();
+    let work = Work();
+    t = t.is(work.plain(), 9, "an independent plain chain computes its value");
+    t = t.is(log.value(), "", "and touches no resource");
+    t = t.is(work.owned(log), 10, "a plain chain beside a resource computes its value");
+    t = t.is(log.value(), "R", "the resource is destroyed once at the normal end");
+    log.replace("");
+    t = t.is(work.failing(log, false), 6, "the chain before a possible failure computes its value");
+    t = t.is(log.value(), "F", "the resource is destroyed once when nothing fails");
+    log.replace("");
+    let caught = try { work.failing(log, true); } catch _stopped is Stop { -1; };
+    t = t.is(log.value(), "F", "the resource is destroyed once when a failure leaves the function");
+    log.replace("");
+    t = t.is(work.looped(log, 5) * 10 + caught + 1, 110, "a loop-carried plain object keeps its fields");
+    t = t.is(log.value(), "L", "the resource is destroyed once after the loop");
+    log.replace("");
+    t = t.is(work.mixed(log, false), 7, "calls before and inside the chain compute its value");
+    t = t.is(log.value(), "M", "and the resource is destroyed once");
+    log.replace("");
+    let mixed = try { work.mixed(log, true); } catch _stopped is Stop { -1; };
+    t = t.is(mixed, -1, "a failure inside the chain's expression leaves the function");
+    t = t.is(log.value(), "M", "and the resource is destroyed once");
+    log.replace("");
+    t = t.is(work.held(log, false), 6, "a chain beside a resource held in a field");
+    t = t.is(log.value(), "H", "the held resource is destroyed once");
+    log.replace("");
+    let held = try { work.held(log, true); } catch _stopped is Stop { -1; };
+    t = t.is(log.value() + held.string(), "H-1", "and once when a failure leaves the function");
+    log.replace("");
+    t = t.is(work.each(log, 3, -1), 9, "a resource per iteration beside the chain");
+    t = t.is(log.value(), "012", "each iteration's resource is destroyed once");
+    log.replace("");
+    let each = try { work.each(log, 3, 1); } catch _stopped is Stop { -1; };
+    t = t.is(log.value() + each.string(), "01-1", "a failing iteration destroys its resource once and stops");
+    log.replace("");
+    t = t.is(work.guarded(log, false), 6, "a branched successor under try");
+    t = t.is(log.value(), "dG", "the defer runs, then the resource is destroyed once");
+    log.replace("");
+    t = t.is(work.guarded(log, true), 2, "the catch's chain computes its value");
+    t = t.is(log.value(), "dG", "and the resource is destroyed once after the catch");
+    0;
+}

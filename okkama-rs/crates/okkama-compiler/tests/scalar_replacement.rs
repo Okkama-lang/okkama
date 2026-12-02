@@ -151,3 +151,127 @@ main() is int { let ball = Ball(x: 3, v: 7); for 0..50 -> step { ball = ball.ste
     let main = kinds(&module, "main");
     assert!(!main.iter().any(|kind| matches!(*kind, "call" | "obj.new" | "obj.next" | "obj.get")), "{main:?}");
 }
+
+/// #1202: a resource the chain does not touch. `Handle` has a destroy; `Box.total` owns one.
+const HANDLE: &str = "object Handle {
+    has n is int;
+    Handle(:n);
+    value() is int { n; }
+    destroy { n; }
+}
+object Box {
+    Box();
+    total() is int { let h = Handle(n: 1); h.value(); }
+}
+";
+
+/// The calls of `symbol` to functions of `object` (by symbol prefix), and its `obj.new`/`obj.next`/`succ.take` of
+/// `object`'s values.
+fn touches(module: &Module, symbol: &str, object: &str) -> Vec<String> {
+    let f = function(module, symbol);
+    let prefix = format!("{object}.");
+    f.blocks.iter().flat_map(|block| &block.insts).filter_map(|inst| match &inst.kind {
+        InstKind::Call { func, .. } if module.functions[func.0].symbol.starts_with(&prefix) => {
+            Some(format!("call {}", module.functions[func.0].symbol))
+        }
+        InstKind::ObjNew { object: id, .. } if module.objects[id.0].name.ends_with(object) => Some("obj.new".to_string()),
+        InstKind::ObjNext { object: value, .. }
+            if matches!(&f.values[value.0], okkama_compiler::ir::Type::Object(id) if module.objects[id.0].name.ends_with(object)) =>
+        {
+            Some("obj.next".to_string())
+        }
+        InstKind::SuccTake(_) => Some("succ.take".to_string()),
+        _ => None,
+    }).collect()
+}
+
+/// The region and resource operations of `symbol`, in order, as printed.
+fn ownership_ops(module: &Module, symbol: &str) -> Vec<String> {
+    let text = module.to_string();
+    let start = text.find(&format!("func @{symbol}(")).unwrap();
+    let end = start + text[start..].find("\n}\n").unwrap();
+    text[start..end].lines().filter(|line| line.contains("resource.") || line.contains("region.")).map(|line| {
+        // Value numbers differ once calls are gone: keep the operation and its operand count.
+        let op = line.trim().split_whitespace().find(|word| word.starts_with("resource.") || word.starts_with("region.")).unwrap();
+        format!("{op}/{}", line.matches('%').count())
+    }).collect()
+}
+
+/// #1202: a destroy elsewhere in the program used to turn `inline` and `scalars` off everywhere: the regions passes
+/// leave unread `undef`s in every plain constructor, successor and accessor, and the leaf check refused them.
+#[test]
+fn a_destroy_elsewhere_keeps_an_independent_chain_inlined_and_scalar() {
+    let body = format!("{HANDLE}main() is int {{ Point(x: 3, y: 4).moved(2).sum() + Box().total(); }}\n");
+    let module = lower(&body, "all");
+    assert!(touches(&module, "main", "Point").is_empty(), "{:?}", touches(&module, "main", "Point"));
+    // The resource's owner is still called, and still owns and destroys it.
+    assert!(touches(&module, "main", "Box").contains(&"call Box.total".to_string()));
+    let without = lower(&body, "statics,regions,tail-calls,fold,hoist,dce,undef,jumps");
+    assert_eq!(ownership_ops(&module, "Box.total"), ownership_ops(&without, "Box.total"));
+}
+
+/// #1202: in the function that owns the resource, the plain chain still becomes fields, and the resource's
+/// operations (pin, leave, unwind: one destroy on every path) are exactly those of the build without the two passes.
+#[test]
+fn a_resource_beside_the_chain_keeps_its_operations_and_the_chain_becomes_fields() {
+    let body = format!("{HANDLE}main() is int {{ let h = Handle(n: 1); Point(x: 3, y: 4).moved(2).sum() + h.value(); }}\n");
+    let module = lower(&body, "all");
+    assert!(touches(&module, "main", "Point").is_empty(), "{:?}", touches(&module, "main", "Point"));
+    let without = lower(&body, "statics,regions,tail-calls,fold,hoist,dce,undef,jumps");
+    assert!(!touches(&without, "main", "Point").is_empty(), "without inline the chain is calls");
+    let ops = ownership_ops(&module, "main");
+    assert!(ops.iter().any(|op| op.starts_with("resource.leave")) && ops.iter().any(|op| op.starts_with("resource.unwind")), "{ops:?}");
+    assert_eq!(ops, ownership_ops(&without, "main"));
+    let calls = |module: &Module| -> Vec<String> {
+        touches(module, "main", "Handle").into_iter().filter(|op| op.starts_with("call")).collect()
+    };
+    assert_eq!(calls(&module), ["call Handle.new#0", "call Handle.value"]);
+    assert_eq!(calls(&module), calls(&without));
+}
+
+/// #1202: only an unread `undef` is ignored. A callee that reads one (a field placeholder) is not a leaf, whether
+/// an instruction reads it or the callee returns it.
+#[test]
+fn a_callee_that_reads_an_undef_is_not_inlined() {
+    use okkama_compiler::ir::{Inst, ValueId};
+    let body = "main() is int { Point(x: 3, y: 4).sum(); }\n";
+    {
+        let mut module = lower(body, "statics,regions,tail-calls");
+        let sum = module.functions.iter().position(|f| f.symbol == "Point.sum").unwrap();
+        let callee = &mut module.functions[sum];
+        let undef = ValueId(callee.values.len());
+        callee.values.push(okkama_compiler::ir::Type::Int);
+        let span = callee.blocks[0].insts[0].span;
+        callee.blocks[0].insts.insert(0, Inst { result: Some(undef), kind: InstKind::Undef, span, origin: None });
+        callee.blocks.last_mut().unwrap().term.kind = TermKind::Ret(Some(undef));
+        okkama_compiler::ir::inline::inline_leaves(&mut module);
+        assert!(touches(&module, "main", "Point").contains(&"call Point.sum".to_string()), "a returned undef is read");
+    }
+    for read in [false, true] {
+        let mut module = lower(body, "statics,regions,tail-calls");
+        let sum = module.functions.iter().position(|f| f.symbol == "Point.sum").unwrap();
+        let callee = &mut module.functions[sum];
+        let undef = ValueId(callee.values.len());
+        callee.values.push(okkama_compiler::ir::Type::Int);
+        let span = callee.blocks[0].insts[0].span;
+        callee.blocks[0].insts.insert(0, Inst { result: Some(undef), kind: InstKind::Undef, span, origin: None });
+        if read {
+            let add = callee.blocks[0].insts.iter_mut().find(|inst| matches!(inst.kind, InstKind::IntBinary { .. })).unwrap();
+            let InstKind::IntBinary { right, .. } = &mut add.kind else { unreachable!() };
+            *right = undef;
+        }
+        okkama_compiler::ir::inline::inline_leaves(&mut module);
+        let calls = touches(&module, "main", "Point");
+        assert_eq!(calls.contains(&"call Point.sum".to_string()), read, "read={read}: {calls:?}");
+    }
+}
+
+/// #1202: with `inline` on and the `undef` pass off, a destroy program still verifies: inlined bodies carry no
+/// unread `undef` of their callees, and the region operations are untouched.
+#[test]
+fn a_destroy_program_without_the_undef_pass_verifies() {
+    let body = format!("{HANDLE}main() is int {{ let h = Handle(n: 1); Point(x: 3, y: 4).moved(2).sum() + h.value() + Box().total(); }}\n");
+    let module = lower(&body, "statics,regions,tail-calls,inline,scalars,fold,hoist,dce,jumps");
+    okkama_compiler::ir::verify(&module).expect("verifies without the undef pass");
+    assert!(touches(&module, "main", "Point").is_empty(), "{:?}", touches(&module, "main", "Point"));
+}
