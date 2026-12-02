@@ -197,18 +197,18 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// transfer moves only what its walk reaches through values free or owned
     /// by its source: straight to `home`, a holder an inner scope owns would
     /// move without what it holds from a scope between. Regions a defer runs
-    /// after (`left`) are closed already and take no part; the region of a
-    /// scope whose failure-path defers run (`unwinding`) is still open.
+    /// after (`left`) are closed already and take no part.
     fn transfer_out(&mut self, scope: usize, home: ValueId, value: &Typed, span: Span) {
         let mut nested: Vec<ValueId> = Vec::new();
-        for index in scope + 1..=self.cleanups.len() {
-            // A scope whose failure-path defers are lowering sits where its cleanup was (#1245).
-            let unwinding = self.unwinding.iter().filter(|(at, _)| *at == index).map(|(_, region)| *region);
-            let open = self.cleanups.get(index).filter(|_| !self.left.iter().any(|left| left.contains(&index)));
-            for region in unwinding.chain(open.and_then(|cleanup| cleanup.region)).collect::<Vec<_>>() {
-                if region != home && nested.last() != Some(&region) {
-                    nested.push(region);
-                }
+        for index in scope + 1..self.cleanups.len() {
+            if self.left.iter().any(|left| left.contains(&index)) {
+                continue;
+            }
+            if let Some(region) = self.cleanups[index].region
+                && region != home
+                && nested.last() != Some(&region)
+            {
+                nested.push(region);
             }
         }
         let mut to = home;
@@ -403,10 +403,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         };
         let current = self.b.current();
         let env = self.snapshot();
-        // The defers below run on the failure path while this scope's region is still open (F_0 unwinds it after
-        // them): a value a defer hands out is transferred from it too (#1245).
-        let unwinding = cleanup.region.map(|region| (self.cleanups.len(), region));
-        self.unwinding.extend(unwinding);
         for k in (0..cleanup.fails.len()).rev() {
             let fail = &cleanup.fails[k];
             self.b.switch_to(fail.block);
@@ -475,9 +471,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 }),
                 span,
             );
-        }
-        if unwinding.is_some() {
-            self.unwinding.pop();
         }
         self.tries.truncate(slot);
         self.restore(&env);

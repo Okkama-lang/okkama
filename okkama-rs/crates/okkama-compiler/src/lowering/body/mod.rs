@@ -157,9 +157,6 @@ struct BodyLowerer<'c, 'r, 'a> {
     /// Cleanups an exit has already closed while it runs a defer (#1243): a
     /// transfer never takes from their regions.
     left: Vec<std::ops::Range<usize>>,
-    /// While a scope's defers lower on its failure path, its cleanup is already popped but its region is open
-    /// until F_0 unwinds it: the position it had and the region (#1245).
-    unwinding: Vec<(usize, ValueId)>,
     /// Значения, которые следующая блочная область примет при открытии
     /// (пойманный Error для тела `catch`).
     pending_adopt: Vec<Typed>,
@@ -315,7 +312,6 @@ fn lowerer_for<'c, 'r, 'a>(
         cleanups: vec![scopes::Cleanup::default()],
         exiting: None,
         left: Vec::new(),
-        unwinding: Vec::new(),
         pending_adopt: Vec::new(),
         taken_from: HashMap::new(),
         proven: Vec::new(),
@@ -2031,9 +2027,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Out::Value(value) if keep => Some(value.clone()),
                     _ => None,
                 };
-                // The cleanup of this block, not `scopes.len() - 1`: inside a defer on a failure path the
-                // closing scope's cleanup is popped while its scope is still visible (#1245).
-                let depth = self.cleanups.len() - 1;
+                let depth = self.scopes.len() - 1;
                 if !self.exit_scopes(depth, payload.as_ref(), block.span)? {
                     return Ok(Out::Diverged);
                 }

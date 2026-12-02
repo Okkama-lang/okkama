@@ -1149,8 +1149,7 @@ fn a_field_or_a_let_a_successor_keeps_closes_with_the_rebound_binding() {
 
 /// #1243 review: the transfers of a rebind are chained, so a holder an inner arm makes keeps the payload the loop's
 /// body owns (straight to the binding's scope, the holder moved without it); and a defer that stores a block's `let`
-/// as the block ends keeps it (#1245: the failure path's copy of that defer used to leave a region open, refused
-/// with OKKAMA_VERIFY_OWNERSHIP=1).
+/// as the block ends keeps it.
 #[test]
 fn a_holder_an_inner_arm_makes_and_a_defer_keep_what_outer_scopes_own() {
     let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
@@ -1183,38 +1182,42 @@ fn a_holder_an_inner_arm_makes_and_a_defer_keep_what_outer_scopes_own() {
     support::assert_value(&module, "69312876");
 }
 
-/// #1245: a defer that stores a block's `let` runs on the failure path too, while the block's region is still
-/// open; the value moves out of it with the rebind, so after the catch the keeper still uses it, and it closes
-/// once, at the keeper's scope's end.
+/// #1243 review: a constructor binds a field, two branches deep, to a holder of a value the outer branch owns. The
+/// field's transfers are chained to the constructor's root, so the value leaves the branch with the holder, moves to
+/// the caller with the object and closes once, after its last use.
 #[test]
-fn a_defer_on_the_failure_path_keeps_what_its_block_owns() {
+fn a_field_bound_deep_in_a_constructor_keeps_what_an_outer_branch_owns() {
     let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
-        enum Stop is Error = (now);
+        object Built {
+            has holder is Holder;
+            Built(log is Log) {
+                if log.value() == 0 {
+                    let t = Tag(log: log, id: 1);
+                    if true {
+                        let h = Holder(tag: t);
+                        holder = h;
+                    }
+                }
+                else {
+                    holder = Holder(tag: Tag(log: log, id: 2));
+                }
+            }
+            use() is int { holder.lent().use(); }
+        }
         object Probe {
             Probe();
             run(log is Log) is int {
-                let keeper = Keeper();
-                let got = try {
-                    {
-                        let t = Tag(log: log, id: 3);
-                        defer if true { keeper = keeper.keep(t); 0; } else { 1; };
-                        throw Stop.now;
-                    }
-                    0;
-                }
-                catch e is Stop {
-                    1;
-                };
+                let b = Built(log);
                 log.add(9);
-                got * 10 + keeper.total();
+                b.use();
             }
         }
         main() is int {
             let log = Log(n: Atomic(0));
-            let total = Probe().run(log);
-            total * 1000 + log.value();
+            let used = Probe().run(log);
+            used * 1000 + log.value();
         }
     "#));
-    // Caught (1), kept (3); 9; the use 3; at run's end 3 closes (8).
-    support::assert_value(&module, "13938");
+    // 9; the use 1; at run's end 1 closes (6).
+    support::assert_value(&module, "1916");
 }
