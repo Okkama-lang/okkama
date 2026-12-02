@@ -443,6 +443,16 @@ fn next_and_last_cannot_leave_a_defer_for_an_outer_loop() {
             "{body}"
         );
     }
+    for (body, expected) in [
+        ("for 1..=3 -> i { defer if i == 2 { next if i > 1; } else { }; } 0;", "`next` cannot leave a `defer` for a loop outside it"),
+        ("let v = loop { defer if 1 > 0 { last 3; } else { }; last 1; }; v;", "`last` cannot leave a `defer` for a loop outside it"),
+        // A functional block inside the defer, and a defer inside a functional block: refused as a functional jump,
+        // never bound to the outer loop.
+        ("for 1..=3 -> i { defer [1, 2].map() -> x { next; x; }; } 0;", "`next` cannot be used directly in a functional block"),
+        ("for 1..=3 -> i { let ys = [1, 2].map() -> x { defer if x > 1 { next; } else { }; x; }; } 0;", "`next` cannot be used directly in a functional block"),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), [expected], "{body}");
+    }
     let found = messages("main() is int { for 1..=3 -> i { defer if i == 2 { for 0..3 -> j { next if j == 1; last; } } else { }; } 0; }");
     assert!(found.is_empty(), "{found:?}");
 }

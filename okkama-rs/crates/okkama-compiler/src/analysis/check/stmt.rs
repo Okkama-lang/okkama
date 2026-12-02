@@ -654,17 +654,28 @@ impl Checker<'_, '_> {
             return None;
         }
         self.error(span, format!("`{keyword}` cannot leave a `defer` for a loop outside it"));
+        Some(self.refused_jump(condition, span))
+    }
+
+    /// A refused `next`/`last` (outside a loop, directly in a functional block or leaving a `defer`): its condition is
+    /// still checked, and it becomes a diverging poisoned expression, never a jump, so flow and lowering cannot bind it
+    /// to an enclosing loop.
+    fn refused_jump(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
         if let Some(condition) = condition {
             let _ = self.value(condition, None);
         }
-        Some((StmtKind::Expr(Self::poisoned(span)), Flow::unit()))
+        let mut refused = Self::typed(ExprKind::Unreachable, Ty::Error, span);
+        refused.diverges = true;
+        (StmtKind::Expr(refused), Flow::diverged())
     }
 
     fn next(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
         if let Some(refused) = self.leaves_defer(condition, span, "next") {
             return refused;
         }
-        let _ = self.innermost_loop(span, "next");
+        if self.innermost_loop(span, "next").is_none() {
+            return self.refused_jump(condition, span);
+        }
         match condition {
             None => (StmtKind::Next, Flow::diverged()),
             Some(condition) => self.guarded(condition, "Next condition", span, |_| {
@@ -686,6 +697,12 @@ impl Checker<'_, '_> {
             return refused;
         }
         let frame = self.innermost_loop(span, "last");
+        if frame.is_none() {
+            if let Some(expr) = value {
+                let _ = self.value(expr, None);
+            }
+            return self.refused_jump(condition, span);
+        }
         let leave = |checker: &mut Self| {
             let want = frame.is_some_and(|frame| checker.loops[frame].want);
             let target = frame.and_then(|frame| checker.loops[frame].expected.clone());

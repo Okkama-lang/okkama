@@ -7584,7 +7584,9 @@ defer log.line("defer 1, sees " + a.label());
   `defer` — семантическая ошибка (`` `return` cannot leave the action from a
   `defer`; the deferred code runs as its block ends ``, #1246). Анонимное
   действие, вызванное внутри `defer`, возвращается из самого себя как обычно,
-  а цикл внутри `defer` сохраняет свои `next` и `last`.
+  а цикл внутри `defer` сохраняет свои `next` и `last`; `next` или `last`,
+  которые вывели бы из `defer` в цикл снаружи, отвергаются так же (`` `next`
+  cannot leave a `defer` for a loop outside it ``).
 - **`defer` может ждать.** В асинхронном действии
   `defer await audit.flush();` откладывает выход из области до окончания
   работы, в том числе при отмене.
