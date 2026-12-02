@@ -206,7 +206,8 @@ fn a_destroy_elsewhere_keeps_an_independent_chain_inlined_and_scalar() {
     assert!(touches(&module, "main", "Point").is_empty(), "{:?}", touches(&module, "main", "Point"));
     // The resource's owner is still called, and still owns and destroys it.
     assert!(touches(&module, "main", "Box").contains(&"call Box.total".to_string()));
-    assert!(!ownership_ops(&module, "Box.total").is_empty() || module.to_string().contains("destroy"));
+    let without = lower(&body, "statics,regions,tail-calls,fold,hoist,dce,undef,jumps");
+    assert_eq!(ownership_ops(&module, "Box.total"), ownership_ops(&without, "Box.total"));
 }
 
 /// #1202: in the function that owns the resource, the plain chain still becomes fields, and the resource's
@@ -228,11 +229,24 @@ fn a_resource_beside_the_chain_keeps_its_operations_and_the_chain_becomes_fields
     assert_eq!(calls(&module), calls(&without));
 }
 
-/// #1202: only an unread `undef` is ignored. A callee that reads one (a field placeholder) is not a leaf.
+/// #1202: only an unread `undef` is ignored. A callee that reads one (a field placeholder) is not a leaf, whether
+/// an instruction reads it or the callee returns it.
 #[test]
 fn a_callee_that_reads_an_undef_is_not_inlined() {
     use okkama_compiler::ir::{Inst, ValueId};
     let body = "main() is int { Point(x: 3, y: 4).sum(); }\n";
+    {
+        let mut module = lower(body, "statics,regions,tail-calls");
+        let sum = module.functions.iter().position(|f| f.symbol == "Point.sum").unwrap();
+        let callee = &mut module.functions[sum];
+        let undef = ValueId(callee.values.len());
+        callee.values.push(okkama_compiler::ir::Type::Int);
+        let span = callee.blocks[0].insts[0].span;
+        callee.blocks[0].insts.insert(0, Inst { result: Some(undef), kind: InstKind::Undef, span, origin: None });
+        callee.blocks.last_mut().unwrap().term.kind = TermKind::Ret(Some(undef));
+        okkama_compiler::ir::inline::inline_leaves(&mut module);
+        assert!(touches(&module, "main", "Point").contains(&"call Point.sum".to_string()), "a returned undef is read");
+    }
     for read in [false, true] {
         let mut module = lower(body, "statics,regions,tail-calls");
         let sum = module.functions.iter().position(|f| f.symbol == "Point.sum").unwrap();
@@ -250,4 +264,14 @@ fn a_callee_that_reads_an_undef_is_not_inlined() {
         let calls = touches(&module, "main", "Point");
         assert_eq!(calls.contains(&"call Point.sum".to_string()), read, "read={read}: {calls:?}");
     }
+}
+
+/// #1202: with `inline` on and the `undef` pass off, a destroy program still verifies: inlined bodies carry no
+/// unread `undef` of their callees, and the region operations are untouched.
+#[test]
+fn a_destroy_program_without_the_undef_pass_verifies() {
+    let body = format!("{HANDLE}main() is int {{ let h = Handle(n: 1); Point(x: 3, y: 4).moved(2).sum() + h.value() + Box().total(); }}\n");
+    let module = lower(&body, "statics,regions,tail-calls,inline,scalars,fold,hoist,dce,jumps");
+    okkama_compiler::ir::verify(&module).expect("verifies without the undef pass");
+    assert!(touches(&module, "main", "Point").is_empty(), "{:?}", touches(&module, "main", "Point"));
 }

@@ -63,10 +63,11 @@ fn is_leaf(module: &Module, plain: &Plain, function: &Function) -> bool {
     }
     // #1202: in a program with a `destroy`, `statics` and `regions` leave an `undef` where they removed a region
     // operation, and the `undef` pass drops the unread ones only after this pass. An unread `undef` has no operand,
-    // no effect and no reader: it neither stops a callee nor counts toward its size, so a callee qualifies exactly
-    // as it would in a program without a `destroy`. A read `undef` (a field placeholder) still stops it.
-    let read = read_values(function);
-    let unread_undef = |inst: &Inst| matches!(inst.kind, InstKind::Undef) && inst.result.is_none_or(|result| !read[result.0]);
+    // no effect and no reader: it neither stops a callee nor counts toward its size, and it is not copied into the
+    // caller. A read `undef` (a field placeholder) still stops it. The callee is not the same as in a program without
+    // a `destroy`: its scope blocks are merged only later (`jumps`), so it is often branched (the larger limit, and
+    // inline_branched's stricter successor rule), and what `fold` makes of it may differ.
+    let unread_undef = unread_undef(function);
     let size = function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| !unread_undef(inst)).count();
     let limit = if function.blocks.len() == 1 { INLINE_INSTRUCTIONS } else { INLINE_BRANCHED };
     if size > limit || !function.blocks[0].params.is_empty() {
@@ -100,6 +101,12 @@ fn is_leaf(module: &Module, plain: &Plain, function: &Function) -> bool {
         InstKind::ObjGet { .. } | InstKind::SuccTake(_) => true,
         _ => false,
     })
+}
+
+/// Which instructions of `function` are an `undef` whose result nothing reads (#1202).
+fn unread_undef(function: &Function) -> impl Fn(&Inst) -> bool {
+    let read = read_values(function);
+    move |inst: &Inst| matches!(inst.kind, InstKind::Undef) && inst.result.is_none_or(|result| !read[result.0])
 }
 
 /// The values `function` reads: operands of its instructions and terminators, and the arguments it passes to its
@@ -181,7 +188,8 @@ fn inline_into(module: &Module, leaves: &[bool], id: FuncId, function: &mut Func
                 break;
             }
             let mut body = Vec::with_capacity(callee.blocks[0].insts.len());
-            for inst in &callee.blocks[0].insts {
+            let unread = unread_undef(callee);
+            for inst in callee.blocks[0].insts.iter().filter(|inst| !unread(inst)) {
                 let mut copy = inst.clone();
                 copy.origin = Some(callee_id);
                 if let Some(result) = inst.result {
@@ -259,9 +267,12 @@ fn inline_branched(
         }
     }
     let value = |map: &[Option<ValueId>], v: ValueId| map[v.0].expect("an inlined value is mapped");
+    let unread = unread_undef(callee);
     let mut blocks = Vec::with_capacity(callee.blocks.len() + 1);
     for source in &callee.blocks {
         let mut copy = source.clone();
+        // #1202: an unread `undef` is not copied (it would only count against the caller's budget).
+        copy.insts.retain(|inst| !unread(inst));
         copy.params = source.params.iter().map(|param| value(&map, *param)).collect();
         for inst in &mut copy.insts {
             inst.origin = Some(callee_id);
