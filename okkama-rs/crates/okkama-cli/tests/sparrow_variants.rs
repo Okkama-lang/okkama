@@ -345,3 +345,54 @@ fn postfix_functionals_compose_with_optional_and_compact_matches() {
         "42",
     );
 }
+
+/// #288: nested patterns at any depth, over recursive and generic variants;
+/// the first arm whose whole pattern matches runs, bindings read the payloads
+/// it proved, and a value the earlier arms miss falls through to later ones.
+#[test]
+fn nested_patterns_pick_the_first_matching_arm() {
+    check(
+        "enum E = (num(v is int), add(l is E, r is E), neg(e is E)); object W { W(); run(e is E) is int { match e { \
+         case E.add(E.num(a), E.neg(E.num(_))) { a * 100; } case E.add(l, r) { self.run(l) + self.run(r); } \
+         case E.neg(E.neg(x)) { self.run(x); } case E.neg(x) { 0 - self.run(x); } case E.num(v) { v; } } } } \
+         main() is int { let w = W(); w.run(E.add(E.num(1), E.neg(E.num(9)))) - 100 + w.run(E.add(E.num(40), E.neg(E.neg(E.num(2))))); }",
+        "42",
+    );
+    check(
+        "object W { W(); f(m is Maybe<Maybe<int>>) is int { match m { case Maybe.some(Maybe.some(v)) { v; } \
+         case Maybe.some(Maybe.none) { 2; } case Maybe.none { 1; } } } } \
+         main() is int { let w = W(); w.f(Maybe.some(Maybe.some(39))) + w.f(Maybe.some(Maybe.none)) + w.f(Maybe.none); }",
+        "42",
+    );
+    check(
+        "enum P = (two(a is Maybe<string>, b is Maybe<string>), zero); object W { W(); f(p is P) is int { match p { \
+         case P.two(Maybe.some(x), Maybe.some(y)) { if x + y == \"ab\" { 40; } else { 0; } } \
+         case P.two(Maybe.none, _) { 1; } else { 1000; } } } } \
+         main() is int { let w = W(); w.f(P.two(Maybe.some(\"a\"), Maybe.some(\"b\"))) + w.f(P.two(Maybe.none, Maybe.some(\"c\"))) \
+         + w.f(P.two(Maybe.none, Maybe.none)) + w.f(P.zero) - 1000; }",
+        "42",
+    );
+}
+
+/// #288: a nested match that leaves a value out, an arm earlier arms cover,
+/// and the forms this release does not take are semantic errors.
+#[test]
+fn nested_pattern_mistakes_are_rejected() {
+    for (source, diagnostic) in [
+        (
+            "enum P = (both(a is Maybe<int>, b is int), none); main() is int { match P.none { case P.both(Maybe.some(x), y) { x + y; } case P.none { 0; } } }",
+            "Non-exhaustive match: missing P.both(Maybe.none, _)",
+        ),
+        (
+            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(m) { 0; } case Maybe.some(Maybe.none) { 1; } case Maybe.none { 2; } } }",
+            "Unreachable case: earlier cases already cover Maybe.some(Maybe.none)",
+        ),
+        (
+            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(Maybe.some(1)) { 0; } else { 1; } } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+    ] {
+        let error = lower(source).unwrap_err();
+        assert!(error.contains(diagnostic), "{source}: {error}");
+    }
+}

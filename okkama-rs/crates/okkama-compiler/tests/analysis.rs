@@ -2310,3 +2310,113 @@ fn find_takes_the_expected_element_as_a_boundary() {
         assert!(found.is_empty(), "{body}: {found:?}");
     }
 }
+
+/// #288: a nested variant pattern names what is missing by a witness, an arm
+/// that earlier arms cover together is unreachable, and what this release
+/// does not take inside a variant pattern is a semantic error. Flat matches
+/// keep their wording.
+#[test]
+fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
+    let program = |body: &str| {
+        format!(
+            "enum Pair = (both(first is Maybe<int>, second is int), none); enum Op = (plus, minus); \
+             enum E = (bin(op is Op, l is int), opt(m is Maybe<int>)); \
+             object Q {{ Q(); f(p is Pair, e is E) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        (
+            "match p { case Pair.both(Maybe.some(x), y) { x + y; } case Pair.none { 0; } }",
+            "Non-exhaustive match: missing Pair.both(Maybe.none, _)",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(_), 1) { 0; } else { 1; } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(-1), _) { 0; } else { 1; } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match e { case E.bin(Op.plus, _) { 0; } else { 1; } }",
+            "Payload-free enum patterns are not supported inside a variant pattern",
+        ),
+        (
+            "match e { case E.opt(Presence.some(x)) { 0; } else { 1; } }",
+            "Pattern Presence.some(x) cannot match payload \"m\" of type Maybe<int>",
+        ),
+        (
+            "match e { case E.bin(_, Maybe.none) { 0; } else { 1; } }",
+            "Pattern Maybe.none cannot match payload \"l\" of type int",
+        ),
+        (
+            "match e { case E.opt(Maybe.some(a, b)) { 0; } else { 1; } }",
+            "Wrong number of variant pattern bindings",
+        ),
+        (
+            "match e { case E.opt(Maybe.other) { 0; } else { 1; } }",
+            "Unknown enum variant",
+        ),
+        (
+            "match e { case E.opt(Maybe<string>.none) { 0; } else { 1; } }",
+            "Pattern has different enum type arguments",
+        ),
+        // Two earlier arms cover the third together; it names its bindings.
+        (
+            "match p { case Pair.both(Maybe.some(_), _) { 0; } case Pair.both(Maybe.none, _) { 1; } \
+             case Pair.both(m, n) { 2; } case Pair.none { 3; } }",
+            "Unreachable case: earlier cases already cover Pair.both(m, n)",
+        ),
+        (
+            "match p { case Pair.both(m, _) { 0; } case Pair.both(Maybe.none, _) { 1; } case Pair.none { 2; } }",
+            "Unreachable case: earlier cases already cover Pair.both(Maybe.none, _)",
+        ),
+        (
+            "match p { case Pair.both(Maybe.some(_), _) { 0; } case Pair.both(Maybe.none, _) { 1; } \
+             case Pair.none { 2; } else { 3; } }",
+            "Unreachable else: the cases already cover every value",
+        ),
+        // Flat matches keep their texts.
+        ("match p { case Pair.both(m, _) { 0; } case Pair.both(_, n) { 1; } case Pair.none { 2; } }", "Duplicate variant pattern"),
+        ("match p { case Pair.both(m, _) { 0; } }", "Non-exhaustive match: missing none"),
+    ] {
+        assert_eq!(messages(&program(body)), [expected], "{body}");
+    }
+    // A reported pattern leaves no gap and hides nothing: one message each.
+    assert_eq!(
+        messages(&program("match e { case E.opt(Maybe.some(0)) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
+        ["Literal patterns are not supported inside a variant pattern"]
+    );
+    assert_eq!(
+        messages(&program("match p { case Pair.both(m, 1) { 0; } case Pair.none { 1; } else { 2; } }")),
+        ["Literal patterns are not supported inside a variant pattern"]
+    );
+    // Valid nested matches, generic and recursive, check cleanly.
+    let valid = "enum Expr = (num(v is int), add(l is Expr, r is Expr), neg(e is Expr)); \
+                 object W { W(); f(x is Expr, m is Maybe<Maybe<int>>) is int { \
+                 let a = match x { case Expr.add(Expr.num(a), Expr.neg(Expr.num(_))) { a; } case Expr.add(_, _) { 1; } \
+                 case Expr.neg(Expr.neg(e)) { self.f(e, m); } case Expr.neg(_) { 2; } case Expr.num(v) { v; } }; \
+                 let b = match m { case Maybe.some(Maybe.some(v)) { v; } case Maybe.some(Maybe.none) { 0; } case Maybe.none { -1; } }; \
+                 a + b; } } main() is int { 0; }";
+    assert_eq!(messages(valid), Vec::<String>::new());
+}
+
+/// #288: a match whose patterns would take the usefulness walk past its
+/// budget is a semantic error naming the way out, not a hang or a crash.
+#[test]
+fn a_nested_match_too_large_to_check_is_a_semantic_error() {
+    let fields: Vec<String> = (0..24).map(|i| format!("f{i} is Maybe<int>")).collect();
+    let mut cases = String::new();
+    for i in 0..24 {
+        for case in ["Maybe.none", "Maybe.some(_)"] {
+            let args: Vec<&str> = (0..24).map(|j| if i == j { case } else { "_" }).collect();
+            cases.push_str(&format!("case W.w({}) {{ {i}; }} ", args.join(", ")));
+        }
+    }
+    let text = format!(
+        "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {cases} }} }} }} main() is int {{ 0; }}",
+        fields.join(", ")
+    );
+    let found = messages(&text);
+    assert!(found.contains(&"Match is too complex to check; split it into nested matches".to_string()), "{found:?}");
+}

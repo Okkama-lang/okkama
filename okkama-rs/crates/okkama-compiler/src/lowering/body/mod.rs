@@ -160,6 +160,10 @@ struct BodyLowerer<'c, 'r, 'a> {
     /// `succ.take` → исходное значение `^C`: цель unwind, чей параметр
     /// получил тип `^C` до погашения, получает исходное значение.
     taken_from: HashMap<ValueId, ValueId>,
+    /// Payloads a variant match's decision tree read on the current path
+    /// (#288): parent value, case, field and the value. A binding of the same
+    /// payload in the arm reuses it instead of reading it again.
+    proven: Vec<(ValueId, usize, usize, Typed)>,
     /// Конструктор: скрытая переменная-признак «поле связано» для каждого поля
     /// и константы `true`/`false` входного блока. Поле, связанное не на всех
     /// путях, проверяется после тела, как в Perl (§11.3).
@@ -306,6 +310,7 @@ fn lowerer_for<'c, 'r, 'a>(
         exiting: None,
         pending_adopt: Vec::new(),
         taken_from: HashMap::new(),
+        proven: Vec::new(),
         field_flags: Vec::new(),
         flag_values: None,
         early_self: None,
@@ -2391,6 +2396,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     unreachable!()
                 };
                 let (case, field) = self.case_field(id, *field);
+                if let Some((.., proven)) =
+                    self.proven.iter().rev().find(|found| (found.0, found.1, found.2) == (value.value, case, field))
+                {
+                    return Ok(Out::Value(proven.clone()));
+                }
                 let ty = self.expr_type(expr)?;
                 Ok(Out::Value(self.emit(
                     InstKind::VariantGet {
@@ -3425,8 +3435,8 @@ fn assigned_in_expr(expr: &thir::Expr, locals: &mut Vec<LocalId>, fields: &mut V
         }
         ExprKind::Match(body) => {
             assigned_in_expr(&body.subject, locals, fields);
-            for (_, block) in &body.cases {
-                assigned_in_block(block, locals, fields);
+            for arm in &body.arms {
+                assigned_in_block(&arm.body, locals, fields);
             }
             if let Some(block) = &body.else_block {
                 assigned_in_block(block, locals, fields);

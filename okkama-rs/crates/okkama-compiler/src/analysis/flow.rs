@@ -934,12 +934,12 @@ impl<'r> Flow<'r, '_> {
                 let _ = self.expr(&body.subject, true, state)?;
                 let mut arms = Vec::new();
                 let mut carried = Vec::new();
-                for (patterns, block) in &body.cases {
+                for arm in &body.arms {
                     let mut case = state.clone();
-                    if self.values(patterns, &mut case).is_none() {
+                    if self.values(arm.values(), &mut case).is_none() {
                         continue;
                     }
-                    if let Some(value) = self.block(block, want, &mut case) {
+                    if let Some(value) = self.block(&arm.body, want, &mut case) {
                         carried.push(value);
                         arms.push(case);
                     }
@@ -1296,8 +1296,8 @@ fn bound_in_expr(expr: &Expr, out: &mut Vec<usize>) {
             }
         }
         ExprKind::Match(body) => {
-            for (_, block) in &body.cases {
-                bound_fields(block, out);
+            for arm in &body.arms {
+                bound_fields(&arm.body, out);
             }
             if let Some(block) = &body.else_block {
                 bound_fields(block, out);

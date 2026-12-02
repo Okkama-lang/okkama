@@ -4,7 +4,7 @@ use super::stmt::{ElsePart, literal_condition, strip_grouping};
 use super::{Checker, Kind, LoopCtx};
 use crate::analysis::thir::{
     ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, CompareKind, CompareOp,
-    Constant, Expr, ExprKind, Match, NumericKind, Stmt, StmtKind, Try, UnaryOp,
+    Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, StmtKind, Try, UnaryOp,
 };
 use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
@@ -66,7 +66,7 @@ impl Checker<'_, '_> {
                 Some(StmtKind::Return(_) | StmtKind::Throw(_) | StmtKind::Rethrow) => true,
                 _ => false,
             };
-            if subject.is_error() || matches!(subject, Ty::Variant(..)) || !matched.cases.iter().all(|(_, block)| gives_value(block)) {
+            if subject.is_error() || matches!(subject, Ty::Variant(..)) || !matched.arms.iter().all(|arm| gives_value(&arm.body)) {
                 return None;
             }
             // A bool has two values, so a match over it can name the missing one.
@@ -74,7 +74,7 @@ impl Checker<'_, '_> {
                 let missing: Vec<&str> = [(false, "false"), (true, "true")]
                     .into_iter()
                     .filter(|(value, _)| {
-                        !matched.cases.iter().flat_map(|(patterns, _)| patterns).any(|pattern| {
+                        !matched.arms.iter().flat_map(|arm| arm.values()).any(|pattern| {
                             matches!(&pattern.kind, ExprKind::Constant(Constant::Bool(seen)) if seen == value)
                         })
                     })
@@ -92,7 +92,7 @@ impl Checker<'_, '_> {
         };
         let declaration = &self.reg.enums[id.0];
         let mut seen = vec![false; declaration.cases.len()];
-        for pattern in matched.cases.iter().flat_map(|(patterns, _)| patterns) {
+        for pattern in matched.arms.iter().flat_map(|arm| arm.values()) {
             match &pattern.kind {
                 ExprKind::EnumCase { ty, case } if ty == id => seen[*case] = true,
                 _ => return None,
@@ -970,11 +970,18 @@ impl Checker<'_, '_> {
                         seen_patterns.push(key);
                     }
                 }
-                patterns.push(value);
+                patterns.push(Pat {
+                    span: value.span,
+                    ty: subject_ty.clone(),
+                    kind: PatKind::Value(value),
+                });
             }
             let out = self.block(&case.body, want, expected);
             arms.push(out.clone());
-            cases.push((patterns, self.block_of(out)));
+            cases.push(MatchArm {
+                pats: patterns,
+                body: self.block_of(out),
+            });
         }
         let covered = self.covers(&subject_ty, &cases);
         let exhaustive = body.else_block.is_none() && covered;
@@ -1002,9 +1009,10 @@ impl Checker<'_, '_> {
         Expr {
             kind: ExprKind::Match(Box::new(Match {
                 subject,
-                cases,
+                arms: cases,
                 else_block,
                 exhaustive,
+                tree: None,
             })),
             ty,
             diverges,
@@ -1016,8 +1024,8 @@ impl Checker<'_, '_> {
     /// Do the checked patterns cover every value of `ty`? Read from the patterns as checked, so a
     /// module constant holding an enum case counts like the case itself (#992), as the message
     /// naming missing cases (`uncovered_message`) already reads them.
-    fn covers(&self, ty: &Ty, cases: &[(Vec<Expr>, crate::analysis::thir::Block)]) -> bool {
-        let patterns = cases.iter().flat_map(|(patterns, _)| patterns);
+    fn covers(&self, ty: &Ty, cases: &[MatchArm]) -> bool {
+        let patterns = cases.iter().flat_map(|arm| arm.values());
         match ty {
             Ty::Enum(id) => {
                 let mut seen = vec![false; self.reg.enums[id.0].cases.len()];
@@ -1389,41 +1397,13 @@ impl Checker<'_, '_> {
                 span: clause.span,
             });
             let local = self.declare(&name, ty.clone(), false);
-            // Привязки payload образца `Enum.case(x, _)`.
             let mut bindings = Vec::new();
+            // The payload bindings of `Enum.case(x, _)`: the same elaboration
+            // as a match arm's (#288), names and `_` only.
             if let Some((_, Some((id, case, args)))) = &plan {
-                let decl = self.reg.enums[id.0].clone();
-                let offset = 1 + decl.payloads[..*case].iter().map(Vec::len).sum::<usize>();
                 let subject = Self::typed(ExprKind::Local(local), ty.clone(), clause.span);
-                for (index, (arg, (_, field_ty))) in args.iter().zip(&decl.payloads[*case]).enumerate() {
-                    let ast::ExprKind::Name(binding_name) = &arg.value.kind else {
-                        self.error(arg.span, "Expected a binding or _ in variant pattern");
-                        continue;
-                    };
-                    if arg.name.is_some() {
-                        self.error(arg.span, "Pattern bindings are positional");
-                    }
-                    if binding_name.text == "_" {
-                        continue;
-                    }
-                    let binding_local = self.declare(binding_name, field_ty.clone(), false);
-                    let value = Self::typed(
-                        ExprKind::VariantGet {
-                            value: Box::new(subject.clone()),
-                            field: offset + index,
-                        },
-                        field_ty.clone(),
-                        arg.span,
-                    );
-                    bindings.push(Stmt {
-                        kind: StmtKind::Let {
-                            local: binding_local,
-                            value,
-                            once: false,
-                        },
-                        span: arg.span,
-                    });
-                }
+                let fields = self.payload_types(&Ty::Variant(*id, Vec::new()), *case);
+                self.payload_patterns(id.0, *case, args, &fields, &subject, false, &mut bindings);
             }
             self.catch_depth += 1;
             let out = self.block(&clause.body, want, expected);

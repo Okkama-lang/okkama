@@ -3,10 +3,37 @@ use super::generics::Inference;
 use super::stmt::strip_grouping;
 use super::{Block, Checker, Expr, ExprKind, Stmt, StmtKind};
 use crate::analysis::{
-    thir::{Constant, Match},
+    patterns::{self, Budget, Pattern, Signature},
+    registry::{EnumInfo, Registry},
+    thir::{Constant, Match, MatchArm, Pat, PatKind, VariantTree},
     ty::{EnumId, Ty},
 };
 use crate::{source::Span, syntax::ast};
+
+/// The registry's enums as the pattern algorithms see them (#288).
+struct Variants<'r, 'a> {
+    reg: &'r Registry<'a>,
+}
+
+impl Signature for Variants<'_, '_> {
+    type Ty = Ty;
+
+    fn cases(&self, ty: &Ty) -> Option<usize> {
+        match ty {
+            Ty::Variant(id, _) => Some(self.reg.enums[id.0].cases.len()),
+            _ => None,
+        }
+    }
+
+    fn fields(&self, ty: &Ty, case: usize) -> Vec<Ty> {
+        let Ty::Variant(id, types) = ty else {
+            return Vec::new();
+        };
+        let decl = &self.reg.enums[id.0];
+        let env: Vec<_> = decl.params.iter().copied().zip(types.iter().cloned()).collect();
+        decl.payloads[case].iter().map(|(_, field)| field.subst(&env)).collect()
+    }
+}
 
 impl Checker<'_, '_> {
     pub(super) fn variant_receiver(
@@ -143,133 +170,45 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Expr {
         let decl = self.reg.enums[id.0].clone();
-        let env: Vec<_> = decl.params.iter().copied().zip(types).collect();
+        let subject_ty = Ty::Variant(id, types);
         self.push_scope();
         let (binding, subject) = self.variant_temp(subject);
-        let mut cases = Vec::new();
         let mut arms = Vec::new();
-        let mut seen = vec![false; decl.cases.len()];
+        let mut outs = Vec::new();
         for arm in &body.cases {
             self.push_scope();
-            let mut patterns = Vec::new();
+            let mut pats = Vec::new();
             let mut bindings = Vec::new();
+            let alternatives = arm.patterns.len() > 1;
             for pattern in &arm.patterns {
-                let (callee, args) = match &strip_grouping(pattern).kind {
-                    ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
-                    _ => (pattern, &[][..]),
-                };
-                let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
-                    self.error(pattern.span, "Expected an enum variant pattern");
-                    continue;
-                };
-                let receiver = self.variant_receiver(object);
-                match receiver {
-                    Some((other, explicit)) if other == id => {
-                        if let Some(explicit) = explicit {
-                            let actual: Vec<_> = env.iter().map(|(_, t)| t.clone()).collect();
-                            if explicit != actual {
-                                self.error(
-                                    pattern.span,
-                                    "Pattern has different enum type arguments",
-                                );
-                            }
-                        }
-                    }
-                    _ => {
-                        self.error(pattern.span, "Pattern belongs to a different enum");
-                        continue;
-                    }
+                if let Some(pat) = self.case_pattern(pattern, &subject_ty, &subject, alternatives, &mut bindings) {
+                    pats.push(pat);
                 }
-                let Some(case) = decl.cases.iter().position(|c| c == &name.text) else {
-                    self.error(name.span, "Unknown enum variant");
-                    continue;
-                };
-                if seen[case] {
-                    self.error(pattern.span, "Duplicate variant pattern");
-                }
-                seen[case] = true;
-                let fields = &decl.payloads[case];
-                if args.len() != fields.len() {
-                    self.error(pattern.span, "Wrong number of variant pattern bindings");
-                    continue;
-                }
-                if arm.patterns.len() > 1 && !args.is_empty() {
-                    self.error(pattern.span, "Payload patterns require a separate case arm");
-                    continue;
-                }
-                let offset = 1 + decl.payloads[..case].iter().map(Vec::len).sum::<usize>();
-                for (index, (arg, (_, ty))) in args.iter().zip(fields).enumerate() {
-                    let ast::ExprKind::Name(name) = &arg.value.kind else {
-                        self.error(arg.span, "Expected a binding or _ in variant pattern");
-                        continue;
-                    };
-                    if arg.name.is_some() {
-                        self.error(arg.span, "Pattern bindings are positional");
-                    }
-                    if name.text == "_" {
-                        continue;
-                    }
-                    let ty = ty.subst(&env);
-                    let local = self.declare(name, ty.clone(), false);
-                    let value = Self::typed(
-                        ExprKind::VariantGet {
-                            value: Box::new(subject.clone()),
-                            field: offset + index,
-                        },
-                        ty,
-                        arg.span,
-                    );
-                    bindings.push(Stmt {
-                        kind: StmtKind::Let { local, value, once: false },
-                        span: arg.span,
-                    });
-                }
-                patterns.push(Self::typed(
-                    ExprKind::Constant(Constant::Int(case.to_string())),
-                    Ty::Int,
-                    pattern.span,
-                ));
             }
             let out = self.block(&arm.body, want, expected);
-            arms.push(out.clone());
+            outs.push(out.clone());
             let mut block = self.block_of(out);
             bindings.append(&mut block.stmts);
             block.stmts = bindings;
-            cases.push((patterns, block));
+            arms.push(MatchArm { pats, body: block });
             self.pop_scope();
         }
-        let exhaustive = seen.iter().all(|b| *b);
-        // #286: an `else` after cases that cover every variant can never run.
-        if exhaustive && let Some(block) = &body.else_block {
-            self.error(block.span, "Unreachable else: the cases already cover every value");
-        }
-        if !exhaustive && body.else_block.is_none() {
-            let missing: Vec<_> = decl
-                .cases
-                .iter()
-                .zip(&seen)
-                .filter(|(_, seen)| !**seen)
-                .map(|(name, _)| name.clone())
-                .collect();
-            self.error(
-                span,
-                format!("Non-exhaustive match: missing {}", missing.join(", ")),
-            );
-        }
+        let (exhaustive, tree) = self.variant_coverage(&decl, &subject_ty, &arms, body, span);
         let other = body
             .else_block
             .as_ref()
             .map(|b| self.block(b, want, expected));
         if let Some(other) = &other {
-            arms.push(other.clone());
+            outs.push(other.clone());
         }
-        let (ty, diverges) = self.join(&arms.iter().collect::<Vec<_>>(), want, span);
+        let (ty, diverges) = self.join(&outs.iter().collect::<Vec<_>>(), want, span);
         let result = Expr {
             kind: ExprKind::Match(Box::new(Match {
                 subject: Self::typed(ExprKind::VariantTag(Box::new(subject)), Ty::Int, span),
-                cases,
+                arms,
                 else_block: other.map(|e| self.block_of(e)),
                 exhaustive: exhaustive && body.else_block.is_none(),
+                tree,
             })),
             ty: ty.clone(),
             diverges,
@@ -290,6 +229,351 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
+        }
+    }
+
+    /// The top pattern of a variant arm, `Enum.case(p, …)` of the subject's
+    /// enum. `None` when it is reported and left out; its bindings become
+    /// `let`s reading the payloads from `at`, the subject (#288).
+    fn case_pattern(
+        &mut self,
+        pattern: &ast::Expr,
+        ty: &Ty,
+        at: &Expr,
+        alternatives: bool,
+        bindings: &mut Vec<Stmt>,
+    ) -> Option<Pat> {
+        let Ty::Variant(id, types) = ty else {
+            unreachable!("a variant match")
+        };
+        let (callee, args) = match &strip_grouping(pattern).kind {
+            ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
+            _ => (pattern, &[][..]),
+        };
+        let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
+            self.error(pattern.span, "Expected an enum variant pattern");
+            return None;
+        };
+        match self.variant_receiver(object) {
+            Some((other, explicit)) if other == *id => {
+                if explicit.is_some_and(|explicit| explicit != *types) {
+                    self.error(pattern.span, "Pattern has different enum type arguments");
+                }
+            }
+            _ => {
+                self.error(pattern.span, "Pattern belongs to a different enum");
+                return None;
+            }
+        }
+        let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
+            self.error(name.span, "Unknown enum variant");
+            return None;
+        };
+        let fields = self.payload_types(ty, case);
+        // A reported pattern still names its case, so the case counts as covered.
+        let reported = |fields: &[(String, Ty)]| PatKind::Case {
+            id: *id,
+            args: types.clone(),
+            case,
+            fields: fields.iter().map(|(_, ty)| Pat { kind: PatKind::Error, ty: ty.clone(), span: pattern.span }).collect(),
+        };
+        if args.len() != fields.len() {
+            self.error(pattern.span, "Wrong number of variant pattern bindings");
+            return Some(Pat { kind: reported(&fields), ty: ty.clone(), span: pattern.span });
+        }
+        if alternatives && !args.is_empty() {
+            self.error(pattern.span, "Payload patterns require a separate case arm");
+            return Some(Pat { kind: reported(&fields), ty: ty.clone(), span: pattern.span });
+        }
+        let fields = self.payload_patterns(id.0, case, args, &fields, at, true, bindings);
+        Some(Pat {
+            kind: PatKind::Case { id: *id, args: types.clone(), case, fields },
+            ty: ty.clone(),
+            span: pattern.span,
+        })
+    }
+
+    /// The payload field names and types of `case` of the variant `ty`.
+    pub(super) fn payload_types(&self, ty: &Ty, case: usize) -> Vec<(String, Ty)> {
+        let Ty::Variant(id, types) = ty else {
+            return Vec::new();
+        };
+        let decl = &self.reg.enums[id.0];
+        let env: Vec<_> = decl.params.iter().copied().zip(types.iter().cloned()).collect();
+        decl.payloads[case].iter().map(|(name, field)| (name.clone(), field.subst(&env))).collect()
+    }
+
+    /// One pattern per payload field of `case` of enum `id`; field `i` is
+    /// read from `at` as variant field `offset + i`. `nested`: a field may
+    /// hold a case pattern (a `match`); a `catch` binds names and `_` only.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn payload_patterns(
+        &mut self,
+        id: usize,
+        case: usize,
+        args: &[ast::Argument],
+        fields: &[(String, Ty)],
+        at: &Expr,
+        nested: bool,
+        bindings: &mut Vec<Stmt>,
+    ) -> Vec<Pat> {
+        let offset = 1 + self.reg.enums[id].payloads[..case].iter().map(Vec::len).sum::<usize>();
+        let mut pats = Vec::new();
+        for (index, (arg, (field, ty))) in args.iter().zip(fields).enumerate() {
+            if arg.name.is_some() {
+                self.error(arg.span, "Pattern bindings are positional");
+            }
+            let value = Self::typed(
+                ExprKind::VariantGet {
+                    value: Box::new(at.clone()),
+                    field: offset + index,
+                },
+                ty.clone(),
+                arg.span,
+            );
+            pats.push(self.payload_pattern(&arg.value, arg.span, field, ty, value, nested, bindings));
+        }
+        pats
+    }
+
+    /// A pattern for payload `field` of type `ty`, whose value `at` reads:
+    /// `_`, a binding, or (when `nested`) a case of a variant at any depth (#288).
+    #[allow(clippy::too_many_arguments)]
+    fn payload_pattern(
+        &mut self,
+        pattern: &ast::Expr,
+        span: Span,
+        field: &str,
+        ty: &Ty,
+        at: Expr,
+        nested: bool,
+        bindings: &mut Vec<Stmt>,
+    ) -> Pat {
+        let pat = |kind: PatKind| Pat { kind, ty: ty.clone(), span };
+        let inner = strip_grouping(pattern);
+        let (callee, args) = match &inner.kind {
+            ast::ExprKind::Name(name) if name.text == "_" => return pat(PatKind::Wild),
+            ast::ExprKind::Name(name) => {
+                let local = self.declare(name, ty.clone(), false);
+                bindings.push(Stmt {
+                    kind: StmtKind::Let { local, value: at, once: false },
+                    span,
+                });
+                return pat(PatKind::Bind(local));
+            }
+            _ if !nested => {
+                self.error(span, "Expected a binding or _ in variant pattern");
+                return pat(PatKind::Error);
+            }
+            ast::ExprKind::Literal(_) => {
+                self.error(span, "Literal patterns are not supported inside a variant pattern");
+                return pat(PatKind::Error);
+            }
+            ast::ExprKind::Unary { operand, .. } if matches!(strip_grouping(operand).kind, ast::ExprKind::Literal(_)) => {
+                self.error(span, "Literal patterns are not supported inside a variant pattern");
+                return pat(PatKind::Error);
+            }
+            ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
+            ast::ExprKind::Get { .. } => (inner, &[][..]),
+            _ => {
+                self.error(span, "Expected a binding or _ in variant pattern");
+                return pat(PatKind::Error);
+            }
+        };
+        let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
+            self.error(span, "Expected a binding or _ in variant pattern");
+            return pat(PatKind::Error);
+        };
+        if ty.is_error() {
+            return pat(PatKind::Error);
+        }
+        let receiver = self.variant_receiver(object);
+        let (id, types) = match (ty, receiver) {
+            (Ty::Variant(id, types), Some((other, explicit))) if other == *id => {
+                if explicit.is_some_and(|explicit| explicit != *types) {
+                    self.error(span, "Pattern has different enum type arguments");
+                }
+                (*id, types.clone())
+            }
+            (Ty::Enum(id), None) if self.enum_receiver(object) == Some(*id) => {
+                // Representable, not in this release (#288, decision 4).
+                self.error(span, "Payload-free enum patterns are not supported inside a variant pattern");
+                return pat(PatKind::Error);
+            }
+            _ => {
+                let message = format!(
+                    "Pattern {} cannot match payload \"{field}\" of type {}",
+                    self.pattern_text(pattern),
+                    self.type_name(ty)
+                );
+                self.error(span, message);
+                return pat(PatKind::Error);
+            }
+        };
+        let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
+            self.error(name.span, "Unknown enum variant");
+            return pat(PatKind::Error);
+        };
+        let fields = self.payload_types(ty, case);
+        if args.len() != fields.len() {
+            self.error(span, "Wrong number of variant pattern bindings");
+            return pat(PatKind::Error);
+        }
+        let fields = self.payload_patterns(id.0, case, args, &fields, &at, true, bindings);
+        pat(PatKind::Case { id, args: types, case, fields })
+    }
+
+    /// A pattern as written, for a message.
+    fn pattern_text(&mut self, pattern: &ast::Expr) -> String {
+        match &pattern.kind {
+            ast::ExprKind::Grouping(inner) => self.pattern_text(inner),
+            ast::ExprKind::Name(name) => name.text.clone(),
+            ast::ExprKind::Get { object, name } => format!("{}.{}", self.pattern_text(object), name.text),
+            ast::ExprKind::Call { callee, args } => {
+                let args: Vec<String> = args.iter().map(|arg| self.pattern_text(&arg.value)).collect();
+                format!("{}({})", self.pattern_text(callee), args.join(", "))
+            }
+            ast::ExprKind::TypeValue(ty) => {
+                let generics = self.generics.clone();
+                let resolved = self.reg.resolve(ty, &generics);
+                self.type_name(&resolved)
+            }
+            _ => "…".to_string(),
+        }
+    }
+
+    /// A pattern as checked, with its bindings' names, for a message.
+    fn typed_pat_text(&self, pat: &Pat) -> String {
+        match &pat.kind {
+            PatKind::Case { id, case, fields, .. } => {
+                let decl = &self.reg.enums[id.0];
+                let name = format!("{}.{}", decl.name, decl.cases[*case]);
+                if fields.is_empty() {
+                    return name;
+                }
+                let fields: Vec<String> = fields.iter().map(|field| self.typed_pat_text(field)).collect();
+                format!("{name}({})", fields.join(", "))
+            }
+            PatKind::Bind(local) => self.locals[local.0].name.clone(),
+            PatKind::Wild | PatKind::Value(_) | PatKind::Error => "_".to_string(),
+        }
+    }
+
+    /// A pattern the algorithms built, for a message: `Pair.both(Maybe.none, _)`.
+    fn pat_text(&self, pattern: &Pattern, ty: &Ty) -> String {
+        let (Pattern::Case { case, fields, .. }, Ty::Variant(id, _)) = (pattern, ty) else {
+            return "_".to_string();
+        };
+        let decl = &self.reg.enums[id.0];
+        let name = format!("{}.{}", decl.name, decl.cases[*case]);
+        if fields.is_empty() {
+            return name;
+        }
+        let types = self.payload_types(ty, *case);
+        let fields: Vec<String> =
+            fields.iter().zip(&types).map(|(field, (_, ty))| self.pat_text(field, ty)).collect();
+        format!("{name}({})", fields.join(", "))
+    }
+
+    /// Exhaustiveness, redundancy and the decision tree of a variant match
+    /// (#288): whether the arms cover every value, and the tree lowering follows.
+    fn variant_coverage(
+        &mut self,
+        decl: &EnumInfo,
+        ty: &Ty,
+        arms: &[MatchArm],
+        body: &ast::MatchBody,
+        span: Span,
+    ) -> (bool, Option<Box<VariantTree>>) {
+        let mut rows = Vec::new();
+        let mut owners = Vec::new();
+        let mut reported = Vec::new();
+        let mut pats = Vec::new();
+        for (arm, found) in arms.iter().enumerate() {
+            for pat in &found.pats {
+                rows.push(Self::pattern(pat));
+                owners.push(arm);
+                reported.push(Self::reported(pat));
+                pats.push(pat);
+            }
+        }
+        let sig = Variants { reg: self.reg };
+        let mut budget = Budget::new();
+        let checked = patterns::check(&sig, ty, &rows, &reported, &mut budget)
+            .and_then(|report| Ok((report, patterns::decide(&sig, ty, &rows, &mut budget)?)));
+        let Ok((report, tree)) = checked else {
+            self.error(span, "Match is too complex to check; split it into nested matches");
+            return (true, None);
+        };
+        let nested = rows.iter().any(Pattern::nested);
+        for &row in &report.redundant {
+            let case = match &rows[row] {
+                Pattern::Case { case, .. } => *case,
+                Pattern::Wild => unreachable!("a variant arm names a case"),
+            };
+            // An earlier pattern of the same case that tests nothing below it.
+            let duplicate = !rows[row].nested()
+                && rows[..row].iter().any(|earlier| matches!(earlier, Pattern::Case { case: seen, .. } if *seen == case) && !earlier.nested());
+            if duplicate {
+                self.error(pats[row].span, "Duplicate variant pattern");
+            } else {
+                let message = format!("Unreachable case: earlier cases already cover {}", self.typed_pat_text(pats[row]));
+                self.error(pats[row].span, message);
+            }
+        }
+        let exhaustive = report.missing.is_empty();
+        // #286: an `else` after cases that cover every variant can never run.
+        if report.covered && let Some(block) = &body.else_block {
+            self.error(block.span, "Unreachable else: the cases already cover every value");
+        }
+        if !exhaustive && body.else_block.is_none() {
+            let missing: Vec<String> = if nested {
+                let mut named: Vec<String> =
+                    report.missing.iter().take(patterns::WITNESSES).map(|witness| self.pat_text(witness, ty)).collect();
+                if report.missing.len() > patterns::WITNESSES {
+                    named.push("…".to_string());
+                }
+                named
+            } else {
+                decl.cases
+                    .iter()
+                    .enumerate()
+                    .filter(|(case, _)| !rows.iter().any(|row| matches!(row, Pattern::Case { case: seen, .. } if seen == case)))
+                    .map(|(_, name)| name.clone())
+                    .collect()
+            };
+            self.error(span, format!("Non-exhaustive match: missing {}", missing.join(", ")));
+        }
+        (exhaustive, Some(Box::new(VariantTree { tree, rows: owners })))
+    }
+
+    /// A checked pattern as the pattern algorithms see it.
+    fn pattern(pat: &Pat) -> Pattern {
+        match &pat.kind {
+            PatKind::Case { case, fields, .. } => Pattern::Case {
+                case: *case,
+                fields: fields.iter().map(Self::pattern).collect(),
+                span: pat.span,
+            },
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Value(_) | PatKind::Error => Pattern::Wild,
+        }
+    }
+
+    /// Does the pattern hold one already reported?
+    fn reported(pat: &Pat) -> bool {
+        match &pat.kind {
+            PatKind::Error => true,
+            PatKind::Case { fields, .. } => fields.iter().any(Self::reported),
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Value(_) => false,
+        }
+    }
+
+    /// An arm of a match on a variant's tag: case `case` runs `body`.
+    fn tag_arm(case: usize, body: Block, span: Span) -> MatchArm {
+        let value = Self::typed(ExprKind::Constant(Constant::Int(case.to_string())), Ty::Int, span);
+        MatchArm {
+            pats: vec![Pat { kind: PatKind::Value(value), ty: Ty::Int, span }],
+            body,
         }
     }
 
@@ -348,21 +632,15 @@ impl Checker<'_, '_> {
                 );
                 offset += 1;
             }
-            cases.push((
-                vec![Self::typed(
-                    ExprKind::Constant(Constant::Int(case.to_string())),
-                    Ty::Int,
-                    span,
-                )],
-                self.block_of(equal),
-            ));
+            cases.push(Self::tag_arm(case, self.block_of(equal), span));
         }
         let fields_equal = Self::typed(
             ExprKind::Match(Box::new(Match {
                 subject: tag(left),
-                cases,
+                arms: cases,
                 else_block: None,
                 exhaustive: true,
+                tree: None,
             })),
             Ty::Bool,
             span,
@@ -461,16 +739,10 @@ impl Checker<'_, '_> {
         let result = Self::typed(
             ExprKind::Match(Box::new(Match {
                 subject: Self::typed(ExprKind::VariantTag(Box::new(local)), Ty::Int, span),
-                cases: vec![(
-                    vec![Self::typed(
-                        ExprKind::Constant(Constant::Int("0".into())),
-                        Ty::Int,
-                        span,
-                    )],
-                    self.block_of(some),
-                )],
+                arms: vec![Self::tag_arm(0, self.block_of(some), span)],
                 else_block: Some(self.block_of(none)),
                 exhaustive: false,
+                tree: None,
             })),
             ty.clone(),
             span,
@@ -564,16 +836,10 @@ impl Checker<'_, '_> {
         let result = Self::typed(
             ExprKind::Match(Box::new(Match {
                 subject: Self::typed(ExprKind::VariantTag(Box::new(local)), Ty::Int, span),
-                cases: vec![(
-                    vec![Self::typed(
-                        ExprKind::Constant(Constant::Int("0".into())),
-                        Ty::Int,
-                        span,
-                    )],
-                    self.block_of(payload),
-                )],
+                arms: vec![Self::tag_arm(0, self.block_of(payload), span)],
                 else_block: Some(self.block_of(other)),
                 exhaustive: false,
+                tree: None,
             })),
             args[0].clone(),
             span,
