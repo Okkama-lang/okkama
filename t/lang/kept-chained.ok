@@ -1,0 +1,307 @@
+module t v1.0.0;
+
+// t/lang: chains of ownership (#1243, from the review): a constructor binds a
+// field three branches deep to a holder of a value an outer branch owns; a
+// rebind four scopes deep, with `next`; the same through try and a store in a
+// catch body; an async successor with awaits between the links; a reduce step
+// that keeps a holder of the step's let. Every resource is destroyed once,
+// after its last use.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Bad is Error = (boom(n is int));
+
+enum Pair = (both(first is Res, second is Res), lone(only is Res));
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        log.replace(log.value() + "u" + n.string() + " ");
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Keeper {
+    has kept is @Res = [];
+
+    Keeper();
+
+    keep(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    async keepLater(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    total() is int {
+        kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+    }
+}
+
+object Bag<T> {
+    has items is @T = [];
+
+    Bag();
+
+    add(x is T) is ^Bag<T> {
+        ^items = items + [x];
+    }
+
+    items() is @T {
+        items;
+    }
+}
+
+object Holder {
+    has res is Res;
+
+    Holder(:res);
+
+    number() is int {
+        res.number();
+    }
+}
+
+object Wrap {
+    has holder is Holder;
+
+    Wrap(:holder);
+
+    number() is int {
+        holder.number();
+    }
+}
+
+object Shelf {
+    has wraps is @Wrap = [];
+
+    Shelf();
+
+    put(w is Wrap) is ^Shelf {
+        ^wraps = wraps + [w];
+    }
+
+    async putLater(w is Wrap) is ^Shelf {
+        ^wraps = wraps + [w];
+    }
+
+    total() is int {
+        wraps.reduce(0) -> s, w {
+            s + w.number();
+        };
+    }
+}
+
+// A constructor binds its field in an inner branch to a holder of a value an outer branch owns.
+object Built {
+    has wrap is Wrap;
+
+    Built(n is int, log is Atomic<string>) {
+        if n > 0 {
+            let r = Res(n, log);
+            let spare = Res(n + 100, log);
+            if n > 1 {
+                let h = Holder(res: r);
+                if n > 2 {
+                    let w = Wrap(holder: h);
+                    wrap = w;
+                }
+                else {
+                    wrap = Wrap(holder: h);
+                }
+            }
+            else {
+                wrap = Wrap(holder: Holder(res: r));
+            }
+        }
+        else {
+            wrap = Wrap(holder: Holder(res: Res(0, log)));
+        }
+    }
+
+    number() is int {
+        wrap.number();
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    async tick(n is int) is int {
+        n + 1;
+    }
+
+    constructed() is string {
+        for 0..4 -> n {
+            {
+                let b = Built(n, log);
+                self.mark("|");
+                self.mark("t" + b.number().string());
+            }
+            self.mark(";");
+        }
+        log.value();
+    }
+
+    // Four scopes between the shelf and the wrap; each owns one link.
+    levels() is string {
+        {
+            let shelf = Shelf();
+            for 1..4 -> n {
+                let r = Res(n, log);
+                let spare = Res(n + 10, log);
+                if n != 2 {
+                    let h = Holder(res: r);
+                    {
+                        let w = Wrap(holder: h);
+                        if n == 3 {
+                            shelf = shelf.put(w);
+                            next;
+                        }
+                        shelf = shelf.put(w);
+                    }
+                    self.mark("i" + n.string());
+                }
+            }
+            self.mark("|");
+            self.mark("t" + shelf.total().string());
+        }
+        log.value();
+    }
+
+    // The same through try and catch: a throw after the store, a store in the catch body.
+    tried() is string {
+        {
+            let shelf = Shelf();
+            for 1..4 -> n {
+                let r = Res(20 + n, log);
+                let got = try {
+                    let h = Holder(res: r);
+                    if n == 2 {
+                        throw Bad.boom(n);
+                    }
+                    {
+                        let w = Wrap(holder: h);
+                        shelf = shelf.put(w);
+                    }
+                    if n == 3 {
+                        throw Bad.boom(n);
+                    }
+                    0;
+                }
+                catch Bad.boom(k) {
+                    if k == 2 {
+                        let h = Holder(res: r);
+                        {
+                            let w = Wrap(holder: h);
+                            shelf = shelf.put(w);
+                        }
+                    }
+                    k;
+                };
+                self.mark("g" + got.string());
+            }
+            self.mark("|");
+            self.mark("t" + shelf.total().string());
+        }
+        log.value();
+    }
+
+    // An async successor, with awaits between the links.
+    async awaited() is string {
+        {
+            let shelf = Shelf();
+            for 1..3 -> n {
+                let r = Res(30 + n, log);
+                self.mark("k" + (await self.tick(n)).string());
+                {
+                    let h = Holder(res: r);
+                    self.mark("k" + (await self.tick(n)).string());
+                    {
+                        let w = Wrap(holder: h);
+                        shelf = await shelf.putLater(w);
+                        self.mark("k" + (await self.tick(n)).string());
+                    }
+                }
+            }
+            self.mark("|");
+            self.mark("t" + shelf.total().string());
+        }
+        log.value();
+    }
+
+    // A reduce step keeps a holder an inner block makes of the step's let.
+    folded() is string {
+        {
+            let wraps is @Wrap = (1..4).reduce([]) -> kept, n {
+                let r = Res(40 + n, log);
+                let spare = Res(50 + n, log);
+                if n == 2 {
+                    kept;
+                }
+                else {
+                    let h = Holder(res: r);
+                    kept + [Wrap(holder: h)];
+                }
+            };
+            self.mark("|");
+            let sum = wraps.reduce(0) -> s, w {
+                s + w.number();
+            };
+            self.mark("t" + sum.string());
+        }
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(5);
+    t = t.is(
+        Probe(Atomic("")).constructed(),
+        "| u0 t0 c0 ; c101 | u1 t1 c1 ; c102 | u2 t2 c2 ; c103 | u3 t3 c3 ; ",
+        "a field bound three branches deep keeps what an outer branch owns"
+    );
+    t = t.is(
+        Probe(Atomic("")).levels(),
+        "i1 c11 c12 c2 c13 | u1 u3 t4 c3 c1 ",
+        "a rebind four scopes deep, with next"
+    );
+    t = t.is(
+        Probe(Atomic("")).tried(),
+        "g0 g2 g3 | u21 u22 u23 t66 c23 c22 c21 ",
+        "a throw after the store, a store in the catch body"
+    );
+    t = t.is(
+        await Probe(Atomic("")).awaited(),
+        "k2 k2 k2 k3 k3 k3 | u31 u32 t63 c32 c31 ",
+        "awaits between the links"
+    );
+    t = t.is(
+        Probe(Atomic("")).folded(),
+        "c51 c52 c42 c53 | u41 u43 t84 c43 c41 ",
+        "a reduce step keeps a holder"
+    );
+    t.done();
+}
