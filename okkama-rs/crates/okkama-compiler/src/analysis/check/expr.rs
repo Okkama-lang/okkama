@@ -900,6 +900,7 @@ impl Checker<'_, '_> {
             plain_exit: false,
             bare_last_ok: false,
             expected: expected.cloned(),
+            deferred: self.deferred,
         });
         // Значение последнего оператора тела `loop` отбрасывается.
         let checked = self.block(body, false, None);

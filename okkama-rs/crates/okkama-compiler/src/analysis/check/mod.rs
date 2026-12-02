@@ -62,6 +62,8 @@ pub(super) struct LoopCtx {
     pub bare_last_ok: bool,
     /// Ожидаемый тип значения цикла: граница значений `last`.
     pub expected: Option<Ty>,
+    /// How many `defer`s enclosed the loop when it began: `next`/`last` cannot leave a `defer` for it.
+    pub deferred: usize,
 }
 
 /// Видимые снаружи локальные для тела анонимного действия.

@@ -429,6 +429,24 @@ fn a_return_cannot_leave_the_action_from_a_defer() {
     }
 }
 
+/// Proposed with #1246, for the owner: `next`/`last` inside a `defer` cannot leave it for a loop outside it; a loop
+/// inside the defer keeps its own.
+#[test]
+fn next_and_last_cannot_leave_a_defer_for_an_outer_loop() {
+    for (body, keyword) in [
+        ("for 1..=3 -> i { defer if i == 2 { next; } else { }; } 0;", "next"),
+        ("for 1..=3 -> i { defer if i == 2 { last; } else { }; } 0;", "last"),
+    ] {
+        assert_eq!(
+            messages(&format!("main() is int {{ {body} }}")),
+            [format!("`{keyword}` cannot leave a `defer` for a loop outside it")],
+            "{body}"
+        );
+    }
+    let found = messages("main() is int { for 1..=3 -> i { defer if i == 2 { for 0..3 -> j { next if j == 1; last; } } else { }; } 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// A `defer` counts on every exit of its scope, as it runs on every exit:
 /// `return`, `next` and `last` run the defers of the scopes they leave,
 /// innermost first, before the scopes are checked (#997).

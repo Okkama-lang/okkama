@@ -645,7 +645,25 @@ impl Checker<'_, '_> {
         Some(frame)
     }
 
+    /// Whether `next`/`last` would leave the `defer` being checked for a loop that began outside it: refused, and
+    /// the statement becomes a poisoned expression, so no jump out of the defer reaches later passes (which would
+    /// run the same defer again on the way out).
+    fn leaves_defer(&mut self, condition: Option<&ast::Expr>, span: Span, keyword: &str) -> Option<(StmtKind, Flow)> {
+        let outside = self.loops.last().is_some_and(|frame| !frame.functional && frame.deferred < self.deferred);
+        if !outside {
+            return None;
+        }
+        self.error(span, format!("`{keyword}` cannot leave a `defer` for a loop outside it"));
+        if let Some(condition) = condition {
+            let _ = self.value(condition, None);
+        }
+        Some((StmtKind::Expr(Self::poisoned(span)), Flow::unit()))
+    }
+
     fn next(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
+        if let Some(refused) = self.leaves_defer(condition, span, "next") {
+            return refused;
+        }
         let _ = self.innermost_loop(span, "next");
         match condition {
             None => (StmtKind::Next, Flow::diverged()),
@@ -661,6 +679,12 @@ impl Checker<'_, '_> {
         condition: Option<&ast::Expr>,
         span: Span,
     ) -> (StmtKind, Flow) {
+        if let Some(refused) = self.leaves_defer(condition, span, "last") {
+            if let Some(expr) = value {
+                let _ = self.value(expr, None);
+            }
+            return refused;
+        }
         let frame = self.innermost_loop(span, "last");
         let leave = |checker: &mut Self| {
             let want = frame.is_some_and(|frame| checker.loops[frame].want);

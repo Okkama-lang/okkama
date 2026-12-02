@@ -321,6 +321,7 @@ impl Checker<'_, '_> {
             plain_exit: true,
             bare_last_ok: true,
             expected: expected.cloned(),
+            deferred: self.deferred,
         });
         let out = self.block(body, want, expected);
         let frame = self.loops.pop().expect("loop frame pushed above");
@@ -394,6 +395,7 @@ impl Checker<'_, '_> {
             plain_exit: true,
             bare_last_ok: false,
             expected: None,
+            deferred: self.deferred,
         });
         let out = self.block(body, true, expected);
         self.loops.pop();
