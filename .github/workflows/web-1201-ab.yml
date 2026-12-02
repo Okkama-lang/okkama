@@ -1,0 +1,47 @@
+# #1201 A/B of the log writer patch (branch experiment/1201-sink-ab only, never merged): release/070 (4f65d7116422a15a389d1321932f24ec4181c662) against
+# this branch's patch, both built from source with the Packages recipe on one runner; logger modes alternated.
+name: Web logging A/B (#1201)
+
+on:
+  push:
+    branches: ["experiment/1201-sink-ab"]
+
+permissions:
+  contents: read
+
+jobs:
+  ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Rust
+        run: |
+          toolchain="$(cat tools/release-toolchain.txt)"
+          rustup toolchain install "$toolchain" --profile minimal && rustup default "$toolchain"
+          sudo apt-get update -qq && sudo apt-get install -y -qq apache2-utils >/dev/null
+      - name: Build base and patch
+        run: |
+          git worktree add "$RUNNER_TEMP/base" 4f65d7116422a15a389d1321932f24ec4181c662
+          for side in base patch; do
+            src=$([ $side = base ] && echo "$RUNNER_TEMP/base" || echo "$PWD")
+            (cd "$src/okkama-rs" && RUSTFLAGS="--cfg okkama_release -C force-frame-pointers=yes" cargo build --release --locked -p okkama-cli -p sparrow-cli --target-dir "$RUNNER_TEMP/t-$side")
+          done
+      - name: Measure
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          OKKAMA_STDLIB_DIR="$PWD/std" "$RUNNER_TEMP/t-base/release/okkama" build tools/bench/web-1201/server.ok -o "$OUT/server.spb"
+          { uname -a; lscpu | grep -E 'Model name|^CPU\(s\)'; sha256sum "$RUNNER_TEMP"/t-*/release/sparrow "$OUT/server.spb"; } >"$OUT/env.txt"
+          for batch in a b; do
+            for side in base patch; do
+              bash tools/bench/web-1201/bench.sh "$RUNNER_TEMP/t-$side/release/sparrow" "$OUT/server.spb" "$OUT/$side-$batch" 6 20000 32 none log handler
+              python3 tools/bench/web-1201/summarize.py "$OUT/$side-$batch" | tee "$OUT/$side-$batch/summary.txt"
+            done
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: web-1201-ab-${{ github.run_id }}
+          path: ${{ runner.temp }}/out

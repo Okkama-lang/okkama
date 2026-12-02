@@ -1,0 +1,102 @@
+module bench/web1201 v1.0.0;
+
+// #1201 control measurement: one GET route answering "hello", the logger chosen once at start by the first argument.
+//   none    — WebApplication(routes:) (the default silent logger, DiscardingLogs)
+//   log     — WebApplication(…, logger: Logger("shop")): the request line, StderrLogs
+//   sync    — the same request line through TextStreamLogs(Stderr())
+//   handler — no request line; the route itself calls Logger("shop").info(…, JsonField) (StderrLogs)
+// Decomposition modes (#1201: where the cost goes), the same paths with a destination that is enabled but:
+//   log-null / handler-null — keeps nothing: the record is built, never formatted or written;
+//   log-fmt / handler-fmt   — formats the text line exactly as StderrLogs does, and writes nothing;
+//   log-drop / handler-drop — StderrLogs(limit: 0): formats and calls the host, which drops the line (no writer wake).
+// It listens on 0.0.0.0:8080.
+
+import "web/app" take WebApplication;
+import "web/routing" take WebRoutes, Get;
+import "web/request" take WebRequest;
+import "web/reply" take TextReply;
+import "http/message" take Responding;
+import "logging/logger" take Logger;
+import "logging/stream" take TextStreamLogs, StderrLogs;
+import "json" take JsonField;
+import "io/stdout" take Stderr;
+import "cli/arguments" take ProcessArguments;
+import "logging/write" take LogWriting;
+import "logging/record" take LogRecord;
+import "logging/name" take LogName;
+import "logging/level" take LogLevel;
+import "logging/line" take TextLogLine;
+import "time/zone" take FixedZone;
+import "time/duration" take Duration;
+import "encoding/utf" take Utf8Encoded;
+
+object NullLogs does LogWriting {
+    NullLogs();
+    async drain() is void {}
+    write(origin is LogRecord) is void {}
+    enabled(name is LogName, level is LogLevel) is bool { true; }
+}
+
+object FormattedLogs does LogWriting {
+    FormattedLogs();
+    async drain() is void {}
+    write(origin is LogRecord) is void {
+        let line = TextLogLine(origin: origin, zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))).string();
+        let bytes = Utf8Encoded(line + "\n").bytes();
+    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
+}
+
+object Plain {
+    Plain();
+
+    async hello(request is WebRequest) is Responding {
+        TextReply("hello");
+    }
+}
+
+object Logged {
+    has log is Logger;
+
+    Logged(log is Logger) {
+        self.log = log;
+    }
+
+    async hello(request is WebRequest) is Responding {
+        log.info("hello", JsonField("path", "/"));
+        TextReply("hello");
+    }
+}
+
+async main() is int {
+    let args = ProcessArguments().strings();
+    let mode = if args.size() > 0 { args[0]; } else { "none"; };
+    let plain = Plain();
+    let routes = WebRoutes(Get(path: "/", endpoint: plain.hello));
+    if mode == "log" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop")).listen("0.0.0.0", 8080);
+    } else if mode == "sync" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop", destination: TextStreamLogs(Stderr()))).listen("0.0.0.0", 8080);
+    } else if mode == "log-null" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop", destination: NullLogs())).listen("0.0.0.0", 8080);
+    } else if mode == "log-fmt" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop", destination: FormattedLogs())).listen("0.0.0.0", 8080);
+    } else if mode == "log-drop" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop", destination: StderrLogs(limit: 0))).listen("0.0.0.0", 8080);
+    } else if mode == "handler-drop" {
+        let logged = Logged(Logger(name: "shop", destination: StderrLogs(limit: 0)));
+        await WebApplication(routes: WebRoutes(Get(path: "/", endpoint: logged.hello))).listen("0.0.0.0", 8080);
+    } else if mode == "handler-null" {
+        let logged = Logged(Logger(name: "shop", destination: NullLogs()));
+        await WebApplication(routes: WebRoutes(Get(path: "/", endpoint: logged.hello))).listen("0.0.0.0", 8080);
+    } else if mode == "handler-fmt" {
+        let logged = Logged(Logger(name: "shop", destination: FormattedLogs()));
+        await WebApplication(routes: WebRoutes(Get(path: "/", endpoint: logged.hello))).listen("0.0.0.0", 8080);
+    } else if mode == "handler" {
+        let logged = Logged(Logger(name: "shop"));
+        await WebApplication(routes: WebRoutes(Get(path: "/", endpoint: logged.hello))).listen("0.0.0.0", 8080);
+    } else {
+        await WebApplication(routes: routes).listen("0.0.0.0", 8080);
+    }
+    0;
+}
