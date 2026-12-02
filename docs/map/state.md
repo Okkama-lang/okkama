@@ -11,6 +11,11 @@ by hand with the built binary (not through `ocs run`). SPB identity against 8ab6
 (bench, examples, t, Bible examples, pgo workloads, okkama-docs ladder) byte-identical, 0 differ, 70 Bible examples
 that do not compile skipped. Open for review: shared arms re-read their bindings' payloads (no block parameters);
 no micro A/B of flat matches (bytecode identical); Wave CI not run.
+**Review fixes (Fable, on c21758216):** flat matches outside the budget (20,001 cases compile as on base, 5.0 s),
+shared subtrees and two usefulness cuts (adjacent-pair matches of width 20–32 check in thousands of steps), grouped
+bindings refused again, no "Undefined variable" cascade after a refused nested pattern, a tree-less case pattern is
+an internal error, t/lang/nested-patterns.ok (try/defer/throw/next/last, async, object type parameters, shared arms,
+error enum, wide match), Book and docs/agents updated. SPB identity against 0f2a9e582: 1258 identical, 0 differ.
 
 ## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
 

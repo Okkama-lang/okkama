@@ -13383,7 +13383,8 @@ Patterns are of two kinds:
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
-  hold a variant pattern of its own, to any depth:
+  hold a variant pattern of its own, as deep as the parser's nesting limit
+  allows:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
   exists only inside its branch.
@@ -13670,13 +13671,6 @@ The compiler answers:
 ```text
 16-nested-rejected.ok:9:9: semantic error: Non-exhaustive match: missing Reading.value(Maybe.none, _)
 ```
-
-- **Each value is tested once.** The cases compile to a decision tree: the
-  match reads the tag of each value it tests once on a path, and reads a
-  payload only after its case has been proven. A long list of nested cases
-  costs no more tests than the levels it looks at. A match too large for the
-  compiler to check is refused with `Match is too complex to check; split it
-  into nested matches`.
 
 ## 16.4 Compact cases
 
@@ -25843,9 +25837,10 @@ Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
 were the largest difference between Okkama's enums and the algebraic data
 types of ML, Rust or Haskell (Section 16.7). What remains is smaller:
 
-- **Literal patterns and guards.** `case Reading.value(0)` and
-  `case Maybe.some(x) if x > 0` are refused; the field is bound and compared
-  in the branch. The pattern checker was built so that literals can join it
+- **Literal patterns and guards.** A literal or a payload-free enum case
+  inside a variant pattern (`case Reading.value(0)`, #1241) and a guard
+  (`case Maybe.some(x) if x > 0`, #1242) are refused; the field is bound and
+  compared in the branch. The pattern checker was built so that literals can join it
   without another rewrite.
 - **Variants as map keys (#289).** A payload-free enum can key a map; a
   variant cannot, even when its payloads could.
@@ -26303,7 +26298,7 @@ pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_",
   them.
 - `else` always takes a block; `else:` is a syntax error.
 - Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose fields are names, `_` or variant patterns, at any depth.
+  patterns whose fields are names, `_` or variant patterns, up to the parser's nesting limit.
   Literals inside a variant pattern, guards and ranges are rejected.
 
 ```text

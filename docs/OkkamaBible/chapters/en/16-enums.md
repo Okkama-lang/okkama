@@ -166,7 +166,8 @@ Patterns are of two kinds:
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
-  hold a variant pattern of its own, to any depth:
+  hold a variant pattern of its own, as deep as the parser's nesting limit
+  allows:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
   exists only inside its branch.
@@ -252,13 +253,6 @@ needs is written out in the pattern.
   written as a pattern:
 
 {{example:16-nested-rejected}}
-
-- **Each value is tested once.** The cases compile to a decision tree: the
-  match reads the tag of each value it tests once on a path, and reads a
-  payload only after its case has been proven. A long list of nested cases
-  costs no more tests than the levels it looks at. A match too large for the
-  compiler to check is refused with `Match is too complex to check; split it
-  into nested matches`.
 
 ## 16.4 Compact cases
 

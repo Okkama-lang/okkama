@@ -3417,8 +3417,13 @@ context needs explicit arguments: `Reading<int>.empty`. Payload fields are
 immutable and are read only through `match` patterns. The compiler checks that
 every case is covered (or `else` is present), the number of bindings and
 their types; `_` ignores a field. Equality compares the type, the case and the
-active payload. Recursive enums, nested patterns and variant map keys are not
-supported yet.
+active payload. A case may carry its own enum (`enum Expr = (num(value is int),
+add(left is Expr, right is Expr))`), and a payload pattern may itself be a
+variant pattern: `case Expr.add(Expr.num(a), right)`. The first case whose
+whole pattern matches runs, and a missing value is named
+(`Non-exhaustive match: missing Pair.both(Maybe.none, _)`). Literals,
+payload-free enum cases and guards inside a case pattern, and variants as
+map keys, are not supported yet.
 
 ### 24.2 `Maybe` and `Presence`
 

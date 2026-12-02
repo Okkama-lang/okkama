@@ -499,6 +499,66 @@ generic; a case without payload needs its type arguments where nothing else
 gives them (`Reading<int>.missing`). `Maybe<T>` and `Presence<T>` are
 built-in variants; `is Error` makes an error enum (6).
 
+A variant may carry itself, directly or through an array, `Maybe`, an
+object or another variant; it needs a case that ends the recursion, an
+error enum cannot contain itself, and a generic one cannot grow its type
+arguments. `==` compares such values at any depth. A payload pattern is a
+name, `_` or a variant pattern (nested up to the parser's depth limit); the
+first case whose whole pattern matches runs. Refused inside a variant
+pattern: literals (`Literal patterns are not supported inside a variant
+pattern`), payload-free enum cases, guards (`case p if c`), grouping
+(`(x)`); a `catch` pattern binds names and `_` only. A gap is named by a
+witness, and a case earlier cases cover is an error:
+
+```okkama,run
+module eval;
+
+import "io/stdout" take Stdout;
+
+enum Expr = (num(value is int), add(left is Expr, right is Expr), neg(inner is Expr));
+
+object Calc {
+    Calc();
+    eval(e is Expr) is int {
+        match e {
+            case Expr.neg(Expr.neg(inner)) { self.eval(inner); }
+            case Expr.add(Expr.num(a), Expr.num(b)) { a + b; }
+            case Expr.add(left, right) { self.eval(left) + self.eval(right); }
+            case Expr.neg(inner) { 0 - self.eval(inner); }
+            case Expr.num(value) { value; }
+        }
+    }
+}
+
+main() is int {
+    let e = Expr.add(Expr.neg(Expr.neg(Expr.num(4))), Expr.add(Expr.num(1), Expr.num(2)));
+    Stdout().writeln(Calc().eval(e).string());
+    0;
+}
+```
+```output
+7
+```
+
+```okkama,fail
+module gaps;
+
+enum Pair = (both(first is Maybe<int>, second is int), none);
+
+main() is int {
+    let p is Pair = Pair.none;
+    match p {
+        case Pair.both(Maybe.some(x), y) { x + y; }
+        case Pair.both(Maybe.some(_), _) { 0; }
+        case Pair.none { 0; }
+    }
+}
+```
+```error
+example.ok:9:14: semantic error: Unreachable case: earlier cases already cover Pair.both(Maybe.some(_), _)
+example.ok:7:5: semantic error: Non-exhaustive match: missing Pair.both(Maybe.none, _)
+```
+
 ```okkama,run
 module enums;
 
