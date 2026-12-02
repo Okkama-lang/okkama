@@ -388,6 +388,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             self.exiting.is_none_or(|id| from > self.position(id)),
             "an exit leaves the scope whose defer is running"
         );
+        // And never re-enters a range an enclosing exit has already left: those scopes' defers have run.
+        debug_assert!(
+            self.cleanups[from.min(self.cleanups.len())..].iter().all(|cleanup| !cleanup.left),
+            "an exit starts inside scopes another exit has already left"
+        );
         let saved = self.tries.clone();
         let end = self.cleanups.len();
         let finished = self.exit_from(from, payload, span);

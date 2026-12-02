@@ -477,11 +477,14 @@ fn what_a_defer_makes_directly_goes_to_an_open_scope_on_every_exit() {
     checked(&format!(
         "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
          count(items is @Res) is int {{ items.size(); }} one(r is Res) is int {{ 1; }} \
+         found(m is Maybe<Res>) is int {{ 1; }} \
          start(n is int) is Future<Res> {{ self.fresh(n); }} \
          async fresh(n is int) is Res {{ Res(n: n); }} \
          folded(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); let start is @Res = []; \
          defer self.count((0..2).reduce(start) -> kept, i {{ kept + [Res(n: i + 1)]; }}); \
          defer self.count((0..2).map() -> i {{ Res(n: i + 5); }}); \
+         let items is @Res = [Res(n: 92), Res(n: 93)]; \
+         defer self.found(items.find() -> x {{ true; }}); \
          if mode == 1 {{ if n == 0 {{ next; }} }} if mode == 2 {{ throw Stop.now; }} }} 0; }} \
          async awaited(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); \
          defer self.one(await self.start(3)); \
