@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **One `destroy` no longer switches off small-call inlining for the whole program (#1202).** Since 0.6.7, plain
+  constructors, successors and accessors are inlined and their objects become fields, but only in programs with no
+  type that has a `destroy`, and almost every real program has one (std's resources count). The leaf check refused
+  the placeholders the region passes leave behind; it now ignores the unread ones. Ownership is unchanged: a
+  resource is destroyed exactly once on every path, as before (new t/lang/inline-destroy.ok, IR tests).
+
 ## [0.6.11] — 2026-12-01
 
 0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
