@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## Release 0.7.0: published (2026-12-02)
+
+**v0.7.0 = merge 32047a14b** (PR #1240 from release/070b, candidate a5ce92b58, tree identical). The tag was moved
+from the unpublished first one (834e4521b on 020f09458; its Packages 46846186381 cancelled before the gate) by a
+targeted `--force-with-lease` on that exact object, with the owner's permission; no release or package existed for
+it. Packages 46898967737 (gate and Publish green) published "Okkama 0.7.0", Latest, 20 assets; downloaded
+anonymously, every SHA-256 checked; macOS arm64 and Linux (ubuntu:22.04, no network) packages smoke-run. Checks on
+a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (macOS arm64 runners refused three
+times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
+(main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
+
+## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — in progress
+
+#287 recursive variants: 8ab6f6cd0 + review fixes 0f2a9e582 (Fable) on feature/287-288-patterns (worktree
+okkama-work/p-0710). #288 nested patterns: an Opus agent on feature/288-nested-patterns (okkama-work/p-0710-288) per
+the approved design; Fable reviews. No merge, tag or publication without the owner's permission.
+
 ## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
 
 **Why:** after PR #1239 was merged and v0.7.0 tagged on its merge 020f09458, Alex decided #1201 is part of 0.7.0;
