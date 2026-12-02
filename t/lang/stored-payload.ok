@@ -1,0 +1,357 @@
+module t v1.0.0;
+
+// t/lang: a value a scope owns, stored through a successor into an object an
+// outer binding keeps (#1243): a payload a flat or nested `match` binds, a
+// holder's field, a `let`. The rebind hands it to the binding's scope, so it
+// stays usable while the keeper lives and is destroyed once, after its last
+// use, when the keeper's scope ends. What is not stored still goes with its
+// own scope. The same through `try`, `defer`, `next`/`last` and `await`.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Bad is Error = (boom(n is int));
+
+enum Pair = (both(first is Res, second is Res), lone(only is Res));
+
+enum Box = (empty, full(item is Res));
+
+enum Crate = (boxed(box is Box), pair(left is Box, right is Res));
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        log.replace(log.value() + "u" + n.string() + " ");
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Holder {
+    has res is Res;
+
+    Holder(:res);
+
+    lent() is Res {
+        res;
+    }
+}
+
+object Pin {
+    has res is Res;
+
+    Pin(res is Res) {
+        self.res = res;
+    }
+
+    number() is int {
+        res.number();
+    }
+}
+
+object Keeper {
+    has kept is @Res = [];
+    has pins is @Pin = [];
+
+    Keeper();
+
+    keep(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    keepAll(rs is @Res) is ^Keeper {
+        ^kept = kept + rs;
+    }
+
+    pin(r is Res) is ^Keeper {
+        ^pins = pins + [Pin(r)];
+    }
+
+    total() is int {
+        let held = kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+        let pinned = pins.reduce(0) -> s, p {
+            s + p.number();
+        };
+        held + pinned;
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    // A flat match in a loop: one payload of each value is kept.
+    flat() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let p = if n == 0 {
+                    Pair.lone(Res(1, log));
+                }
+                else {
+                    Pair.both(Res(2, log), Res(3, log));
+                };
+                match p {
+                    case Pair.both(a, b) {
+                        keeper = keeper.keep(b);
+                    }
+                    case Pair.lone(r) {
+                        keeper = keeper.keep(r);
+                    }
+                }
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // Nested patterns: into an array field, an array of objects, or both.
+    nested() is string {
+        {
+            let keeper = Keeper();
+            for 0..4 -> n {
+                let c = if n == 0 {
+                    Crate.boxed(Box.full(Res(1, log)));
+                }
+                else if n == 1 {
+                    Crate.boxed(Box.empty);
+                }
+                else if n == 2 {
+                    Crate.pair(Box.full(Res(2, log)), Res(3, log));
+                }
+                else {
+                    Crate.pair(Box.empty, Res(4, log));
+                };
+                match c {
+                    case Crate.boxed(Box.full(r)) {
+                        keeper = keeper.keep(r);
+                    }
+                    case Crate.boxed(Box.empty) {
+                        self.mark("e");
+                    }
+                    case Crate.pair(Box.full(a), b) {
+                        keeper = keeper.keepAll([a, b]);
+                    }
+                    case Crate.pair(Box.empty, b) {
+                        keeper = keeper.pin(b);
+                    }
+                }
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // A holder's field, kept from a scope that ends; a spare goes with it.
+    field() is string {
+        {
+            let keeper = Keeper();
+            for 1..3 -> n {
+                let h = Holder(res: Res(n, log));
+                keeper = keeper.keep(h.lent());
+                let spare = Res(n + 10, log);
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // A `let` of a block, pinned by the keeper.
+    local() is string {
+        {
+            let keeper = Keeper();
+            {
+                let r = Res(5, log);
+                keeper = keeper.pin(r);
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // A throw before the store, and one after it.
+    tried() is string {
+        {
+            let keeper = Keeper();
+            for 0..3 -> n {
+                let p = Pair.lone(Res(20 + n, log));
+                let got = try {
+                    match p {
+                        case Pair.lone(r) {
+                            if n == 1 {
+                                throw Bad.boom(n);
+                            }
+                            keeper = keeper.keep(r);
+                            if n == 2 {
+                                throw Bad.boom(n);
+                            }
+                        }
+                        case Pair.both(a, b) {
+                            self.mark("x");
+                        }
+                    }
+                    0;
+                }
+                catch Bad.boom(k) {
+                    k;
+                };
+                self.mark("g" + got.string());
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // Defers of the arm and of the iteration run before what they own goes.
+    deferred() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let p = Pair.both(Res(30 + n, log), Res(40 + n, log));
+                defer self.mark("d" + n.string());
+                match p {
+                    case Pair.both(a, b) {
+                        defer self.mark("e");
+                        keeper = keeper.keep(a);
+                    }
+                    case Pair.lone(r) {
+                        self.mark("x");
+                    }
+                }
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // `next` and `last` leave the arm after the store.
+    looped() is string {
+        {
+            let keeper = Keeper();
+            for 0..5 -> n {
+                let p = if n % 2 == 0 {
+                    Pair.lone(Res(50 + n, log));
+                }
+                else {
+                    Pair.both(Res(60 + n, log), Res(70 + n, log));
+                };
+                match p {
+                    case Pair.lone(r) {
+                        keeper = keeper.keep(r);
+                        if n == 2 {
+                            next;
+                        }
+                    }
+                    case Pair.both(a, b) {
+                        keeper = keeper.keep(b);
+                        if n == 3 {
+                            last;
+                        }
+                    }
+                }
+                self.mark("s" + n.string());
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    async make(n is int) is Pair {
+        if n == 0 {
+            return Pair.lone(Res(80, log));
+        }
+        Pair.both(Res(81, log), Res(82, log));
+    }
+
+    async tick(n is int) is int {
+        n + 1;
+    }
+
+    // A variant from an await, kept across later awaits.
+    async awaited() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let p = await self.make(n);
+                match p {
+                    case Pair.lone(r) {
+                        keeper = keeper.keep(r);
+                    }
+                    case Pair.both(a, b) {
+                        keeper = keeper.keep(a);
+                    }
+                }
+                self.mark("k" + (await self.tick(n)).string());
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(8);
+    t = t.is(
+        Probe(Atomic("")).flat(),
+        "c2 | u1 u3 t4 c3 c1 ",
+        "flat payloads outlive their variant, then close once"
+    );
+    t = t.is(
+        Probe(Atomic("")).nested(),
+        "e | u1 u2 u3 u4 t10 c4 c3 c2 c1 ",
+        "nested payloads kept in an array field and an array of objects"
+    );
+    t = t.is(
+        Probe(Atomic("")).field(),
+        "c11 c12 | u1 u2 t3 c2 c1 ",
+        "a holder's field outlives its holder"
+    );
+    t = t.is(Probe(Atomic("")).local(), "| u5 t5 c5 ", "a block's let outlives the block");
+    t = t.is(
+        Probe(Atomic("")).tried(),
+        "g0 g1 c21 g2 | u20 u22 t42 c22 c20 ",
+        "a throw before the store or after it"
+    );
+    t = t.is(
+        Probe(Atomic("")).deferred(),
+        "e d0 c40 e d1 c41 | u30 u31 t61 c31 c30 ",
+        "defers run first, the kept payload stays"
+    );
+    t = t.is(
+        Probe(Atomic("")).looped(),
+        "s0 s1 c61 c63 | u50 u71 u52 u73 t246 c73 c52 c71 c50 ",
+        "next and last after the store"
+    );
+    t = t.is(
+        await Probe(Atomic("")).awaited(),
+        "k1 k2 c82 | u80 u81 t161 c81 c80 ",
+        "a payload of an awaited variant, kept across awaits"
+    );
+    t.done();
+}
