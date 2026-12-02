@@ -10,7 +10,10 @@ asset both fail the build, checked); install.sh into /opt/okkama, LICENSE/README
 the unpack stage; uid/gid 10001, entrypoint okkama, workdir /work. **Smoke (local, 0.6.11):** linux/amd64, x86_64,
 10001:10001, `okkama 0.6.11`, mounted hello, collections (std), TLS 200 to example.com, the CLI tests' C sample via
 `--ext`; also as uid 4242 and with a read-only root. 54.5 MB compressed, 139 MB unpacked (base 84 MB).
-**Not done:** publication (needs Alex's go after the results), the packages:write job, Alpine (see decisions).
+**Alpine probe:** v0.6.11 built natively for x86_64-unknown-linux-musl (dynamic, `-crt-static`, no code change) in
+alpine:3.22 amd64; as uid 10001 in clean alpine (+libgcc): the same smoke, JIT compiles Bench.run, `--ext` C sample,
+ICU 76.1 collation (+libstdc++). No official musl archive → not this image (decisions). Docker volume
+okkama-1237-alpine holds the build. **Not done:** publication (Alex's go after the results), the packages:write job.
 
 ## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 

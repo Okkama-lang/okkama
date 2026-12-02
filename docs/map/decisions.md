@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Official CLI image (#1237, 2026-12-02; owner through Alex: Alpine only if native musl passes unported, else Debian slim)
+
+- The image repackages a published release archive and nothing else: `ADD --checksum` with the SHA-256 pinned in the
+  Dockerfile, which must equal the release's `.sha256` asset; install.sh into /opt/okkama; CA bundle only; uid 10001,
+  entrypoint okkama, workdir /work; base pinned by digest. tools/docker/Dockerfile stays the contributor image.
+- Base: debian:trixie-slim for the first image (0.6.11). Alpine was measured, not chosen: a dynamic musl build of
+  v0.6.11 needs no code change and passes smoke, JIT, `--ext` and ICU collation as non-root, but the release has no
+  musl archive, and adding one changes the release process (package.sh platform, packages.yml job). Open for Alex.
+- Build-only first (workflow `Image`, contents: read). Publication is a separate job with packages:write only there,
+  after the release packages are verified and on Alex's go; no `latest`, no overwrite, no visibility change unasked.
+
 ## Release 0.6.11: first hour with Okkama (2026-12-01; owner through Alex)
 
 - Scope fixed by Alex: #1196, #1198 and #1225's README; #1195, #1234 and milestone #35 stay out. No merge into main,

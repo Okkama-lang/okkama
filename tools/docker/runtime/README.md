@@ -30,8 +30,12 @@ pinned checksum before extracting it and requires the release's own `.sha256` as
 mismatch fails the build. The smoke checks the platform, the non-root user, `okkama --version`, a mounted hello and a
 std example, and TLS to a public site. The `Image` workflow runs both, build-only: it pushes nothing.
 
-## Why not Alpine
+## Why not Alpine (yet)
 
-The release archive is built against glibc; copying it into Alpine (musl) is not supported. An Alpine variant needs a
-native `x86_64-unknown-linux-musl` build with its own package, JIT, TLS and native-library loading (`dlopen`, used by
-the ICU collation backend) verified on musl, so it is a separate package, not this image.
+The release archive is built against glibc; copying it into Alpine (musl) is not supported. A native musl build was
+checked for 0.6.11 (#1237): the same source builds for `x86_64-unknown-linux-musl` with no code change, linked
+dynamically (`-C target-feature=-crt-static`; a static musl binary cannot `dlopen`), and in a clean `alpine:3.22` as
+uid 10001 it passed the smoke above, compiled hot functions with the JIT, loaded the C sample through `--ext` and ICU
+76.1 for collation. It needs `libgcc` (and `libstdc++` for ICU). What it lacks is an official package: the release
+publishes no musl archive (`tools/package.sh` knows no musl platform), and this image only repackages published
+archives. An Alpine variant therefore waits for a musl archive in the release, which is a release-process decision.
