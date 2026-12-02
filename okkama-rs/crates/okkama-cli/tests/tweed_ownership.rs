@@ -1084,9 +1084,15 @@ const KEEPER: &str = r#"
     enum Slot = (full(tag is Tag), pair(first is Tag, second is Tag));
     object Keeper {
         has kept is @Tag = [];
+        has holders is @Holder = [];
         Keeper();
         keep(t is Tag) is ^Keeper { ^kept = kept + [t]; }
-        total() is int { kept.reduce(0) -> s, t { s + t.use(); }; }
+        hold(h is Holder) is ^Keeper { ^holders = holders + [h]; }
+        total() is int {
+            let direct = kept.reduce(0) -> s, t { s + t.use(); };
+            let held = holders.reduce(0) -> s, h { s + h.lent().use(); };
+            direct + held;
+        }
     }
 "#;
 
@@ -1139,4 +1145,76 @@ fn a_field_or_a_let_a_successor_keeps_closes_with_the_rebound_binding() {
     "#));
     // Nothing closes with the blocks; 9; the uses 1, 2; at run's end 2 (7), then 1 (6).
     support::assert_value(&module, "3091276");
+}
+
+/// #1243 review: the transfers of a rebind are chained, so a holder an inner arm makes keeps the payload the loop's
+/// body owns (straight to the binding's scope, the holder moved without it); and a defer that stores a block's `let`
+/// as the block ends keeps it (#1245: the failure path's copy of that defer used to leave a region open, refused
+/// with OKKAMA_VERIFY_OWNERSHIP=1).
+#[test]
+fn a_holder_an_inner_arm_makes_and_a_defer_keep_what_outer_scopes_own() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                for 0..2 -> n {
+                    let s = Slot.full(Tag(log: log, id: n + 1));
+                    match s {
+                        case Slot.full(t) { let h = Holder(tag: t); keeper = keeper.hold(h); }
+                        case Slot.pair(a, b) { log.add(0); }
+                    }
+                }
+                {
+                    let t = Tag(log: log, id: 3);
+                    defer if true { keeper = keeper.keep(t); 0; } else { 1; };
+                }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 10000000 + log.value();
+        }
+    "#));
+    // Nothing closes before 9; the uses 3, then 1, 2; at run's end 3 (8), 2 (7), 1 (6).
+    support::assert_value(&module, "69312876");
+}
+
+/// #1245: a defer that stores a block's `let` runs on the failure path too, while the block's region is still
+/// open; the value moves out of it with the rebind, so after the catch the keeper still uses it, and it closes
+/// once, at the keeper's scope's end.
+#[test]
+fn a_defer_on_the_failure_path_keeps_what_its_block_owns() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        enum Stop is Error = (now);
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                let got = try {
+                    {
+                        let t = Tag(log: log, id: 3);
+                        defer if true { keeper = keeper.keep(t); 0; } else { 1; };
+                        throw Stop.now;
+                    }
+                    0;
+                }
+                catch e is Stop {
+                    1;
+                };
+                log.add(9);
+                got * 10 + keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000 + log.value();
+        }
+    "#));
+    // Caught (1), kept (3); 9; the use 3; at run's end 3 closes (8).
+    support::assert_value(&module, "13938");
 }

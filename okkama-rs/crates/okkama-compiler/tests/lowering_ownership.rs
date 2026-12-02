@@ -315,9 +315,9 @@ fn reduce_builders_hand_pushed_resources_to_their_scope() {
 
 /// A rebind hands its successor to the binding's scope (#1243): what the
 /// successor reaches that a nested scope owns (a payload a `match` bound, a
-/// holder's field, a `let`) is transferred out of every nested region, so the
-/// binding's scope, not the nested one, destroys it. A rebind in the
-/// binding's own scope has nothing nested to take from.
+/// holder's field, a `let`) is transferred out of every nested region, each to
+/// the next one out, so the binding's scope, not the nested one, destroys it.
+/// A rebind in the binding's own scope has nothing nested to take from.
 #[test]
 fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
     let built = module(&format!(
@@ -333,46 +333,60 @@ fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
          main() is int {{ let p = Probe(); p.payload() + p.field() + p.flat(); }}"
     ));
     let text = built.to_string();
-    for symbol in ["Probe.payload", "Probe.field"] {
+    // Each rebind's transfers form one chain in one block, right before the adopt of the same value: the
+    // innermost region to the next one out, …, the outermost nested region to the region that adopts (#1243).
+    for (symbol, depth) in [("Probe.payload", 3), ("Probe.field", 1)] {
         let body = function(&built, symbol);
-        let adopted: Vec<ir::ValueId> = body
-            .blocks
-            .iter()
-            .flat_map(|block| &block.insts)
-            .filter_map(|inst| match inst.kind {
-                InstKind::RegionAdopt { region, .. } => Some(region),
-                _ => None,
-            })
-            .collect();
-        let transfers: Vec<(ir::ValueId, ir::ValueId)> = body
-            .blocks
-            .iter()
-            .flat_map(|block| &block.insts)
-            .filter_map(|inst| match inst.kind {
-                InstKind::RegionTransfer { from, to, .. } => Some((from, to)),
-                _ => None,
-            })
-            .collect();
-        assert!(!transfers.is_empty(), "{symbol}: {text}");
-        for (from, to) in transfers {
-            assert_ne!(from, to, "{symbol}: {text}");
-            assert!(adopted.contains(&to), "{symbol}: a transfer into a region that adopts the successor: {text}");
+        let mut chains = 0;
+        for block in &body.blocks {
+            let insts = &block.insts;
+            let mut at = 0;
+            while at < insts.len() {
+                let InstKind::RegionTransfer { from, value, .. } = insts[at].kind else {
+                    at += 1;
+                    continue;
+                };
+                let (mut expected, start) = (from, at);
+                while let Some(InstKind::RegionTransfer { from, to, value: moved }) = insts.get(at).map(|inst| &inst.kind) {
+                    assert_eq!((*from, *moved), (expected, value), "{symbol}: a broken chain: {text}");
+                    assert_ne!(from, to, "{symbol}: {text}");
+                    expected = *to;
+                    at += 1;
+                }
+                assert_eq!(at - start, depth, "{symbol}: one transfer per nested scope: {text}");
+                assert!(
+                    matches!(insts.get(at).map(|inst| &inst.kind),
+                        Some(InstKind::RegionAdopt { region, value: adopted }) if *region == expected && *adopted == value),
+                    "{symbol}: the chain ends where the adopt of its value follows: {text}"
+                );
+                chains += 1;
+            }
         }
+        assert_eq!(chains, 1, "{symbol}: {text}");
     }
-    // The payload's rebind is three scopes deep (the loop's body, the match, the arm): one transfer from each.
-    let payload = function(&built, "Probe.payload");
-    let sources: std::collections::HashSet<ir::ValueId> = payload
-        .blocks
-        .iter()
-        .flat_map(|block| &block.insts)
-        .filter_map(|inst| match inst.kind {
-            InstKind::RegionTransfer { from, .. } => Some(from),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(sources.len(), 3, "{text}");
     let flat = function(&built, "Probe.flat");
     assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
+}
+
+/// A rebind in a defer (#1243, #1245): run as the block ends, it transfers from the block's region, still open;
+/// run after a `next` left an inner block, it does not transfer from that block's region, closed already; and the
+/// failure path's copy of the defer closes the scopes it opens. The linearity check accepts all three.
+#[test]
+fn a_rebind_in_a_defer_takes_only_from_open_regions() {
+    let built = module(&format!(
+        "{RES} object Keeper {{ has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper {{ ^kept = kept + [r]; }} \
+         size() is int {{ kept.size(); }} }} \
+         object Probe {{ Probe(); \
+         at_end() is int {{ let keeper = Keeper(); {{ let r = Res(n: 5); \
+         defer if true {{ keeper = keeper.keep(r); 0; }} else {{ 1; }}; }} keeper.size(); }} \
+         by_next() is int {{ let keeper = Keeper(); for 0..2 -> n {{ let r = Res(n: n + 1); \
+         defer if true {{ keeper = keeper.keep(r); 0; }} else {{ 1; }}; if n == 0 {{ next; }} }} keeper.size(); }} }} \
+         main() is int {{ let p = Probe(); p.at_end() + p.by_next(); }}"
+    ));
+    let text = built.to_string();
+    ir::linearity::check(&built).unwrap_or_else(|error| panic!("{error}: {text}"));
+    let at_end = function(&built, "Probe.at_end");
+    assert!(count(at_end, |kind| matches!(kind, InstKind::RegionTransfer { .. })) >= 1, "{text}");
 }
 
 /// Whether `function` closes its regions with `region.settle` (#328): every
