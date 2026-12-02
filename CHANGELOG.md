@@ -14,6 +14,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   the placeholders the region passes leave behind; it now ignores the unread ones. Ownership is unchanged: a
   resource is destroyed exactly once on every path, as before (new t/lang/inline-destroy.ok, IR tests).
 
+### Performance
+
+- **Request logging costs less (#1201, partly).** `StderrLogs`' writer thread no longer wakes for every line: after a
+  batch it takes the lines that arrive within a millisecond together, and a quiet process's line still goes out at
+  once. On a 4-CPU Linux runner the throughput loss of a log line per request falls from about 26% to 13–16%
+  (handler and request line). Order, drop counting, drains and defaults are unchanged. The goal of no loss is not
+  reached yet; #1201 stays open.
+
 ## [0.6.11] — 2026-12-01
 
 0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
