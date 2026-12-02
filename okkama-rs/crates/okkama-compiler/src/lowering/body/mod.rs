@@ -68,8 +68,9 @@ struct Var {
     /// связывания, rebind-локальные и `^C` (его гасит `succ.take`).
     mutable: bool,
     kind: VarKind,
-    /// Область объявления: rebind принимает значение в её регион.
-    scope: usize,
+    /// The cleanup innermost when it was bound (its identity, #1245): a rebind
+    /// hands its value to that cleanup's region.
+    home: scopes::CleanupId,
 }
 
 /// Значения изменяемых переменных (`Var::mutable`) по возрастанию индекса:
@@ -93,11 +94,12 @@ struct LoopFrame {
     exits: Vec<Arm>,
     /// Число переменных при входе в цикл: они сводятся на выходе.
     base: usize,
-    /// Глубина областей при входе в тело: глубже — локальные для итерации.
-    depth: usize,
-    /// The traversal scope of a cursor or batch loop (#483, #484): `last`
-    /// leaves it with the body's scopes, `next` does not.
-    retire: Option<usize>,
+    /// The cleanup around the loop's body (its identity, #1245): the cleanups
+    /// above it are the iteration's.
+    outer: scopes::CleanupId,
+    /// The traversal scope of a cursor or batch loop (#483, #484), by
+    /// identity: `last` leaves it with the body's scopes, `next` does not.
+    retire: Option<scopes::CleanupId>,
     want: bool,
 }
 
@@ -153,10 +155,9 @@ struct BodyLowerer<'c, 'r, 'a> {
     cleanups: Vec<scopes::Cleanup<'r>>,
     /// While an early exit runs the defers of scope `n`, the scopes deeper than `n` are already closed: fresh values
     /// are tracked no deeper than `n` (#910 found them tracked in a closed region).
-    exiting: Option<usize>,
-    /// Cleanups an exit has already closed while it runs a defer (#1243): a
-    /// transfer never takes from their regions.
-    left: Vec<std::ops::Range<usize>>,
+    exiting: Option<scopes::CleanupId>,
+    /// The identity the next cleanup gets (#1245); the root's is 0.
+    next_cleanup: usize,
     /// Значения, которые следующая блочная область примет при открытии
     /// (пойманный Error для тела `catch`).
     pending_adopt: Vec<Typed>,
@@ -181,7 +182,7 @@ struct BodyLowerer<'c, 'r, 'a> {
     escaped_inits: Vec<bool>,
     /// Scope of each `reduce` whose accumulator is a builder (#243), innermost
     /// last: what its block pushes is handed to that scope (#266).
-    builder_homes: Vec<usize>,
+    builder_homes: Vec<scopes::CleanupId>,
 }
 
 /// Lowering одной выделенной функции модуля.
@@ -311,7 +312,7 @@ fn lowerer_for<'c, 'r, 'a>(
         tries: Vec::new(),
         cleanups: vec![scopes::Cleanup::default()],
         exiting: None,
-        left: Vec::new(),
+        next_cleanup: 1,
         pending_adopt: Vec::new(),
         taken_from: HashMap::new(),
         proven: Vec::new(),
@@ -889,7 +890,7 @@ fn lower_method(
                 rebindable: false,
                 mutable: true,
                 kind: VarKind::Staged(field),
-                scope: 0,
+                home: scopes::CleanupId::ROOT,
             });
             lowerer.field_vars.push(var);
         }
@@ -1009,7 +1010,7 @@ fn lower_ctor(
             rebindable: false,
             mutable: true,
             kind: VarKind::Field,
-            scope: 0,
+            home: scopes::CleanupId::ROOT,
         });
         lowerer.field_vars.push(var);
     }
@@ -1026,7 +1027,7 @@ fn lower_ctor(
             rebindable: false,
             mutable: true,
             kind: VarKind::Local,
-            scope: 0,
+            home: scopes::CleanupId::ROOT,
         });
         lowerer.field_flags.push(var);
     }
@@ -1064,7 +1065,7 @@ fn lower_ctor(
             value,
             ty: ty.clone(),
         };
-        lowerer.adopt_into(0, &typed, span);
+        lowerer.adopt_into(scopes::CleanupId::ROOT, &typed, span);
         lowerer.vars[var].value = Some(typed);
         lowerer.mark_bound(field);
     }
@@ -1276,7 +1277,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             rebindable,
             mutable,
             kind: VarKind::Local,
-            scope: self.scopes.len() - 1,
+            home: self.top_cleanup(),
         });
         self.local_vars[local.0] = Some(var);
         self.scopes
@@ -2020,6 +2021,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
 
     fn block_keeping(&mut self, block: &'r thir::Block, want: bool, keep: bool) -> Result<Out> {
         self.push_scope();
+        let own = self.top_cleanup();
         self.open_cleanup(block.span);
         let result = self.stmts(&block.stmts, want).and_then(|out| {
             if self.b.is_open() {
@@ -2027,7 +2029,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Out::Value(value) if keep => Some(value.clone()),
                     _ => None,
                 };
-                let depth = self.scopes.len() - 1;
+                // This block's own cleanup, by identity (#1245).
+                let depth = self.position(own);
                 if !self.exit_scopes(depth, payload.as_ref(), block.span)? {
                     return Ok(Out::Diverged);
                 }
@@ -2096,7 +2099,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Ok(Out::Diverged);
                 };
                 self.bind_local(*local, typed.clone());
-                self.adopt_into(self.scopes.len() - 1, &typed, value.span);
+                self.adopt_into(self.top_cleanup(), &typed, value.span);
                 Ok(Out::Value(typed))
             }
             StmtKind::Expr(expr) => self.expr(expr, want),
@@ -2143,7 +2146,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // Значение поля принадлежит корню, пока объект не построен: и
         // свободное, и уже принятое вложенной областью (`let x = …; f = x;`).
         self.transfer_to_root(&typed, value.span);
-        self.adopt_into(0, &typed, value.span);
+        self.adopt_into(scopes::CleanupId::ROOT, &typed, value.span);
         if let Some((built, fields)) = &mut self.early_self {
             let built = *built;
             fields[field] = typed.value;
@@ -2173,7 +2176,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         };
         // Rebind принимает новое значение в регион исходной привязки (§7),
         // вместе с тем, чем из него владеют вложенные области (#1243).
-        self.hand_to(self.vars[var].scope, &typed, value.span);
+        self.hand_to(self.vars[var].home, &typed, value.span);
         self.vars[var].value = Some(typed);
         self.assigned(var);
         Ok(Out::Unit)
@@ -2538,7 +2541,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     let home = if bound {
                         self.visible_vars().filter(|&var| self.vars[var].value.as_ref()
                             .is_some_and(|value| value.value == future.value))
-                            .map(|var| self.vars[var].scope).min().and_then(|scope| self.region_at(scope))
+                            .map(|var| self.position(self.vars[var].home)).min().and_then(|at| self.region_below(at))
                             .unwrap_or(region)
                     } else { region };
                     self.ctx.await_regions.resize_with(task + 1, HashMap::new);
@@ -3205,7 +3208,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             carried: carried.clone(),
             exits: Vec::new(),
             base,
-            depth: self.scopes.len(),
+            outer: self.top_cleanup(),
             retire: None,
             want,
         });
@@ -3221,9 +3224,19 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.join(frame.exits, frame.base, want, span)
     }
 
+    /// Where an exit of loop `frame` starts: the first cleanup of an iteration,
+    /// or with `retire` the traversal step's (#1245: found by identity).
+    fn loop_exit(&self, frame: usize, retire: bool) -> usize {
+        let found = &self.loops[frame];
+        match found.retire.filter(|_| retire) {
+            Some(traversal) => self.position(traversal),
+            None => self.position(found.outer) + 1,
+        }
+    }
+
     fn next(&mut self, span: Span) -> Result<Out> {
         let frame = self.loops.len() - 1;
-        let depth = self.loops[frame].depth;
+        let depth = self.loop_exit(frame, false);
         if !self.exit_scopes(depth, None, span)? {
             return Ok(Out::Diverged);
         }
@@ -3255,7 +3268,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             }
             None => Out::Unit,
         };
-        let depth = self.loops[frame].retire.unwrap_or(self.loops[frame].depth);
+        let depth = self.loop_exit(frame, true);
         let payload = match &out {
             Out::Value(value) => Some(value.clone()),
             _ => None,
@@ -3287,7 +3300,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// value is computed (`any`/`all`/`find`, #150).
     fn leave_loop(&mut self, value: Typed, span: Span) -> Result<()> {
         let frame = self.loops.len() - 1;
-        let depth = self.loops[frame].retire.unwrap_or(self.loops[frame].depth);
+        let depth = self.loop_exit(frame, true);
         if !self.exit_scopes(depth, Some(&value), span)? {
             return Ok(());
         }

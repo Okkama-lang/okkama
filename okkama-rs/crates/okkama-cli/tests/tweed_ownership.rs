@@ -1221,3 +1221,81 @@ fn a_field_bound_deep_in_a_constructor_keeps_what_an_outer_branch_owns() {
     // 9; the use 1; at run's end 1 closes (6).
     support::assert_value(&module, "1916");
 }
+
+/// #1245: a defer that stores a block's `let` runs on the failure path too, while the block's region is still
+/// open; the value moves out of it with the rebind, so after the catch the keeper still uses it, and it closes
+/// once, at the keeper's scope's end.
+#[test]
+fn a_defer_on_the_failure_path_keeps_what_its_block_owns() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        enum Stop is Error = (now);
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                let got = try {
+                    {
+                        let t = Tag(log: log, id: 3);
+                        defer if true { keeper = keeper.keep(t); 0; } else { 1; };
+                        throw Stop.now;
+                    }
+                    0;
+                }
+                catch e is Stop {
+                    1;
+                };
+                log.add(9);
+                got * 10 + keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000 + log.value();
+        }
+    "#));
+    // Caught (1), kept (3); 9; the use 3; at run's end 3 closes (8).
+    support::assert_value(&module, "13938");
+}
+
+/// #1245: a loop left by `next` and `last` inside a defer that keeps two of its values; the normal exit and the
+/// failure path give the same order: 2 closes with its iteration (7), the uses 3 and 4, then the defer's block
+/// closes 4 (9) and 3 (8), then the scope's own 1 (6).
+#[test]
+fn a_loop_in_a_defer_closes_the_same_on_both_paths() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        enum Stop is Error = (now);
+        object Probe {
+            Probe();
+            run(log is Log, fail is bool) is int {
+                let got = try {
+                    let outer = Tag(log: log, id: 1);
+                    defer if true {
+                        let keeper = Keeper();
+                        for 2..5 -> i {
+                            let t = Tag(log: log, id: i);
+                            if i == 2 { next; }
+                            keeper = keeper.keep(t);
+                            if i == 4 { last; }
+                        }
+                        keeper.total();
+                    } else { 0; };
+                    if fail { throw Stop.now; }
+                    0;
+                }
+                catch e is Stop {
+                    1;
+                };
+                got;
+            }
+        }
+        main() is int {
+            let a = Log(n: Atomic(0));
+            let b = Log(n: Atomic(0));
+            let normal = Probe().run(a, false);
+            let failed = Probe().run(b, true);
+            a.value() * 10000000 + b.value() * 10 + normal * 10 + failed;
+        }
+    "#));
+    support::assert_value(&module, "7349867349861");
+}
