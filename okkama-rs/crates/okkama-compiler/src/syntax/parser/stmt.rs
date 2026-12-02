@@ -475,6 +475,10 @@ impl Parser<'_> {
                 while self.eat(TokenKind::Comma) {
                     patterns.push(self.expression()?);
                 }
+                // Guards are not part of the language (#288): say so instead of expecting a block.
+                if self.check(TokenKind::If) {
+                    return Err(self.error_here("Case guards are not supported; test the binding inside the case."));
+                }
                 let (body, compact) = self.case_body()?;
                 cases.push(MatchCase {
                     patterns,

@@ -141,9 +141,9 @@ program wants them. Its integers have a fixed width and wrap on overflow
 
 OCaml shows that an expression-oriented, immutable-by-default language with
 algebraic data types can be fast and practical. It keeps the escape
-hatches, mutable fields and classes, that Okkama removed, and it has the
-nested patterns that Okkama does not have yet (Section 27.2); recursive
-variants came in 0.7.1.
+hatches, mutable fields and classes, that Okkama removed. Its recursive
+variants and nested patterns came to Okkama in 0.7.1; its literal patterns
+and guards have not (Section 27.2).
 
 ## 26.8 Python
 

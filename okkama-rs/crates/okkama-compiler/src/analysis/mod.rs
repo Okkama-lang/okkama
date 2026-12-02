@@ -24,6 +24,7 @@
 pub mod check;
 mod flow;
 mod once;
+pub mod patterns;
 pub mod registry;
 pub mod thir;
 pub mod ty;

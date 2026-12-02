@@ -11,11 +11,22 @@ a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (
 times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
 (main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
 
-## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — in progress
+## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — implemented, reviewed, not pushed (2026-12-02)
 
-#287 recursive variants: 8ab6f6cd0 + review fixes 0f2a9e582 (Fable) on feature/287-288-patterns (worktree
-okkama-work/p-0710). #288 nested patterns: an Opus agent on feature/288-nested-patterns (okkama-work/p-0710-288) per
-the approved design; Fable reviews. No merge, tag or publication without the owner's permission.
+Worktree okkama-work/p-0710 (feature/287-288-patterns, merged into release/071 locally); #288 built in
+okkama-work/p-0710-288 by an Opus agent. **#287** recursive variants: 8ab6f6cd0 + Fable's review fixes 0f2a9e582
+(size cap, all type parts walked, == only on comparable payloads). **#288** nested variant patterns per the approved
+design: 560b4d796 (typed THIR Pat, analysis/patterns.rs usefulness + decision tree, lowering by the tree, old
+desugaring removed), 81c7923f7 (guards refused by name), 536918763 (t/, 5 L05 cases), c21758216 (Bible, CHANGELOG),
+review fixes 288690cb3/53e4181d2/21162e8a2 (flat matches outside the budget, shared subtrees, grouped bindings
+refused, cascade fixed, t/lang/nested-patterns.ok, Book and docs/agents) and d37cab2b5 (a partial witness list
+ends with "…"). Fable: two review rounds, no must-fix; 2,000 + 1,000 oracle-fuzzer seeds, SPB identity 1,067/1,067.
+Checks: lib patterns 12, analysis 83, lowering_match 7, parser_statements 20, sparrow_variants 25, t/ 107 on 4
+configs + Full verify, Bible 248/252 examples, SPB identity 1258 identical / 0 differ against 0f2a9e582.
+**For the owner:** two diagnostic texts outside decision 5 ("Payload-free enum patterns are not supported inside a
+variant pattern", "Case guards are not supported; test the binding inside the case."). Follow-ups #1241 (literal
+subpatterns), #1242 (guards); findings #1243 (0.7.0 ownership: a match-bound payload kept after destroy), #1244
+(a constant's name in a pattern binds). No push, merge, tag or publication without the owner's permission.
 
 ## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
 

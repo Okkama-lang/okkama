@@ -1,0 +1,422 @@
+module t v1.0.0;
+
+// t/lang: nested variant patterns (#288) where control leaves or waits (try,
+// defer, throw, next, last, await), over an object's type parameters, in arms
+// several alternatives share, through an error enum, and in wide matches whose
+// equal subtrees are shared. Resources inside are destroyed once.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Bad is Error = (boom(n is int), quiet(level is Maybe<int>));
+
+enum Box<T> = (empty, full(item is T));
+
+enum Pair = (both(first is Box<Res>, second is Box<Box<Res>>), lone(only is Res));
+
+enum Outcome = (done(v is int), failed(e is Bad));
+
+enum E = (a, b, c(n is int), d, e(s is string), f);
+
+enum Two<A, B> = (both(first is A, second is B), left(only is A), right(other is B));
+
+enum Wide = (
+    w(
+        a0 is Maybe<int>,
+        a1 is Maybe<int>,
+        a2 is Maybe<int>,
+        a3 is Maybe<int>,
+        a4 is Maybe<int>,
+        a5 is Maybe<int>
+    )
+);
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        n;
+    }
+
+    explode() is int {
+        throw Bad.boom(n);
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Acc {
+    has s is string = "";
+
+    Acc();
+
+    add(x is string) is ^Acc {
+        ^s = s + x;
+    }
+
+    text() is string {
+        s;
+    }
+}
+
+object Reader {
+    has log is Atomic<string>;
+
+    Reader(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    // Rebinding in arms, a throw from inline and shared arms, defer in arms.
+    run(p is Pair, mode is int) is string {
+        let acc = Acc();
+        let out = try {
+            acc = acc.add("0");
+            let v = match p {
+                case Pair.both(Box.full(a), Box.full(Box.full(b))) {
+                    defer log.replace(log.value() + "d1 ");
+                    acc = acc.add("A");
+                    if mode == 1 {
+                        a.explode();
+                    }
+                    a.number() * 10 + b.number();
+                }
+                case Pair.both(Box.empty, Box.empty) {
+                    acc = acc.add("B");
+                    if mode == 1 {
+                        throw Bad.boom(77);
+                    }
+                    -1;
+                }
+                case Pair.both(x, _) {
+                    defer log.replace(log.value() + "d3 ");
+                    acc = acc.add("C");
+                    let inner = match x {
+                        case Box.full(r) {
+                            if mode == 1 {
+                                r.explode();
+                            }
+                            r.number();
+                        }
+                        case Box.empty {
+                            if mode == 1 {
+                                throw Bad.boom(55);
+                            }
+                            -5;
+                        }
+                    };
+                    inner + 1000;
+                }
+                case Pair.lone(r) {
+                    acc = acc.add("L");
+                    if mode == 1 {
+                        r.explode();
+                    }
+                    r.number();
+                }
+            };
+            acc = acc.add("9");
+            v.string();
+        }
+        catch Bad.boom(n) {
+            "caught " + n.string();
+        };
+        acc.text() + " " + out;
+    }
+}
+
+object Lens<T, U> {
+    has dflt is T;
+    has alt is U;
+
+    Lens(:dflt, :alt);
+
+    // Payload types that mention the object's parameters.
+    first(v is Two<Box<T>, Maybe<Box<U>>>) is T {
+        match v {
+            case Two.both(Box.full(x), Maybe.some(Box.full(_))) {
+                x;
+            }
+            case Two.both(Box.full(x), _) {
+                x;
+            }
+            case Two.left(Box.full(x)) {
+                x;
+            }
+            case Two.both(Box.empty, _) {
+                dflt;
+            }
+            case Two.left(Box.empty) {
+                dflt;
+            }
+            case Two.right(_) {
+                dflt;
+            }
+        }
+    }
+
+    second(v is Two<Box<T>, Maybe<Box<U>>>) is U {
+        match v {
+            case Two.both(_, Maybe.some(Box.full(y))): y;
+            case Two.right(Maybe.some(Box.full(y))): y;
+            case _: alt;
+        }
+    }
+}
+
+object Work {
+    Work();
+
+    async slow(x is int) is int {
+        let other = spawn Work().tick(x);
+        (await other) + 1;
+    }
+
+    async tick(x is int) is int {
+        x * 2;
+    }
+
+    async fail(x is int) is int {
+        throw Bad.boom(x);
+    }
+
+    async make(n is int, log is Atomic<string>) is Pair {
+        if n == 0 {
+            return Pair.lone(Res(100, log));
+        }
+        if n == 1 {
+            return Pair.both(Box.full(Res(1, log)), Box.full(Box.full(Res(2, log))));
+        }
+        Pair.both(Box.empty, Box.full(Box.empty));
+    }
+
+    // Bindings live across awaits in inline and shared arms.
+    async route(n is int, log is Atomic<string>, fail is bool) is int {
+        match await self.make(n, log) {
+            case Pair.both(Box.full(a), Box.full(Box.full(b))) {
+                let got = await self.slow(a.number());
+                if fail {
+                    await self.fail(got);
+                }
+                got + a.number() * 10 + b.number() * 100;
+            }
+            case Pair.both(_, Box.full(Box.empty)) {
+                (await self.slow(20)) * 1000;
+            }
+            case Pair.both(_, _) {
+                -1;
+            }
+            case Pair.lone(r) {
+                (await self.slow(r.number())) + r.number();
+            }
+        }
+    }
+}
+
+object M {
+    M();
+
+    name(v is E) is string {
+        match v {
+            case E.a, E.d, E.f {
+                "adf";
+            }
+            case E.b: "b";
+            case E.c(n): "c" + n.string();
+            case E.e(s): s;
+        }
+    }
+
+    // Arms shared by alternatives with rebinding, throw, next and last.
+    walk(vs is @E, fail is bool) is string {
+        let acc = Acc();
+        let out = try {
+            for vs -> v {
+                acc = acc.add("[");
+                match v {
+                    case E.f, E.a {
+                        acc = acc.add("fa");
+                        if fail {
+                            throw Bad.boom(1);
+                        }
+                    }
+                    case E.c(n) {
+                        acc = acc.add("c" + n.string());
+                    }
+                    case E.d, E.b {
+                        acc = acc.add("db");
+                        next;
+                    }
+                    else {
+                        acc = acc.add("else");
+                        if fail {
+                            last;
+                        }
+                    }
+                }
+                acc = acc.add("]");
+            }
+            "done";
+        }
+        catch Bad.boom(n) {
+            "caught";
+        };
+        acc.text() + " " + out;
+    }
+
+    outcome(o is Outcome) is int {
+        match o {
+            case Outcome.failed(Bad.quiet(Maybe.some(level))) {
+                level;
+            }
+            case Outcome.failed(Bad.quiet(Maybe.none)) {
+                -1;
+            }
+            case Outcome.failed(Bad.boom(n)) {
+                n * 10;
+            }
+            case Outcome.done(v) {
+                v;
+            }
+        }
+    }
+
+    // Arms testing two adjacent fields: equal subtrees are shared.
+    pairs(x is Wide) is int {
+        match x {
+            case Wide.w(Maybe.none, Maybe.none, _, _, _, _): 0;
+            case Wide.w(_, Maybe.none, Maybe.none, _, _, _): 1;
+            case Wide.w(_, _, Maybe.none, Maybe.none, _, _): 2;
+            case Wide.w(_, _, _, Maybe.none, Maybe.none, _): 3;
+            case Wide.w(_, _, _, _, Maybe.none, Maybe.none): 4;
+            case _: -1;
+        }
+    }
+}
+
+async main() is int {
+    let t = Tap(43);
+    let log = Atomic("");
+    {
+        let r = Reader(log);
+        let all is @string = (0..2).reduce([]) -> acc, mode {
+            acc + [
+                r.run(Pair.both(Box.full(Res(1, log)), Box.full(Box.full(Res(2, log)))), mode),
+                r.run(Pair.both(Box.empty, Box.empty), mode),
+                r.run(Pair.both(Box.full(Res(3, log)), Box.empty), mode),
+                r.run(Pair.both(Box.full(Res(4, log)), Box.full(Box.empty)), mode),
+                r.run(Pair.both(Box.empty, Box.full(Box.full(Res(5, log)))), mode),
+                r.run(Pair.lone(Res(6, log)), mode)
+            ];
+        };
+        t = t.is(all[0], "0A9 12", "depth 3 bindings");
+        t = t.is(all[1], "0B9 -1", "two nested payload-free cases");
+        t = t.is(all[2], "0C9 1003", "a shared arm with a nested match inside");
+        t = t.is(all[3], "0C9 1004", "a depth-3 miss falls to the shared arm");
+        t = t.is(all[4], "0C9 995", "the shared arm from another path");
+        t = t.is(all[5], "0L9 6", "the other case");
+        t = t.is(all[6], "0A caught 1", "a throw from an inline arm reaches the catch");
+        t = t.is(all[7], "0B caught 77", "a throw from a nested payload-free arm");
+        t = t.is(all[8], "0C caught 3", "a throw from a match inside the shared arm");
+        t = t.is(all[9], "0C caught 4", "and from the shared arm on another path");
+        t = t.is(all[10], "0C caught 55", "a throw where the nested value was empty");
+        t = t.is(all[11], "0L caught 6", "a throw from a flat arm");
+    }
+    t = t.is(
+        log.value().replace("d1 ", "").replace("d3 ", "").length(),
+        12 * 3,
+        "every resource destroyed once"
+    );
+    t = t.is(log.value().length() - 36, 2 * 3 + 6 * 3, "each defer ran once, thrown or not");
+    let ints is Lens<int, string> = Lens(dflt: -1, alt: "alt");
+    t = t.is(
+        ints.first(Two.both(Box.full(1), Maybe.some(Box.full("s")))),
+        1,
+        "a type parameter at depth 2"
+    );
+    t = t.is(ints.first(Two.both(Box.full(2), Maybe.none)), 2, "a later arm for the rest");
+    t = t.is(ints.first(Two.left(Box.full(4))), 4, "another case");
+    t = t.is(ints.first(Two.both(Box.empty, Maybe.none)), -1, "an empty parameter payload");
+    t = t.is(ints.first(Two.right(Maybe.none)), -1, "the last case");
+    t = t.is(
+        ints.second(Two.both(Box.full(1), Maybe.some(Box.full("s")))),
+        "s",
+        "the second parameter at depth 3"
+    );
+    t = t.is(ints.second(Two.right(Maybe.some(Box.full("r")))), "r", "through another case");
+    t = t.is(ints.second(Two.right(Maybe.some(Box.empty))), "alt", "a depth-3 miss");
+    let arrays is Lens<string, @int> = Lens(dflt: "d", alt: [9]);
+    t = t.is(
+        arrays.first(Two.both(Box.full("x"), Maybe.some(Box.full([1, 2])))),
+        "x",
+        "another specialization"
+    );
+    t = t.is(
+        arrays.second(Two.both(Box.full("x"), Maybe.some(Box.full([1, 2])))).size(),
+        2,
+        "an array payload"
+    );
+    t = t.is(arrays.second(Two.left(Box.full("x"))).size(), 1, "and the fallback");
+    let w = Work();
+    let alog = Atomic("");
+    t = t.is(await w.route(0, alog, false), 301, "a binding used after an await");
+    t = t.is(await w.route(1, alog, false), 213, "depth-3 bindings across an await");
+    t = t.is(await w.route(2, alog, false), 41000, "a nested payload-free arm awaits");
+    let failed = try {
+        (await w.route(1, alog, true)).string();
+    }
+    catch Bad.boom(k) {
+        "boom " + k.string();
+    };
+    t = t.is(failed, "boom 3", "a throw after an await in a nested arm");
+    t = t.is(
+        alog.value().length(),
+        "c100 c1 c2 c1 c2 ".length(),
+        "the awaited matches destroyed each resource once"
+    );
+    let m = M();
+    let names = [E.a, E.b, E.c(3), E.d, E.e("ee"), E.f].map() -> v {
+        m.name(v);
+    };
+    t = t.ok(
+        names == ["adf", "b", "c3", "adf", "ee", "adf"],
+        "an arm with three alternatives runs for each"
+    );
+    let all is @E = [E.a, E.b, E.c(3), E.d, E.e("ee"), E.f];
+    t = t.is(m.walk(all, false), "[fa][db[c3][db[else][fa] done", "shared arms with next");
+    t = t.is(m.walk(all, true), "[fa caught", "a throw from a shared arm");
+    t = t.is(m.walk([E.b, E.c(1), E.e("x"), E.a], true), "[db[c1][else done", "last from the else");
+    t = t.is(m.outcome(Outcome.failed(Bad.quiet(Maybe.some(5)))), 5, "an error enum at depth 2");
+    t = t.is(m.outcome(Outcome.failed(Bad.quiet(Maybe.none))), -1, "and at depth 3");
+    t = t.is(m.outcome(Outcome.failed(Bad.boom(4))), 40, "its other case");
+    t = t.is(m.outcome(Outcome.done(7)), 7, "the success");
+    let no is Maybe<int> = Maybe.none;
+    t = t.is(m.pairs(Wide.w(no, no, no, no, no, no)), 0, "the first arm of a wide match");
+    t = t.is(
+        m.pairs(Wide.w(Maybe.some(1), no, no, Maybe.some(1), Maybe.some(1), Maybe.some(1))),
+        1,
+        "a shared subtree"
+    );
+    t = t.is(
+        m.pairs(Wide.w(no, Maybe.some(1), no, no, Maybe.some(1), no)),
+        2,
+        "reached from another path"
+    );
+    t = t.is(
+        m.pairs(Wide.w(Maybe.some(1), Maybe.some(1), Maybe.some(1), Maybe.some(1), no, no)),
+        4,
+        "the last pair"
+    );
+    t = t.is(
+        m.pairs(Wide.w(Maybe.some(1), no, Maybe.some(1), no, Maybe.some(1), no)),
+        -1,
+        "no adjacent pair"
+    );
+    t.done();
+}

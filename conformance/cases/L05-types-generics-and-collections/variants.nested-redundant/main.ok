@@ -1,0 +1,19 @@
+module app v1.0.0;
+
+main() is int {
+    let m is Maybe<Maybe<int>> = Maybe.none;
+    match m {
+        case Maybe.some(Maybe.some(v)) {
+            v;
+        }
+        case Maybe.some(Maybe.none) {
+            1;
+        }
+        case Maybe.some(_) {
+            2;
+        }
+        case Maybe.none {
+            0;
+        }
+    }
+}
