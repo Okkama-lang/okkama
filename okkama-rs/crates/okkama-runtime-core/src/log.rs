@@ -115,6 +115,10 @@ mod host {
         completed: u64,
         failed: bool,
         closed: bool,
+        // The writer waits without a deadline: only then does a new line wake it (#1201).
+        asleep: bool,
+        // Wake-ups a producer gave the writer (for tests).
+        wakes: u64,
     }
 
     #[derive(Debug)]
@@ -123,6 +127,8 @@ mod host {
         changed: Condvar,
         pub(super) dropped: AtomicU64,
         notice: AtomicU64,
+        // How long the writer keeps taking lines after a batch before it sleeps (#1201).
+        linger: Duration,
     }
 
     #[derive(Debug)]
@@ -155,14 +161,23 @@ mod host {
         SINK.get_or_init(|| Sink::new(stderr(), DEFAULT_CAPACITY))
     }
 
+    /// After a batch the writer waits this long for more lines before it sleeps (#1201). Under load a line no longer
+    /// costs a wake-up of the writer and a write of its own: lines that arrive meanwhile go out together, at most
+    /// this much later. A quiet process's line still wakes the sleeping writer at once.
+    const LINGER: Duration = Duration::from_millis(1);
+
     impl Sink {
         fn new<W: Write + Send + 'static>(writer: io::Result<W>, capacity: usize) -> Self {
+            Self::lingering(writer, capacity, LINGER)
+        }
+
+        fn lingering<W: Write + Send + 'static>(writer: io::Result<W>, capacity: usize, linger: Duration) -> Self {
             let shared = Arc::new(Shared {
                 state: Mutex::new(State {
                     pending: Vec::new(), queued: 0, bytes: 0, capacity, accepted: 0,
-                    completed: 0, failed: writer.is_err(), closed: false,
+                    completed: 0, failed: writer.is_err(), closed: false, asleep: false, wakes: 0,
                 }),
-                changed: Condvar::new(), dropped: AtomicU64::new(0), notice: AtomicU64::new(0),
+                changed: Condvar::new(), dropped: AtomicU64::new(0), notice: AtomicU64::new(0), linger,
             });
             if let Ok(writer) = writer {
                 let into = shared.clone();
@@ -185,13 +200,14 @@ mod host {
                 self.shared.drop_lines(1);
                 return;
             }
-            // Only an idle writer needs waking: a busy one takes everything queued when it returns.
-            let idle = state.queued == 0;
+            // Only a sleeping writer needs waking: a busy or lingering one takes everything queued when it returns
+            // (#1201). A buffer past half its limit wakes a lingering writer too, so a burst keeps its headroom.
             state.pending.extend_from_slice(bytes);
             state.queued += 1;
             state.bytes += bytes.len();
             state.accepted += 1;
-            if idle {
+            if state.asleep || state.bytes > state.capacity / 2 {
+                state.wakes += 1;
                 self.shared.changed.notify_all();
             }
         }
@@ -223,8 +239,19 @@ mod host {
             loop {
                 let count = {
                     let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+                    // Linger first: lines that arrive meanwhile need no wake-up (#1201).
+                    let until = Instant::now() + self.linger;
                     while state.queued == 0 && !state.closed {
+                        let left = until.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
+                            break;
+                        }
+                        state = self.changed.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0;
+                    }
+                    while state.queued == 0 && !state.closed {
+                        state.asleep = true;
                         state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
+                        state.asleep = false;
                     }
                     if state.queued == 0 { return; }
                     batch.clear();
@@ -318,6 +345,62 @@ mod host {
 
         fn bytes() -> Bytes { Bytes(Arc::new(Mutex::new(Vec::new()))) }
         fn started(begin: &Receiver<()>) { begin.recv_timeout(Duration::from_secs(2)).unwrap(); }
+
+        fn asleep(sink: &Sink) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !sink.shared.state.lock().unwrap().asleep {
+                assert!(Instant::now() < deadline, "the writer falls asleep");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        fn wakes(sink: &Sink) -> u64 { sink.shared.state.lock().unwrap().wakes }
+
+        // #1201: a sleeping writer is woken by the first line at once; lines that arrive while it lingers after a
+        // batch go out with the next batch, in order, without waking it again.
+        #[test]
+        fn lingering_writer_takes_a_burst_without_wakeups() {
+            let out = bytes();
+            let sink = Sink::lingering(Ok(out.clone()), 1 << 20, Duration::from_millis(400));
+            asleep(&sink);
+            sink.write(b"first\n");
+            assert_eq!(wakes(&sink), 1);
+            // Woken at once: done well before the linger would have passed.
+            assert!(sink.snapshot(Duration::from_millis(200)).wait(), "a sleeping writer writes at once");
+            let mut expected = b"first\n".to_vec();
+            for index in 0..50 {
+                let line = format!("line {index}\n");
+                sink.write(line.as_bytes());
+                expected.extend_from_slice(line.as_bytes());
+            }
+            assert_eq!(wakes(&sink), 1, "lines during the linger wake nobody");
+            assert!(sink.snapshot(Duration::from_secs(2)).wait());
+            assert_eq!(*out.0.lock().unwrap(), expected);
+            asleep(&sink);
+            sink.write(b"later\n");
+            assert_eq!(wakes(&sink), 2, "a quiet process's line wakes the writer again");
+            assert!(sink.snapshot(Duration::from_millis(200)).wait());
+            assert!(out.0.lock().unwrap().ends_with(b"line 49\nlater\n"));
+            assert_eq!(dropped_of(&sink), 0);
+        }
+
+        // #1201: past half the limit a lingering writer is woken, so a burst keeps its headroom.
+        #[test]
+        fn a_buffer_past_half_its_limit_wakes_a_lingering_writer() {
+            let out = bytes();
+            let sink = Sink::lingering(Ok(out.clone()), 64, Duration::from_secs(10));
+            // The writer starts by lingering (ten seconds here): nothing wakes it under half the limit.
+            sink.write(b"0123456789\n");
+            sink.write(b"0123456789012345678\n");
+            assert_eq!(wakes(&sink), 0, "under half: no wake-up");
+            sink.write(b"0123456789012345678\n");
+            assert_eq!(wakes(&sink), 1, "past half: the lingering writer is woken");
+            assert!(sink.snapshot(Duration::from_secs(2)).wait(), "written long before the ten-second linger");
+            assert_eq!(out.0.lock().unwrap().len(), 51);
+            assert_eq!(dropped_of(&sink), 0);
+        }
+
+        fn dropped_of(sink: &Sink) -> u64 { sink.shared.dropped.load(Ordering::Relaxed) }
 
         #[test]
         fn overflow_keeps_whole_lines_and_reports_exact_count() {

@@ -6,6 +6,29 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-02
+
+0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11
+forward with real fixes: small calls are inlined again in programs that have a `destroy`, and a log line per web
+request costs about half as much. A baseline of Sparrow's start and peak memory against 0.6.11 (#1236) found no
+regression.
+
+### Fixed
+
+- **One `destroy` no longer switches off small-call inlining for the whole program (#1202).** Since 0.6.7, plain
+  constructors, successors and accessors are inlined and their objects become fields, but only in programs with no
+  type that has a `destroy`, and almost every real program has one (std's resources count). The leaf check refused
+  the placeholders the region passes leave behind; it now ignores the unread ones. Ownership is unchanged: a
+  resource is destroyed exactly once on every path, as before (new t/lang/inline-destroy.ok, IR tests).
+
+### Performance
+
+- **Request logging costs less (#1201, partly).** `StderrLogs`' writer thread no longer wakes for every line: after a
+  batch it takes the lines that arrive within a millisecond together, and a quiet process's line still goes out at
+  once. On a 4-CPU Linux runner the throughput loss of a log line per request falls from about 26% to 13–16%
+  (handler and request line). Order, drop counting, drains and defaults are unchanged. The goal of no loss is not
+  reached yet; #1201 stays open.
+
 ## [0.6.11] — 2026-12-01
 
 0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
@@ -9675,7 +9698,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9

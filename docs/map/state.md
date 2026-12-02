@@ -1,5 +1,52 @@
 # State (update at the end of every task)
 
+## Release 0.7.0 (release/070, from main a8eb1359e = v0.6.11): stable baseline — candidate (2026-12-02)
+
+**Milestone #31:** #1236 (baseline of Sparrow start and peak RSS), #1201 (web logging tax: baseline and only measured,
+behaviour-preserving changes; target to be agreed). Order 0.7.0 → 0.7.1 → 0.7.2 (Alex, 2026-12-02): each version
+finishes its milestone and the confirmed defects found on the way (own ticket, regression test); scope growth or a
+public-contract change is raised, not fixed silently; merge/tag only after confirmation; next version only after the
+public release is checked. 0.7.2 = stabilization, no features; experimental fuzzing paused (#35 closed out: #1231 no-go).
+Worktree okkama-work/p-0700. Version 0.7.0: d1e56527d (CI 46753583766, Audit 46753583720 green; Packages dispatch
+46753595295 green, gate green, Publish skipped).
+**Scope (Alex 2026-12-02: a fixes release, not a bump):** #1202 fixed (inline/scalars no longer off in programs with
+a destroy: the leaf check ignores unread undefs; Fable reviewed, "safe with changes", all required tests added;
+merge 1fae57a86 + 5756d13a9); #1201 part (log writer lingers 1 ms instead of waking per line: tax −26% → −13…−16%
+on the A/B run 46778222750; criterion not met, ticket open; merge a40abe608); #1236 closed (accepted with the public
+Linux fixtures); #1196/#1198 closed as delivered in 0.6.11. #1226 fixed in the signals test harness
+(10fbea188: a spawn never copies free_port's listener; new HTTPS drain test). Order 0.7.0 → 0.7.6 by 7 Dec (Alex): .1 #287/#288, .2 #1224, .3 one tooling win, .4 its
+stabilization, .5 one start/memory win, .6 stabilization. #1237 (Docker) and #1238 (SDK) outside the chain.
+**#1236 (report done; open for the owner's call on Linux):** standard report pages (artifact VtMpUuxyWFLHnNQmu16JRf;
+okkama-docs/benchmarks/reports/2026-12-02-v0.7.0-1236): macOS ladder, Linux x86_64 and macOS public-fixture
+baselines (experiment/1236-linux; runs 46765201785 Intel, 46764114960 AMD). Published v0.6.11 vs candidate packages,
+same SPB, warm cache, fresh processes: all within noise (control). Linux RSS bimodal (06: 58/72 MiB; direction of
+the pgo-06 wall shift flips between runners). Follow-ups: #1173 Linux --version 14 MiB RSS vs 3.3 on macOS; #1185
+bimodal Linux RSS. Gap: no Linux ladder (okkama-docs stays local) — owner accepts the public baseline or gives an
+x86_64 host. #1236 comment 7328700481.
+**#1201 (control measurement done; target is the owner's):** experiment/1201-baseline, run 46767013270 (Linux x86_64
+candidate package): paired tax log −17.7% (IQR −18.7…−15.1), sync −12.8%, handler −12.6%, n=16; p50/p99 in the
+comment 7329050009. Docker on the Mac (original protocol): log −23.4%, bimodal host (P/E cores). Not measured: GC
+share/allocations per request, no keep-alive. No optimization, behaviour or threshold change.
+## #1226 (0.7.0): flaky signals test — cause confirmed, fixed in the test (feature/1226-https-sigterm, local)
+
+Worktree okkama-work/p-1226 (from origin/release/070 d1e56527d), Docker volume okkama-gate-target-p-1226; not pushed.
+**Cause (test harness, not the runtime):** `free_port` binds a listener on port 0 and closes it; a child that another
+test forks meanwhile (`Command::spawn`) holds a copy of that listener until it execs, so the port still listens.
+A test's readiness check (`TcpStream::connect`) then succeeded before its own program listened, and SIGTERM found
+`okkama run` still compiling (one thread, SigCgt 0x440: no TERM handler; AppStopping takes the signals before the
+bind) — killed by SIGTERM's default action. Evidence (Docker okkama-dev, --cpus 4, gate profile, the binary looped):
+in each failure the LISTEN socket on the port had the inode of the listener `free_port` had created and closed in
+the test binary (4 of 4 checked), owned by no process; the same cause gave `hello answer: Connection refused/reset`
+(test 1), `connect refused` and SIGTERM (handshakes test), `/slow never started` (test 2). Not a self-connect
+(local ≠ peer port), not a crash, not a handler released early.
+**Fix:** `SPAWNING` lock in tests/signals.rs held across `free_port`'s listener and every spawn (`spawn` returns
+after the exec). New test `an_https_application_drains_the_request_in_flight_on_sigterm` with `tests/signals/fetch.ok`
+(an HTTPS client trusting the test CA): readiness is an HTTPS answer from the program, /slow over TLS survives the
+drain, exit 0 with `stopped`; fails when the drain is replaced by `close()` (mutation in std/web/app.ok).
+**Numbers:** pristine release/070: 3 failures in 210 runs (15 min) and ~11 in ~350 of the earlier diagnostic loops; fixed: 0 in 279
+runs (30 min), 0 in 94 runs with the listener's life widened (unfixed widened: 5 in ~45 runs), 0 in 60 runs
+under --cpus 2 with two busy loops. Loops: the test binary itself (not cargo), scratch scripts not committed.
+
 ## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 
 **Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
