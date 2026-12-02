@@ -4,7 +4,7 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A rebind hands its value to the binding's scope (#1243, 2026-12-02; fix by me for the coordinator, reviewed by Fable)
+## A rebind hands its value to the binding's scope (#1243, 2026-12-02/03; fix by me for the coordinator, reviewed twice by Fable)
 
 - Invariant restored: a resource is destroyed once, by the scope that owns it, and never while a live binding can
   still reach it. A rebind (`keeper = keeper.keep(item)`) was the one escape from a nested scope that did not move
@@ -22,12 +22,11 @@ the session's memory; older rulings live in the commits and tickets named.
   middle scope. `transfer_to_root` (constructor fields) had the same gap and is chained too. Regions an exit has
   already closed while it runs a defer (`BodyLowerer.left`) take no part. The JIT tests a transfer's source region
   first: one never made transfers nothing, and the target is not made for it.
-- #1245 (fixed with it): `close_cleanup` pops the closing scope's cleanup before lowering its defers on the failure
-  path while the scope stays in `scopes`, so a block inside such a defer computed its depth from `scopes` one too
-  far and never left its region ("may still be open"). The block's depth now comes from `cleanups`; the region
-  being unwound is listed in `BodyLowerer.unwinding` at its old position, so a rebind in that defer transfers from
-  it. Keeping a placeholder cleanup instead was tried and dropped: it also moved where those defers track their
-  temporaries, which changed ~100 std functions' bytecode.
+- #1245 stays open (coordinator, after Fable's second review, 2026-12-03: not in the owner's scope for #1243). A
+  fix was tried and taken out: deriving a block's depth from `cleanups` and transferring from the region being
+  unwound gave two shapes the wrong home, because `Var.scope` and `LoopFrame.depth` are `scopes` indices that
+  `region_at` and `next`/`last` read as `cleanups` indices. `BodyLowerer.left` (closed regions skipped on an exit's
+  defer) stays: #1243 needs it.
 - The Full verifier is not extended: a borrow outliving its owner is a run-time reachability fact (no IR operation
   names the payload), so catching it would need a points-to analysis over the census' store edges.
 

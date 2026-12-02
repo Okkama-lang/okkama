@@ -42,10 +42,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   ruling (#592) that a rebound value is always fresh. One std path changes: `Redirecting.response` keeps the
   responses of earlier hops, which the final `ClientResponse` holds in its history, until that response is
   released (their bodies are still closed at the hop). A loop that keeps a value per iteration while its body owns
-  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms.
-- **A block inside a `defer` that runs on the failure path closes its region (#1245).** It was lowered one scope
-  too deep and left its region open (`OKKAMA_VERIFY_OWNERSHIP=1` refused it; otherwise what it held was never
-  destroyed), and a value such a defer handed out did not leave the region being unwound.
+  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms. #1245 (a block inside a `defer` on the failure path
+  leaves its region open) is not fixed here: a rebind in such a defer still does not take from the region being
+  unwound.
 
 ## [0.7.0] — 2026-12-02
 
