@@ -1,6 +1,6 @@
 # State (update at the end of every task)
 
-## Release 0.7.0 (release/070, from main a8eb1359e = v0.6.11): stable baseline — in progress (2026-12-02)
+## Release 0.7.0 (release/070, from main a8eb1359e = v0.6.11): stable baseline — candidate (2026-12-02)
 
 **Milestone #31:** #1236 (baseline of Sparrow start and peak RSS), #1201 (web logging tax: baseline and only measured,
 behaviour-preserving changes; target to be agreed). Order 0.7.0 → 0.7.1 → 0.7.2 (Alex, 2026-12-02): each version
@@ -9,6 +9,13 @@ public-contract change is raised, not fixed silently; merge/tag only after confi
 public release is checked. 0.7.2 = stabilization, no features; experimental fuzzing paused (#35 closed out: #1231 no-go).
 Worktree okkama-work/p-0700. Version 0.7.0: d1e56527d (CI 46753583766, Audit 46753583720 green; Packages dispatch
 46753595295 green, gate green, Publish skipped).
+**Scope (Alex 2026-12-02: a fixes release, not a bump):** #1202 fixed (inline/scalars no longer off in programs with
+a destroy: the leaf check ignores unread undefs; Fable reviewed, "safe with changes", all required tests added;
+merge 1fae57a86 + 5756d13a9); #1201 part (log writer lingers 1 ms instead of waking per line: tax −26% → −13…−16%
+on the A/B run 46778222750; criterion not met, ticket open; merge a40abe608); #1236 closed (accepted with the public
+Linux fixtures); #1196/#1198 closed as delivered in 0.6.11. #1226 with an agent (worktree p-1226): open unless a
+short proven fix lands. Order 0.7.0 → 0.7.6 by 7 Dec (Alex): .1 #287/#288, .2 #1224, .3 one tooling win, .4 its
+stabilization, .5 one start/memory win, .6 stabilization. #1237 (Docker) and #1238 (SDK) outside the chain.
 **#1236 (report done; open for the owner's call on Linux):** standard report pages (artifact VtMpUuxyWFLHnNQmu16JRf;
 okkama-docs/benchmarks/reports/2026-12-02-v0.7.0-1236): macOS ladder, Linux x86_64 and macOS public-fixture
 baselines (experiment/1236-linux; runs 46765201785 Intel, 46764114960 AMD). Published v0.6.11 vs candidate packages,

@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-02
+
+0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11
+forward with real fixes: small calls are inlined again in programs that have a `destroy`, and a log line per web
+request costs about half as much. A baseline of Sparrow's start and peak memory against 0.6.11 (#1236) found no
+regression.
+
 ### Fixed
 
 - **One `destroy` no longer switches off small-call inlining for the whole program (#1202).** Since 0.6.7, plain
@@ -9691,7 +9698,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
