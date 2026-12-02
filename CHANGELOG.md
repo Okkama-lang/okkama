@@ -15,6 +15,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   one reference, which the collector, `destroy` and equality already walk without a depth limit. Three kinds are
   refused with their own error: a variant no case of which can be built without itself, an error enum that contains
   itself, and a generic variant whose recursive uses grow its type arguments (`Nest<@T>` inside `Nest<T>`).
+- **Nested variant patterns (#288).** A payload field of a variant pattern takes a pattern of its own, at any depth
+  and through generic and recursive variants: `case Expr.add(Expr.num(a), Expr.neg(Expr.num(_)))`,
+  `case Pair.both(Maybe.none, _)`. The first case whose whole pattern matches runs, and its bindings read the
+  payloads the pattern proved. Patterns are typed in the checker, and exhaustiveness and redundancy follow Maranget's
+  usefulness algorithm: a gap is named by a witness (`Non-exhaustive match: missing Pair.both(Maybe.none, _)`) and a
+  case that earlier cases cover together is an error (`Unreachable case: earlier cases already cover …`). A variant
+  match lowers through a decision tree that reads each tested tag once on a path and a payload only under the case
+  that proved it; flat matches compile to the same bytecode as before (1069 corpus programs byte-identical). Not
+  in this release, each with its own error: literals inside a variant pattern, payload-free enum cases inside one,
+  case guards (`Case guards are not supported`), nested patterns in `catch`; a match too large to check is refused
+  with `Match is too complex to check; split it into nested matches`.
 
 ## [0.7.0] — 2026-12-02
 

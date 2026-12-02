@@ -4,6 +4,24 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Nested variant patterns (#288, 2026-12-02; design by Fable, decisions 1–5 approved by the owner on the issue)
+
+- Patterns are typed in THIR (`thir::Pat`: Wild, Bind, Case, Value, Error; `Match.arms: Vec<MatchArm>`); the surface
+  AST stays expression-based, so fmt, ast and the depth cap are untouched. Scalar matches keep `covers` (literal
+  patterns would move them, a follow-up).
+- One usefulness implementation (analysis/patterns.rs, Maranget 2007) decides exhaustiveness, redundancy and the
+  decision tree; analysis stores the tree in `Match.tree` and lowering only follows it. One budget (steps and tree
+  nodes) per match; overflow is a semantic error, never an ICE.
+- A reported pattern counts toward exhaustiveness (no cascade of "missing") but covers nothing for redundancy or
+  `Unreachable else`. A flat repeat keeps `Duplicate variant pattern`; a nested or combined cover is
+  `Unreachable case`; flat gaps keep `Non-exhaustive match: missing <case>`, nested ones name witnesses.
+- Lowering: tag read once per occurrence on a path, payload read only under its proven case, each arm lowered once
+  (inline under one leaf, its own block under several), tree code pure; a binding reuses a payload the tree read on
+  its path (`BodyLowerer.proven`). Flat matches must stay byte-identical (corpus check, 1069 programs).
+- Out of 0.7.1 (owner): literal subpatterns, guards (refused by the parser, the AST has none), payload-free enum
+  subpatterns (decision 4), nested patterns in `catch` (it shares the payload elaboration, names and `_` only),
+  recursive error enums (#287).
+
 ## Web logging tax (#1201, 2026-12-02; owner through Alex, analysis by me and Fable)
 
 - Kept: the behaviour-preserving changes with a measured gain — the writer's 1 ms linger (0.7.0 first candidate),

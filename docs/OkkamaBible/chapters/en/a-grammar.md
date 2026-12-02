@@ -312,8 +312,8 @@ pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_",
   them.
 - `else` always takes a block; `else:` is a syntax error.
 - Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose bindings are names or `_`. Nested patterns and ranges are
-  rejected.
+  patterns whose fields are names, `_` or variant patterns, at any depth.
+  Literals inside a variant pattern, guards and ranges are rejected.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;

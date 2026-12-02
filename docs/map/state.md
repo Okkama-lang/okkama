@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## #288 nested variant patterns (0.7.1): implemented on feature/288-nested-patterns (2026-12-02)
+
+Worktree okkama-work/p-0710-288 (from 8ab6f6cd0, #287; merged 0f2a9e582, #287 review fixes), targets
+okkama-work/t-0710-288 (release cfg) and t-0710-288-test. Not pushed, merged or tagged. Typed THIR patterns,
+analysis/patterns.rs (usefulness + decision tree), lowering through the tree, parser refuses case guards by name.
+Checks: lib `patterns` 9, tests analysis 81, lowering_match 7, parser_statements guard, okkama-cli sparrow_variants
+24; t/ (enums, op/match, recursive-variants) on 4 configs and with OKKAMA_VERIFY_OWNERSHIP=1; 5 new L05 cases run
+by hand with the built binary (not through `ocs run`). SPB identity against 8ab6f6cd0: 1069 corpus programs
+(bench, examples, t, Bible examples, pgo workloads, okkama-docs ladder) byte-identical, 0 differ, 70 Bible examples
+that do not compile skipped. Open for review: shared arms re-read their bindings' payloads (no block parameters);
+no micro A/B of flat matches (bytecode identical); Wave CI not run.
+
 ## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
 
 **Why:** after PR #1239 was merged and v0.7.0 tagged on its merge 020f09458, Alex decided #1201 is part of 0.7.0;
