@@ -28,6 +28,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   inside a variant pattern (#1241), case guards (`Case guards are not supported`, #1242), nested patterns in `catch`;
   a match too large to check is refused with `Match is too complex to check; split it into nested matches`.
 
+### Fixed
+
+- **A value an inner scope owns, kept by a rebound successor, lives as long as the binding (#1243).** A payload a
+  `match` bound, a value a holder lends or a block's `let`, passed to a successor that stores it
+  (`keeper = keeper.keep(item)`) where `keeper` was declared in an outer scope, was still destroyed when the inner
+  scope ended, so the kept object reached a destroyed value afterwards. This predates 0.7.1's nested patterns.
+  A rebind now hands its new value to the binding's scope as a constructor's field and a `reduce` step's result
+  already did: every nested scope transfers what it owns of the value, and the binding's scope destroys it once,
+  when it ends, after its last use. Nothing is destroyed twice, and values the successor does not keep still go
+  with their own scope. No program is refused. The one std path that changes is `Redirecting.response`: the
+  responses of earlier hops, which the final `ClientResponse` keeps in its history, now close where the final response is
+  released instead of at the end of their hop (their bodies are still closed at the hop, as before).
+
 ## [0.7.0] — 2026-12-02
 
 0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11
