@@ -44,6 +44,20 @@ object Holder {
     lent() is Res {
         res;
     }
+
+    number() is int {
+        res.number();
+    }
+}
+
+object Wrap {
+    has holder is Holder;
+
+    Wrap(:holder);
+
+    number() is int {
+        holder.number();
+    }
 }
 
 object Pin {
@@ -61,8 +75,18 @@ object Pin {
 object Keeper {
     has kept is @Res = [];
     has pins is @Pin = [];
+    has holders is @Holder = [];
+    has wraps is @Wrap = [];
 
     Keeper();
+
+    hold(h is Holder) is ^Keeper {
+        ^holders = holders + [h];
+    }
+
+    wrap(w is Wrap) is ^Keeper {
+        ^wraps = wraps + [w];
+    }
 
     keep(r is Res) is ^Keeper {
         ^kept = kept + [r];
@@ -83,7 +107,13 @@ object Keeper {
         let pinned = pins.reduce(0) -> s, p {
             s + p.number();
         };
-        held + pinned;
+        let holding = holders.reduce(0) -> s, h {
+            s + h.number();
+        };
+        let wrapped = wraps.reduce(0) -> s, w {
+            s + w.number();
+        };
+        held + pinned + holding + wrapped;
     }
 }
 
@@ -281,6 +311,37 @@ object Probe {
         log.value();
     }
 
+    // A holder made in the arm keeps a payload the loop's body owns; once
+    // more, wrapped in a block inside the arm.
+    chained() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let p = Pair.lone(Res(n + 1, log));
+                match p {
+                    case Pair.lone(r) {
+                        let h = Holder(res: r);
+                        if n == 0 {
+                            keeper = keeper.hold(h);
+                        }
+                        else {
+                            {
+                                let w = Wrap(holder: h);
+                                keeper = keeper.wrap(w);
+                            }
+                        }
+                    }
+                    case Pair.both(a, b) {
+                        self.mark("x");
+                    }
+                }
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
     async make(n is int) is Pair {
         if n == 0 {
             return Pair.lone(Res(80, log));
@@ -316,7 +377,7 @@ object Probe {
 }
 
 async main() is int {
-    let t = Tap(8);
+    let t = Tap(9);
     t = t.is(
         Probe(Atomic("")).flat(),
         "c2 | u1 u3 t4 c3 c1 ",
@@ -352,6 +413,11 @@ async main() is int {
         await Probe(Atomic("")).awaited(),
         "k1 k2 c82 | u80 u81 t161 c81 c80 ",
         "a payload of an awaited variant, kept across awaits"
+    );
+    t = t.is(
+        Probe(Atomic("")).chained(),
+        "| u1 u2 t3 c2 c1 ",
+        "a holder made in an inner arm keeps a payload the loop's body owns"
     );
     t.done();
 }
