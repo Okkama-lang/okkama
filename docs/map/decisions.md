@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
+
+- A cleanup has a `CleanupId` (`lowering/body/scopes.rs`), unique in the body; the root's is `CleanupId::ROOT`. A
+  binding keeps the cleanup innermost when it was bound (`Var.home`), a loop the cleanup around its body
+  (`LoopFrame.outer`, the traversal step's as `retire`), a reduce its builder home, a block its own; each finds its
+  place (`position`) when it needs it. The newtype keeps stack positions and identities apart at compile time.
+- `close_cleanup` keeps the closing scope on the stack while its failure-path defers lower (only its defers and fail
+  blocks are taken out), so `scopes` and `cleanups` stay parallel: the old cause was the pop before those defers,
+  after which every `scopes` index read as a `cleanups` index was one too deep. The defers run with `exiting` set to
+  that scope, as on a normal exit, so their fresh values go with it on both paths (F_0 unwinds it after them).
+- `BodyLowerer.left` (ranges) became a per-cleanup `left` flag that `exit_scopes` sets as it leaves each scope and
+  clears when the exit is built: a defer's rebind transfers only from regions still open.
+- The removed partial patch (block depth from `cleanups.len()`, an `unwinding` list) is not used. No verifier rule
+  changed; `return` inside a `defer` (#1246) is not handled here.
+
 ## A rebind hands its value to the binding's scope (#1243, 2026-12-02/03; fix by me for the coordinator, reviewed twice by Fable)
 
 - Invariant restored: a resource is destroyed once, by the scope that owns it, and never while a live binding can
@@ -22,11 +37,7 @@ the session's memory; older rulings live in the commits and tickets named.
   middle scope. `transfer_to_root` (constructor fields) had the same gap and is chained too. Regions an exit has
   already closed while it runs a defer (`BodyLowerer.left`) take no part. The JIT tests a transfer's source region
   first: one never made transfers nothing, and the target is not made for it.
-- #1245 stays open (coordinator, after Fable's second review, 2026-12-03: not in the owner's scope for #1243). A
-  fix was tried and taken out: deriving a block's depth from `cleanups` and transferring from the region being
-  unwound gave two shapes the wrong home, because `Var.scope` and `LoopFrame.depth` are `scopes` indices that
-  `region_at` and `next`/`last` read as `cleanups` indices. `BodyLowerer.left` (closed regions skipped on an exit's
-  defer) stays: #1243 needs it.
+- #1245 was first left open (Fable's second review, 2026-12-03); it is fixed on its own (section below).
 - The Full verifier is not extended: a borrow outliving its owner is a run-time reachability fact (no IR operation
   names the payload), so catching it would need a points-to analysis over the census' store edges.
 

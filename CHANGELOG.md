@@ -43,9 +43,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   ruling (#592) that a rebound value is always fresh. One std path changes: `Redirecting.response` keeps the
   responses of earlier hops, which the final `ClientResponse` holds in its history, until that response is
   released (their bodies are still closed at the hop). A loop that keeps a value per iteration while its body owns
-  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms. #1245 (a block inside a `defer` on the failure path
-  leaves its region open) is not fixed here: a rebind in such a defer still does not take from the region being
-  unwound.
+  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms.
+
+- **A defer on the failure path closes and keeps what it does on the normal exit (#1245).** Each `defer` is lowered
+  twice, for the normal exit and for the failure path, and the second copy ran after its scope had already left the
+  compiler's stack of scopes while its region was still open. A block, a loop or a `match` inside such a defer was
+  then placed one scope too deep: its region was never closed (what it held was never destroyed; with
+  `OKKAMA_VERIFY_OWNERSHIP=1` the program was refused), `next` and `last` left one scope too few, and a value the
+  defer kept by a rebind stayed with the region being unwound. Scopes now have an identity apart from their depth
+  (bindings, loops and the regions a rebind hands its value through refer to it), the scope stays on the stack
+  until its failure path is built, and a defer's fresh values belong to its scope on both paths. A defer now closes
+  the same regions in the same order and destroys the same values on both paths: once, after their last use, newest
+  first. Only failure paths change: 99 functions in std, each with the same calls, one fewer empty region in 46.
 
 - **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
   nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:

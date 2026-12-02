@@ -11,6 +11,18 @@ a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (
 times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
 (main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
 
+## #1245 (0.7.1): failure-path defers by scope identity — fixed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0710-1245, branch fix/1245-region-identity from 0df9163ff (release/071 with #287, #288,
+#1243, #1244); targets okkama-work/t-0710-1245 (release; `base/okkama` = 0df9163ff) and t-0710-1245-test (verify).
+Design in decisions.md. Tests: lowering_ownership (defer rebinds on both paths, a binding declared in a defer, a loop
+left early in a failure-path defer, a bound await in a defer), tweed_ownership (failure-path keep, loop in a defer
+on both paths), t/lang/defer-regions.ok (15, from Fable's positive programs and new ones); each mutation-checked.
+SPB against 0df9163ff over bench/t/examples: 1014 identical, 104 differ (99 std functions; the same calls and
+instructions, only region bookkeeping: 53 track a failure-path defer's temporary in the defer's scope instead of the
+one around it, 46 also lose a region that only that track used), 71 fail on both. Perf base vs fixed: keep_8000
+494/491 ms, six http cells −1.3…+1.0 % (noise). No push.
+
 ## #1243 (0.7.1): a rebound successor keeps what nested scopes owned — fixed locally, not merged (2026-12-03)
 
 Worktree okkama-work/p-0710-1243, branch fix/1243-payload-lifetime from release/071 acb86179c; targets
@@ -23,9 +35,8 @@ Tests: lowering_ownership, tweed_ownership (payload, field/let, holder chain + d
 t/lang/stored-payload.ok, kept-by-successor.ok, kept-chained.ok. Perf for the owner: keep_8000 (one resource in the
 loop body) 341 → 482 ms, a walk of the growing keeper per iteration; http micro cells (local macOS release builds,
 5 alternating pairs, ~1 s each) within noise: http1 cells calling Http1RequestStart.new −1.4…+0.2 %, cache/static
-−1.5/+1.3 %, spreads 0.7–4.2 %; no micro cell calls HttpServerDeadline.new. Open: #1245 (a block in a failure-path defer leaves its region open; defer shapes with a reachable
-failure path still fail Full); http redirect path not run locally; `return` inside a `defer` overflows the
-compiler's stack (pre-existing, no ticket yet). No push.
+−1.5/+1.3 %, spreads 0.7–4.2 %; no micro cell calls HttpServerDeadline.new. Open: http redirect path not run locally; `return` inside a `defer`
+overflows the compiler's stack (#1246). Merged into release/071 as 0df9163ff.
 
 ## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — implemented, reviewed, not pushed (2026-12-02)
 
