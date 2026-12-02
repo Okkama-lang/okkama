@@ -1,0 +1,28 @@
+module bible/tree v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Tree = (leaf, node(left is Tree, value is int, right is Tree));
+
+object Trees {
+    Trees();
+
+    sum(tree is Tree) is int {
+        match tree {
+            case Tree.leaf {
+                0;
+            }
+            case Tree.node(left, value, right) {
+                self.sum(left) + value + self.sum(right);
+            }
+        }
+    }
+}
+
+main() is int {
+    let small = Tree.node(Tree.leaf, 2, Tree.leaf);
+    let tree = Tree.node(small, 3, Tree.node(Tree.leaf, 4, Tree.leaf));
+    Stdout().writeln(Trees().sum(tree));
+    Stdout().writeln(tree == Tree.node(small, 3, Tree.node(Tree.leaf, 4, Tree.leaf)));
+    0;
+}
