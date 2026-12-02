@@ -2,8 +2,9 @@
 //! lets the request in flight finish, and `listen()` returns, so the program
 //! goes on and ends with code 0; a second signal during the drain ends the
 //! process at once; an HTTPS application stops the same way, also while TLS
-//! handshakes are still in flight (#1000, #1021). Runs
-//! `tests/signals/serve.ok` with `okkama run`.
+//! handshakes are still in flight (#1000, #1021), and drains its request in
+//! flight (#1226). Runs `tests/signals/serve.ok` with `okkama run`, and
+//! `tests/signals/fetch.ok` as its HTTPS client.
 #![cfg(unix)]
 mod tree;
 
@@ -12,9 +13,21 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
+
+/// Held while `free_port`'s listener is open and while a child is spawned (#1226). A child forked by another test
+/// while that listener is open holds a copy of it until it execs, so the port goes on listening after `free_port`
+/// closed it: a test's readiness check then connected there before its own program listened, and its SIGTERM found
+/// the program still compiling, without handlers, and killed it. `spawn` returns once the child has exec'd.
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+/// Spawn `command` alone (see [`SPAWNING`]).
+fn spawned(command: &mut Command) -> std::io::Result<Child> {
+    let _alone = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
+}
 
 /// A port nobody listens on, never one this test binary handed out before: its tests run in parallel, and two of
 /// them on one port would each reach the other's program (#1217).
@@ -23,10 +36,11 @@ fn free_port() -> u16 {
     let mut given = GIVEN.lock().expect("ports");
     let given = given.get_or_insert_with(HashSet::new);
     loop {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .expect("a free port")
-            .port();
+        let port = {
+            let _alone = SPAWNING.lock().unwrap_or_else(PoisonError::into_inner);
+            TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr())
+        };
+        let port = port.expect("a free port").port();
         if given.insert(port) {
             return port;
         }
@@ -64,11 +78,7 @@ impl App {
         if tls {
             command.arg("tls");
         }
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+        let mut child = spawned(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))
             .expect("start okkama");
         let stderr = Arc::new(Mutex::new(String::new()));
         let errors = child.stderr.take().map(|mut err| {
@@ -107,10 +117,8 @@ impl App {
     }
 
     fn signal(&self, name: &str) {
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(format!("kill -{name} {}", self.child.id()))
-            .status()
+        let status = spawned(Command::new("sh").arg("-c").arg(format!("kill -{name} {}", self.child.id())))
+            .and_then(|mut kill| kill.wait())
             .expect("run kill");
         assert!(status.success(), "kill -{name} failed");
     }
@@ -126,6 +134,31 @@ impl App {
             let mut answer = String::new();
             stream.read_to_string(&mut answer).map_err(|error| error.to_string())?;
             Ok(answer)
+        })
+    }
+
+    /// GET `path` over HTTPS in a thread, with `tests/signals/fetch.ok`: its status code and body, or how it failed.
+    fn fetch(&self, path: &'static str) -> JoinHandle<Result<String, String>> {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut command = tree::okkama();
+        command
+            .args(["run"])
+            .arg(here.join("tests/signals/fetch.ok"))
+            .arg(self.port.to_string())
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        spawn(move || {
+            let output = spawned(&mut command)
+                .and_then(|child| child.wait_with_output())
+                .map_err(|error| error.to_string())?;
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            if output.status.success() {
+                Ok(stdout)
+            } else {
+                Err(format!("{}; stdout: {stdout}; stderr: {}", output.status, String::from_utf8_lossy(&output.stderr)))
+            }
         })
     }
 
@@ -226,6 +259,28 @@ fn a_second_signal_during_the_drain_ends_the_process_at_once() {
 fn an_https_application_stops_on_sigterm() {
     let app = App::start(3, true);
     app.signal("TERM");
+    let ended = app.ended(Duration::from_secs(60));
+    assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
+    assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
+}
+
+/// An HTTPS application drains as a plain one does (#1226): an answer over TLS
+/// shows the program itself listening, so its signals are taken; on SIGTERM it
+/// stops accepting, the request in flight still gets its whole answer, and the
+/// program ends with 0.
+#[test]
+fn an_https_application_drains_the_request_in_flight_on_sigterm() {
+    let mut app = App::start(3, true);
+    let hello = app.fetch("/").join().expect("hello thread");
+    let hello = hello.unwrap_or_else(|error| panic!("hello answer: {error}; {}", app.state()));
+    assert_eq!(hello, "200 hello\n");
+    let slow = app.fetch("/slow");
+    app.slow_started(Duration::from_secs(60));
+    app.signal("TERM");
+    assert!(app.refusing(Duration::from_secs(30)), "still accepting after SIGTERM");
+    let answer = slow.join().expect("slow thread");
+    let answer = answer.unwrap_or_else(|error| panic!("slow answer: {error}; {}", app.state()));
+    assert_eq!(answer, "200 slow and done\n");
     let ended = app.ended(Duration::from_secs(60));
     assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);

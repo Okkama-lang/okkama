@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+// Run by tests/signals.rs (#1226): GET over HTTPS the path in the second
+// argument from serve.ok on the port in the first, trusting the test authority
+// that signed serve.ok's certificate. Prints the status code and the body.
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "crypto/x509/trust" take PemTrustStore;
+import "cli/arguments" take ProcessArguments;
+import "io/stdout" take Stdout;
+
+async main() is int {
+    let arguments = ProcessArguments().strings();
+    let client = HttpClient(trust: PemTrustStore(AUTHORITY), endpoints: LoopbackEndpoints());
+    let answer = await client.get("https://127.0.0.1:" + arguments[0] + arguments[1]);
+    let code = answer::Head::code;
+    let body = await answer.text();
+    client.close();
+    Stdout().writeln(code.string() + " " + body);
+    0;
+}
+
+// The test authority of std/http/server, which signed serve.ok's certificate.
+hidden const AUTHORITY = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";

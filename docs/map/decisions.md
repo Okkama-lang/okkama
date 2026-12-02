@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Test harnesses: a probe listener and a spawn exclude each other (#1226, 2026-12-02; cause confirmed by me)
+
+- A test binary that finds a free port by binding a listener and closing it, while other tests spawn children in
+  parallel, holds one lock across that listener's life and every `spawn` (`tests/signals.rs` `SPAWNING`): a child
+  forked meanwhile keeps a copy of the listener until it execs, so the "free" port accepts a readiness probe before
+  the program listens. `spawn` returns after the exec, so holding the lock across it is enough.
+- Readiness of an HTTPS program that a test signals is an answer from that program, not only a TCP connect, where
+  the test is about the drain (`fetch.ok`).
+
 ## Release 0.6.11: first hour with Okkama (2026-12-01; owner through Alex)
 
 - Scope fixed by Alex: #1196, #1198 and #1225's README; #1195, #1234 and milestone #35 stay out. No merge into main,
