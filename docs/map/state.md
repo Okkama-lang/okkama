@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## Release 0.7.0, second candidate (release/070b, from main 020f09458): #1201 completed (2026-12-02)
+
+**Why:** after PR #1239 was merged and v0.7.0 tagged on its merge 020f09458, Alex decided #1201 is part of 0.7.0;
+the tagged Packages run 46846186381 was cancelled before the gate, no release was created. **Scope (owner):** only the
+three checked #1201 commits — 747e91dcc (clock domain once per process, runtime), 0faf99818 (request duration from
+nanosecond digits, std), 8727d69e9 (StderrLogs text line in one native call, runtime/json log_text_line, ABI 726) —
+plus the CHANGELOG with the actual numbers. #1201 closed by the owner with them: no zero, no API change. Worktree
+okkama-work/p-1201f. Tag v0.7.0 still points to 020f09458 (public, nothing published from it); how to handle it is
+the owner's call (see the PR). Next: 0.7.1 (#287/#288) only after 0.7.0's public packages are checked.
+**#1201 numbers (macOS arm64, ab -k c=32, 6 rounds alternating, all lines written, 0 errors):** hello request line
+−10.3% → −8.7%, handler −6.3% → −4.7%, server CPU per line 5.5 → 4.8 / 3.0 → 2.8 µs; item route through a local
+upstream 1–3% before and after. Bench: experiment/1201-fix-ab (not merged; bench.sh fix caef87979 local only).
+
 ## Release 0.7.0 (release/070, from main a8eb1359e = v0.6.11): stable baseline — candidate (2026-12-02)
 
 **Milestone #31:** #1236 (baseline of Sparrow start and peak RSS), #1201 (web logging tax: baseline and only measured,

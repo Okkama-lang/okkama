@@ -311,6 +311,45 @@ impl Heap {
     fn json_write(&self, root: u64, indentation: Option<usize>) -> Result<String, Error> {
         write_tree(root, indentation, |id| self.json_nodes.get(id))
     }
+    /// StderrLogs' text line with its LF as UTF-8 (#1201), from the same functions that build it piece by piece:
+    /// `TextLogLine` (rfc3339_text, json_quoted, the compact writer) and `PhysicalLogLine`. None where that path
+    /// does more than concatenate: a time rfc3339_text leaves to Rfc3339, a line with a character to escape, or one
+    /// over 262144 characters, whose size the Okkama path checks. StderrLogs then takes that path, so an escaped,
+    /// refused or failing line behaves exactly as before.
+    fn log_text_line(&self, args: &[Slot]) -> Result<Option<Vec<u8>>, Error> {
+        let rat = |slot: Slot| match self.core().payload::<crate::ops::Rational>(slot.bits) {
+            Some(rational) => Ok(&rational.0),
+            None => Err(Error("expected a rat".into())),
+        };
+        let Some(time) = okkama_runtime_core::native::rfc3339_text(rat(args[0])?, rat(args[1])?) else {
+            return Ok(None);
+        };
+        let level = self.text(args[2])?;
+        let name = self.text(args[3])?;
+        let process = match self.integer_view(args[4])? {
+            crate::heap::Integer::Small(n) => n.to_string(),
+            crate::heap::Integer::Big(n) => n.to_string(),
+        };
+        let message = self.text(args[5])?;
+        let fields = self.json_write(self.json_id(args[6])?, None)?;
+        let mut line = String::with_capacity(time.len() + level.len() + name.len() + message.len() + fields.len() + 64);
+        line.push_str(&time);
+        line.push_str(" level=");
+        line.push_str(level);
+        line.push_str(" name=");
+        push_quoted(&mut line, name);
+        line.push_str(" process=");
+        line.push_str(&process);
+        line.push_str(" message=");
+        push_quoted(&mut line, message);
+        line.push_str(" fields=");
+        line.push_str(&fields);
+        if okkama_runtime_core::native::display_invalid_index(&line) >= 0 || line.chars().count() > 262_144 {
+            return Ok(None);
+        }
+        line.push('\n');
+        Ok(Some(line.into_bytes()))
+    }
     fn json_pointer(&self, root: u64, target: u64) -> Result<Option<String>, Error> {
         tree_pointer(root, target, |id| self.json_nodes.get(id))
     }
@@ -689,6 +728,10 @@ impl Heap {
                 let mut quoted = String::new();
                 push_quoted(&mut quoted, self.text(args[0])?);
                 self.allocate_text(quoted)?
+            }
+            JsonLogTextLine => {
+                let line = self.log_text_line(args)?.unwrap_or_default();
+                self.native_byte_array(line)?
             }
             JsonJsonTextNode => {
                 let text = self.json_shared(args[0])?;

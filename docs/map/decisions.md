@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Web logging tax (#1201, 2026-12-02; owner through Alex, analysis by me and Fable)
+
+- Kept: the behaviour-preserving changes with a measured gain — the writer's 1 ms linger (0.7.0 first candidate),
+  the clock domain formatted once per process, the request duration from digits, StderrLogs' text line in one native
+  call that declines (old path) where TextLogLine escapes, falls back to Rfc3339 or exceeds 262144 characters.
+- Not done: a record-free logger path. Okkama has no run-time type test and roles have no default actions, so
+  selecting it needs an API change (split Logger's constructor, a StderrLogs overload, or a LogWriting action);
+  moving work to the writer thread was ruled out. The owner accepted the remaining tax and closed #1201 with numbers.
+- Measured, not a lever: Logger's level comparison objects are already scalar-replaced; GC is under 0.1 µs per line.
+
 ## Test harnesses: a probe listener and a spawn exclude each other (#1226, 2026-12-02; cause confirmed by me)
 
 - A test binary that finds a free port by binding a listener and closing it, while other tests spawn children in

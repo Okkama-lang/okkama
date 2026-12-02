@@ -23,11 +23,18 @@ regression.
 
 ### Performance
 
-- **Request logging costs less (#1201, partly).** `StderrLogs`' writer thread no longer wakes for every line: after a
-  batch it takes the lines that arrive within a millisecond together, and a quiet process's line still goes out at
-  once. On a 4-CPU Linux runner the throughput loss of a log line per request falls from about 26% to 13–16%
-  (handler and request line). Order, drop counting, drains and defaults are unchanged. The goal of no loss is not
-  reached yet; #1201 stays open.
+- **Request logging costs less (#1201).** `StderrLogs`' writer thread no longer wakes for every line: after a batch
+  it takes the lines that arrive within a millisecond together, and a quiet process's line still goes out at once. Each
+  line is also cheaper to make: the system clock's domain is formatted once per process instead of on every
+  monotonic reading, a request's duration is cut from its nanosecond digits instead of five rational operations, and
+  a text line without a cause is made in one native call (`runtime/json` `log_text_line`) instead of seven calls,
+  four objects, seven strings and a byte array; a line it cannot make byte for byte goes the old way. On a 4-CPU
+  Linux runner the throughput loss of a log line per request on an empty "hello" route fell from about 26% to 13–16%
+  with the writer change; on macOS arm64 the per-line work then takes the request line's loss from 10.3% to 8.7% and
+  the handler's from 6.3% to 4.7% (server CPU per line 5.5 → 4.8 µs and 3.0 → 2.8 µs, every line written). On a
+  route that calls a local upstream and parses its JSON the loss is 1–3% before and after. Output bytes, order, drop
+  counting, drains, limits, defaults and the API are unchanged. A loss of zero would need a logger that builds no
+  record, which changes the API; the remaining cost is accepted and #1201 is closed with these numbers.
 
 ## [0.6.11] — 2026-12-01
 

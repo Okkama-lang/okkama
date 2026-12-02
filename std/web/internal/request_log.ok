@@ -81,14 +81,78 @@ object RequestLog {
     }
 
     hidden line(status is string, prefix is string, quote is string) is string {
-        let micros = (clock.monotonic_instant().minus(start)::Span::seconds * 1000000.rat()).int();
-        let whole = (micros / 1000).int();
-        let part = (micros - whole * 1000).string();
+        let seconds = clock.monotonic_instant().minus(start)::Span::seconds;
         let target = request::Head::target.string();
         let method = MethodName(request::Head::method).string();
-        let took = whole.string() + "." + "000".slice(0, 3 - part.length()) + part;
+        let took = if seconds >= 0.rat() {
+            RequestMillis(seconds).string();
+        }
+        else {
+            RequestMillis(seconds).exact();
+        };
         prefix + quote + method + " " + target + quote + " " + status + " " + took + " ms";
     }
+}
+
+// Elapsed seconds as milliseconds with three decimals, truncated to whole
+// microseconds: "0.123". A Duration is whole nanoseconds, so a non-negative
+// one is cut from the digits of its nanoseconds with one rat operation
+// (#1201); exact() is the arithmetic both must agree with.
+hidden object RequestMillis {
+    has seconds is rat;
+
+    RequestMillis(seconds is rat) {
+        self.seconds = seconds;
+    }
+
+    // For a non-negative duration.
+    string() is string {
+        let digits = (seconds * 1000000000.rat()).int().string();
+        let length = digits.length();
+        let micros = if length > 3 {
+            digits.slice(0, length - 3);
+        }
+        else {
+            "0";
+        };
+        let count = micros.length();
+        if count > 3 {
+            micros.slice(0, count - 3) + "." + micros.slice(count - 3, count);
+        }
+        else {
+            "0." + "000".slice(0, 3 - count) + micros;
+        }
+    }
+
+    exact() is string {
+        let micros = (seconds * 1000000.rat()).int();
+        let whole = (micros / 1000).int();
+        let part = (micros - whole * 1000).string();
+        whole.string() + "." + "000".slice(0, 3 - part.length()) + part;
+    }
+}
+
+test "request durations as milliseconds agree with the exact arithmetic (#1201)" {
+    for [
+        0,
+        1,
+        999,
+        1000,
+        1999,
+        999999,
+        1000000,
+        33723000,
+        123456789,
+        999999999,
+        1000000000,
+        86400000000001
+    ] -> nanos {
+        let seconds = rat(nanos, 1000000000);
+        test.is(RequestMillis(seconds).string(), RequestMillis(seconds).exact());
+    }
+    test.is(RequestMillis(rat(33723456, 1000000000)).string(), "33.723");
+    test.is(RequestMillis(rat(5000, 1000000000)).string(), "0.005");
+    test.is(RequestMillis(rat(999, 1000000000)).string(), "0.000");
 }
 
 test "disabled request logs do not build lines or read the finishing clock" {

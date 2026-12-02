@@ -836,7 +836,9 @@ impl Heap {
             Native::TimeMonotonicClock => self.allocate(BigInt::from(crate::clock::monotonic_nanos())).map(Outcome::Value),
             Native::TimeClockDomain => {
                 if args[0].bits == 0 {
-                    text(self, &format!("system:{}:1", crate::clock::process_id()))
+                    // The same text for the whole process, formatted once (#1201: every monotonic reading asks).
+                    static SYSTEM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+                    text(self, SYSTEM.get_or_init(|| format!("system:{}:1", crate::clock::process_id())))
                 } else if self.test_failures.is_some() {
                     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                     let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
