@@ -2489,8 +2489,9 @@ fn nested_pattern_edges_from_the_review() {
         ),
         (
             "match o { case Outcome.failed(Bad.high(Maybe.some(level))) { level; } case Outcome.done(v) { v; } }",
-            // A witness, not every gap: `Bad.high(Maybe.none)` is named once `low` is handled.
-            vec!["Non-exhaustive match: missing Outcome.failed(Bad.low)"],
+            // A witness, not every gap: `Bad.high(Maybe.none)` is named once `low` is handled, so the list ends
+            // with "…" (a complete list, as `Pair.both(Maybe.none, _)` above, does not).
+            vec!["Non-exhaustive match: missing Outcome.failed(Bad.low), …"],
         ),
     ] {
         assert_eq!(messages(&program(body)), expected, "{body}");

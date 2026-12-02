@@ -543,6 +543,14 @@ impl Checker<'_, '_> {
             self.error(span, "Match is too complex to check; split it into nested matches");
             return (true, None);
         };
+        // The witnesses name one gap per missing case of a column, not every gap: a nested list ends with "…"
+        // unless the arms and the witnesses together cover every value.
+        let partial = report.missing.len() > patterns::WITNESSES || (!report.missing.is_empty() && {
+            let mut closed = rows.clone();
+            closed.extend(report.missing.iter().cloned());
+            let flags = vec![false; closed.len()];
+            !patterns::check(&sig, ty, &closed, &flags, false, &mut Budget::new()).is_ok_and(|again| again.exhaustive)
+        });
         let nested = rows.iter().any(Pattern::nested);
         for &row in &report.redundant {
             let case = match &rows[row] {
@@ -568,7 +576,7 @@ impl Checker<'_, '_> {
             let missing: Vec<String> = if nested {
                 let mut named: Vec<String> =
                     report.missing.iter().take(patterns::WITNESSES).map(|witness| self.pat_text(witness, ty)).collect();
-                if report.missing.len() > patterns::WITNESSES {
+                if partial {
                     named.push("…".to_string());
                 }
                 named
