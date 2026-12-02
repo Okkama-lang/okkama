@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Smoke of the runtime image (#1237), through its own entrypoint and with a public program mounted read-only:
+#
+#     tools/docker/runtime/smoke.sh IMAGE VERSION [EXTENSION]
+#
+# Checks the platform, the non-root user, `okkama --version`, hello and a std-heavy example from the repository,
+# and TLS to a public site against the image's CA roots. EXTENSION, a Linux x86_64 build of the CLI tests' C sample
+# (okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c with -DSAMPLE_ABI=1), also checks native extension
+# loading with `--ext`. Exits non-zero on the first failure.
+set -euo pipefail
+IMAGE="${1:?image}"
+VERSION="${2:?version}"
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+run() { docker run --rm --platform linux/amd64 "$@"; }
+check() { # NAME EXPECTED ACTUAL
+    if [[ "$2" == "$3" ]]; then echo "ok   $1: $3"; else echo "FAIL $1: expected '$2', got '$3'" >&2; exit 1; fi
+}
+
+check platform "linux/amd64" "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')"
+check machine "x86_64" "$(run --entrypoint uname "$IMAGE" -m)"
+check uid "10001:10001" "$(run --entrypoint sh "$IMAGE" -c 'echo "$(id -u):$(id -g)"')"
+check user "10001" "$(docker image inspect "$IMAGE" --format '{{.Config.User}}' | cut -d: -f1)"
+check version "okkama $VERSION" "$(run "$IMAGE" --version)"
+examples="$ROOT/okkama-rs/examples"
+check hello "Hello, Okkama!" "$(run --network none -v "$examples:/work:ro" "$IMAGE" run hello.ok)"
+check stdlib "56036 hi" "$(run --network none -v "$examples:/work:ro" "$IMAGE" run collections.ok | paste -sd" " -)"
+check tls "200" "$(run -v "$ROOT/tools/docker/runtime/smoke:/work:ro" "$IMAGE" run tls.ok https://example.com/)"
+if [[ -n "${3:-}" ]]; then
+    sample="$(mktemp -d)"
+    cp "$3" "$sample/sample.so"
+    cp "$ROOT/okkama-rs/crates/okkama-cli/tests/extensions/c/"{prog.ok,sample.ok} "$sample/"
+    chmod -R a+rX "$sample"
+    check extension "46 true hello 🐦 42 ASYNC BIRD" \
+        "$(run --network none -v "$sample:/work:ro" "$IMAGE" run --ext /work/sample.so prog.ok 2>/dev/null | paste -sd" " -)"
+    rm -rf "$sample"
+fi
+echo "image $(docker image inspect "$IMAGE" --format '{{.Id}}') size $(docker image inspect "$IMAGE" --format '{{.Size}}') bytes"

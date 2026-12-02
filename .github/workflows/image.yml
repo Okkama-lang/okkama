@@ -1,0 +1,51 @@
+# The runtime image (#1237), build-only: builds tools/docker/runtime from a published release archive and runs its
+# smoke. Nothing is pushed and no registry is written; publication is a separate, approved step.
+name: Image
+
+on:
+  push:
+    paths: ["tools/docker/runtime/**", ".github/workflows/image.yml"]
+  pull_request:
+    paths: ["tools/docker/runtime/**", ".github/workflows/image.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release version (its Linux x86_64 archive)
+        default: "0.6.11"
+      sha256:
+        description: SHA-256 of okkama-VERSION-linux-x86_64.tar.gz
+        default: "68412b4059c0520718052a389d1d4416359c6ab828ef9068a44eb42956a8f1c9"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and smoke (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version || '0.6.11' }}
+      SHA256: ${{ inputs.sha256 || '68412b4059c0520718052a389d1d4416359c6ab828ef9068a44eb42956a8f1c9' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        run: |
+          docker buildx build --platform linux/amd64 --load \
+            --build-arg OKKAMA_VERSION="$VERSION" --build-arg OKKAMA_SHA256="$SHA256" \
+            --build-arg REVISION="$(git rev-list -n1 "v$VERSION" 2>/dev/null || git ls-remote origin "refs/tags/v$VERSION^{}" | cut -f1)" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" -t "okkama:$VERSION" tools/docker/runtime
+          jq -r '"digest \(."containerimage.digest" // "?") config \(."containerimage.config.digest" // "?")"' "$RUNNER_TEMP/metadata.json"
+      - name: A wrong checksum fails the build
+        run: |
+          if docker buildx build --platform linux/amd64 --no-cache --build-arg OKKAMA_VERSION="$VERSION" \
+               --build-arg OKKAMA_SHA256="$(printf '0%.0s' $(seq 64))" tools/docker/runtime; then
+            echo "built with a wrong checksum" >&2; exit 1
+          fi
+      - name: Smoke
+        run: |
+          cc -shared -fPIC -std=c11 -Wall -Wextra -Werror -DSAMPLE_ABI=1 \
+            -I okkama-rs/crates/okkama-runtime-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
+            -o "$RUNNER_TEMP/sample.so"
+          tools/docker/runtime/smoke.sh "okkama:$VERSION" "$VERSION" "$RUNNER_TEMP/sample.so"

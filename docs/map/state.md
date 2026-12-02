@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## #1237: official CLI image (feature/1237-runtime-image, from main a8eb1359e = v0.6.11) — build-only
+
+**Goal:** `ghcr.io/okkama-lang/okkama:<version>` from the published Linux x86_64 archive; side task, does not block
+0.7.x. Worktree okkama-work/p-1237. **Built:** tools/docker/runtime (Dockerfile, smoke.sh, smoke/tls.ok, README) and
+the build-only `Image` workflow (contents: read, pushes nothing). Debian trixie-slim pinned by digest; the archive is
+`ADD --checksum` against the pinned SHA-256 and must equal the release's .sha256 asset (a wrong checksum and a missing
+asset both fail the build, checked); install.sh into /opt/okkama, LICENSE/README in share/doc, only the CA bundle from
+the unpack stage; uid/gid 10001, entrypoint okkama, workdir /work. **Smoke (local, 0.6.11):** linux/amd64, x86_64,
+10001:10001, `okkama 0.6.11`, mounted hello, collections (std), TLS 200 to example.com, the CLI tests' C sample via
+`--ext`; also as uid 4242 and with a read-only root. 54.5 MB compressed, 139 MB unpacked (base 84 MB).
+**Not done:** publication (needs Alex's go after the results), the packages:write job, Alpine (see decisions).
+
 ## Release 0.6.11 (release/0611, from main 0b4e5e3dc = v0.6.10 + #1227): first hour with Okkama — candidate
 
 **Goal (milestone #30):** the last 0.6.x verification release — a newcomer's first hour: `okkama man` covers builtin
