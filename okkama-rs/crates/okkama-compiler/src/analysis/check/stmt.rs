@@ -692,14 +692,14 @@ impl Checker<'_, '_> {
     ) -> (StmtKind, Flow) {
         if let Some(refused) = self.leaves_defer(condition, span, "last") {
             if let Some(expr) = value {
-                let _ = self.value(expr, None);
+                let _ = self.expr(expr, false, None);
             }
             return refused;
         }
         let frame = self.innermost_loop(span, "last");
         if frame.is_none() {
             if let Some(expr) = value {
-                let _ = self.value(expr, None);
+                let _ = self.expr(expr, false, None);
             }
             return self.refused_jump(condition, span);
         }

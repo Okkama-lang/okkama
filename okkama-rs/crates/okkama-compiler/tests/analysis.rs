@@ -450,6 +450,11 @@ fn next_and_last_cannot_leave_a_defer_for_an_outer_loop() {
         // never bound to the outer loop.
         ("for 1..=3 -> i { defer [1, 2].map() -> x { next; x; }; } 0;", "`next` cannot be used directly in a functional block"),
         ("for 1..=3 -> i { let ys = [1, 2].map() -> x { defer if x > 1 { next; } else { }; x; }; } 0;", "`next` cannot be used directly in a functional block"),
+        // A loop begun inside a defer, left from a defer nested in it.
+        ("defer if 1 > 0 { for 0..2 -> j { defer if j > 0 { next; } else { }; } } else { }; 0;", "`next` cannot leave a `defer` for a loop outside it"),
+        // A statement `loop`, and `last` with a value that is a call (no second error).
+        ("loop { defer if 1 > 0 { last; } else { }; last; } 0;", "`last` cannot leave a `defer` for a loop outside it"),
+        ("for 1..=3 -> i { defer if i > 1 { last i.string(); } else { }; } 0;", "`last` cannot leave a `defer` for a loop outside it"),
     ] {
         assert_eq!(messages(&format!("main() is int {{ {body} }}")), [expected], "{body}");
     }

@@ -2240,8 +2240,9 @@ Returned objects, including objects reached through collections and closure
 captures, stay alive for the caller. Code after return does not run or register
 defers. A cleanup error cancels a pending successful return; remaining cleanup
 still runs and an abandoned owned result is destroyed. A deferred expression
-cannot `return` (`` `return` cannot leave the action from a `defer`; … ``, #1246);
-calling an action from `defer` only returns from that called action.
+cannot `return` (`` `return` cannot leave the action from a `defer`; … ``, #1246),
+and its `next`/`last` cannot leave it for a loop outside it; calling an action
+from `defer` only returns from that called action.
 
 Async actions support `return await task;` and await deferred cleanup before
 settling their Future. Cancellation while awaiting a return expression also

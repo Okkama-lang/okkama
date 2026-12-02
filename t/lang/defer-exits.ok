@@ -40,6 +40,24 @@ object Work {
         2;
     }
 
+    // An outer loop left by next and last while each iteration's defer runs a
+    // loop of its own with its own next and last.
+    nested() is int {
+        for 0..5 -> i {
+            defer if true {
+                for 0..3 -> j {
+                    next if j == 1;
+                    self.note(i.string() + j.string() + " ");
+                }
+            }
+            else {};
+            next if i == 1;
+            last if i == 3;
+            self.note("i" + i.string() + " ");
+        }
+        4;
+    }
+
     ordered() is int {
         defer self.note("1");
         defer self.note("2");
@@ -49,7 +67,7 @@ object Work {
 }
 
 main() is int {
-    let t = Tap(6);
+    let t = Tap(8);
     let log = Atomic("");
     defer log.close();
     let work = Work(log);
@@ -62,6 +80,13 @@ main() is int {
     log.replace("");
     t = t.is(work.looped(), 2, "an action whose defer holds a loop returns its own value");
     t = t.is(log.value(), "b023", "the loop inside the defer keeps its own next and last");
+    log.replace("");
+    t = t.is(work.nested(), 4, "an outer loop left by next and last while its defers loop");
+    t = t.is(
+        log.value(),
+        "i0 00 02 10 12 i2 20 22 30 32 ",
+        "each iteration's defer runs its own loop after the body, also on next and last"
+    );
     log.replace("");
     t = t.is(work.ordered(), 3, "a return value is kept while the defers run");
     t = t.is(log.value(), "b21", "the defers run newest first after the return value");

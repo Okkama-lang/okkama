@@ -13,8 +13,10 @@ the session's memory; older rulings live in the commits and tickets named.
   compiler (the return re-ran its own defer) and the owner chose the refusal. The refused statement is a diverging
   poisoned expression, so no `Return` out of a defer reaches flow or lowering. #997's "defers count on every exit"
   holds for every exit that remains.
-- `next`/`last` leaving a `defer` for an outer loop has the same defect (Fable, by reading flow.rs and lowering);
-  the refusal is a new public rule, kept on branch fix/1246-defer-jumps for the owner.
+- `next`/`last` leaving a `defer` for an outer loop has the same defect (Fable, by reading flow.rs and lowering) and is
+  refused the same way ("`next` cannot leave a `defer` for a loop outside it"); a loop inside the defer keeps its own.
+  Every refused `next`/`last` (leaving a defer, outside a loop, directly in a functional block) is a diverging
+  poisoned expression, never a jump, so flow and lowering cannot bind it to an enclosing loop.
 
 ## A rebind hands its value to the binding's scope (#1243, 2026-12-02/03; fix by me for the coordinator, reviewed twice by Fable)
 
