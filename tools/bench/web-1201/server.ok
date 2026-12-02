@@ -1,0 +1,86 @@
+module bench/web1201 v1.0.0;
+
+// #1201 A/B server. server.spb MODE WORK
+//   MODE: none (no logger) | log (WebApplication logger: the access line, StderrLogs)
+//         | handler (the route calls Logger("shop").info(…, JsonField), StderrLogs) | upstream
+//   WORK: hello — GET / answers "hello";
+//         item  — GET /item/:id asks the upstream on 127.0.0.1:8081 over a persistent HTTP client,
+//                 parses its JSON and answers a JSON built from it.
+// upstream serves GET /item/:id with a small JSON on 8081; the others listen on 8080.
+import "web/app" take WebApplication;
+import "web/routing" take WebRoutes, Get;
+import "web/request" take WebRequest;
+import "web/reply" take TextReply, JsonReply;
+import "http/message" take Responding;
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "logging/logger" take Logger;
+import "json" take Json, JsonField;
+import "cli/arguments" take ProcessArguments;
+
+object Service {
+    has log is Logger;
+    has logged is bool;
+    has client is HttpClient;
+
+    Service(log is Logger, logged is bool) {
+        self.log = log;
+        self.logged = logged;
+        client = HttpClient(endpoints: LoopbackEndpoints());
+    }
+
+    async hello(request is WebRequest) is Responding {
+        if logged { log.info("hello", JsonField("path", "/")); }
+        TextReply("hello");
+    }
+
+    async item(request is WebRequest) is Responding {
+        let id = request.path().int("id");
+        if logged { log.info("item", JsonField("id", id)); }
+        let answer = await client.get("http://127.0.0.1:8081/item/" + id.string());
+        let found = await answer.json();
+        JsonReply(Json(
+            JsonField("id", found.int("id")),
+            JsonField("name", found.text("name")),
+            JsonField("total", found.int("price") * found.int("count"))
+        ));
+    }
+}
+
+object Upstream {
+    Upstream();
+
+    async item(request is WebRequest) is Responding {
+        let id = request.path().int("id");
+        JsonReply(Json(
+            JsonField("id", id),
+            JsonField("name", "item " + id.string()),
+            JsonField("price", 1999),
+            JsonField("count", 3),
+            JsonField("tags", Json(items: [Json("new"), Json("stock")]))
+        ));
+    }
+}
+
+async main() is int {
+    let args = ProcessArguments().strings();
+    let mode = args[0];
+    let work = if args.size() > 1 { args[1]; } else { "hello"; };
+    if mode == "upstream" {
+        let up = Upstream();
+        await WebApplication(routes: WebRoutes(Get(path: "/item/:id", endpoint: up.item))).listen("127.0.0.1", 8081);
+        return 0;
+    }
+    let service = Service(Logger(name: "shop"), mode == "handler");
+    let routes = if work == "item" {
+        WebRoutes(Get(path: "/item/:id", endpoint: service.item));
+    } else {
+        WebRoutes(Get(path: "/", endpoint: service.hello));
+    };
+    if mode == "log" {
+        await WebApplication(routes: routes, logger: Logger(name: "shop")).listen("0.0.0.0", 8080);
+    } else {
+        await WebApplication(routes: routes).listen("0.0.0.0", 8080);
+    }
+    0;
+}

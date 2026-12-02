@@ -1,0 +1,66 @@
+# #1201 A/B (branch experiment/1201-fix-ab only, never merged): BASE (the 0.7.0 merge) against this branch's tree,
+# both built from source with the Packages recipe on one native Linux x86_64 runner. Two workloads (hello; item through
+# a local upstream with JSON), three stderr sinks (/dev/null, a file, a drained pipe), logger modes paired by round.
+name: Web logging A/B (#1201)
+
+on:
+  push:
+    branches: ["experiment/1201-fix-ab"]
+
+permissions:
+  contents: read
+
+env:
+  BASE: 020f094584d7a0912d067e2744ef07349ea44186
+  ROUNDS: "6"
+  N: "20000"
+  C: "32"
+
+jobs:
+  ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Rust
+        run: |
+          toolchain="$(cat tools/release-toolchain.txt)"
+          rustup toolchain install "$toolchain" --profile minimal && rustup default "$toolchain"
+          sudo apt-get update -qq && sudo apt-get install -y -qq apache2-utils bc >/dev/null
+      - name: Build base and patch
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "$BASE"
+          # The bench files live only on this branch; the base side measures with the same programs.
+          for side in base patch; do
+            src=$([ $side = base ] && echo "$RUNNER_TEMP/base" || echo "$PWD")
+            if [ $side = patch ] && [ "$(git rev-parse HEAD:okkama-rs HEAD:std)" = "$(git rev-parse $BASE:okkama-rs $BASE:std)" ]; then
+              ln -s "$RUNNER_TEMP/t-base" "$RUNNER_TEMP/t-patch"; echo "patch = base (A/A)"; continue
+            fi
+            (cd "$src/okkama-rs" && RUSTFLAGS="--cfg okkama_release -C force-frame-pointers=yes" cargo build --release --locked -p okkama-cli -p sparrow-cli --target-dir "$RUNNER_TEMP/t-$side")
+          done
+      - name: Measure
+        run: |
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          for side in base patch; do
+            std=$([ $side = base ] && echo "$RUNNER_TEMP/base/std" || echo "$PWD/std")
+            OKKAMA_STDLIB_DIR="$std" "$RUNNER_TEMP/t-$side/release/okkama" build tools/bench/web-1201/server.ok -o "$OUT/server-$side.spb"
+          done
+          { uname -a; nproc; lscpu | grep -E 'Model name|^CPU\(s\)'; sha256sum "$RUNNER_TEMP"/t-*/release/sparrow "$OUT"/server-*.spb; } >"$OUT/env.txt"
+          cat "$OUT/env.txt"
+          for work in hello item; do
+            for sink in null file pipe; do
+              for side in base patch; do
+                d="$OUT/$work-$sink-$side"
+                bash tools/bench/web-1201/bench.sh "$RUNNER_TEMP/t-$side/release/sparrow" "$OUT/server-$side.spb" "$d" "$ROUNDS" "$N" "$C" "$sink" "$work" none log handler
+                echo "== $work $sink $side" | tee -a "$OUT/summary.txt"
+                python3 tools/bench/web-1201/summarize.py "$d" "$N" | tee -a "$OUT/summary.txt"
+              done
+            done
+          done
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: web-1201-ab-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
