@@ -192,7 +192,7 @@ fn ownership_ops(module: &Module, symbol: &str) -> Vec<String> {
     let end = start + text[start..].find("\n}\n").unwrap();
     text[start..end].lines().filter(|line| line.contains("resource.") || line.contains("region.")).map(|line| {
         // Value numbers differ once calls are gone: keep the operation and its operand count.
-        let op = line.trim().split_whitespace().find(|word| word.starts_with("resource.") || word.starts_with("region.")).unwrap();
+        let op = line.split_whitespace().find(|word| word.starts_with("resource.") || word.starts_with("region.")).unwrap();
         format!("{op}/{}", line.matches('%').count())
     }).collect()
 }
