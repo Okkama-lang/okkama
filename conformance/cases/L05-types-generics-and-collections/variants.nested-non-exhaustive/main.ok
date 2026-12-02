@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+enum Pair = (both(first is Maybe<int>, second is int), none);
+
+main() is int {
+    let p is Pair = Pair.none;
+    match p {
+        case Pair.both(Maybe.some(x), y) {
+            x + y;
+        }
+        case Pair.none {
+            0;
+        }
+    }
+}
