@@ -27,6 +27,10 @@ struct TreeWalk<'r> {
     /// arm several leaves reach.
     leaves: Vec<usize>,
     shared: Vec<Option<ir::BlockId>>,
+    /// The block of each shared subtree once a path reaches it, and those not
+    /// lowered yet.
+    subtrees: Vec<Option<ir::BlockId>>,
+    pending: Vec<usize>,
     arms: Vec<Arm>,
 }
 
@@ -518,6 +522,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         if let Some(tree) = &body.tree {
             return self.variant_match(body, tree, want, span);
         }
+        // Only a variant match takes a payload apart, and only through its
+        // tree: a case pattern here would lose its payload tests (the last
+        // arm of a covering match below is not tested at all).
+        if let Some(pat) = body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_))) {
+            return Err(LoweringError::internal(pat.span, "a variant pattern in a match without a decision tree"));
+        }
         let Some(subject) = self.value(&body.subject)? else {
             return Ok(Out::Diverged);
         };
@@ -641,13 +651,29 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             tags: vec![None; occurrences],
             shared: vec![None; leaves.len()],
             leaves,
+            subtrees: vec![None; tree.tree.shared.len()],
+            pending: Vec::new(),
             arms: Vec::new(),
         };
-        walk.values[0] = Some(subject);
-        walk.tags[0] = Some(tag);
+        walk.values[0] = Some(subject.clone());
+        walk.tags[0] = Some(tag.clone());
         let proven = self.proven.len();
         self.decision(&tree.tree.decision, &mut walk)?;
         self.proven.truncate(proven);
+        // A shared subtree starts from the subject alone: what the paths to
+        // it read is not available on all of them, so it reads again what it
+        // needs (the cases it reads under are proven on every path).
+        while let Some(index) = walk.pending.pop() {
+            let block = walk.subtrees[index].expect("a pending subtree has its block");
+            self.b.switch_to(block);
+            self.restore(&entry);
+            walk.values.iter_mut().for_each(|value| *value = None);
+            walk.tags.iter_mut().for_each(|tag| *tag = None);
+            walk.values[0] = Some(subject.clone());
+            walk.tags[0] = Some(tag.clone());
+            self.decision(&tree.tree.shared[index], &mut walk)?;
+            self.proven.truncate(proven);
+        }
         for (index, block) in walk.shared.clone().into_iter().enumerate() {
             let Some(block) = block else {
                 continue;
@@ -675,11 +701,27 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let (occurrence, branches, default) = match node {
             Decision::Leaf(row) => return self.leaf(walk.tree.rows[*row], walk),
             Decision::Fail => return self.leaf(walk.body.arms.len(), walk),
+            Decision::Shared(index) => {
+                let block = match walk.subtrees[*index] {
+                    Some(block) => block,
+                    None => {
+                        let block = self.b.new_block();
+                        walk.subtrees[*index] = Some(block);
+                        walk.pending.push(*index);
+                        block
+                    }
+                };
+                self.b.terminate(TermKind::Br(Target::new(block)), walk.body.subject.span);
+                return Ok(());
+            }
             Decision::Switch { occurrence, branches, default } => (*occurrence, branches, default),
         };
-        let read = walk.values[occurrence].is_none();
-        if read {
-            self.read_occurrence(occurrence, branches[0].span, walk)?;
+        let mut read = Vec::new();
+        if walk.tags[occurrence].is_none() {
+            self.read_occurrence(occurrence, branches[0].span, walk, &mut read)?;
+            let value = walk.values[occurrence].clone().expect("just read");
+            let tag = self.emit(InstKind::VariantTag(value.value), Type::Int, branches[0].span);
+            walk.tags[occurrence] = Some(tag);
         }
         let tag = walk.tags[occurrence].clone().expect("the tag of a tested occurrence");
         for (index, branch) in branches.iter().enumerate() {
@@ -712,30 +754,36 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         if let Some(default) = default {
             self.decision(default, walk)?;
         }
-        if read {
-            walk.values[occurrence] = None;
-            walk.tags[occurrence] = None;
+        walk.tags[occurrence] = None;
+        for found in read {
+            walk.values[found] = None;
             self.proven.pop();
+        }
+        if occurrence == 0 {
+            walk.tags[0] = Some(tag);
         }
         Ok(())
     }
 
-    /// Read a tested payload and its tag. Its parent's case is proven on this
-    /// path, and an arm's binding of the same payload reuses the value.
-    fn read_occurrence(&mut self, occurrence: usize, span: Span, walk: &mut TreeWalk<'r>) -> Result<()> {
+    /// Read payload `occurrence`, and first its parents not read on this
+    /// path (in a shared subtree). Every parent's case is proven on the path,
+    /// and an arm's binding of the same payload reuses the value. `read`
+    /// collects the occurrences read here, innermost last.
+    fn read_occurrence(&mut self, occurrence: usize, span: Span, walk: &mut TreeWalk<'r>, read: &mut Vec<usize>) -> Result<()> {
+        if walk.values[occurrence].is_some() {
+            return Ok(());
+        }
         let found = &walk.tree.tree.occurrences[occurrence];
         let (parent, case, field) = found
             .parent
             .ok_or_else(|| LoweringError::internal(span, "the subject is read before the tree"))?;
-        let parent = walk.values[parent]
-            .clone()
-            .ok_or_else(|| LoweringError::internal(span, "a payload read before its parent"))?;
-        let ty = self.ir_type(&found.ty, span)?;
+        self.read_occurrence(parent, span, walk, read)?;
+        let parent = walk.values[parent].clone().expect("the parent was read");
+        let ty = self.ir_type(&walk.tree.tree.occurrences[occurrence].ty, span)?;
         let value = self.emit(InstKind::VariantGet { value: parent.value, case, field }, ty, span);
-        let tag = self.emit(InstKind::VariantTag(value.value), Type::Int, span);
         self.proven.push((parent.value, case, field, value.clone()));
         walk.values[occurrence] = Some(value);
-        walk.tags[occurrence] = Some(tag);
+        read.push(occurrence);
         Ok(())
     }
 

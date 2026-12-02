@@ -414,3 +414,33 @@ fn nested_pattern_mistakes_are_rejected() {
         assert!(error.contains(diagnostic), "{source}: {error}");
     }
 }
+
+/// #288 review: an arm with several alternatives (the one flat shape whose
+/// bytecode changed) runs once its body for each alternative, and a subtree
+/// several paths reach with the same cases left is lowered once and reads
+/// again the payloads it tests.
+#[test]
+fn shared_arms_and_subtrees_run() {
+    check(
+        "enum E = (a, b, c(n is int), d); object M { M(); f(v is E) is int { match v { case E.a, E.d { 1; } \
+         case E.b { 10; } case E.c(n) { n; } } } } main() is int { let m = M(); m.f(E.a) + m.f(E.d) + m.f(E.b) + m.f(E.c(30)); }",
+        "42",
+    );
+    check(
+        "enum P = (both(a is Maybe<Maybe<int>>, b is Maybe<int>), none); object M { M(); f(p is P) is int { match p { \
+         case P.both(Maybe.some(Maybe.some(x)), _) { x; } case P.both(_, Maybe.none) { 10; } case P.both(_, _) { 20; } \
+         case P.none { 30; } } } } main() is int { let m = M(); m.f(P.both(Maybe.some(Maybe.some(5)), Maybe.none)) \
+         + m.f(P.both(Maybe.some(Maybe.none), Maybe.none)) * 100 + m.f(P.both(Maybe.none, Maybe.some(1))) * 10000 \
+         + m.f(P.none) * 1000000; }",
+        "30201005",
+    );
+    // The shared subtree tests `a`'s payload after `b` was tested: it reads `a` again.
+    check(
+        "enum P = (both(a is Maybe<Maybe<int>>, b is Maybe<Maybe<int>>), none); object M { M(); f(p is P) is int { \
+         match p { case P.both(Maybe.some(_), Maybe.some(Maybe.some(_))) { 1; } case P.both(Maybe.some(Maybe.some(v)), _) { v; } \
+         case P.both(_, _) { 20; } case P.none { 30; } } } } main() is int { let m = M(); \
+         m.f(P.both(Maybe.some(Maybe.some(7)), Maybe.some(Maybe.none))) + m.f(P.both(Maybe.some(Maybe.some(8)), Maybe.none)) * 100 \
+         + m.f(P.both(Maybe.some(Maybe.none), Maybe.some(Maybe.some(1)))) * 10000 + m.f(P.both(Maybe.none, Maybe.none)) * 1000000; }",
+        "20010807",
+    );
+}

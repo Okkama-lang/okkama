@@ -2401,22 +2401,104 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
     assert_eq!(messages(valid), Vec::<String>::new());
 }
 
-/// #288: a match whose patterns would take the usefulness walk past its
-/// budget is a semantic error naming the way out, not a hang or a crash.
+/// #288: a match whose decision tree would grow past its budget is a semantic
+/// error naming the way out, not a hang or a crash. Each arm tests field `i`
+/// for `none` and field `i + 16` for `some`: no two paths share a subtree, so
+/// the tree doubles with every two fields.
 #[test]
 fn a_nested_match_too_large_to_check_is_a_semantic_error() {
-    let fields: Vec<String> = (0..24).map(|i| format!("f{i} is Maybe<int>")).collect();
+    let n = 32;
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i} is Maybe<int>")).collect();
     let mut cases = String::new();
-    for i in 0..24 {
-        for case in ["Maybe.none", "Maybe.some(_)"] {
-            let args: Vec<&str> = (0..24).map(|j| if i == j { case } else { "_" }).collect();
-            cases.push_str(&format!("case W.w({}) {{ {i}; }} ", args.join(", ")));
-        }
+    for i in 0..n {
+        let args: Vec<&str> = (0..n)
+            .map(|j| if j == i { "Maybe.none" } else if j == (i + n / 2) % n { "Maybe.some(_)" } else { "_" })
+            .collect();
+        cases.push_str(&format!("case W.w({}) {{ {i}; }} ", args.join(", ")));
     }
     let text = format!(
-        "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {cases} }} }} }} main() is int {{ 0; }}",
+        "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {cases} else {{ -1; }} }} }} }} main() is int {{ 0; }}",
         fields.join(", ")
     );
-    let found = messages(&text);
-    assert!(found.contains(&"Match is too complex to check; split it into nested matches".to_string()), "{found:?}");
+    assert_eq!(messages(&text), ["Match is too complex to check; split it into nested matches"]);
+}
+
+/// #288 review: what the base compiler accepted stays accepted. A flat match
+/// over 20,001 cases checks without the budget, and arms that each test two
+/// adjacent fields of a wide case (a tree that would grow like Fibonacci)
+/// share their equal subtrees.
+#[test]
+fn large_flat_and_wide_nested_matches_are_accepted() {
+    // A variant: the first case carries a payload.
+    let mut cases: Vec<String> = (0..20_001).map(|i| format!("c{i}")).collect();
+    let mut arms: Vec<String> = cases.iter().map(|case| format!("case Big.{case}: 1;")).collect();
+    cases[0] = "c0(n is int)".to_string();
+    arms[0] = "case Big.c0(n): n;".to_string();
+    let text = format!(
+        "enum Big = ({}); object Q {{ Q(); f(b is Big) is int {{ match b {{ {} }} }} }} main() is int {{ 0; }}",
+        cases.join(", "),
+        arms.join(" ")
+    );
+    assert_eq!(messages(&text), Vec::<String>::new());
+    for n in [20, 28] {
+        let fields: Vec<String> = (0..n).map(|i| format!("a{i} is Maybe<int>")).collect();
+        let mut arms = String::new();
+        for i in 0..n - 1 {
+            let args: Vec<&str> = (0..n).map(|j| if j == i || j == i + 1 { "Maybe.none" } else { "_" }).collect();
+            arms.push_str(&format!("case W.w({}): {i}; ", args.join(", ")));
+        }
+        let text = format!(
+            "enum W = (w({})); object Q {{ Q(); f(x is W) is int {{ match x {{ {arms} case _: -1; }} }} }} main() is int {{ 0; }}",
+            fields.join(", ")
+        );
+        assert_eq!(messages(&text), Vec::<String>::new(), "n={n}");
+    }
+}
+
+/// #288 review: a payload pattern is not grouped, in a match or a catch, as
+/// before nesting; a catch takes no nested pattern; a refused nested pattern
+/// leaves its names defined; a long list of missing values ends in "…"; an
+/// error enum that is not recursive can be taken apart in a nested position.
+#[test]
+fn nested_pattern_edges_from_the_review() {
+    let decls = "enum Shape = (dot, circle(r is int)); enum Bad is Error = (low, high(level is Maybe<int>)); \
+                 enum Outcome = (done(v is int), failed(e is Bad)); \
+                 enum K = (k0(x is int), k1(x is int), k2(x is int), k3(x is int), k4(x is int), k5(x is int), k6(x is int)); \
+                 enum W = (w(a is Maybe<K>));";
+    let program = |body: &str| format!("{decls} object Q {{ Q(); f(s is Shape, o is Outcome, w is W) is int {{ {body} }} }} main() is int {{ 0; }}");
+    for (body, expected) in [
+        ("match s { case Shape.circle((r)) { r; } case Shape.dot { 0; } }", vec!["Expected a binding or _ in variant pattern"]),
+        ("try { throw Bad.low; } catch Bad.high((x)) { 1; } catch Bad.low { 2; }", vec!["Expected a binding or _ in variant pattern"]),
+        (
+            "try { throw Bad.low; } catch Bad.high(Maybe.some(x)) { x; } catch Bad.low { 2; }",
+            vec!["Expected a binding or _ in variant pattern"],
+        ),
+        (
+            "match s { case Shape.circle(Maybe.some(r)) { r; } case Shape.circle(_) { 1; } case Shape.dot { 0; } }",
+            vec!["Pattern Maybe.some(r) cannot match payload \"r\" of type int"],
+        ),
+        // A call or a field of a local is no pattern at all.
+        (
+            "let q = 3; match s { case Shape.circle(q.string()) { 0; } case Shape.circle(q.foo) { 1; } case Shape.dot { 2; } }",
+            vec!["Expected a binding or _ in variant pattern", "Expected a binding or _ in variant pattern"],
+        ),
+        (
+            "match o { case Outcome.failed(Bad.high(Maybe.some(level))) { level; } case Outcome.failed(Bad.high(Maybe.none)) { -1; } \
+             case Outcome.failed(Bad.low) { -2; } case Outcome.done(v) { v; } }",
+            vec![],
+        ),
+        (
+            "match o { case Outcome.failed(Bad.high(Maybe.some(level))) { level; } case Outcome.done(v) { v; } }",
+            // A witness, not every gap: `Bad.high(Maybe.none)` is named once `low` is handled.
+            vec!["Non-exhaustive match: missing Outcome.failed(Bad.low)"],
+        ),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    let found = messages(&program("match w { case W.w(Maybe.none) { 0; } case W.w(Maybe.some(K.k0(_))) { 1; } }"));
+    assert_eq!(
+        found,
+        ["Non-exhaustive match: missing W.w(Maybe.some(K.k1(_))), W.w(Maybe.some(K.k2(_))), W.w(Maybe.some(K.k3(_))), \
+          W.w(Maybe.some(K.k4(_))), W.w(Maybe.some(K.k5(_))), …"]
+    );
 }

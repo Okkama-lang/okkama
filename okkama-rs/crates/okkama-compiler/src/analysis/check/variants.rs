@@ -350,7 +350,8 @@ impl Checker<'_, '_> {
         bindings: &mut Vec<Stmt>,
     ) -> Pat {
         let pat = |kind: PatKind| Pat { kind, ty: ty.clone(), span };
-        let inner = strip_grouping(pattern);
+        // No grouping: `((x))` is refused as before nesting (#288).
+        let inner = pattern;
         let (callee, args) = match &inner.kind {
             ast::ExprKind::Name(name) if name.text == "_" => return pat(PatKind::Wild),
             ast::ExprKind::Name(name) => {
@@ -363,6 +364,7 @@ impl Checker<'_, '_> {
             }
             _ if !nested => {
                 self.error(span, "Expected a binding or _ in variant pattern");
+                self.poison_pattern(pattern, bindings);
                 return pat(PatKind::Error);
             }
             ast::ExprKind::Literal(_) => {
@@ -377,50 +379,86 @@ impl Checker<'_, '_> {
             ast::ExprKind::Get { .. } => (inner, &[][..]),
             _ => {
                 self.error(span, "Expected a binding or _ in variant pattern");
+                self.poison_pattern(pattern, bindings);
                 return pat(PatKind::Error);
             }
         };
-        let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
-            self.error(span, "Expected a binding or _ in variant pattern");
-            return pat(PatKind::Error);
-        };
-        if ty.is_error() {
-            return pat(PatKind::Error);
-        }
-        let receiver = self.variant_receiver(object);
-        let (id, types) = match (ty, receiver) {
-            (Ty::Variant(id, types), Some((other, explicit))) if other == *id => {
-                if explicit.is_some_and(|explicit| explicit != *types) {
-                    self.error(span, "Pattern has different enum type arguments");
+        let checked = 'checked: {
+            let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
+                self.error(span, "Expected a binding or _ in variant pattern");
+                break 'checked None;
+            };
+            if ty.is_error() {
+                break 'checked None;
+            }
+            let receiver = self.variant_receiver(object);
+            let (id, types) = match (ty, receiver) {
+                (Ty::Variant(id, types), Some((other, explicit))) if other == *id => {
+                    if explicit.is_some_and(|explicit| explicit != *types) {
+                        self.error(span, "Pattern has different enum type arguments");
+                    }
+                    (*id, types.clone())
                 }
-                (*id, types.clone())
+                (Ty::Enum(id), None) if self.enum_receiver(object) == Some(*id) => {
+                    // Representable, not in this release (#288, decision 4).
+                    self.error(span, "Payload-free enum patterns are not supported inside a variant pattern");
+                    break 'checked None;
+                }
+                // Not a case of any enum (`q.string()`, `x.field`): no pattern.
+                (_, None) if self.enum_receiver(object).is_none() => {
+                    self.error(span, "Expected a binding or _ in variant pattern");
+                    break 'checked None;
+                }
+                _ => {
+                    let message = format!(
+                        "Pattern {} cannot match payload \"{field}\" of type {}",
+                        self.pattern_text(pattern),
+                        self.type_name(ty)
+                    );
+                    self.error(span, message);
+                    break 'checked None;
+                }
+            };
+            let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
+                self.error(name.span, "Unknown enum variant");
+                break 'checked None;
+            };
+            let fields = self.payload_types(ty, case);
+            if args.len() != fields.len() {
+                self.error(span, "Wrong number of variant pattern bindings");
+                break 'checked None;
             }
-            (Ty::Enum(id), None) if self.enum_receiver(object) == Some(*id) => {
-                // Representable, not in this release (#288, decision 4).
-                self.error(span, "Payload-free enum patterns are not supported inside a variant pattern");
-                return pat(PatKind::Error);
-            }
-            _ => {
-                let message = format!(
-                    "Pattern {} cannot match payload \"{field}\" of type {}",
-                    self.pattern_text(pattern),
-                    self.type_name(ty)
-                );
-                self.error(span, message);
-                return pat(PatKind::Error);
-            }
+            let fields = self.payload_patterns(id.0, case, args, &fields, &at, true, bindings);
+            Some(pat(PatKind::Case { id, args: types, case, fields }))
         };
-        let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
-            self.error(name.span, "Unknown enum variant");
-            return pat(PatKind::Error);
-        };
-        let fields = self.payload_types(ty, case);
-        if args.len() != fields.len() {
-            self.error(span, "Wrong number of variant pattern bindings");
-            return pat(PatKind::Error);
+        // The names inside a refused pattern exist, with an error type, so the
+        // branch reports no undefined variable for them.
+        checked.unwrap_or_else(|| {
+            self.poison_bindings(args, bindings);
+            pat(PatKind::Error)
+        })
+    }
+
+    /// `let`s of the names inside a refused payload pattern, with an error type.
+    fn poison_bindings(&mut self, args: &[ast::Argument], bindings: &mut Vec<Stmt>) {
+        for arg in args {
+            self.poison_pattern(&arg.value, bindings);
         }
-        let fields = self.payload_patterns(id.0, case, args, &fields, &at, true, bindings);
-        pat(PatKind::Case { id, args: types, case, fields })
+    }
+
+    fn poison_pattern(&mut self, pattern: &ast::Expr, bindings: &mut Vec<Stmt>) {
+        match &pattern.kind {
+            ast::ExprKind::Name(name) if name.text != "_" => {
+                let local = self.declare(name, Ty::Error, false);
+                bindings.push(Stmt {
+                    kind: StmtKind::Let { local, value: Self::poisoned(pattern.span), once: false },
+                    span: pattern.span,
+                });
+            }
+            ast::ExprKind::Grouping(inner) => self.poison_pattern(inner, bindings),
+            ast::ExprKind::Call { args, .. } => self.poison_bindings(args, bindings),
+            _ => {}
+        }
     }
 
     /// A pattern as written, for a message.
@@ -499,7 +537,7 @@ impl Checker<'_, '_> {
         }
         let sig = Variants { reg: self.reg };
         let mut budget = Budget::new();
-        let checked = patterns::check(&sig, ty, &rows, &reported, &mut budget)
+        let checked = patterns::check(&sig, ty, &rows, &reported, body.else_block.is_none(), &mut budget)
             .and_then(|report| Ok((report, patterns::decide(&sig, ty, &rows, &mut budget)?)));
         let Ok((report, tree)) = checked else {
             self.error(span, "Match is too complex to check; split it into nested matches");
@@ -521,7 +559,7 @@ impl Checker<'_, '_> {
                 self.error(pats[row].span, message);
             }
         }
-        let exhaustive = report.missing.is_empty();
+        let exhaustive = report.exhaustive;
         // #286: an `else` after cases that cover every variant can never run.
         if report.covered && let Some(block) = &body.else_block {
             self.error(block.span, "Unreachable else: the cases already cover every value");
