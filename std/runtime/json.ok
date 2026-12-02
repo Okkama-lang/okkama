@@ -121,6 +121,23 @@ native json_node_write(origin is JsonNodeState, indentation is int) is string;
 // node, without making the node (#1180).
 native json_quoted(value is string) is string;
 
+// StderrLogs' text line with its final LF as UTF-8, made in one call (#1201):
+// the time from instant and offset as rfc3339_text writes it, then
+// ` level=` level, ` name=` and ` message=` quoted as json_quoted quotes, the
+// process id in decimal and ` fields=` the compact text of fields, exactly as
+// TextLogLine and PhysicalLogLine write a record without a cause. Empty where
+// they do more: a time rfc3339_text leaves empty, a character PhysicalLogLine
+// escapes, or a line over 262144 characters.
+native log_text_line(
+    instant is rat,
+    offset is rat,
+    level is string,
+    name is string,
+    process is int,
+    message is string,
+    fields is JsonNodeState
+) is @byte;
+
 // The RFC 6901 pointer of target inside root (the same node, found depth
 // first; invalid_input when it is not inside), and the member names and values
 // of an object and the items of an array in order.
