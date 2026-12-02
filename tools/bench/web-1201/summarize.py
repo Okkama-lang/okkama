@@ -4,7 +4,7 @@ import csv, glob, os, re, statistics as st, sys, json
 out = sys.argv[1]
 rows = {}
 for f in sorted(glob.glob(os.path.join(out, "r*-*.txt"))):
-    r, mode = re.match(r"r(\d+)-(\w+)\.txt", os.path.basename(f)).groups()
+    r, mode = re.match(r"r(\d+)-([\w-]+)\.txt", os.path.basename(f)).groups()
     t = open(f).read()
     rps = float(re.search(r"Requests per second:\s+([\d.]+)", t).group(1))
     failed = int(re.search(r"Failed requests:\s+(\d+)", t).group(1))
