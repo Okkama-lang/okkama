@@ -13,8 +13,12 @@ times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by
 
 ## #1245 (0.7.1): failure-path defers by scope identity — fixed locally, not merged (2026-12-03)
 
-Worktree okkama-work/p-0710-1245, branch fix/1245-region-identity from 0df9163ff (release/071 with #287, #288,
-#1243, #1244); targets okkama-work/t-0710-1245 (release; `base/okkama` = 0df9163ff) and t-0710-1245-test (verify).
+Worktree okkama-work/p-0710-1245, branch fix/1245-region-identity from 0df9163ff, release/071 9b0153609 (#1246)
+merged in; targets okkama-work/t-0710-1245 (release; `base/okkama` = 9b0153609) and t-0710-1245-test (verify).
+Fable's review: direct forms in a defer (reduce/map/filter/find/await outside a block) took a closed scope as home on
+`next`; homes and tracking now skip `left` cleanups; t/lang/defer-direct.ok (18) and a lowering test cover them.
+After the merge, against 9b0153609: SPB 1015 identical, 105 differ (2 t files, the same 99 std functions as before,
+only region bookkeeping), 71 fail on both; keep_8000 491/492 ms, http cells −1.2…+0.4 % (noise).
 Design in decisions.md. Tests: lowering_ownership (defer rebinds on both paths, a binding declared in a defer, a loop
 left early in a failure-path defer, a bound await in a defer), tweed_ownership (failure-path keep, loop in a defer
 on both paths), t/lang/defer-regions.ok (15, from Fable's positive programs and new ones); each mutation-checked.

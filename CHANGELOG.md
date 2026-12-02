@@ -62,7 +62,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   (bindings, loops and the regions a rebind hands its value through refer to it), the scope stays on the stack
   until its failure path is built, and a defer's fresh values belong to its scope on both paths. A defer now closes
   the same regions in the same order and destroys the same values on both paths: once, after their last use, newest
-  first. Only failure paths change: 99 functions in std, each with the same calls, one fewer empty region in 46.
+  first. What a defer makes directly, outside a block of its own (a `reduce` or `map` collecting resources, a `map`
+  over a source with a `destroy`, a `filter`, a `find`, an `await`), now belongs to the innermost scope still open:
+  when `next` left an inner block first, it went to that block's closed region, so collected values were never
+  destroyed and `OKKAMA_VERIFY_OWNERSHIP=1` refused the program. Only failure paths change in compiled code: 99
+  functions in std, each with the same calls, one fewer empty region in 46.
 
 - **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
   nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:

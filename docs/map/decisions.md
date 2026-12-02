@@ -16,8 +16,14 @@ the session's memory; older rulings live in the commits and tickets named.
   that scope, as on a normal exit, so their fresh values go with it on both paths (F_0 unwinds it after them).
 - `BodyLowerer.left` (ranges) became a per-cleanup `left` flag that `exit_scopes` sets as it leaves each scope and
   clears when the exit is built: a defer's rebind transfers only from regions still open.
+- Homes and tracking regions skip cleanups an exit has left (Fable's review): `home_cleanup()` (the innermost cleanup
+  not `left`) for bindings, `let` adopts, a collection's source, map/reduce builder homes; `region_below` and
+  `tracking_region_at` skip `left` too (awaits, `last value`). `LoopFrame.outer` stays the literal top, so a loop
+  opened in a defer leaves only its own scopes. `exit_scopes` debug-asserts that an exit stays above the scope whose
+  defers run (#1246 refuses the jumps that would leave a defer; the assertion is the lowering half of #1247, the
+  flow.rs guard is the coordinator's).
 - The removed partial patch (block depth from `cleanups.len()`, an `unwinding` list) is not used. No verifier rule
-  changed; `return` inside a `defer` (#1246) is not handled here.
+  changed.
 
 ## `return` inside a `defer` (#1246, 2026-12-03; owner's ruling)
 
