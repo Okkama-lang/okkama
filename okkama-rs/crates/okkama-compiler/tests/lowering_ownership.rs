@@ -469,6 +469,27 @@ fn a_bound_await_inside_a_defer_is_closed_on_both_paths() {
     ));
 }
 
+/// #1245: what a defer makes directly, outside a block of its own (a reduce or a map collecting resources, an
+/// await of a started Future), belongs to the innermost scope still open; when `next` has left an inner block first,
+/// that block's region is closed and takes nothing. The check accepts every exit.
+#[test]
+fn what_a_defer_makes_directly_goes_to_an_open_scope_on_every_exit() {
+    checked(&format!(
+        "{RES} {DEFER_KEEPER} object Probe {{ Probe(); \
+         count(items is @Res) is int {{ items.size(); }} one(r is Res) is int {{ 1; }} \
+         start(n is int) is Future<Res> {{ self.fresh(n); }} \
+         async fresh(n is int) is Res {{ Res(n: n); }} \
+         folded(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); let start is @Res = []; \
+         defer self.count((0..2).reduce(start) -> kept, i {{ kept + [Res(n: i + 1)]; }}); \
+         defer self.count((0..2).map() -> i {{ Res(n: i + 5); }}); \
+         if mode == 1 {{ if n == 0 {{ next; }} }} if mode == 2 {{ throw Stop.now; }} }} 0; }} \
+         async awaited(mode is int) is int {{ for 0..1 -> n {{ let r = Res(n: 1); \
+         defer self.one(await self.start(3)); \
+         if mode == 1 {{ if n == 0 {{ next; }} }} if mode == 2 {{ throw Stop.now; }} }} 0; }} }} \
+         async main() is int {{ Probe().folded(1) + await Probe().awaited(1); }}"
+    ));
+}
+
 /// Whether `function` closes its regions with `region.settle` (#328): every
 /// close of a body is one or the other, never a mix.
 fn settles(module: &ir::Module, symbol: &str) -> bool {

@@ -367,7 +367,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         mut body: impl FnMut(&mut Self, Vec<Typed>, Vec<Typed>) -> Result<Option<Vec<ValueId>>>,
     ) -> Result<(Out, Vec<Typed>)> {
         // The scope of the loop owns its source, as a `let` owns its value.
-        self.adopt_into(self.top_cleanup(), &source, span);
+        self.adopt_into(self.home_cleanup(), &source, span);
         let batch_type = Type::Array(Box::new(element.clone()));
         let base = self.vars.len();
         let carried = self.carried_vars(scanned, span)?;
@@ -567,7 +567,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // The scope of the loop owns its source, as a `let` owns its value
         // (#483): what the source reaches then outlives every cursor, while
         // each cursor stays free and lives one step.
-        self.adopt_into(self.top_cleanup(), &value, expr.span);
+        self.adopt_into(self.home_cleanup(), &value, expr.span);
         // The first step's region owns the initial cursor (cursor_loop).
         let cursor = self.emit_untracked(
             InstKind::CallRole {
@@ -1129,7 +1129,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Some(count) => self.emit(InstKind::BuilderSized(count), Type::Builder(output.clone()), span),
                     None => self.emit(InstKind::BuilderNew, Type::Builder(output.clone()), span),
                 };
-                let home = self.top_cleanup();
+                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1175,7 +1175,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         span,
                     )
                 };
-                let home = self.top_cleanup();
+                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1328,7 +1328,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
         let bindings = &functional.bindings;
         let body = &functional.body;
-        self.builder_homes.push(self.top_cleanup());
+        self.builder_homes.push(self.home_cleanup());
         let traversed = self.traverse(source, vec![state], body, span, |lowerer, items, state| {
             let mut values = vec![state[0].clone()];
             values.extend(items);

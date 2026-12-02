@@ -90,6 +90,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups.last().expect("the root cleanup is always there").id
     }
 
+    /// The innermost cleanup an exit has not left (#1245): what a defer makes
+    /// directly, outside a block of its own, belongs there. While an exit runs
+    /// a scope's defers, the scopes deeper than it are closed although still
+    /// on the stack.
+    pub(super) fn home_cleanup(&self) -> CleanupId {
+        self.cleanups.iter().rev().find(|cleanup| !cleanup.left).expect("the root is never left while code runs").id
+    }
+
     /// Where cleanup `id` is on the stack now.
     pub(super) fn position(&self, id: CleanupId) -> usize {
         self.cleanups.iter().rposition(|cleanup| cleanup.id == id).expect("a cleanup still open")
@@ -123,7 +131,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups[..=scope.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
-            .filter(|cleanup| !cleanup.traversal)
+            .filter(|cleanup| !cleanup.traversal && !cleanup.left)
             .find_map(|cleanup| cleanup.region)
     }
 
@@ -196,6 +204,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups[..=index.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
+            .filter(|cleanup| !cleanup.left)
             .find_map(|cleanup| cleanup.region)
     }
 
@@ -373,6 +382,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         payload: Option<&Typed>,
         span: Span,
     ) -> Result<bool> {
+        // A defer's own exits stay inside it (#1246 refuses `return`, `next` and `last` that would leave it): an
+        // exit never leaves the scope whose defers are being lowered (#1247).
+        debug_assert!(
+            self.exiting.is_none_or(|id| from > self.position(id)),
+            "an exit leaves the scope whose defer is running"
+        );
         let saved = self.tries.clone();
         let end = self.cleanups.len();
         let finished = self.exit_from(from, payload, span);

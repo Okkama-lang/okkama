@@ -1277,7 +1277,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             rebindable,
             mutable,
             kind: VarKind::Local,
-            home: self.top_cleanup(),
+            home: self.home_cleanup(),
         });
         self.local_vars[local.0] = Some(var);
         self.scopes
@@ -2099,7 +2099,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Ok(Out::Diverged);
                 };
                 self.bind_local(*local, typed.clone());
-                self.adopt_into(self.top_cleanup(), &typed, value.span);
+                self.adopt_into(self.home_cleanup(), &typed, value.span);
                 Ok(Out::Value(typed))
             }
             StmtKind::Expr(expr) => self.expr(expr, want),
