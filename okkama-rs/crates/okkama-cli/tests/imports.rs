@@ -38,6 +38,16 @@ impl WorkDir {
     }
 }
 
+impl WorkDir {
+    /// The given files, by name, in the directory.
+    fn files(&self, files: &[(&str, &str)]) -> &Path {
+        for (name, text) in files {
+            std::fs::write(self.0.join(name), text).unwrap();
+        }
+        &self.0
+    }
+}
+
 impl Drop for WorkDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -111,4 +121,37 @@ fn diagnostics_name_an_imported_file_relative_to_the_current_directory() {
         assert_eq!(report(&elsewhere, command, &main), format!("{}{message}", root.join("sub/bad.ok").display()), "{command}");
         std::fs::remove_dir_all(&elsewhere).unwrap();
     }
+}
+
+/// #1244 across modules: a constant taken from another module cannot become a pattern binding, and a constant seen
+/// only as `namespace.NAME` leaves the short name free to bind.
+#[test]
+fn a_taken_constant_cannot_be_a_pattern_binding_and_a_namespaced_one_leaves_the_name_free() {
+    let shapes = "module shapes;\nconst zero = 0;\nenum Shape = (dot, circle(r is int));\n";
+    let taken = WorkDir::new();
+    let output = check(taken.files(&[
+        ("shapes.ok", shapes),
+        (
+            "main.ok",
+            "module app;\nimport \"shapes\" take zero, Shape;\n\
+             main() is int { match Shape.circle(5) { case Shape.circle(zero) { zero; } case Shape.dot { 1; } } }\n",
+        ),
+    ]));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("Constant \"zero\" cannot be rebound by a pattern; bind another name"), "{stderr}");
+
+    let namespaced = WorkDir::new();
+    let dir = namespaced.files(&[
+        ("shapes.ok", shapes),
+        (
+            "main.ok",
+            "module app;\nimport \"io/stdout\" take Stdout;\nimport \"shapes\" take Shape;\nimport \"shapes\" as sh;\n\
+             main() is int { let got = match Shape.circle(5) { case Shape.circle(zero) { zero + sh.zero; } case Shape.dot { 1; } }; \
+             Stdout().writeln(got); 0; }\n",
+        ),
+    ]);
+    let output = tree::okkama().arg("run").arg("main.ok").current_dir(dir).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
 }
