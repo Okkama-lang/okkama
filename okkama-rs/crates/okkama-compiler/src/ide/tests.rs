@@ -816,6 +816,21 @@ fn missing_docs_is_a_user_warning_and_ignores_private_implementation() {
     assert_eq!(found[1].range.start.line, 2);
 }
 
+/// #1193: a role's fake is test-only: `missing-docs` reports neither the fake, nor its actions, nor its implicit
+/// constructor, documented or not; the role and its signatures still count.
+#[test]
+fn missing_docs_skips_a_roles_fake() {
+    let text = "module carts;\n\n// Where carts are kept.\nrole Carts {\n    // Keeps a cart.\n    keep(customer is string) is void;\n\n    fake {\n        keep(customer is string) is void {}\n    }\n}\n\nrole Bare {\n    keep(customer is string) is void;\n\n    fake {\n        keep(customer is string) is void {}\n    }\n}\n";
+    // A module with a fake is inspected in test mode, as `okkama lint` does (the fake becomes `Carts$fake`).
+    for test_mode in [true, false] {
+        let source = SourceFile::new("/app/carts.ok", text).unwrap();
+        let inspection = lowering::inspect(&source, &mut Memory(HashMap::new()), test_mode);
+        let found: Vec<_> = inspection.diagnostics.iter().filter(|d| d.code.as_deref() == Some("missing-docs")).collect();
+        assert!(found.iter().all(|d| !d.message.contains("$fake")), "test mode {test_mode}: {found:?}");
+        assert_eq!(found.iter().map(|d| d.range.start.line).collect::<Vec<_>>(), [12, 13], "test mode {test_mode}: {found:?}");
+    }
+}
+
 /// #1008: a local captured by an anonymous action is the same symbol inside
 /// it, so its occurrences (and a rename) reach into the closure.
 #[test]

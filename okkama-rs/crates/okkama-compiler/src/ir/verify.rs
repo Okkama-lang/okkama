@@ -518,7 +518,7 @@ impl<'a> FunctionVerifier<'a> {
                 for operand in inst.kind.operands() {
                     self.check_use(operand, UsePoint::Inst(block_id, position))?;
                 }
-                self.check_inst(&inst.kind, inst.result)?;
+                self.check_inst(&inst.kind, inst.result, inst.origin)?;
             }
             for operand in block.term.kind.operands() {
                 self.check_use(operand, UsePoint::Term(block_id))?;
@@ -754,22 +754,22 @@ impl<'a> FunctionVerifier<'a> {
         Ok(())
     }
 
-    /// Функции владельца объекта (`method`, `ctor`, `successor`, `default`).
-    /// Does this function hold `attr`, itself or through a function inlined into it (#1112)?
-    fn grants(&self, attr: &Attr) -> bool {
-        self.function.attrs.contains(attr) || self.inlined().any(|callee| callee.attrs.contains(attr))
+    /// The function whose rights an instruction has: the one it was inlined from (#1112, #1203), or this one.
+    fn rights(&self, origin: Option<super::FuncId>) -> Option<&'a super::Function> {
+        match origin {
+            Some(callee) => self.module.function(callee),
+            None => Some(self.function),
+        }
     }
 
-    /// The functions whose bodies were inlined into this one (#1112).
-    fn inlined(&self) -> impl Iterator<Item = &'a super::Function> + '_ {
-        self.function.attrs.iter().filter_map(|attr| match attr {
-            Attr::Inlined(func) => self.module.function(*func),
-            _ => None,
-        })
+    /// Does an instruction of `origin` hold `attr` (`ctor`, `successor`)?
+    fn grants(&self, attr: &Attr, origin: Option<super::FuncId>) -> bool {
+        self.rights(origin).is_some_and(|function| function.attrs.contains(attr))
     }
 
-    fn require_owner(&self, object: ObjectId, what: &str) -> std::result::Result<(), String> {
-        if self.function.owner() == Some(object) || self.inlined().any(|callee| callee.owner() == Some(object)) {
+    /// Is an instruction of `origin` in a function of `object` (`method`, `ctor`, `successor`, `default`)?
+    fn require_owner(&self, object: ObjectId, what: &str, origin: Option<super::FuncId>) -> std::result::Result<(), String> {
+        if self.rights(origin).is_some_and(|function| function.owner() == Some(object)) {
             Ok(())
         } else {
             Err(format!("{what} is allowed only in functions of its object"))
@@ -971,6 +971,7 @@ impl<'a> FunctionVerifier<'a> {
         &self,
         kind: &InstKind,
         result: Option<ValueId>,
+        origin: Option<super::FuncId>,
     ) -> std::result::Result<(), String> {
         let result_type = match kind {
             InstKind::Const(constant) => {
@@ -1034,7 +1035,7 @@ impl<'a> FunctionVerifier<'a> {
                         "values of a builtin object are created only by the runtime".to_string()
                     );
                 }
-                if !self.grants(&Attr::Ctor(*object)) {
+                if !self.grants(&Attr::Ctor(*object), origin) {
                     return Err("obj.new is allowed only in constructors of its object".to_string());
                 }
                 let declared = self
@@ -1074,7 +1075,7 @@ impl<'a> FunctionVerifier<'a> {
             }
             InstKind::OnceLoad { object, field } => {
                 let owner = self.object_of(*object)?;
-                self.require_owner(owner, "once.load")?;
+                self.require_owner(owner, "once.load", origin)?;
                 let once = self
                     .module
                     .object(owner)
@@ -1091,7 +1092,7 @@ impl<'a> FunctionVerifier<'a> {
                 value,
             } => {
                 let owner = self.object_of(*object)?;
-                self.require_owner(owner, "once.store")?;
+                self.require_owner(owner, "once.store", origin)?;
                 let once = self
                     .module
                     .object(owner)
@@ -1109,7 +1110,7 @@ impl<'a> FunctionVerifier<'a> {
             }
             InstKind::ObjGet { object, field } => {
                 let owner = self.object_of(*object)?;
-                self.require_owner(owner, "obj.get")?;
+                self.require_owner(owner, "obj.get", origin)?;
                 self.field_type(owner, *field)?.clone()
             }
             InstKind::ObjPending { object, field } => {
@@ -1126,7 +1127,7 @@ impl<'a> FunctionVerifier<'a> {
             }
             InstKind::ObjNext { object, updates } => {
                 let owner = self.object_of(*object)?;
-                if !self.grants(&Attr::Successor(owner)) {
+                if !self.grants(&Attr::Successor(owner), origin) {
                     return Err(
                         "obj.next is allowed only in successor actions of its object".to_string(),
                     );

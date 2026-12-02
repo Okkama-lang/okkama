@@ -1090,9 +1090,12 @@ fn ordered_sites(trace: &[(u32, u32)], omitted: u64, tail: usize) -> Vec<crate::
 }
 
 /// Record that the pending failure reaches `function` at `pc` in the
-/// activation `frame` names (the JIT's frame pointer, the interpreter's
-/// register base); each activation is recorded once, at the pc where the
-/// failure first reached it (a rethrow does not add it again).
+/// activation `frame` names; each activation is recorded once, at the pc where
+/// the failure first reached it (a rethrow does not add it again). `frame` is
+/// the JIT's frame pointer (minus the inline depth for an inlined callee, #926),
+/// an async body's heap frame on both engines — it stays put while the body
+/// suspends and resumes at another stack depth (#1122) — and otherwise the
+/// interpreter's register base.
 #[inline(never)]
 pub extern "C" fn rt_trace(ctx: *mut Ctx, function: u64, pc: u64, frame: u64) {
     let (ctx, runtime) = unsafe { runtime(ctx) };
@@ -1455,13 +1458,6 @@ pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "panic".into())
 }
 
-/// Objects whose state the runtime holds rather than their fields (#956): an
-/// `Atomic`, a channel and its ends, an event, a lock. They are the receivers of
-/// the runtime's object intrinsics (`okkama.<family>.<Object>.<action>`, the
-/// compiler's table of runtime-backed objects): the result of a constructor
-/// (`new…`) and the first parameter of an action. A constructor's parameters are
-/// values, not the object. Two of them are equal only when they are the same
-/// object.
 /// #1168: the object types whose fieldless values may share one instance: no fields, no destroy, not a runtime
 /// object, not held by the runtime (Atomic, Event, …: keyed by address or written in place), no traced slot, and
 /// not throwable (a rethrow is recognised by the thrown value's address, so a fresh `throw` must be a fresh value).
@@ -1476,6 +1472,13 @@ pub(crate) fn shareable_objects(program: &okkama_sparrow::Program, held: &[bool]
     }).collect()
 }
 
+/// Objects whose state the runtime holds rather than their fields (#956): an
+/// `Atomic`, a channel and its ends, an event, a lock. They are the receivers of
+/// the runtime's object intrinsics (`okkama.<family>.<Object>.<action>`, the
+/// compiler's table of runtime-backed objects): the result of a constructor
+/// (`new…`) and the first parameter of an action. A constructor's parameters are
+/// values, not the object. Two of them are equal only when they are the same
+/// object.
 pub(crate) fn held_objects(program: &okkama_sparrow::Program) -> Vec<bool> {
     let mut held = vec![false; program.objects.len()];
     for function in &program.functions {

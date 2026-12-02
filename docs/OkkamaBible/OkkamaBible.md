@@ -10539,7 +10539,10 @@ it is *consumed*. A result is consumed when it is:
 `let unused = bottle.open();` is not enough if `unused` then leaves its
 scope without a use. Every normal path has to consume the value. A use
 only inside a `try` does not count for the path through its `catch`, which
-starts from what was pending when the `try` began. That is why the example
+starts from what was pending when the `try` began: the body may have failed
+before the use. The one exception is awaiting a successor's Future
+(§13.14), which discharges it even when the successor fails, so the `catch`
+counts it when nothing that can fail runs before the `await` (#1215). That is why the example
 calls `done.summary()` once before the `try`. Without that line, the
 compiler reports that `done` "can leave scope without consumption", at the
 binding (before 0.5.0 it pointed at the first line of `main`, #272).
@@ -10911,7 +10914,9 @@ still 350
   call. Until it is awaited, the obligation belongs to the Future, which
   must be awaited or handed on: passed, returned, stored or spawned. A
   Future bound to a name and then dropped is rejected at the binding, and
-  so is one that is only asked `done()` or `cancelled()`.
+  so is one that is only asked `done()` or `cancelled()`. The future of any
+  other action is refused only where a statement drops it, since its body
+  would never run (Section 20.1); bound to a name and left alone, it is not.
 - **Cancelling is a decision.** `f.cancel()` discharges the obligation.
   The program says in its text that the transition will not happen, so
   there is nothing left to lose, and no `await` is needed just to observe
@@ -11031,7 +11036,8 @@ reachable only what its author named.
   writes `count++`. `Cell` exists for the cases where that ceremony buys
   nothing.
 - **The must-use check is conservative.** A use only inside a `try` does not
-  count for the `catch` path, and loops cannot prove a use by mentioning
+  count for the `catch` path (an `await` of a successor's Future before
+  anything that can fail is the exception), and loops cannot prove a use by mentioning
   the value in a body that may not run. Sometimes the fix is an extra use
   that a human can see is unnecessary.
 - **No setters, by rule.** A team used to builders and `withX` methods has
@@ -16914,6 +16920,12 @@ The rules around `await` are few:
   parentheses, and `await load() + 1` means `(await load()) + 1`.
 - An `async` action declared `is void` produces a future without a value. It
   is awaited for its effect, as a statement, never as an expression.
+- A statement that drops a future is a compile error (issue #1194). The call
+  is lazy, so `Worker().run();` would never run the body: await the future,
+  `spawn` it, return it, pass it on or store it. Only that statement is
+  refused. A local that holds a future and is never used is not an error
+  (the linter reports the unused `let`), and the result of `spawn` may be
+  dropped, since the task already runs.
 
 The call is lazy. That choice decides more than it seems to. A lazy future
 that nobody awaits costs one object and runs no code, so returning one from an
@@ -19026,7 +19038,8 @@ an effect: the place where the rest of the program may change things.
 ## 20.16 What this design costs
 
 Laziness costs an explicit `spawn` wherever work should start now, and a
-reader has to know that `Oven("rye").baked()` alone does nothing. Colour costs
+reader has to know that `Oven("rye").baked()` alone does nothing; written as a
+statement of its own, it is refused (Section 20.1). Colour costs
 async signatures all the way up from the first action that waits, and an
 `async main`. The single scheduler costs parallelism inside one process: the
 only way to use two cores is a worker process, which copies its arguments and
@@ -19746,6 +19759,7 @@ $ cat greet.ok
 module greet;
 
 native add(a is int, b is int) is int;
+
 native greeting(name is string) is string;
 ```
 
@@ -20349,7 +20363,10 @@ signature, defaults included — and the errors the module throws. `okkama
 man json Json.int` narrows the page to one action; `okkama man` alone lists
 std; `--format markdown` gives the same page as Markdown, and a module of
 the program's own, `okkama man ./src/app.ok`, is documented the same way.
-The language server shows the same text on hover, from the same comments,
+A builtin type has a page too: `okkama man string` (or `char`, `int`, `@T`,
+`%K:V`, `Future`, `range`) lists its builtin actions with their signatures,
+from the very table the compiler checks a call against, and the forms that
+take a block; `okkama man string slice` shows one. The language server shows the same text on hover, from the same comments,
 so a programmer meets one description of an action whether they read the
 source, the terminal or the editor.
 

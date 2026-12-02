@@ -25,7 +25,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub use okkama_runtime_core::budget::{Counted, MemoryScope, counted_bytes, thread_counted_bytes};
+pub use okkama_runtime_core::budget::{Counted, MemoryScope, cap_counted_bytes, counted_bytes, thread_counted_bytes};
 
 /// Steps between two polls when no step budget is nearer.
 pub const SLICE: u64 = 1 << 16;
@@ -509,7 +509,7 @@ pub struct Watch {
 }
 
 /// Heap growth between two probes of a watched run.
-const PROBE_BYTES: usize = 256 << 10;
+pub(crate) const PROBE_BYTES: usize = 256 << 10;
 
 impl Watch {
     pub fn new(meter: Option<Meter>, limit: u64, fuel: &Fuel) -> Self {

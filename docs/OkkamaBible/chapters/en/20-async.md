@@ -60,6 +60,12 @@ The rules around `await` are few:
   parentheses, and `await load() + 1` means `(await load()) + 1`.
 - An `async` action declared `is void` produces a future without a value. It
   is awaited for its effect, as a statement, never as an expression.
+- A statement that drops a future is a compile error (issue #1194). The call
+  is lazy, so `Worker().run();` would never run the body: await the future,
+  `spawn` it, return it, pass it on or store it. Only that statement is
+  refused. A local that holds a future and is never used is not an error
+  (the linter reports the unused `let`), and the result of `spawn` may be
+  dropped, since the task already runs.
 
 The call is lazy. That choice decides more than it seems to. A lazy future
 that nobody awaits costs one object and runs no code, so returning one from an
@@ -889,7 +895,8 @@ an effect: the place where the rest of the program may change things.
 ## 20.16 What this design costs
 
 Laziness costs an explicit `spawn` wherever work should start now, and a
-reader has to know that `Oven("rye").baked()` alone does nothing. Colour costs
+reader has to know that `Oven("rye").baked()` alone does nothing; written as a
+statement of its own, it is refused (Section 20.1). Colour costs
 async signatures all the way up from the first action that waits, and an
 `async main`. The single scheduler costs parallelism inside one process: the
 only way to use two cores is a worker process, which copies its arguments and

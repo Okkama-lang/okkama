@@ -10,10 +10,11 @@
 //! leaves every report as it was. Its entry step is not counted any more (owner, 2026-11-27: `--max-steps` is a
 //! guard against runaway programs, not an exact count).
 //!
-//! The caller is marked [`Attr::Inlined`] with each callee, which grants the verifier the callee's own rights:
-//! `obj.new` of a constructor, `obj.next` of a successor, `obj.get` of the object's functions. Source
+//! Every copied instruction keeps its callee as [`Inst::origin`] (#1203), which grants the verifier the callee's own
+//! rights for that instruction only: `obj.new` of a constructor, `obj.next` of a successor, `obj.get` of the
+//! object's functions. The caller is also marked [`Attr::Inlined`] with each callee, for listings. Source
 //! encapsulation was checked by the analyser before lowering.
-use super::{Attr, FuncId, Function, InstKind, IntBinaryOp, IntUnaryOp, Module, ResultType, TermKind, Type, ValueId};
+use super::{Attr, FuncId, Function, Inst, InstKind, IntBinaryOp, IntUnaryOp, Module, ResultType, TermKind, Type, ValueId};
 use super::regions::Plain;
 
 /// The largest callee inlined, in instructions: one block, or several (a successor with `if`s, as a particle's
@@ -60,7 +61,14 @@ fn is_leaf(module: &Module, plain: &Plain, function: &Function) -> bool {
     if !qualified {
         return false;
     }
-    let size: usize = function.blocks.iter().map(|block| block.insts.len()).sum();
+    // #1202: in a program with a `destroy`, `statics` and `regions` leave an `undef` where they removed a region
+    // operation, and the `undef` pass drops the unread ones only after this pass. An unread `undef` has no operand,
+    // no effect and no reader: it neither stops a callee nor counts toward its size, and it is not copied into the
+    // caller. A read `undef` (a field placeholder) still stops it. The callee is not the same as in a program without
+    // a `destroy`: its scope blocks are merged only later (`jumps`), so it is often branched (the larger limit, and
+    // inline_branched's stricter successor rule), and what `fold` makes of it may differ.
+    let unread_undef = unread_undef(function);
+    let size = function.blocks.iter().flat_map(|block| &block.insts).filter(|inst| !unread_undef(inst)).count();
     let limit = if function.blocks.len() == 1 { INLINE_INSTRUCTIONS } else { INLINE_BRANCHED };
     if size > limit || !function.blocks[0].params.is_empty() {
         return false;
@@ -81,7 +89,7 @@ fn is_leaf(module: &Module, plain: &Plain, function: &Function) -> bool {
                 && plain.ty(&Type::Object(object))
         })
     };
-    function.blocks.iter().flat_map(|block| &block.insts).all(|inst| match &inst.kind {
+    function.blocks.iter().flat_map(|block| &block.insts).all(|inst| unread_undef(inst) || match &inst.kind {
         InstKind::Const(_) | InstKind::IntCompare { .. } | InstKind::BoolNot(_) | InstKind::BoolCompare { .. } => true,
         InstKind::IntBinary { op, .. } => matches!(op, IntBinaryOp::Add | IntBinaryOp::Sub | IntBinaryOp::Mul),
         InstKind::IntUnary { op, .. } => matches!(op, IntUnaryOp::Neg),
@@ -93,6 +101,29 @@ fn is_leaf(module: &Module, plain: &Plain, function: &Function) -> bool {
         InstKind::ObjGet { .. } | InstKind::SuccTake(_) => true,
         _ => false,
     })
+}
+
+/// Which instructions of `function` are an `undef` whose result nothing reads (#1202).
+fn unread_undef(function: &Function) -> impl Fn(&Inst) -> bool {
+    let read = read_values(function);
+    move |inst: &Inst| matches!(inst.kind, InstKind::Undef) && inst.result.is_none_or(|result| !read[result.0])
+}
+
+/// The values `function` reads: operands of its instructions and terminators, and the arguments it passes to its
+/// blocks and unwind targets.
+fn read_values(function: &Function) -> Vec<bool> {
+    let mut read = vec![false; function.values.len()];
+    for block in &function.blocks {
+        for operand in block.insts.iter().flat_map(|inst| inst.kind.operands()).chain(block.term.kind.operands()) {
+            read[operand.0] = true;
+        }
+        for target in block.term.kind.targets().into_iter().chain(block.unwind.as_ref()) {
+            for arg in &target.args {
+                read[arg.0] = true;
+            }
+        }
+    }
+    read
 }
 
 /// Replace the qualifying calls of `function` (the module's function `id`) by their callees' bodies.
@@ -149,7 +180,7 @@ fn inline_into(module: &Module, leaves: &[bool], id: FuncId, function: &mut Func
                     at += 1;
                     continue;
                 }
-                inline_branched(function, block, at, callee, map, take, call_result);
+                inline_branched(function, block, at, (callee_id, callee), map, take, call_result);
                 if !inlined.contains(&callee_id) {
                     inlined.push(callee_id);
                 }
@@ -157,8 +188,10 @@ fn inline_into(module: &Module, leaves: &[bool], id: FuncId, function: &mut Func
                 break;
             }
             let mut body = Vec::with_capacity(callee.blocks[0].insts.len());
-            for inst in &callee.blocks[0].insts {
+            let unread = unread_undef(callee);
+            for inst in callee.blocks[0].insts.iter().filter(|inst| !unread(inst)) {
                 let mut copy = inst.clone();
+                copy.origin = Some(callee_id);
                 if let Some(result) = inst.result {
                     let fresh = ValueId(function.values.len());
                     function.values.push(callee.values[result.0].clone());
@@ -213,7 +246,7 @@ fn inline_branched(
     function: &mut Function,
     block: usize,
     at: usize,
-    callee: &Function,
+    (callee_id, callee): (FuncId, &Function),
     mut map: Vec<Option<ValueId>>,
     take: Option<(usize, usize, ValueId)>,
     call_result: Option<ValueId>,
@@ -234,11 +267,15 @@ fn inline_branched(
         }
     }
     let value = |map: &[Option<ValueId>], v: ValueId| map[v.0].expect("an inlined value is mapped");
+    let unread = unread_undef(callee);
     let mut blocks = Vec::with_capacity(callee.blocks.len() + 1);
     for source in &callee.blocks {
         let mut copy = source.clone();
+        // #1202: an unread `undef` is not copied (it would only count against the caller's budget).
+        copy.insts.retain(|inst| !unread(inst));
         copy.params = source.params.iter().map(|param| value(&map, *param)).collect();
         for inst in &mut copy.insts {
+            inst.origin = Some(callee_id);
             inst.result = inst.result.map(|result| value(&map, result));
             for operand in inst.kind.operands_mut() {
                 *operand = value(&map, *operand);

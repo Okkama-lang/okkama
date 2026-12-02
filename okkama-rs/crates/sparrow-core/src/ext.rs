@@ -39,10 +39,12 @@ impl Extension {
         if self.exports.iter().any(|e| major(e) != first) {
             return Err(Error("extension exports more than one major version of its module".into()));
         }
-        let mut out = if first == "0" { format!("module {module};\n\n") } else { format!("module {module} v{first}.0.0;\n\n") };
+        let header = if first == "0" { format!("module {module};\n") } else { format!("module {module} v{first}.0.0;\n") };
+        // #1205: one blank line before every declaration, as `okkama fmt` lays a module out.
+        let mut declarations = Vec::new();
         for state in self.states {
             let name = unsafe { text(state.name)? };
-            out.push_str(&format!("native object {name};\n"));
+            declarations.push(format!("native object {name};"));
         }
         for export in self.exports.iter() {
             let name = export.symbol.split_once("::").unwrap().1.split('/').next().unwrap();
@@ -57,9 +59,9 @@ impl Extension {
             let params: Vec<_> = names.iter().zip(&export.signature.params)
                 .map(|(name, ty)| format!("{name} is {}", declaration_type(ty))).collect();
             let asynchronous = if export.signature.is_async { "async " } else { "" };
-            out.push_str(&format!("native {asynchronous}{name}({}) is {};\n", params.join(", "), declaration_type(&export.signature.result)));
+            declarations.push(format!("native {asynchronous}{name}({}) is {};", params.join(", "), declaration_type(&export.signature.result)));
         }
-        Ok(out)
+        Ok(declarations.iter().fold(header, |out, declaration| out + "\n" + declaration + "\n"))
     }
 
     pub(crate) fn same_descriptor(&self, other: &Self) -> bool { Arc::ptr_eq(&self.exports, &other.exports) }
@@ -333,12 +335,26 @@ mod declaration_tests {
     fn ext_declare_translates_abi_types_without_invoking_callbacks() {
         let extension = descriptor(vec![export(c"sample@0::convert/2", c"(@?int, %string:@byte) -> rat", c"values, entries")]);
         assert_eq!(extension.declarations().unwrap(), "module sample;\n\nnative convert(values is @Maybe<int>, entries is %string:@byte) is rat;\n");
-        assert_eq!(descriptor(vec![]).declarations().unwrap(), "module empty/module;\n\n");
+        assert_eq!(descriptor(vec![]).declarations().unwrap(), "module empty/module;\n");
         // A versioned module keeps its major, or its symbols would be `@0` and never bind.
         let versioned = descriptor(vec![export(c"sample@2::f/0", c"() -> int", c"")]);
         assert_eq!(versioned.declarations().unwrap(), "module sample v2.0.0;\n\nnative f() is int;\n");
         let mixed = descriptor(vec![export(c"sample@1::f/0", c"() -> int", c""), export(c"sample@2::g/0", c"() -> int", c"")]);
         assert!(mixed.declarations().unwrap_err().0.contains("more than one major"));
+    }
+    /// #1205: the declared module is what `okkama fmt` writes: a blank line before every declaration.
+    #[test]
+    fn ext_declare_writes_a_formatted_module() {
+        let extension = descriptor(vec![
+            export(c"sample@0::f/1", c"(int) -> int", c"x"),
+            export(c"sample@0::g/0", c"() -> string", c""),
+        ]);
+        let declared = extension.declarations().unwrap();
+        assert_eq!(declared, "module sample;\n\nnative f(x is int) is int;\n\nnative g() is string;\n");
+        for module in [declared, descriptor(vec![]).declarations().unwrap()] {
+            let source = okkama_compiler::source::SourceFile::new("declared.ok", module.clone()).unwrap();
+            assert_eq!(okkama_compiler::syntax::format::format(&source).unwrap(), module);
+        }
     }
     #[test]
     fn ext_declare_refuses_ambiguous_modules_and_invalid_parameter_names() {

@@ -6,6 +6,180 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-02
+
+0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11
+forward with real fixes: small calls are inlined again in programs that have a `destroy`, and a log line per web
+request costs about half as much. A baseline of Sparrow's start and peak memory against 0.6.11 (#1236) found no
+regression.
+
+### Fixed
+
+- **One `destroy` no longer switches off small-call inlining for the whole program (#1202).** Since 0.6.7, plain
+  constructors, successors and accessors are inlined and their objects become fields, but only in programs with no
+  type that has a `destroy`, and almost every real program has one (std's resources count). The leaf check refused
+  the placeholders the region passes leave behind; it now ignores the unread ones. Ownership is unchanged: a
+  resource is destroyed exactly once on every path, as before (new t/lang/inline-destroy.ok, IR tests).
+
+### Performance
+
+- **Request logging costs less (#1201).** `StderrLogs`' writer thread no longer wakes for every line: after a batch
+  it takes the lines that arrive within a millisecond together, and a quiet process's line still goes out at once. Each
+  line is also cheaper to make: the system clock's domain is formatted once per process instead of on every
+  monotonic reading, a request's duration is cut from its nanosecond digits instead of five rational operations, and
+  a text line without a cause is made in one native call (`runtime/json` `log_text_line`) instead of seven calls,
+  four objects, seven strings and a byte array; a line it cannot make byte for byte goes the old way. On a 4-CPU
+  Linux runner the throughput loss of a log line per request on an empty "hello" route fell from about 26% to 13–16%
+  with the writer change; on macOS arm64 the per-line work then takes the request line's loss from 10.3% to 8.7% and
+  the handler's from 6.3% to 4.7% (server CPU per line 5.5 → 4.8 µs and 3.0 → 2.8 µs, every line written). On a
+  route that calls a local upstream and parses its JSON the loss is 1–3% before and after. Output bytes, order, drop
+  counting, drains, limits, defaults and the API are unchanged. A loss of zero would need a logger that builds no
+  record, which changes the API; the remaining cost is accepted and #1201 is closed with these numbers.
+
+## [0.6.11] — 2026-12-01
+
+0.6.11 is the last 0.6.x verification release, about a newcomer's first hour. `okkama man` now covers the builtin
+types, and a call of an action a builtin type lacks names the close ones or lists them all (#1196); `okkama fmt
+--check` shows what would change as a unified diff, with its exit status unchanged (#1198). The README leads with what
+Okkama is for — a general-purpose language for complex backend software — and the background job lifecycle (#1225).
+The compiled code is the same as 0.6.10's: every micro and ladder program builds to identical bytecode, and the runtime
+crates are unchanged, so speed is unchanged.
+
+- **README: a general-purpose language for complex backend software (#1225).** The introduction leads with the
+  problems backend code shares (absence, failure, business rules that must hold as the code grows) and shows them on a
+  background job that can be started but not completed before it runs (`queued.complete()` does not compile); the
+  [complete example](https://okkama-lang.github.io/examples/job-lifecycle.ok) runs as it is. The payment example that
+  opened the README is gone, and with it the one-line compact `if` of #1227.
+- **Tooling: builtin types in `okkama man`, and their actions in "no builtin action" errors (#1196).** `okkama man
+  string` (or `char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) lists the type's builtin
+  actions with their signatures — from the table the compiler checks calls against, with the editor's parameter names
+  and summaries — and the forms that take a block; `okkama man string slice` shows one, `--format json` gives them as
+  data. A call of an action the type lacks names the close ones (`"lenght"`, `size`, `toUpper`, `substring` →
+  `length`, `length`, `upper`, `slice`) or else lists all of them: `Type "char" has no builtin action "letter"; its
+  builtin actions: code, string`. The editor's completion now offers `reverse_bits` and `swap_bytes` too, and a test
+  keeps it and the compiler's table in step. Whether `char` gets a `letter()` question is left to the owner.
+- **`okkama fmt --check` shows what would change (#1198).** It printed only the name of a file that is not formatted,
+  so learning the layout took `fmt -w` on a copy and a manual diff. It now prints a unified diff per such file
+  (`--- FILE`, `+++ FILE<TAB>(formatted)`, three lines of context, the hunks GNU `diff -u` gives); the exit status
+  is unchanged (1 if any file would change). Formatting only changes whitespace, so in a changed line trailing spaces
+  show as `·`, trailing tabs as `→` and a carriage return as `␍`, and `\ No newline at end of file` marks a last line
+  without one. The line matching is the runtime's `runtime/diff` LCS, moved to `okkama_runtime_core::lines` so the
+  compiler (wasm32 too) shares it, without the 512-line limit of the std API.
+
+## [0.6.10] — 2026-12-01
+
+0.6.10 is a stabilization release. A statement that drops an async call's Future, so that its body would never run,
+is a compile error (#1194, the owner's rule: the explicit drop only); two defects of the same analysis found on the way
+are fixed: a successor's Future awaited inside a `try` (#1215) and one of two bound Futures chosen by an `if` or a
+`match` (#1216). A range expanded into an array now keeps to the memory budget and the array length limit (#1233,
+found by the release's own fuzzing). The nightly fuzzing is green again: its caches survive a red run, ASan reports name functions, the
+`exec` target keeps full-depth allocation stacks in a compressed StackDepot (peak ~1.3–1.4 GB against a 1.6 GB
+criterion under the 2 GB limit), its summary reaches the job log (#1218), and it gets three times the window, since
+replaying its corpus took most of 600 s (#1214). Speed is unchanged against 0.6.9: the micro A/B moves −0.53% over 66
+constructs with no cell beyond noise (0.6.9's `string-concat` watch item: −0.4% on recheck). The SPB format stays 19.
+
+- **Language: a statement that drops a Future is a compile error (#1194).** An async call is lazy, so
+  `Worker().run();` compiled and its body never ran. Such a statement is now refused with "Future result must be used:
+  an async call runs only when its Future is awaited or spawned, so this one would never run". Only that explicit
+  drop is refused (owner's decision): awaiting the Future (in a `try` too), spawning it, returning it, passing it on,
+  storing it or cancelling it is unchanged, the result of `spawn` may still be dropped since the task already runs,
+  and a binding that holds a Future and is never used still compiles (the linter reports it). A successor's Future
+  keeps its own error. No file of std, the examples, t/ or the conformance suite drops a Future this way; the suite
+  gains `L08.future.dropped-statement`.
+- **Fixed: a successor's Future awaited inside a `try` was rejected (#1215).** `let p = account.deposited(900);
+  let n = try { (await p).balance(); } catch e is Refused { 0; };` failed with "binding \"p\" can leave scope
+  without consumption": every handler started from the state at the entry of the `try`, as if the body could fail
+  before the await. A handler now starts without the obligations an `await` discharged before every point of the body
+  that can fail (an await discharges its Future also when the successor fails); any other discharge in the body, such
+  as passing the value to a call whose later argument fails first, still leaves the obligation to the handler.
+- **Fixed: awaiting one of two bound Futures chosen by an `if` dropped the other (#1216).** `let x = await if flag
+  { a; } else { b; };` was accepted and discharged both `a` and `b`, so the Future not chosen never ran and nothing
+  said so; the same for the value of a `match` or a `try`/`catch`. A branching value now carries a binding's
+  obligation only when every arm that leaves it pending carries it, so the program is reported at `a` and `b`;
+  a value each arm creates for itself (`if c { C().inc(); } else { C().inc(); }`) is unchanged.
+- **Fixed: a range expanded into an array ignored the memory budget and the length limit (#1233).**
+  `[0..4611686018427387903]` under `--max-memory 64M` grew to 19 GB within seconds, and a range whose end passes the
+  inline integers was first collected in a host vector outside every budget; found by the `exec` fuzz target at the
+  2 GB RSS limit (in 0.6.9 as well). `builder.range` now checks the whole array before building any of it: past the
+  length limit (what the builder holds and the range together) it fails with the error `builder.finish` gives, and
+  under a memory budget its bytes — the buffer's real growth and each big integer — are measured first, so a range
+  past the budget stops the run with "Execution budget exhausted: memory" and nothing built. The builder then grows
+  once and is written in place, with no staging vector. Ranges within the limits give the same arrays as before, on
+  the JIT and on the interpreter alike; the fuzz input is pinned in `fuzz/regressions/exec`.
+- **Fuzzing: the nightly keeps its caches and names functions (#1214).** The build and corpus caches are saved
+  whatever the outcome (a red run saved none, so every nightly since 0.6.6 started cold), ASan reports get a
+  symbolizer, and a test holds the `exec` target to keeping nothing per run. The `exec` target, which links and
+  lowers the std closure of every input, reached the 2 GB RSS limit through ASan's StackDepot (~3M distinct
+  allocation stacks): it now runs with `compress_stack_depot=2`, which packs the depot in the background with stacks
+  of full depth (`malloc_context_size` unchanged, no check weakened) — peak 1.30–1.40 GB in the release measurements.
+  Its window is three times the others' (1800 s at 600, `EXEC_SECONDS`; the job's timeout 180 minutes): before
+  mutating, libFuzzer replays the whole restored corpus, which took 420–620 s of a 600 s window. Minimizing the
+  corpus with `-merge=1` was measured and not adopted (13 minutes of merge per night for about a minute of window).
+- **Fuzzing: the job log shows the `exec` target's summary (#1218).** The summary read `exec`'s libFuzzer log as
+  binary (it holds program output), so the job log had no INITED, Done or `stat::` line for `exec`, nor the ASan
+  summary of a finding; it now reads the log as text.
+
+## [0.6.9] — 2026-11-30
+
+0.6.9 is a stabilization release: it fixes the regressions and correctness defects found in 0.6.7 and 0.6.8 and what
+got in users' way. A `builder.sized` hint no longer spends the memory budget of a run that never needs it (#1206); a
+failed write to stdout or stderr is a `NativeFailure` a program catches (#1199), and a web server whose log reader has
+gone keeps answering 200 instead of 500 (#1212, found by the release check); CBOR keys nested deep encode in linear
+time instead of overflowing the stack (#1204); `okkama fmt` accepts table tests (#1192), `okkama lint` stops asking
+for a fake's documentation (#1193), a regex with `\p{…}` says what is wrong and `okkama man regex` lists the group
+(#1197); `okkama ext declare` writes a formatted module and an aliased type fails the extension's build (#1205); the
+OIR verifier lends an inlined function's rights to its own instructions only (#1203), and the passes' self-check bites
+after inlining (#1207). `curve25519-dalek` 5.1.0 fixes RUSTSEC-2026-0620 (#1211). Speed is unchanged against 0.6.8:
+the micro A/B moves +0.15% over 66 constructs with no cell beyond noise. The SPB format stays 19.
+
+- **Security: `curve25519-dalek` 5.1.0 (#1211).** RUSTSEC-2026-0620 (a scalar multiplication bug in the AVX-512
+  backend, behind Ed25519 keys and signatures) is fixed by updating the dependency from 5.0.0, in the workspace and the
+  fuzz lockfiles.
+- **Fixed: a size hint could stop a run under a memory budget (#1206).** Since 0.6.7 (#1171) `builder.sized`
+  reserved its hint (up to 32 MiB) before the first push, and the reservation counted against `--max-memory`, so a
+  hint larger than the result stopped a run that never needed the memory ("Execution budget exhausted: memory").
+  A hint whose room would cross the budget is now no hint: the builder grows as it is filled, under the budget.
+- **Fixed: a failed write to standard output or error could not be caught (#1199).** A write or flush the system
+  refused — typically EPIPE, when the reader of a pipe has gone — ended the run with an engine error that no `catch`
+  saw, so a server logging through `Stderr()` died on its first logged request once its log reader closed. It is now
+  a `NativeFailure` of domain `core.stdio` with the I/O code (`broken_pipe`, …), caught as any other failure;
+  uncaught, the run still ends with a failure (exit code 1).
+- **Fixed: a request log line that could not be written turned the response into 500 (#1212).** Found by the 0.6.9
+  check of #1199: with `logger:` writing to a stderr whose reader had gone, `WebApplication` answered every request
+  with 500 (and 0.6.8 died). A line the destination or the access log's output refuses is now dropped; the response
+  stands.
+- **Fixed: CBOR map keys nested deep took quadratic time and could overflow the stack (#1204).** The canonical
+  encoding (`canonical_encoding()`) encoded every map key again at every level, by recursion, and so did the
+  repeated-key check of two non-text keys; 400 000 levels took 40 s and a deep enough value built in code aborted the
+  process. A map's key order is now computed once and kept with the map, and keys are compared by streaming their
+  encodings up to the first differing byte: linear time, no recursion, the same bytes.
+- **Fixed: `okkama fmt` refused any file with `test.case(name) { … }` (#1192).** The formatter printed the `if` the
+  parser makes of a table test's sub-case and then refused its own output, so such a module could never pass
+  `fmt --check`. It now prints `test.case(name) { … }` as written, as it does `test.throws`.
+- **Fixed: `okkama lint` asked for documentation of a role's fake (#1193).** A module with a documented role that has
+  a `fake { … }` block could never be lint-clean: `missing-docs` reported the fake, its actions and its implicit
+  constructor under internal names (`Carts$fake.Carts$fake`). A fake is test-only and is no longer part of the
+  module's documented surface.
+- **`\p{…}` in a regex says what is wrong; `okkama man regex` lists the group (#1197).** A Unicode property class
+  (`\p{L}`, `\P{Lu}`) failed with a bare "invalid regex expression"; `InvalidRegex` now says that property
+  classes are not part of Okkama Regex Dialect 1, and `man regex/pattern` lists the escapes and shorthands the
+  dialect has. `okkama man GROUP` (`regex`, `std/regex`) lists the group's modules instead of "no module".
+- **Extensions and tools: small fixes (#1205).** `okkama ext declare` writes a module `okkama fmt` leaves as it is
+  (a blank line between declarations). A type alias in a `#[native]` signature (`type Bytes = Vec<u8>`) fails the
+  extension's build at the type with a message saying aliases are not resolved, instead of a "signature mismatch"
+  when the library binds. `SPARROW_CORE_COMPILE_THREADS` and `SPARROW_CORE_RELOADS` refuse a value they cannot read
+  instead of quietly taking the default. `okkama ir --help` names all ten passes. The native extension tests fail in
+  CI when there is no C compiler instead of passing silently.
+- **The IR passes' self-check bites after inlining (#1207).** `OKKAMA_IR_PASSES=…,sabotage-int-add`, the deliberately
+  wrong pass that proves the pass checks catch a broken pass, corrupted the first addition in module order, which
+  after `inline` could be a callee's dead body: the program's output did not change and the check proved nothing.
+  It now corrupts code the program can still run.
+- **The OIR verifier lends an inlined function's rights to its instructions only (#1203).** Since 0.6.7 (#1112) a
+  function that received an inlined constructor, successor or method could create, advance or read that object with
+  instructions of its own, and the verifier accepted them. Every instruction `inline` copies now records the
+  function it came from, and only those instructions have that function's rights; the program the compiler emits is
+  unchanged.
+
 ## [0.6.8] — 2026-11-28
 
 0.6.8 opens Okkama to code in other languages and to agents. A trusted native library now plugs into a program
@@ -9531,7 +9705,11 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
+[0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
+[0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10
+[0.6.9]: https://github.com/Okkama-lang/okkama/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/Okkama-lang/okkama/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/Okkama-lang/okkama/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/Okkama-lang/okkama/compare/v0.6.5...v0.6.6

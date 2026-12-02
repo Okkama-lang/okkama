@@ -124,6 +124,7 @@ impl FnBuilder {
             result: Some(result),
             kind,
             span,
+            origin: None,
         });
         result
     }
@@ -136,6 +137,7 @@ impl FnBuilder {
             result: None,
             kind,
             span,
+            origin: None,
         });
     }
 

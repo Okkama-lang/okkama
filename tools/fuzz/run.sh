@@ -3,7 +3,8 @@
 #
 #     tools/fuzz/run.sh [SECONDS] [--coverage]
 #
-# Runs every target of okkama-rs/fuzz for SECONDS (default 300) each:
+# Runs every target of okkama-rs/fuzz for SECONDS (default 300) each, exec for EXEC_SECONDS (default three times
+# SECONDS, #1214):
 # lex, parse (drops the AST, re-parses formatted source), analyze (lowering
 # verifies), ir_verify (mutated OIR), spb (decode, verify, intrinsic
 # contracts), exec (programs linked against the repository's std, on the
@@ -25,6 +26,10 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TIME="${1:-300}"
+# exec's window (#1214): before mutating, libFuzzer runs every file of the restored corpus once, and an exec input
+# links and lowers its std closure, so that pass alone took 420–620 s of a 600 s window on CI runners (0–3 min of
+# mutation left, the other targets mutate 570–599 s). Three times the window gives exec comparable mutation time.
+EXEC_TIME="${EXEC_SECONDS:-$((TIME * 3))}"
 COVERAGE=0
 [[ "${2:-}" == "--coverage" ]] && COVERAGE=1
 FUZZ="$ROOT/okkama-rs/fuzz"
@@ -40,6 +45,18 @@ export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C force-frame-pointers=yes"
 # prebuilt musl cargo-fuzz (CI's install-action) then asks for a static libc
 # that the sanitizers refuse. Build for the nightly host instead.
 HOST="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+# ASan names functions in its reports only through a symbolizer (#1214): without one the OOM reports of the red
+# nightlies were bare addresses. Prefer the toolchain's, then the newest one the system has.
+if [[ -z "${ASAN_SYMBOLIZER_PATH:-}" ]]; then
+    for candidate in "$(rustc +nightly --print sysroot)/lib/rustlib/$HOST/bin/llvm-symbolizer" \
+        "$(command -v llvm-symbolizer || true)" $(ls -v /usr/bin/llvm-symbolizer-* 2>/dev/null | tail -1); do
+        if [[ -n "$candidate" && -x "$candidate" ]]; then
+            export ASAN_SYMBOLIZER_PATH="$candidate"
+            break
+        fi
+    done
+fi
+echo "symbolizer: ${ASAN_SYMBOLIZER_PATH:-none (ASan reports show addresses only)}"
 cd "$FUZZ"
 
 # Seeds: every Okkama source of the repository for the source targets.
@@ -83,18 +100,35 @@ if ! CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" cargo +nightly fuzz build --targe
     exit 2
 fi
 
+# ASan options per target (#1214). exec links and lowers the std closure of every input, so ASan's StackDepot
+# keeps ~3M distinct allocation stacks (~720 MB of the 2 GB at the end of the seed pass). compress_stack_depot=2
+# packs its filled blocks with LZW in a background thread: full-depth stacks (malloc_context_size stays 30), no
+# check changed, ~720 → ~80 MB; atexit=1 prints the depot's size at the end. A reversible experiment of 0.6.10.
+asan_options() {
+    local extra=""
+    case "$1" in
+        exec) extra="compress_stack_depot=2:atexit=1" ;;
+    esac
+    echo "${ASAN_OPTIONS:-}${ASAN_OPTIONS:+${extra:+:}}$extra"
+}
+
 found=()
 coverage_failed=()
 for target in "${TARGETS[@]}"; do
-    echo "==> $target (${TIME}s)"
+    seconds="$TIME"
+    [[ "$target" == exec ]] && seconds="$EXEC_TIME"
+    echo "==> $target (${seconds}s)"
     mkdir -p "artifacts/$target"
-    if ! cargo +nightly fuzz run --target "$HOST" "$target" "corpus/$target" -- \
-        -max_total_time="$TIME" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
+    options="$(asan_options "$target")"
+    [[ -n "$options" ]] && echo "ASAN_OPTIONS=$options"
+    if ! ASAN_OPTIONS="$options" cargo +nightly fuzz run --target "$HOST" "$target" "corpus/$target" -- \
+        -max_total_time="$seconds" -rss_limit_mb=2048 -timeout=30 -max_len=65536 -print_final_stats=1 \
         >"logs/$target.log" 2>&1; then
         found+=("$target")
-        grep -E "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20
+        grep -aE "^==[0-9]+==|panicked|ERROR|SUMMARY|Test unit written|error" "logs/$target.log" | head -20
     fi
-    grep -E "^Done|stat::(number_of_executed_units|new_units_added|peak_rss_mb)" "logs/$target.log"
+    grep -aE "INITED|^Done|stat::(number_of_executed_units|average_exec_per_sec|new_units_added|peak_rss_mb|slowest_unit_time_sec)|StackDepot" \
+        "logs/$target.log"
     if [[ $COVERAGE -eq 1 ]]; then
         if ! "$ROOT/tools/fuzz/coverage.sh" "$HOST" "$target"; then
             coverage_failed+=("$target")

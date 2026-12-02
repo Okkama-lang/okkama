@@ -254,6 +254,7 @@ fn loop_edge_swaps_parameters_simultaneously() {
         result: Some(ValueId(id)),
         kind,
         span,
+        origin: None,
     };
     let block = |params: &[usize], insts, kind| Block {
         params: params.iter().copied().map(ValueId).collect(),

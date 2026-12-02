@@ -191,7 +191,8 @@ pub(crate) fn length(len: usize) -> u32 {
 /// #1171: the capacity of a builder buffer for at least `at_least` elements: a small cell's whole room (its class
 /// less the header), or exactly that many in a large cell.
 fn builder_room(at_least: usize) -> usize {
-    match Heap::class_of(at_least + 1) {
+    // Saturating: a room of usize::MAX fails its layout instead of wrapping to a small cell (32-bit, #1233).
+    match Heap::class_of(at_least.saturating_add(1)) {
         Some(class) => CLASSES[class] - 1,
         None => at_least,
     }
@@ -1005,7 +1006,6 @@ impl Heap {
         // SAFETY: as in `visit`.
         unsafe { *(object as *mut u64) &= !VISITED }
     }
-    /// Set or clear the [`SUMMARY`] bit of `object`.
     /// Set header bits of `object`.
     pub fn set_header_bits(&mut self, object: Word, bits: u64) {
         // SAFETY: as in `visit`.
@@ -1027,6 +1027,7 @@ impl Heap {
             *(object as *mut u64) |= IDENTITY;
         }
     }
+    /// Set or clear the [`SUMMARY`] bit of `object`.
     pub fn summarized(&mut self, object: Word, on: bool) {
         // SAFETY: as in `visit`.
         unsafe {
@@ -1547,6 +1548,31 @@ impl Heap {
         if buffer != 0 {
             self.keep_spare_buffer(old_capacity, buffer);
         }
+    }
+
+    /// #1233: the bytes [`Heap::builder_reserve`] would newly allocate for `extra` more elements, by its rule: none
+    /// with room left or with a spare buffer that fits, a large buffer's growth, else a whole new buffer. `u64::MAX`
+    /// when the length would not fit a `usize`.
+    pub fn builder_growth(&self, builder: Word, extra: usize) -> u64 {
+        let (length, capacity, buffer) = Self::builder_parts(builder);
+        let Some(needed) = length.checked_add(extra) else {
+            return u64::MAX;
+        };
+        if needed <= capacity {
+            return 0;
+        }
+        let wanted = needed.max(capacity.saturating_mul(2)).max(BUILDER_FIRST);
+        if wanted == usize::MAX {
+            return u64::MAX;
+        }
+        let room = builder_room(wanted);
+        if buffer != 0 && Self::class_of(capacity + 1).is_none() {
+            return ((room - capacity) as u64).saturating_mul(8);
+        }
+        if self.spare_buffers.iter().any(|&(spare, _)| spare >= wanted) {
+            return 0;
+        }
+        (room as u64 + 1).saturating_mul(8)
     }
 
     /// The most recent spare buffer with room for `wanted` elements.
@@ -3581,9 +3607,9 @@ mod tests {
         assert!(heap.needs_collection());
     }
 
-    /// #1148: the vendored num-bigint's addition (an ADCS chain on aarch64) gives the sums a digit-by-digit
-    /// reference gives: every length up to 41 digits (whole steps of four and remainders), carries that run
-    /// through all-ones digits, and both signs.
+    /// #1148: the vendored num-bigint's addition (branch-free carries, four digits a step) gives the sums a
+    /// digit-by-digit reference gives: every length up to 41 digits (whole steps of four and remainders), carries
+    /// that run through all-ones digits, and both signs.
     #[test]
     fn bigint_addition_matches_a_reference_1148() {
         use num_bigint::{BigInt, BigUint, Sign};

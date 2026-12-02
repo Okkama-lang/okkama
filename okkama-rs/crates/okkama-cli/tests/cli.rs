@@ -1413,6 +1413,63 @@ fn check_reports_errors_that_only_lowering_finds() {
     assert!(stderr(&output).contains("Infinite recursion"), "{}", stderr(&output));
 }
 
+/// #1215 (Fable's audit): an `Iterating` source calls the role's `cursor()` right after the source, before a
+/// `reduce`'s initial value, and that call can fail: a Future awaited in the initial value is not yet awaited in the
+/// handler, so it is reported.
+#[test]
+fn check_keeps_a_future_awaited_after_a_failing_cursor_pending_in_the_handler() {
+    let program = |source: &str| format!("module app v1.0.0; \
+        import \"collections/iteration\" take Cursor, Iterating; \
+        enum Stop is Error = (stop); \
+        object C {{ has n is int = 0; C(); async inc() is ^C {{ ^n = n + 1; }} value() is int {{ n; }} }} \
+        object Bad does Iterating<int> {{ Bad(); cursor() is Cursor<int> {{ throw Stop.stop if 1 > 0; [1, 2].cursor(); }} }} \
+        async main() is int {{ let items is Iterating<int> = Bad(); let pending = C().inc(); \
+        let n = try {{ {source} }} catch e is Stop {{ 7; }}; n; }}");
+    let reduced = program("items.reduce((await pending).value()) -> sum, x { sum + x; };");
+    let output = run_stdin(&["check", "-"], reduced.as_bytes());
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("binding \"pending\" can leave scope without consumption"),
+        "{}",
+        stderr(&output)
+    );
+    // Awaited before the source is read, it is discharged in the handler.
+    let awaited = program("let first = (await pending).value(); items.reduce(first) -> sum, x { sum + x; };");
+    let output = run_stdin(&["check", "-"], awaited.as_bytes());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+}
+
+/// #1194: `okkama check` refuses a statement that drops a lazy Future and accepts the ways of using one.
+#[test]
+fn check_refuses_a_dropped_future_and_accepts_a_used_one() {
+    let program = |body: &str| {
+        format!(
+            "module app v1.0.0; enum Stop is Error = (stop); \
+             object W {{ W(); async run() is int {{ 1; }} give() is Future<int> {{ W().run(); }} \
+               use(f is Future<int>) is int {{ 0; }} }} \
+             async main() is int {{ {body} }}"
+        )
+    };
+    let output = run_stdin(&["check", "-"], program("W().run(); 0;").as_bytes());
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("semantic error: Future result must be used: an async call runs only when its Future is awaited or spawned"),
+        "{}",
+        stderr(&output)
+    );
+    for body in [
+        "await W().run();",
+        "try { await W().run(); } catch e is Stop { 0; };",
+        "spawn W().run(); 0;",
+        "await W().give();",
+        "W().use(f: W().run());",
+        "let f = W().run(); f.cancel(); 0;",
+    ] {
+        let output = run_stdin(&["check", "-"], program(body).as_bytes());
+        assert_eq!(output.status.code(), Some(0), "{body}: {}", stderr(&output));
+    }
+}
+
 #[test]
 fn check_reports_warnings_without_failing() {
     let source = "module app v1.0.0; main() is int { let n = 2; for 0..n -> index { index; } }";
@@ -2155,6 +2212,76 @@ fn man_shows_a_declaration_and_an_action() {
     assert!(!page.contains("flush() is void"), "{page}");
 }
 
+/// #1197: a group of std modules (`regex` for `regex/…`) lists its modules with their summaries, with or without
+/// the std prefix; a name that is neither a module nor a group is still refused.
+#[test]
+fn man_lists_the_modules_of_a_std_group() {
+    let output = man(&["regex"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let page = stdout(&output);
+    assert!(page.contains("    regex/pattern  "), "{page}");
+    assert!(page.contains("    regex/match  "), "{page}");
+    assert!(!page.contains("io/stdout"), "only the group: {page}");
+    assert_eq!(stdout(&man(&["std/regex"])), page);
+    let output = man(&["nosuchgroup"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("no module nosuchgroup"), "{}", stderr(&output));
+}
+
+/// #1196: a builtin type lists its builtin actions, from the table `okkama check` reads, and the forms with a block.
+#[test]
+fn man_lists_the_actions_of_a_builtin_type() {
+    let output = man(&["string"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let page = stdout(&output);
+    assert!(page.starts_with("string — a builtin type\n"), "{page}");
+    assert!(page.contains("    length() is int "), "{page}");
+    assert!(page.contains("    split(separator is string) is @string\n"), "{page}");
+    assert!(page.contains("order(other is string) is Order") && page.contains("import \"compare\" take Order;"), "{page}");
+    let page = stdout(&man(&["@T"]));
+    assert!(page.contains("    item(index is int) is T\n") && page.contains("needs an array of string"), "{page}");
+    assert!(page.contains("With a block:\n") && page.contains("    find() -> item { … }"), "{page}");
+    assert_eq!(stdout(&man(&["@Reading"])), page);
+    assert_eq!(stdout(&man(&["map"])), stdout(&man(&["%K:V"])));
+    assert!(stdout(&man(&["Future"])).contains("    cancel() is Future<T>"));
+    let one = stdout(&man(&["string", "slice"]));
+    assert!(one.contains("slice(from is int, to is int) is string") && !one.contains("length()"), "{one}");
+    let output = man(&["string", "size"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("builtin type string has no action `size`; it has characters, "), "{}", stderr(&output));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&man(&["--format", "json", "char"]))).expect("json");
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["builtin"], "char");
+    assert_eq!(json["actions"][0]["name"], "code");
+    assert_eq!(json["actions"][1]["import"]["module"], "compare");
+    let markdown = stdout(&man(&["--format", "markdown", "bool"]));
+    assert!(markdown.starts_with("# bool\n") && markdown.contains("string() is string"), "{markdown}");
+    let output = man(&["--format", "man", "char"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("the page of builtin type char is text, markdown or json"), "{}", stderr(&output));
+    // A module of that name: the type's page names it.
+    let dir = std::env::temp_dir().join(format!("okkama-cli-man-builtin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("char.ok"), "module char v1.0.0;\n").unwrap();
+    let output = okkama().current_dir(&dir).args(["man", "--no-pager", "char"]).env_remove("OKKAMA_IMPORT_DIRS").output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let page = stdout(&output);
+    assert!(page.contains("a builtin type") && page.contains("A module of this name is here too: okkama man "), "{page}{}", stderr(&output));
+}
+
+/// #1196: with compare loaded, `order` is one of char's actions in the message too.
+#[test]
+fn check_names_the_builtin_actions_of_a_type() {
+    let program = "module app;\nimport \"compare\" take Order;\nmain() is int { let n = 'a'.letter(); 0; }\n";
+    let output = run_stdin(&["check", "-"], program.as_bytes());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("Type \"char\" has no builtin action \"letter\"; its builtin actions: code, order, string"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 #[test]
 fn man_refuses_unknown_modules_and_names_clearly() {
     let output = man(&["no/such/module"]);
@@ -2867,6 +2994,37 @@ fn help_pages_are_complete_and_check_refuses_format() {
     assert!(stderr(&output).contains("check has no --format option"), "{}", stderr(&output));
     let output = run(&["run", "--stdlib", "/tmp", source.path()]);
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+}
+
+/// #1198: `fmt --check` prints a unified diff of what it would change (exit status 1), nothing for a formatted file
+/// (0); standard input is named `<stdin>`, and several files give their diffs in order.
+#[test]
+fn fmt_check_prints_what_would_change() {
+    let unformatted = "module app v1.0.0;\n\nmain() is int {\n    let x = 1;\n    if x == 1 { x = 2; } else { x = 3; }\n    \
+                       let h = [1,2];   \n    0;\n}";
+    let file = TempFile::new("fmt-check-diff.ok", unformatted.as_bytes());
+    let output = run(&["fmt", "--check", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let name = file.path();
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "--- {name}\n+++ {name}\t(formatted)\n@@ -2,7 +2,12 @@\n \n main() is int {{\n     let x = 1;\n\
+             -    if x == 1 {{ x = 2; }} else {{ x = 3; }}\n-    let h = [1,2];···\n+    if x == 1 {{\n+        x = 2;\n\
+             +    }}\n+    else {{\n+        x = 3;\n+    }}\n+    let h = [1, 2];\n     0;\n-}}\n\
+             \\ No newline at end of file\n+}}\n"
+        )
+    );
+    let formatted = "module app v1.0.0;\n\nmain() is int {\n    0;\n}\n";
+    let clean = TempFile::new("fmt-check-clean.ok", formatted.as_bytes());
+    let output = run(&["fmt", "--check", clean.path()]);
+    assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
+    let output = run_stdin(&["fmt", "--check", "-", clean.path(), file.path()], b"module app v1.0.0;\nmain() is int { 0; }\n");
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    let headers: Vec<&str> = text.lines().filter(|line| line.starts_with("--- ")).collect();
+    assert_eq!(headers, ["--- <stdin>".to_string(), format!("--- {name}")], "{text}");
+    assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,5 @@\n module app v1.0.0;\n"), "{text}");
 }
 
 /// #1017: standard input that cannot be read as text is an input/output

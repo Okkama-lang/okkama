@@ -1690,6 +1690,14 @@ impl<'s> Printer<'s> {
                 then_block,
                 else_block,
             } => {
+                // `test.case(name) { … }` (#809, #1192) is parsed as the `if` it means: print it as written.
+                if let Some((label, written)) = test_case(condition, then_block, else_block) {
+                    self.word("test.case(");
+                    self.expr(label);
+                    self.word(") ");
+                    self.header_block(&written);
+                    return;
+                }
                 // The compact form (#921) keeps its spelling: `if c: a else: b`.
                 if let (Some(then_value), Some(else_value)) = (sole_expression(then_block), sole_expression(else_block)) {
                     self.word("if ");
@@ -1920,6 +1928,35 @@ fn sole_expression(block: &Block) -> Option<&Expr> {
         [Stmt { kind: StmtKind::Expr { expr, condition: None }, span }] if *span == block.span => Some(expr),
         _ => None,
     }
+}
+
+/// The name and the written block of a `test.case(name) { … }` (#1192), which the parser stores as
+/// `if test.case(name) { try { …; test.case#end(); } catch test.case#error is Error { … } } else {}`: the block
+/// without the `case#end` call the parser appended. None for any other `if`.
+fn test_case<'a>(condition: &'a Expr, then_block: &Block, else_block: &Block) -> Option<(&'a Expr, Block)> {
+    let ExprKind::Call { callee, args } = &condition.kind else {
+        return None;
+    };
+    let ExprKind::Get { object, name } = &callee.kind else {
+        return None;
+    };
+    if name.text != "case" || !matches!(&object.kind, ExprKind::Name(test) if test.text == "test") {
+        return None;
+    }
+    let ([label], [Stmt { kind: StmtKind::Try(guarded), .. }], true) =
+        (args.as_slice(), then_block.stmts.as_slice(), else_block.stmts.is_empty())
+    else {
+        return None;
+    };
+    let [catch] = guarded.catches.as_slice() else {
+        return None;
+    };
+    if !catch.name.as_ref().is_some_and(|name| name.text == "test.case#error") {
+        return None;
+    }
+    let mut written = guarded.body.clone();
+    written.stmts.pop();
+    Some((&label.value, written))
 }
 
 /// Вложенный `if` звена `else if` в if-выражении: парсер хранит его как

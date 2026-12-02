@@ -6,6 +6,7 @@
 //!     okkama man io/stdout Stdout        a declaration
 //!     okkama man io/stdout Stdout.write  an action, every overload
 //!     okkama man ./src/app.ok            a file of one's own
+//!     okkama man string                  a builtin type's actions (#1196)
 //!
 //! Module paths go through the importer's own search (`FileLoader`): next to
 //! the current directory and in its package, then `OKKAMA_IMPORT_DIRS`, then
@@ -34,7 +35,9 @@ USAGE:
     okkama man --all --format man|html|json --output DIRECTORY
 
 MODULE is a module path (`io/stdout`, or `std/io/stdout` for std only) or a
-source file (`./src/app.ok`). Without MODULE, the index of std.
+source file (`./src/app.ok`). Without MODULE, the index of std. A builtin type
+(int, byte, float, rat, string, char, bool, range, @T, %K:V, Future) lists its
+builtin actions, from the table the compiler checks; NAME shows one of them.
 
 OPTIONS:
     --format text      Terminal text (default)
@@ -143,7 +146,16 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         search(&loader, &query, format, &style)
     } else { match positional.as_slice() {
         [] => if format == Format::Json { all_documents(&mut loader, &mut warnings).map(|docs| publish::json(&docs)) } else { index(&loader, format, &style) },
-        [target] => module_page(&mut loader, target, None, format, &style, &mut warnings),
+        // #1197: a group of std modules (`regex` for `regex/…`) that is not a module itself lists its modules.
+        // #1196: a builtin type's spelling is its page (which names a module of that name); `array` and `map` are
+        // one when no module has the word.
+        [target] if builtin_spelling(target) => builtin_page(&loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target, name] if builtin_spelling(target) => builtin_page(&loader, target, Some(name), format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target] => match module_page(&mut loader, target, None, format, &style, &mut warnings) {
+            Err(_) if format != Format::Json && std_group(&loader, target) => group_index(&loader, target, format, &style),
+            Err(message) if resolve(&loader, target).is_err() => builtin_page(&loader, target, None, format).unwrap_or(Err(message)),
+            page => page,
+        },
         [target, name] => module_page(&mut loader, target, Some(name), format, &style, &mut warnings),
         _ => return Outcome::usage("okkama man takes a module and at most one name"),
     }};
@@ -160,6 +172,98 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         return Outcome { stdout: String::new(), stderr: warnings, code: 0 };
     }
     Outcome { stdout: page, stderr: warnings, code: 0 }
+}
+
+/// Whether `target` spells a builtin type: such a page comes before a module of that name (#1196), which the page
+/// then points to.
+fn builtin_spelling(target: &str) -> bool {
+    matches!(target, "int" | "byte" | "float" | "rat" | "string" | "char" | "bool" | "range")
+        || target.starts_with('@')
+        || target.starts_with('%')
+        || target.starts_with("Future")
+}
+
+/// The page of a builtin type (#1196): its actions with their signatures from the compiler's own table, and the
+/// forms with a block; with `name`, that one action. `None` when `target` names no builtin type.
+fn builtin_page(loader: &FileLoader, target: &str, name: Option<&str>, format: Format) -> Option<Result<String, String>> {
+    use okkama_compiler::analysis::check::{BuiltinAction, builtin_type_page};
+    let mut page = builtin_type_page(target)?;
+    let shown = page.shown;
+    if let Some(name) = name {
+        page.actions.retain(|action| action.name == name);
+        page.blocks.retain(|block| block.name == name);
+        if page.actions.is_empty() && page.blocks.is_empty() {
+            let all: Vec<&str> = builtin_type_page(target)?.actions.iter().map(|action| action.name).collect();
+            return Some(Err(format!("builtin type {shown} has no action `{name}`; it has {}", all.join(", "))));
+        }
+    }
+    let module = resolve(loader, target).ok().map(|path| path.display().to_string());
+    if format == Format::Json {
+        let actions: Vec<serde_json::Value> = page
+            .actions
+            .iter()
+            .map(|action| {
+                serde_json::json!({
+                    "name": action.name,
+                    "parameters": action.parameters,
+                    "result": action.result,
+                    "summary": action.summary,
+                    "import": action.import.map(|(module, ty)| serde_json::json!({ "module": module, "type": ty })),
+                    "requires": action.requires,
+                })
+            })
+            .collect();
+        let blocks: Vec<serde_json::Value> = page
+            .blocks
+            .iter()
+            .map(|block| serde_json::json!({ "name": block.name, "shape": block.shape, "summary": block.summary }))
+            .collect();
+        let value = serde_json::json!({
+            "schema_version": okkama_compiler::doc::publish::SCHEMA_VERSION,
+            "builtin": shown,
+            "actions": actions,
+            "blocks": blocks,
+            "module": module,
+        });
+        return Some(Ok(format!("{}\n", serde_json::to_string_pretty(&value).unwrap_or_default())));
+    }
+    if matches!(format, Format::Man | Format::Html) {
+        return Some(Err(format!("the page of builtin type {shown} is text, markdown or json")));
+    }
+    let line = |action: &BuiltinAction| format!("{}({}) is {}", action.name, action.parameters.join(", "), action.result);
+    let note = |action: &BuiltinAction| {
+        let import = action.import.map(|(module, ty)| format!("import \"{module}\" take {ty};"));
+        let parts: Vec<String> = [Some(action.summary.clone()).filter(|summary| !summary.is_empty()), action.requires.map(|requires| format!("needs {requires}")), import]
+            .into_iter()
+            .flatten()
+            .collect();
+        parts.join("; ")
+    };
+    let width = page.actions.iter().map(|action| line(action).chars().count()).chain(page.blocks.iter().map(|block| block.shape.chars().count())).max().unwrap_or(0);
+    let row = |code: String, note: String| {
+        if note.is_empty() { format!("    {code}\n") } else { format!("    {code:width$}  // {note}\n") }
+    };
+    let mut listing = String::new();
+    if !page.actions.is_empty() {
+        listing.push_str("Builtin actions (positional arguments only):\n\n");
+        for action in &page.actions {
+            listing.push_str(&row(line(action), note(action)));
+        }
+    }
+    if !page.blocks.is_empty() {
+        if !listing.is_empty() {
+            listing.push('\n');
+        }
+        listing.push_str("With a block:\n\n");
+        for block in &page.blocks {
+            listing.push_str(&row(block.shape.clone(), block.summary.clone()));
+        }
+    }
+    let see_also = module.map_or_else(String::new, |path| format!("\nA module of this name is here too: okkama man {path}\n"));
+    Some(Ok(match format {
+        Format::Markdown => format!("# {shown}\n\nA builtin type.\n\n```okkama\n{listing}```\n{see_also}"),
+        _ => format!("{shown} — a builtin type\n\n{listing}{see_also}"),
+    }))
 }
 
 /// The terminal's width: `COLUMNS` when set, else the window of standard
@@ -203,6 +307,28 @@ fn index(loader: &FileLoader, format: Format, style: &Style) -> Result<String, S
     if paths.is_empty() {
         return Err(format!("no std found in {}", loader.stdlib.display()));
     }
+    index_of(loader, paths, format, style)
+}
+
+/// Whether `target` (`regex`, `std/regex`) names a directory of std modules.
+fn std_group(loader: &FileLoader, target: &str) -> bool {
+    let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
+    !group.is_empty() && group.split('/').all(segment) && loader.stdlib.join(group).is_dir()
+}
+
+/// #1197: the index of the std modules under the group `target` (`regex/pattern`, `regex/match`, … for `regex`).
+fn group_index(loader: &FileLoader, target: &str, format: Format, style: &Style) -> Result<String, String> {
+    let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
+    let mut paths = Vec::new();
+    collect(&loader.stdlib, &loader.stdlib.join(group), &mut paths);
+    if paths.is_empty() {
+        return Err(format!("no std module in the group {group}"));
+    }
+    index_of(loader, paths, format, style)
+}
+
+/// The index of these std module paths with their one-line summaries.
+fn index_of(loader: &FileLoader, mut paths: Vec<String>, format: Format, style: &Style) -> Result<String, String> {
     paths.sort();
     let entries: Vec<IndexEntry> = paths
         .into_iter()

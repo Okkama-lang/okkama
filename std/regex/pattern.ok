@@ -13,8 +13,11 @@ import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
 // implemented by a bounded Thompson NFA. It supports literals, escaping, `.`,
 // `^`, `$`, character classes, alternation, capturing/non-capturing/named
 // groups and `?`, `*`, `+`, `{m}`, `{m,}` and `{m,n}` quantifiers.
-// Backreferences, lookaround, conditionals, recursion, subroutine calls and
-// executable constructs are not part of the dialect.
+// Escapes are `\n`, `\r`, `\t`, `\x{…}` (a code point) and a backslash before
+// any metacharacter, `-`, space or `#`; the class shorthands are `\d`, `\w`,
+// `\s` and their negations `\D`, `\W`, `\S`. Unicode property classes
+// (`\p{…}`, `\P{…}`), backreferences, lookaround, conditionals, recursion,
+// subroutine calls and executable constructs are not part of the dialect.
 // Syntax offsets count Unicode scalar values from zero. Compile limits are
 // 4,096 expression scalars, 256 nested groups, 1,024 captures and 16,384 NFA
 // states. Unicode property data is pinned to Unicode 17.0.0. With ignore_case
@@ -213,6 +216,12 @@ object Regex {
         catch failure is NativeFailure {
             panic "regex provider could not prepare pattern";
         };
+        if status["status"] == 1 && status["kind"] == 0 {
+            throw InvalidRegex.located(
+                status["offset"],
+                "Unicode property classes (\\p{…}, \\P{…}) are not part of Okkama Regex Dialect 1"
+            );
+        }
         if status["status"] == 1 {
             throw InvalidRegex.located(status["offset"], "invalid regex expression");
         }
@@ -386,6 +395,22 @@ test "a regex reports its groups, flags and syntax errors" {
     };
     test.is(offset("a(b"), 3);
     test.is(offset("a)"), 1);
+}
+
+test "a Unicode property class is named in its syntax error (#1197)" {
+    let reason = (expression is string) is string {
+        try {
+            Regex(expression).group_count();
+            "compiled";
+        }
+        catch InvalidRegex.located(offset, message) {
+            offset.string() + ": " + message;
+        }
+    };
+    let unsupported = "Unicode property classes (\\p{…}, \\P{…}) are not part of Okkama Regex Dialect 1";
+    test.is(reason("\\p{L}+"), "1: " + unsupported);
+    test.is(reason("[a\\P{Lu}]"), "3: " + unsupported);
+    test.is(reason("\\q"), "1: invalid regex expression");
 }
 
 test "an observation finds a match inside a range" {

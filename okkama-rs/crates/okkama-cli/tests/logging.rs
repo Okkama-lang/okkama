@@ -20,9 +20,9 @@ fn stderr_lines_match_synchronous_streams_byte_for_byte() {
     for (filter, groups) in [("stderr text matches", 2), ("stderr JSON matches", 1)] {
         let output = inline("logging/stream.ok", filter);
         let lines: Vec<_> = output.stderr.split_inclusive(|byte| *byte == b'\n').collect();
-        assert_eq!(lines.len(), groups * 10, "{filter}");
-        for group in lines.chunks_exact(10) {
-            assert_eq!(&group[..5], &group[5..], "{filter}");
+        assert_eq!(lines.len(), groups * 12, "{filter}");
+        for group in lines.chunks_exact(12) {
+            assert_eq!(&group[..6], &group[6..], "{filter}");
         }
     }
     let output = inline("logging/logger.ok", "default logger writes");

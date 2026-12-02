@@ -1249,9 +1249,14 @@ pub(crate) fn builder_new(runtime: &mut Runtime, repr: Repr) -> Word {
 const SIZED_LIMIT: i64 = 1 << 22;
 
 /// `builder.sized`: a builder with room for `count` elements (a small int between 0 and [`SIZED_LIMIT`]; anything
-/// else is no hint).
+/// else is no hint). #1206: a room that would cross the memory budget is no hint either — the count is only a hint,
+/// so it must not stop a run that never needs that memory; the builder then grows under the budget as it is filled.
 pub(crate) fn builder_sized(runtime: &mut Runtime, repr: Repr, count: Word) -> Word {
-    let room = crate::word::small_value(count).map_or(0, |count| count.clamp(0, SIZED_LIMIT)) as usize;
+    let mut room = crate::word::small_value(count).map_or(0, |count| count.clamp(0, SIZED_LIMIT)) as usize;
+    // The buffer's words: the elements and its header.
+    if room > 0 && runtime.would_exceed((room as u64 + 1) * 8) {
+        room = 0;
+    }
     runtime.heap.allocate_builder(repr, room)
 }
 
@@ -1317,8 +1322,59 @@ pub extern "C" fn rt_trie_get(ctx: *mut Ctx, array: Word, position: u64) -> Word
     }
 }
 
-/// The most integers a range adds to a builder at once (#448).
-pub(crate) const RANGE_CHUNK: i64 = 1 << 16;
+/// #1233: what `builder.range` adds, known before a single element is built: the elements from `first`, how many
+/// (saturated at `u64::MAX`), and how many of them are big integers (past the inline ones), each at most `big_bytes`:
+/// its cell, its box and its digits. `first` is None for inline endpoints, whose elements are all inline from `small_first`.
+pub(crate) struct RangeSize {
+    pub(crate) small_first: i64,
+    pub(crate) first: Option<BigInt>,
+    pub(crate) count: u64,
+    pub(crate) big: u64,
+    pub(crate) big_bytes: u64,
+}
+
+impl RangeSize {
+    /// The elements of `start..end` (or `start..=end`); None when the start is past the end (the range fails).
+    pub(crate) fn of(runtime: &Runtime, start: Word, end: Word, inclusive: bool) -> Option<Self> {
+        let saturated = |n: &BigInt| n.to_u64().unwrap_or(if n.is_negative() { 0 } else { u64::MAX });
+        if let (Some(first), Some(last)) = (word::small_value(start), word::small_value(end)) {
+            if first > last {
+                return None;
+            }
+            // Inline endpoints, the usual case: every element is inline, and the count fits in a u64.
+            let count = (last as i128 - first as i128 + i128::from(inclusive)) as u64;
+            return Some(Self { small_first: first, first: None, count, big: 0, big_bytes: 0 });
+        }
+        let (first, end) = (runtime.big_value(start), runtime.big_value(end));
+        if first > end {
+            return None;
+        }
+        let stop = if inclusive { end } else { end - 1 };
+        let total: BigInt = (&stop - &first + 1u8).max(BigInt::ZERO);
+        // The inline elements are those between SMALL_MIN and SMALL_MAX; the rest are big.
+        let low = (&first).max(&BigInt::from(word::SMALL_MIN)).clone();
+        let high = (&stop).min(&BigInt::from(word::SMALL_MAX)).clone();
+        let big = saturated(&(&total - (high - low + 1u8).max(BigInt::ZERO)));
+        let count = saturated(&total);
+        let widest = first.abs().max(stop.abs());
+        // A two-word cell, the boxed BigInt (a vector and a sign) and its 64-bit digits, rounded up.
+        let big_bytes = 16 + std::mem::size_of::<BigInt>() as u64 + widest.bits().div_ceil(64) * 8;
+        Some(Self { small_first: 0, first: Some(first), count, big, big_bytes })
+    }
+
+    /// The bytes adding the range to `builder` allocates: the buffer's growth and the big integers.
+    pub(crate) fn bytes(&self, runtime: &Runtime, builder: Word) -> u64 {
+        let growth = usize::try_from(self.count).map_or(u64::MAX, |count| runtime.heap.builder_growth(builder, count));
+        growth.saturating_add(self.big.saturating_mul(self.big_bytes))
+    }
+
+    /// The builder's length with the range added, when it stays within the length limit of an array (#1033).
+    pub(crate) fn fits(&self, runtime: &Runtime, builder: Word) -> Option<usize> {
+        let total = usize::try_from(self.count).ok()?.checked_add(runtime.heap.builder_length(builder))?;
+        // Below usize::MAX too: on 32-bit targets the length limit is usize::MAX itself.
+        (!heap::passes_length_limit(total) && total < usize::MAX).then_some(total)
+    }
+}
 
 /// Execute instruction `pc` of `function` with its used words at `uses`.
 ///
@@ -1473,6 +1529,15 @@ fn result_bytes(runtime: &Runtime, instruction: &I, value: &dyn Fn(&okkama_sparr
         }
         I::StrReplaceFirst { text: source, replacement, .. } => {
             Some(text(source).len() as u64 + text(replacement).len() as u64)
+        }
+        // #1233: a range's elements and big integers, before any is built. A range past the length limit or with
+        // its start past its end is not measured: the instruction fails without allocating. Below the heap watch's
+        // probing step a range is not measured either: probing is a system call (mimalloc's process info), and the
+        // watch bounds such growth as it bounds any other allocation.
+        I::BuilderRange { builder, start, end, inclusive, .. } => {
+            let size = RangeSize::of(runtime, value(start), value(end), *inclusive)?;
+            size.fits(runtime, value(builder))?;
+            Some(size.bytes(runtime, value(builder))).filter(|&bytes| bytes >= crate::budget::PROBE_BYTES as u64)
         }
         _ => None,
     }
@@ -1681,39 +1746,40 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
         }
         I::BuilderRange { builder, start, end, inclusive, .. } => {
             let builder = value(builder);
-            let (start, end) = (value(start), value(end));
-            // Inline endpoints, the usual case: every integer between them is
-            // inline too, pushed as a word with no BigInt (#448), and the
-            // builder grows a bounded chunk at a time.
-            if let (Some(first), Some(last)) = (crate::word::small_value(start), crate::word::small_value(end)) {
-                if first > last {
-                    return Err("Range start must be less than or equal to range end".into());
-                }
-                let stop = if *inclusive { last } else { last - 1 };
-                let mut from = first;
-                while from <= stop {
-                    let to = stop.min(from.saturating_add(RANGE_CHUNK - 1));
-                    runtime.heap.builder_fill(builder, (to - from + 1) as usize, |n| {
-                        crate::word::small(from + n as i64).expect("between inline endpoints")
-                    });
-                    if to == stop {
-                        break;
-                    }
-                    from = to + 1;
-                }
-                return Ok(builder);
-            }
-            let (start, end) = (runtime.big_value(start), runtime.big_value(end));
-            if start > end {
+            let Some(size) = RangeSize::of(runtime, value(start), value(end), *inclusive) else {
                 return Err("Range start must be less than or equal to range end".into());
+            };
+            // #1233: the whole array is checked before anything is built: past the length limit the range fails
+            // as the array would at its finish, and `rt_exec` measured the bytes against the memory budget
+            // (`result_bytes`). The builder then grows once, by that measure, and is written in place: inline
+            // runs with no BigInt (#448), big integers one by one, never through a staging vector.
+            if size.fits(runtime, builder).is_none() {
+                return Err(array_limit());
             }
-            let mut n = start;
-            let mut items = Vec::new();
-            while if *inclusive { n <= end } else { n < end } {
-                items.push(integer_word(runtime, n.clone()));
-                n += 1;
+            let mut left = size.count as usize;
+            runtime.heap.builder_reserve(builder, left);
+            let Some(mut n) = size.first else {
+                let from = size.small_first;
+                runtime.heap.builder_fill(builder, left, |k| word::small(from + k as i64).expect("between inline endpoints"));
+                return Ok(builder);
+            };
+            while left > 0 {
+                match n.to_i64().filter(|n| (word::SMALL_MIN..=word::SMALL_MAX).contains(n)) {
+                    Some(from) => {
+                        // In u64: the distance to SMALL_MAX may pass a 32-bit usize (wasm32).
+                        let run = (left as u64).min((word::SMALL_MAX - from) as u64 + 1) as usize;
+                        runtime.heap.builder_fill(builder, run, |k| word::small(from + k as i64).expect("an inline run"));
+                        n += run;
+                        left -= run;
+                    }
+                    None => {
+                        let item = integer_word(runtime, n.clone());
+                        runtime.heap.builder_push(builder, item);
+                        n += 1;
+                        left -= 1;
+                    }
+                }
             }
-            runtime.heap.builder_extend(builder, &items);
             Ok(builder)
         }
         I::BuilderFinish { dst, builder } => {
@@ -2340,7 +2406,6 @@ pub(crate) fn str_slice(runtime: &mut Runtime, text: Word, start: Word, end: Wor
     Ok(runtime.heap.substring(text, first, last))
 }
 
-/// The parts between separators; an empty separator splits into code points.
 #[cfg(test)]
 #[path = "strings_1149_tests.rs"]
 mod strings_1149_tests;
@@ -2381,6 +2446,7 @@ fn match_starts(source: &str, pattern: &str, mut each: impl FnMut(usize) -> bool
 /// Texts up to this many bytes are searched directly ([`match_starts`]).
 const SHORT_TEXT: usize = 256;
 
+/// The parts between separators; an empty separator splits into code points.
 pub(crate) fn str_split(runtime: &mut Runtime, text: Word, separator: Word) -> Word {
     // Byte ranges of the parts, then one copy per part; both vectors are the runtime's, kept across calls (#1149).
     let mut ranges = std::mem::take(&mut runtime.scratch_ranges);

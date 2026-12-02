@@ -4,6 +4,86 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Web logging tax (#1201, 2026-12-02; owner through Alex, analysis by me and Fable)
+
+- Kept: the behaviour-preserving changes with a measured gain — the writer's 1 ms linger (0.7.0 first candidate),
+  the clock domain formatted once per process, the request duration from digits, StderrLogs' text line in one native
+  call that declines (old path) where TextLogLine escapes, falls back to Rfc3339 or exceeds 262144 characters.
+- Not done: a record-free logger path. Okkama has no run-time type test and roles have no default actions, so
+  selecting it needs an API change (split Logger's constructor, a StderrLogs overload, or a LogWriting action);
+  moving work to the writer thread was ruled out. The owner accepted the remaining tax and closed #1201 with numbers.
+- Measured, not a lever: Logger's level comparison objects are already scalar-replaced; GC is under 0.1 µs per line.
+
+## Test harnesses: a probe listener and a spawn exclude each other (#1226, 2026-12-02; cause confirmed by me)
+
+- A test binary that finds a free port by binding a listener and closing it, while other tests spawn children in
+  parallel, holds one lock across that listener's life and every `spawn` (`tests/signals.rs` `SPAWNING`): a child
+  forked meanwhile keeps a copy of the listener until it execs, so the "free" port accepts a readiness probe before
+  the program listens. `spawn` returns after the exec, so holding the lock across it is enough.
+- Readiness of an HTTPS program that a test signals is an answer from that program, not only a TCP connect, where
+  the test is about the drain (`fetch.ok`).
+
+## Release 0.6.11: first hour with Okkama (2026-12-01; owner through Alex)
+
+- Scope fixed by Alex: #1196, #1198 and #1225's README; #1195, #1234 and milestone #35 stay out. No merge into main,
+  tag or publication without a separate permission.
+- README: the final edition of #1225 (e5b43efa6), positioning "a general-purpose language for complex backend
+  software" opened by the background job lifecycle; payments do not open the README. #1227 (merged by Alex into main)
+  changed one line of the payment example #1225 removes, so that line is not carried over and the payment example is
+  not brought back for it. The file is taken whole from e5b43efa6, not cherry-picked from the stale feature/1225-readme.
+- Speed evidence without a micro A/B: byte-identical bytecode for every micro and ladder program between 0.6.10 and
+  the candidate, unchanged std and runtime crates. A micro A/B would measure noise and binary layout only; it can be run
+  on request.
+
+## Release 0.6.10: stability (2026-11-30; owner through Alex, scope by me with Fable's review)
+
+- Scope and checks: docs/map/state.md "Release 0.6.10". Same authorization pattern as 0.6.9 but nothing carries over:
+  merge to main and the tag v0.6.10 wait for Alex's separate permission; existing tags are never moved.
+- #1194 (Alex, 2026-11-30): a compile error for an expression statement that drops a Future made by a call
+  (`Worker().run();`), in `Flow::dropped_future` (analysis/flow.rs). Not extended to ambiguous cases: an unused
+  binding stays legal (conformance `L08.future.never-awaited` pins it), the result of `spawn` may be dropped (the task
+  runs), `cancel()` is a builtin giving back the same Future, a successor's Future keeps its obligation error.
+  Cancellation semantics unchanged (an earlier cancel raised by the next `await` stays as it is).
+- #1215: `await` discharges its Future also on failure, so a `try` handler starts without the obligations awaited
+  before every failure point of the body; any other discharge does not count for the handler (Fable audited).
+- #1216: a branching value (`if`/`match`/`try` arms) carries a binding's obligation only when every arm that leaves
+  it pending carries it.
+- #1214 (Alex, 2026-11-30/12-01): criterion = observed peak RSS of exec ≤ 1.6 GB under the unchanged 2048 MB limit;
+  full ASan stacks kept through `compress_stack_depot=2` (malloc_context_size untouched; the shortening idea dropped
+  after Fable's review). Corpus minimization (`-merge=1`) measured on an isolated copy and not adopted (811 s of merge
+  per night for ~1 min of window). Filling the harness's std cache before the first input (warm_std) measured: −16 %
+  of the seed pass, not taken into 0.6.10. Adopted: exec gets three times the window (1800 s at 600), the job 180 min;
+  other targets unchanged. Open risk: a fixed window is eaten again as the corpus grows (tripwire or a window scaled by
+  the corpus: later).
+- Release authorization (Alex, 2026-12-01, 0.6.10 only): after green final Fuzz, CI, Audit and Wave on one candidate,
+  merge the release PR into main, push the new tag v0.6.10, publish the release and check the packages. #1226 is not
+  called fixed without a confirmed cause.
+- #1233 (Alex, 2026-12-01: «делаем»): the final Fuzz on e9ee535d1 (run 46519361791) found exec OOM on a range past
+  the inline integers; fixed in 0.6.10 — `builder.range` checks the length limit (builder + range) and, under a
+  budget, measures the buffer's real growth and the big integers before building (below the watch's 256 KiB probing
+  step not measured: the watch bounds it). Ordinary ranges unchanged on both engines; under a budget ~+10 ns per
+  range expansion (release), no change without one; no micro or ladder program expands a range, so no new A/B.
+  Fable's review: no blocker; S1–S3 and N1/N3 applied, N4 (exact reserve, a part after a large range doubles the
+  buffer: #1171's policy) noted on the ticket. The authorization moves to the fixed candidate only (Alex): one new
+  candidate, full Fuzz, CI, Audit and Wave again.
+- Release 0.6.10 shipped 2026-12-01 under Alex's authorization (only this release): all final checks green on
+  f269f7c6f → PR #1228 merged normally (merge ac0d85252), new tag v0.6.10 pushed, packages published and checked.
+  #1214 kept open until a green nightly on main (its two-green-dispatches criterion is met once); #1226 kept open.
+
+## Release 0.6.9: stabilization (2026-11-29/30; owner through Alex, scope by me with Fable's second look)
+
+- Scope: regressions, correctness, stability, user blockers from the open issues across milestones (#1206 #1199 #1204
+  #1192 #1193 #1197 parts 1+3 #1205 #1207 sabotage item #1203); no large initiatives. Every bug filed while working on
+  0.6.9 belongs to it (#1211, #1212). Authorization for this release only: push release/069 and wave/069-*, PR to
+  main, push a new tag v0.6.9 after green checks; an existing tag elsewhere is never moved.
+- #1199: the low layer only (`core.stdio` NativeFailure); a typed `io/stream` case would be new public std API → owner.
+- #1212: a request log line the destination or output refuses is dropped (pino's `filterBrokenPipe` precedent);
+  logging never changes the response.
+- #1205: a type alias in a `#[native]` signature is refused at build time by asserting `State` for every type the macro
+  takes for a state (a proc macro cannot resolve aliases); bad values of `SPARROW_CORE_COMPILE_THREADS` /
+  `SPARROW_CORE_RELOADS` are errors (`env_switch::count` / `choice`).
+- #1203: an inlined instruction carries its origin (`ir::Inst.origin`); only it has the callee's rights.
+- #1197: `\p{…}` stays unsupported (named in the error); supporting it is the owner's std decision.
 ## Release 0.6.8: the tag moved to main's tip (2026-11-29; owner's explicit permission for this one tag)
 
 - The first v0.6.8 tag (966574f6f) failed its release gate on a CI fetch (#1209), so nothing was published. The owner

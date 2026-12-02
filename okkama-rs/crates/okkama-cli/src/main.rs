@@ -95,7 +95,7 @@ COMMANDS:
     tokens    Print the token stream of a source file
     ast       Parse a source file and print its syntax tree
     check     Check a program and its imports; report every compile-time error
-    fmt       Format source files (`-w` rewrites them, `--check` only reports)
+    fmt       Format source files (`-w` rewrites them, `--check` shows the diff)
     lint      Check programs and report errors, warnings and lint findings
     man       Show the reference page of a module, a declaration or an action,
               from its doc comments; without MODULE, the index of std
@@ -232,8 +232,8 @@ USAGE:
 OPTIONS:
     --format text     Output format (default: text)
     --passes LIST     Run only these IR passes: none, all, or a comma list of
-                      statics, regions, tail-calls, fold, hoist, dce, undef, jumps
-                      (in that order)
+                      statics, regions, tail-calls, inline, scalars, fold, hoist,
+                      dce, undef, jumps (in that order)
     --after PASS      The IR after PASS: the passes up to it in that order
 
 Input is a complete Okkama program: one or several source files of one module
@@ -876,8 +876,12 @@ USAGE:
     okkama fmt [-w | --check] <FILE|->...
 
 Prints the formatted text of one FILE (or `-`, standard input) to standard
-output. `-w` rewrites every FILE in place; `--check` changes nothing and lists
-the files that are not formatted (exit status 1 if any). The style is
+output. `-w` rewrites every FILE in place; `--check` changes nothing and prints
+a unified diff of what it would change in each FILE that is not formatted
+(`--- FILE`, `+++ FILE<TAB>(formatted)`, three lines of context; exit status 1
+if any). In a changed line, trailing spaces show as `·`, trailing tabs as `→`
+and a carriage return as `␍`; `\\ No newline at end of file` follows a last
+line without one. The style is
 perlstyle: 4-space indentation, one statement or member per line, `else` and
 `catch` on their own line, spaces around binary operators and after commas.
 Only whitespace changes: tokens and comments are kept and verified.
@@ -1045,7 +1049,8 @@ fn fmt_command(args: &[String]) -> Outcome {
         };
         if check {
             if formatted != text {
-                stdout.push_str(&format!("{name}\n"));
+                // What would change, as a unified diff (#1198); the status alone says whether anything would.
+                stdout.push_str(&commands::format_diff(name, &text, &formatted));
                 unformatted = true;
             }
         } else if write && file != "-" {
@@ -1790,6 +1795,14 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    /// #1205: `okkama ir --help` names every pass, in the compiler's order.
+    #[test]
+    fn ir_help_names_every_pass_in_order() {
+        let listed: String = IR_HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+        let expected = okkama_compiler::lowering::PASSES.join(", ");
+        assert!(listed.contains(&expected), "IR_HELP lists other passes than {expected}");
     }
 
     /// A program run outside test mode does not parse test bodies (§14, #677).

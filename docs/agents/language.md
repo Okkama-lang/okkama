@@ -648,12 +648,13 @@ main() is int {
 - `await` is allowed only in an `async` action, `async main` or `async test`.
   It returns the value or rethrows the failure. `await x + 1` is
   `(await x) + 1`.
-- A `Future<T>` has only `done()`, `cancel()` and `cancelled()`. The
-  compiler insists on an `await` only for the future of a successor action
-  (it carries the receiver's next value). Any other future may be dropped
-  without a word, and since the call is lazy its body then never runs:
-  `Worker().run();` does nothing. Await it, hand it on (return, pass,
-  store) or `spawn` it.
+- A `Future<T>` has only `done()`, `cancel()` and `cancelled()`. A
+  statement that drops a future is a compile error, since the call is lazy
+  and its body would never run: `Worker().run();` is refused (#1194). Await
+  it, hand it on (return, pass, store) or `spawn` it; the result of `spawn`
+  may be dropped. A successor action's future must be awaited or handed on
+  even when bound to a name (it carries the receiver's next value); any other
+  future bound to a name and never used compiles, and its body never runs.
 - `spawn Receiver(…).action(…)` starts a call now. An async action becomes a
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps
@@ -1373,9 +1374,10 @@ main() is int {
 | `okkama run app.ok [ARGS…]` | compile and run `main` |
 | `okkama run -t app.ok [--filter TEXT]` | run the tests and doc examples instead of `main` |
 | `okkama check app.ok` | report every compile-time error; run nothing |
-| `okkama fmt -w app.ok` | format in place (`--check` only reports) |
+| `okkama fmt -w app.ok` | format in place (`--check` prints the diff instead) |
 | `okkama lint app.ok` | errors, warnings and lint findings |
 | `okkama man [module [Name.action]]` | the reference of std or of your own module |
+| `okkama man string [action]` | a builtin type's actions (`char`, `int`, `@T`, `%K:V`, `Future`, …) |
 | `okkama build app.ok -o app.spb`, `okkama exec app.spb` | compile to bytecode, run it |
 | `okkama run --max-steps N --max-memory 64M --timeout 5 app.ok` | run under budgets |
 

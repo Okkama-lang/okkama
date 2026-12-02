@@ -299,6 +299,101 @@ pub fn format(source: &SourceFile) -> Result<String, Report> {
     }
 }
 
+/// `okkama fmt --check` of one file (#1198): a unified diff from `original` to `formatted` (`--- name`,
+/// `+++ name<TAB>(formatted)`, hunks with three lines of context), empty when they are the same. The formatter only
+/// changes whitespace, so a changed line shows what would otherwise look the same: trailing spaces and tabs as `·`
+/// and `→`, a carriage return as `␍`, and a last line without a newline is followed by `\ No newline at end of file`.
+pub fn format_diff(name: &str, original: &str, formatted: &str) -> String {
+    if original == formatted {
+        return String::new();
+    }
+    let old: Vec<String> = original.split_inclusive('\n').map(str::to_string).collect();
+    let new: Vec<String> = formatted.split_inclusive('\n').map(str::to_string).collect();
+    let matched = okkama_runtime_core::lines::lcs(&old, &new);
+    // The edit script: (kind, old index, new index), kind ' ' kept, '-' removed, '+' added.
+    let mut script: Vec<(char, usize, usize)> = Vec::new();
+    let (mut x, mut y) = (0, 0);
+    for (index, found) in matched.iter().enumerate() {
+        let Some(next) = *found else { continue };
+        while x < index {
+            script.push(('-', x, y));
+            x += 1;
+        }
+        while y < next {
+            script.push(('+', x, y));
+            y += 1;
+        }
+        script.push((' ', x, y));
+        x += 1;
+        y += 1;
+    }
+    while x < old.len() {
+        script.push(('-', x, y));
+        x += 1;
+    }
+    while y < new.len() {
+        script.push(('+', x, y));
+        y += 1;
+    }
+    const CONTEXT: usize = 3;
+    let changes: Vec<usize> = (0..script.len()).filter(|&at| script[at].0 != ' ').collect();
+    let mut out = format!("--- {name}\n+++ {name}\t(formatted)\n");
+    let mut at = 0;
+    while at < changes.len() {
+        // A hunk: changes whose kept lines between them are at most twice the context.
+        let mut last = at;
+        while last + 1 < changes.len() && changes[last + 1] - changes[last] - 1 <= 2 * CONTEXT {
+            last += 1;
+        }
+        let start = changes[at].saturating_sub(CONTEXT);
+        let end = (changes[last] + CONTEXT + 1).min(script.len());
+        let lines = &script[start..end];
+        let removed = lines.iter().filter(|line| line.0 != '+').count();
+        let added = lines.iter().filter(|line| line.0 != '-').count();
+        let (old_at, new_at) = (script[start].1, script[start].2);
+        out.push_str(&format!("@@ -{} +{} @@\n", hunk_range(old_at, removed), hunk_range(new_at, added)));
+        for &(kind, i, j) in lines {
+            let line = if kind == '+' { &new[j] } else { &old[i] };
+            out.push(kind);
+            out.push_str(&diff_line(line, kind != ' '));
+            out.push('\n');
+            if !line.ends_with('\n') {
+                out.push_str("\\ No newline at end of file\n");
+            }
+        }
+        at = last + 1;
+    }
+    out
+}
+
+/// A hunk's `start,count` (GNU and git): the count left out when it is 1, and an empty range starts at the line
+/// before it.
+fn hunk_range(at: usize, count: usize) -> String {
+    match count {
+        0 => format!("{at},0"),
+        1 => format!("{}", at + 1),
+        _ => format!("{},{count}", at + 1),
+    }
+}
+
+/// One line of the diff without its newline; a changed line shows its trailing whitespace and carriage returns.
+fn diff_line(line: &str, changed: bool) -> String {
+    let body = line.strip_suffix('\n').unwrap_or(line);
+    if !changed {
+        return body.to_string();
+    }
+    let kept = body.trim_end_matches([' ', '\t', '\r']);
+    let mut out = kept.replace('\r', "␍");
+    for c in body[kept.len()..].chars() {
+        out.push(match c {
+            ' ' => '·',
+            '\t' => '→',
+            _ => '␍',
+        });
+    }
+    out
+}
+
 /// `okkama tokens`: the tokens of the file, one per line or as JSON.
 pub fn tokens(source: &SourceFile, json: bool) -> Result<String, Report> {
     let lexed = lexer::lex(source.text());
@@ -442,5 +537,45 @@ mod tests {
         assert_eq!(passes_after("regions").as_deref(), Ok("statics,regions"));
         assert!(passes_named("fold,flod").unwrap_err().starts_with("unknown pass `flod`"));
         assert!(passes_after("all").unwrap_err().starts_with("unknown pass `all`"));
+    }
+
+    /// #1198: the same text has no diff; a change has GNU/git hunk ranges (count left out when 1, an empty range
+    /// starts at the line before it).
+    #[test]
+    fn format_diff_ranges() {
+        assert_eq!(format_diff("f", "a\nb\n", "a\nb\n"), "");
+        assert_eq!(format_diff("f", "b\n", "a\nb\n"), "--- f\n+++ f\t(formatted)\n@@ -1 +1,2 @@\n+a\n b\n");
+        assert_eq!(format_diff("f", "a\nb\n", "a\n"), "--- f\n+++ f\t(formatted)\n@@ -1,2 +1 @@\n a\n-b\n");
+        assert_eq!(format_diff("f", "", "a\n"), "--- f\n+++ f\t(formatted)\n@@ -0,0 +1 @@\n+a\n");
+    }
+
+    /// #1198: three lines of context; changes at most six kept lines apart share a hunk, seven apart do not.
+    #[test]
+    fn format_diff_hunks() {
+        let lines = |n: usize| (1..=n).map(|i| format!("{i}\n")).collect::<String>();
+        let changed = |text: &str, at: &[usize]| {
+            text.lines()
+                .map(|line| if at.contains(&line.parse().unwrap()) { format!("{line}x\n") } else { format!("{line}\n") })
+                .collect::<String>()
+        };
+        let text = lines(20);
+        let six = format_diff("f", &text, &changed(&text, &[5, 12]));
+        assert_eq!(six.matches("@@ -").count(), 1, "{six}");
+        assert!(six.contains("@@ -2,14 +2,14 @@\n 2\n 3\n 4\n-5\n+5x\n"), "{six}");
+        let seven = format_diff("f", &text, &changed(&text, &[5, 13]));
+        assert_eq!(seven.matches("@@ -").count(), 2, "{seven}");
+        assert!(seven.contains("@@ -2,7 +2,7 @@\n") && seven.contains("@@ -10,7 +10,7 @@\n"), "{seven}");
+        assert!(seven.ends_with(" 14\n 15\n 16\n"), "{seven}");
+    }
+
+    /// #1198: a changed line shows its trailing whitespace and carriage return; a kept line is as it is; a last
+    /// line without a newline is marked on the side that lacks it.
+    #[test]
+    fn format_diff_shows_whitespace() {
+        assert_eq!(
+            format_diff("f", "a \t\r\nb\n c", "a\nb\n c\n"),
+            "--- f\n+++ f\t(formatted)\n@@ -1,3 +1,3 @@\n-a·→␍\n+a\n b\n- c\n\\ No newline at end of file\n+ c\n"
+        );
+        assert_eq!(format_diff("f", "x\ry \n", "x\ry\n"), "--- f\n+++ f\t(formatted)\n@@ -1 +1 @@\n-x␍y·\n+x␍y\n");
     }
 }

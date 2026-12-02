@@ -488,6 +488,159 @@ fn successor_futures_carry_the_obligation_until_awaited() {
     }
 }
 
+/// #1215: a `try`'s handler starts without the entry obligations that an `await` discharged before every point of
+/// the body that can fail — an `await` discharges its Future also when the successor fails. Any other discharge in
+/// the body does not count for the handler: a `Take` discharges its value before the call that takes it, and a
+/// later operand can fail first.
+#[test]
+fn a_future_awaited_in_a_try_is_discharged_in_its_handlers() {
+    let tail = "enum Stop is Error = (stop); enum Other is Error = (other); \
+                object R { R(); risky() is int { throw Stop.stop if 1 > 0; 1; } keep(c is C, n is int) is int { c.value() + n; } }";
+    let leaked = |name: &str| {
+        format!("Successor action result must be used; binding \"{name}\" can leave scope without consumption")
+    };
+    for body in [
+        "let pending = C().inc(); let n = try { (await pending).value(); } catch e is Stop { 0; }; n;",
+        "let pending = C().inc(); let n = try { let c = await pending; c.value() + R().risky(); } catch e is Stop { 0; }; n;",
+        // Through a nested `try`, whose handler does not take every failure.
+        "let pending = C().inc(); let n = try { try { (await pending).value(); } catch e is Stop { 1; } } catch e is Error { 0; }; n;",
+        // `try?` is a `try` too.
+        "let pending = C().inc(); let n = try? (await pending).value() else 0; n;",
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    for (body, name) in [
+        // The body can fail before the await.
+        ("let pending = C().inc(); let n = try { R().risky(); (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        // ... or on the branch that does not await.
+        (
+            "let pending = C().inc(); let n = try { if 1 > 0 { (await pending).value(); } else { R().risky(); let all = [pending]; 0; } } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+        // A nested `try` whose handler does not take the failure: the outer handler sees it too.
+        (
+            "let pending = C().inc(); let n = try { try { R().risky(); (await pending).value(); } catch e is Other { (await pending).value(); } } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+        // Statements that throw on a condition the compiler cannot decide.
+        ("let flag = R().risky() > 0; let pending = C().inc(); let n = try { throw Stop.stop if flag; (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        ("let flag = R().risky() > 0; let pending = C().inc(); let n = try { confirm flag else throw Stop.stop; (await pending).value(); } catch e is Stop { 0; }; n;", "pending"),
+        // Another await first: it can fail before this one.
+        (
+            "let slow = C().inc(); let pending = C().inc(); let n = try { let k = (await slow).value(); (await pending).value() + k; } \
+             catch e is Stop { 0; }; n;",
+            "pending",
+        ),
+        // Handed on into an aggregate, which the failure then drops.
+        ("let pending = C().inc(); let n = try { let all = [pending]; R().risky(); } catch e is Stop { 0; }; n;", "pending"),
+        // `try?`: a failure before the await.
+        ("let pending = C().inc(); let n = try? (R().risky() + (await pending).value()) else 0; n;", "pending"),
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert_eq!(found, [leaked(name)], "{body}");
+    }
+    // A successor taken by a call whose later argument fails first was never taken (the receiver is a local, so the
+    // `Take` of `c` is the first thing in the body).
+    let body = "let r = R(); let c = C().inc(); let n = try { r.keep(c, r.risky()); } catch e is Stop { 0; }; n;";
+    assert_eq!(messages(&format!("{COUNTER} {tail} main() is int {{ {body} }}")), [leaked("c")], "{body}");
+}
+
+/// #1216: the value of a branching expression carries an obligation only when every arm that ends with it pending
+/// carries it: consuming a value chosen between two bound Futures consumes neither binding.
+#[test]
+fn a_value_chosen_between_bindings_consumes_neither() {
+    let tail = "enum Stop is Error = (stop);";
+    let leaked = |name: &str| {
+        format!("Successor action result must be used; binding \"{name}\" can leave scope without consumption")
+    };
+    for (body, names) in [
+        ("let a = C().inc(); let b = C().inc(); let x = await if 1 > 0 { a; } else { b; }; x.value();", ["b", "a"]),
+        (
+            "let a = C().inc(); let b = C().inc(); let x = await try { a; } catch e is Stop { b; }; x.value();",
+            ["b", "a"],
+        ),
+        (
+            "let a = C().inc(); let b = C().inc(); let x = await match 1 { case 1 { a; } else { b; } }; x.value();",
+            ["b", "a"],
+        ),
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert_eq!(found, names.map(leaked), "{body}");
+    }
+    for body in [
+        // Each arm creates the Future its value carries.
+        "let f = if 1 > 0 { C().inc(); } else { C().inc(); }; let c = await f; c.value();",
+        // The same binding on every arm.
+        "let a = C().inc(); let x = await if 1 > 0 { a; } else { a; }; x.value();",
+        // The other binding consumed on its own arm.
+        "let a = C().inc(); let b = C().inc(); let x = await if 1 > 0 { b.cancel(); a; } else { a.cancel(); b; }; x.value();",
+    ] {
+        let found = messages(&format!("{ASYNC_COUNTER} {tail} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+/// #1194 (owner's decision of 2026-11-30): an async call is lazy, so an expression statement that drops the Future
+/// of a call is an error, its body would never run. Only that explicit drop: an unused binding, a Future awaited
+/// (in a `try` too), spawned, returned, passed, stored or cancelled is accepted, and a successor's Future keeps its
+/// one obligation error.
+#[test]
+fn a_future_dropped_by_a_statement_is_an_error() {
+    let objects = format!(
+        "{ASYNC_COUNTER} enum Stop is Error = (stop); \
+         object W {{ W(); async run() is int {{ 1; }} async quiet() is void {{ }} \
+           give() is Future<int> {{ return W().run(); }} tail() is Future<int> {{ W().run(); }} \
+           use(f is Future<int>) is int {{ 0; }} }} \
+         object Keeper {{ has f is Future<int>; Keeper(:f); async value() is int {{ await f; }} }}"
+    );
+    let dropped = "Future result must be used: an async call runs only when its Future is awaited or spawned, so this one would never run; await it, spawn it, return it, pass it on or store it";
+    for body in [
+        "W().run(); 0;",
+        "W().quiet(); 0;",
+        "W().give(); 0;",
+        "let a is async () is int = W().run; a(); 0;",
+        "if 1 > 0 { W().run(); } 0;",
+        "W().run() if 1 > 0; 0;",
+        "try { W().run(); } catch e is Stop { } 0;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert_eq!(found, [dropped], "{body}");
+    }
+    // The last statement of an action without a value drops it too, and so does a synchronous body.
+    let found = messages(&format!("{objects} object L {{ L(); async go() is void {{ W().run(); }} }} main() is int {{ 0; }}"));
+    assert_eq!(found, [dropped]);
+    let found = messages(&format!("{objects} main() is int {{ W().run(); 0; }}"));
+    assert_eq!(found, [dropped]);
+    for body in [
+        "await W().run();",
+        "await W().run(); 0;",
+        "await W().quiet(); 0;",
+        "let a is async () is int = W().run; await a();",
+        "spawn W().run(); 0;",
+        "let a is async () is int = W().run; spawn a(); 0;",
+        "await W().give();",
+        "await W().tail();",
+        "W().use(f: W().run());",
+        "let k = Keeper(f: W().run()); await k.value();",
+        "let f = W().run(); 0;",
+        "let f = W().run(); f.cancel(); 0;",
+        "let f = W().run(); f.done(); 0;",
+        "let all = [W().run(), W().run()]; 0;",
+        "try { await W().run(); } catch e is Stop { 0; };",
+        "try { await W().run(); } catch e is Stop { } 0;",
+        "await (if 1 > 0 { W().run(); } else { W().give(); });",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    // A successor's Future: its obligation error only, not a second one.
+    let found = messages(&format!("{objects} async main() is int {{ C().inc(); 0; }}"));
+    assert_eq!(found, ["Successor action result must be used"]);
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.
@@ -1511,7 +1664,7 @@ fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     }
     assert_eq!(
         messages("main() is int { let a is any = 1; let xs is @any = [a]; let b = xs.contains(a); 0; }"),
-        ["Type \"@any\" has no builtin action \"contains\""]
+        ["Type \"@any\" has no builtin action \"contains\"; its builtin actions: drop, first, item, join, last, ordering, removed_at, replaced, reversed, size, slice, take; with a block: map, filter, reduce, any, all, find"]
     );
 }
 
@@ -1843,6 +1996,74 @@ fn call_messages_list_the_spread_argument() {
     assert_eq!(first("let words is @string = [\"a\"]; K().join(\"b\", words...);"), "");
 }
 
+/// #1196: a call of a builtin action that does not exist names the receiver's actions close to it (by spelling,
+/// by another language's name for it, `toUpper` read as `to_upper`), else all of them.
+#[test]
+fn a_missing_builtin_action_names_the_close_ones_or_all() {
+    for (body, expected) in [
+        ("let n = \"ab\".lenght();", "Type \"string\" has no builtin action \"lenght\"; did you mean \"length\"?"),
+        ("let n = \"ab\".size();", "Type \"string\" has no builtin action \"size\"; did you mean \"length\"?"),
+        ("let n = [1].length();", "Type \"@int\" has no builtin action \"length\"; did you mean \"size\"?"),
+        ("let n = [1].sort();", "Type \"@int\" has no builtin action \"sort\"; did you mean \"ordering\"?"),
+        ("let n = \"ab\".toUpper();", "Type \"string\" has no builtin action \"toUpper\"; did you mean \"upper\"?"),
+        ("let n = \"ab\".substring(0, 1);", "Type \"string\" has no builtin action \"substring\"; did you mean \"slice\"?"),
+        ("let n = 1.5.round2();", "Type \"float\" has no builtin action \"round2\"; did you mean \"round\"?"),
+        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string"),
+        ("let n = [1: 2].first();", "Type \"%int:int\" has no builtin action \"first\"; its builtin actions: has, keys, size, values; with a block: map, filter, reduce, any, all"),
+        ("let n = [1].find(1);", "Type \"@int\" has no builtin action \"find\"; \"find\" takes a block: find() -> item { … }"),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} 0; }}")), [expected], "{body}");
+    }
+}
+
+/// #1196: `okkama man string` and the others read the checker's table, with the editor's parameter names.
+#[test]
+fn a_builtin_type_page_lists_the_checked_actions() {
+    use okkama_compiler::analysis::check::{BuiltinPage, builtin_type_page};
+    let lines = |page: &BuiltinPage| -> Vec<String> {
+        page.actions.iter().map(|action| format!("{}({}) is {}", action.name, action.parameters.join(", "), action.result)).collect()
+    };
+    let page = builtin_type_page("string").expect("string");
+    assert_eq!(page.shown, "string");
+    let shown = lines(&page);
+    for line in ["length() is int", "split(separator is string) is @string", "find(part is string) is Maybe<int>", "order(other is string) is Order", "slice(from is int, to is int) is string"] {
+        assert!(shown.contains(&line.to_string()), "{line}: {shown:?}");
+    }
+    assert!(!shown.iter().any(|line| line.starts_with("greater")), "{shown:?}");
+    let order = page.actions.iter().find(|action| action.name == "order").expect("order");
+    assert_eq!(order.import, Some(("compare", "Order")));
+    assert!(page.blocks.is_empty());
+    let page = builtin_type_page("@Reading").expect("an array");
+    assert_eq!(page.shown, "@T");
+    let shown = lines(&page);
+    for line in ["item(index is int) is T", "contains(value is T) is bool", "cursor() is Cursor<T>", "replaced(index is int, value is T) is @T"] {
+        assert!(shown.contains(&line.to_string()), "{line}: {shown:?}");
+    }
+    assert_eq!(page.actions.iter().find(|action| action.name == "join").expect("join").requires, Some("an array of string"));
+    let blocks: Vec<&str> = page.blocks.iter().map(|block| block.name.as_str()).collect();
+    assert_eq!(blocks, ["map", "filter", "reduce", "any", "all", "find"]);
+    let page = builtin_type_page("map").expect("map");
+    assert_eq!(page.shown, "%K:V");
+    assert_eq!(lines(&page), ["has(key is K) is bool", "keys() is @K", "size() is int", "values() is @V"]);
+    assert_eq!(lines(&builtin_type_page("char").unwrap()), ["code() is int", "order(other is char) is Order", "string() is string"]);
+    assert_eq!(lines(&builtin_type_page("bool").unwrap()), ["string() is string"]);
+    assert_eq!(lines(&builtin_type_page("Future").unwrap()), ["cancel() is Future<T>", "cancelled() is bool", "done() is bool"]);
+    let range = builtin_type_page("range").unwrap();
+    assert!(range.actions.is_empty() && range.blocks.len() == 6);
+    assert!(lines(&builtin_type_page("int").unwrap()).contains(&"char() is char".to_string()));
+    assert!(!lines(&builtin_type_page("float").unwrap()).iter().any(|line| line.starts_with("char(")));
+    assert!(builtin_type_page("Order").is_none() && builtin_type_page("strings").is_none());
+}
+
+/// #1196: what a page says a receiver needs beyond its category, the checker refuses without it.
+#[test]
+fn a_builtin_page_requirement_is_checked() {
+    assert_eq!(messages("main() is int { let s = [1, 2].join(\",\"); 0; }"), ["Builtin action \"join\" requires an array of string, got @int"]);
+    let found = messages("object P { P() { } } main() is int { let s = [P()].ordering(); 0; }");
+    assert!(found.len() == 1 && found[0].contains("Builtin action \"ordering\"") && found[0].contains("Comparing"), "{found:?}");
+}
+
+
 /// #952: `order(other)` and an array's `cursor()` return std types, so without
 /// those types loaded the message names the import instead of saying the
 /// action does not exist.
@@ -1857,7 +2078,7 @@ fn order_and_cursor_name_the_import_they_need() {
         assert_eq!(messages(&format!("main() is int {{ {body} 0; }}")), [expected], "{body}");
     }
     // A missing action stays a missing action.
-    assert_eq!(messages("main() is int { let x = true.order(false); 0; }"), ["Type \"bool\" has no builtin action \"order\""]);
+    assert_eq!(messages("main() is int { let x = true.order(false); 0; }"), ["Type \"bool\" has no builtin action \"order\"; its builtin actions: string"]);
 }
 
 /// #954: a map literal names each key once. Keys the compiler can compute

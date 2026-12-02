@@ -5,7 +5,7 @@ exclude = ["vendor", "crates/okkama-cli/tests/extensions/rust"]
 members = ["crates/okkama-ext", "crates/okkama-ext-macros", "crates/okkama-compiler", "crates/okkama-cli", "crates/okkama-native", "crates/okkama-sparrow", "crates/okkama-runtime-core", "crates/okkama-runtime-abi", "crates/sparrow-cli", "crates/blade", "crates/blade-cli", "crates/sparrow-core", "crates/okkama-persistent", "crates/okkama-devtrace", "crates/okkama-wasm", "crates/sparrow-wasm", "crates/okkama-port"]
 
 [workspace.package]
-version = "0.6.8"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-only"
@@ -81,7 +81,8 @@ opt-level = 2
 [profile.dev.package.regalloc2]
 opt-level = 2
 
-# #1148: num-bigint 0.4.8 with an ADCS addition path on aarch64 (vendor/num-bigint/OKKAMA.md); upstream PR pending.
+# #1148: num-bigint 0.4.8 with branch-free carries and a four-digit addition step where there is no add-carry
+# intrinsic (aarch64, wasm32; vendor/num-bigint/OKKAMA.md); upstream PR pending.
 [patch.crates-io]
 num-bigint = { path = "vendor/num-bigint" }
 cranelift-frontend = { path = "vendor/cranelift-frontend" }

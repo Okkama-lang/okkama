@@ -214,6 +214,13 @@ impl ModuleDoc {
         let mut items = Vec::new();
         let mut owned = Vec::new();
         for item in &program.items {
+            // #1193: a role's fake is test-only (`Role.fake()` in test mode); a test build turns it into the object
+            // `Role$fake`, which is not part of the module's public surface.
+            if let ast::Item::Object(decl) = item
+                && crate::syntax::prune::is_fake_object_name(&decl.name.text)
+            {
+                continue;
+            }
             if let ast::Item::Cap(cap) = item
                 && cap.owner.as_ref().is_some_and(|owner| program.items.iter().any(|item| match item {
                     ast::Item::Object(decl) => decl.hidden && decl.name.text == owner.text,

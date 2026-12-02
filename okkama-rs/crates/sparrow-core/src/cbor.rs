@@ -73,6 +73,9 @@ pub struct Map {
     // Boxed: few maps are indexed, and every value pays for `Value`'s size.
     #[allow(clippy::box_collection)]
     index: OnceCell<Box<HashMap<Vec<u8>, usize>>>,
+    /// #1204: the entries in deterministic key order, once computed (`order_maps`); set only after every map in
+    /// the keys and values is ordered too.
+    order: OnceCell<Box<[u32]>>,
 }
 
 /// Below this size a map finds a key by a scan, which beats hashing.
@@ -85,7 +88,7 @@ impl Map {
         if let Some(repeated) = first_repeated(&keys) {
             return Err(repeated);
         }
-        Ok(Self { keys, values, index: OnceCell::new() })
+        Ok(Self { keys, values, index: OnceCell::new(), order: OnceCell::new() })
     }
     pub fn len(&self) -> usize {
         self.keys.len()
@@ -153,7 +156,7 @@ fn same_key(a: &Value, b: &Value) -> bool {
         (Value::Text(a), Value::Text(b)) => a == b,
         (Value::Integer(a), Value::Integer(b)) => a == b,
         (Value::Text(_) | Value::Integer(_), _) | (_, Value::Text(_) | Value::Integer(_)) => false,
-        _ => encode(a, true) == encode(b, true),
+        _ => same_encoding(a, b),
     }
 }
 
@@ -683,41 +686,138 @@ fn whole(out: &mut Vec<u8>, n: &BigInt) {
     }
 }
 
-/// What is left to write: a value, or bytes already encoded (a deterministic map's key).
+/// What is left to write: a value, or a deterministic map's entry by its position (key, then value).
 enum Pending<'a> {
     Value(&'a Value),
-    Raw(Vec<u8>),
+    Entry(&'a Map, usize),
 }
 
 /// The encoding of `value`: preferred serialization (RFC 8949 §4.1), or with `deterministic` the core
 /// deterministic encoding (§4.2.1), whose map keys are sorted by their encoded bytes. Definite lengths only.
+///
+/// #1204: a deterministic map's key order is computed once per map ([`order_maps`], cached in the map) and keys are
+/// compared by streaming their encodings ([`compare_encodings`]), so the work stays linear in the size of the value
+/// however deep map keys nest (it was quadratic: every level encoded its keys again, by recursion).
 pub fn encode(value: &Value, deterministic: bool) -> Vec<u8> {
+    if deterministic {
+        order_maps(value);
+    }
     let mut out = Vec::new();
-    let mut pending = vec![Pending::Value(value)];
-    while let Some(next) = pending.pop() {
-        let value = match next {
-            Pending::Raw(bytes) => {
-                out.extend_from_slice(&bytes);
-                continue;
+    let mut encoder = Encoder::new(value, deterministic);
+    while encoder.next_into(&mut out) {}
+    out
+}
+
+/// Sort the entries of every map under `value` (and of `value`) by their keys' deterministic encodings, once: a map
+/// whose order is already known is not entered again (its whole content was ordered with it). Post-order and
+/// iterative, so a key's maps are ordered before the map that holds it compares that key.
+fn order_maps(value: &Value) {
+    let mut pending: Vec<(&Value, bool)> = vec![(value, false)];
+    while let Some((value, children_done)) = pending.pop() {
+        match value {
+            Value::Map(map) if map.order.get().is_some() => {}
+            Value::Map(map) if children_done => {
+                let mut order: Vec<u32> = (0..map.keys.len() as u32).collect();
+                if order.len() > 1 {
+                    order.sort_by(|&a, &b| compare_encodings(&map.keys[a as usize], &map.keys[b as usize]));
+                }
+                let _ = map.order.set(order.into_boxed_slice());
             }
+            Value::Map(map) => {
+                pending.push((value, true));
+                pending.extend(map.keys.iter().chain(&map.values).map(|child| (&**child, false)));
+            }
+            Value::Array(items) => pending.extend(items.iter().map(|item| (&**item, false))),
+            Value::Tag(_, content) => pending.push((content, false)),
+            _ => {}
+        }
+    }
+}
+
+/// The deterministic encodings of two values compared bytewise (§4.2.1), streamed: only the common prefix and the
+/// first differing byte are produced. Every map under both values must be ordered ([`order_maps`]).
+fn compare_encodings(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let (mut left, mut right) = (Encoder::new(a, true), Encoder::new(b, true));
+    let (mut left_bytes, mut right_bytes) = (Vec::new(), Vec::new());
+    let (mut left_at, mut right_at) = (0, 0);
+    loop {
+        if left_at == left_bytes.len() {
+            left_bytes.clear();
+            left_at = 0;
+            while left_bytes.is_empty() && left.next_into(&mut left_bytes) {}
+        }
+        if right_at == right_bytes.len() {
+            right_bytes.clear();
+            right_at = 0;
+            while right_bytes.is_empty() && right.next_into(&mut right_bytes) {}
+        }
+        match (left_bytes.is_empty(), right_bytes.is_empty()) {
+            (true, true) => return std::cmp::Ordering::Equal,
+            (true, false) => return std::cmp::Ordering::Less,
+            (false, true) => return std::cmp::Ordering::Greater,
+            (false, false) => {}
+        }
+        let common = (left_bytes.len() - left_at).min(right_bytes.len() - right_at);
+        let order = left_bytes[left_at..left_at + common].cmp(&right_bytes[right_at..right_at + common]);
+        if order != std::cmp::Ordering::Equal {
+            return order;
+        }
+        left_at += common;
+        right_at += common;
+    }
+}
+
+/// Whether two values have the same deterministic encoding, that is are the same data model value.
+fn same_encoding(a: &Value, b: &Value) -> bool {
+    order_maps(a);
+    order_maps(b);
+    compare_encodings(a, b) == std::cmp::Ordering::Equal
+}
+
+/// An encoding produced one data item head (or scalar) at a time.
+struct Encoder<'a> {
+    pending: Vec<Pending<'a>>,
+    deterministic: bool,
+}
+
+impl<'a> Encoder<'a> {
+    fn new(value: &'a Value, deterministic: bool) -> Self {
+        Self { pending: vec![Pending::Value(value)], deterministic }
+    }
+
+    /// Append the next piece of the encoding to `out`; false when the encoding is complete.
+    fn next_into(&mut self, out: &mut Vec<u8>) -> bool {
+        let Some(next) = self.pending.pop() else {
+            return false;
+        };
+        let value = match next {
             Pending::Value(value) => value,
+            Pending::Entry(map, at) => {
+                let order = map.order.get().expect("a deterministic map is ordered before it is encoded");
+                let entry = order[at] as usize;
+                if at + 1 < order.len() {
+                    self.pending.push(Pending::Entry(map, at + 1));
+                }
+                self.pending.push(Pending::Value(&map.values[entry]));
+                &*map.keys[entry]
+            }
         };
         match value {
-            Value::Integer(n) => int(&mut out, *n),
-            Value::Big(n) => big(&mut out, n),
-            Value::Float(f) => float(&mut out, *f),
+            Value::Integer(n) => int(out, *n),
+            Value::Big(n) => big(out, n),
+            Value::Float(f) => float(out, *f),
             Value::Rational(numerator, denominator) => {
-                head(&mut out, 6, 30);
-                head(&mut out, 4, 2);
-                whole(&mut out, numerator);
-                whole(&mut out, denominator);
+                head(out, 6, 30);
+                head(out, 4, 2);
+                whole(out, numerator);
+                whole(out, denominator);
             }
             Value::Text(text) => {
-                head(&mut out, 3, text.len() as u64);
+                head(out, 3, text.len() as u64);
                 out.extend_from_slice(text.as_bytes());
             }
             Value::Bytes(bytes) => {
-                head(&mut out, 2, bytes.len() as u64);
+                head(out, 2, bytes.len() as u64);
                 out.extend_from_slice(bytes);
             }
             Value::Bool(b) => out.push(if *b { 0xf5 } else { 0xf4 }),
@@ -726,33 +826,29 @@ pub fn encode(value: &Value, deterministic: bool) -> Vec<u8> {
             Value::Simple(n) if *n < 24 => out.push(0xe0 | n),
             Value::Simple(n) => out.extend_from_slice(&[0xf8, *n]),
             Value::Array(items) => {
-                head(&mut out, 4, items.len() as u64);
-                pending.extend(items.iter().rev().map(|item| Pending::Value(item)));
+                head(out, 4, items.len() as u64);
+                self.pending.extend(items.iter().rev().map(|item| Pending::Value(item)));
             }
             Value::Map(map) => {
-                head(&mut out, 5, map.len() as u64);
-                if deterministic {
-                    let mut entries: Vec<(Vec<u8>, &Value)> =
-                        map.keys.iter().zip(&map.values).map(|(k, v)| (encode(k, true), &**v)).collect();
-                    entries.sort_by(|a, b| a.0.cmp(&b.0));
-                    for (key, value) in entries.into_iter().rev() {
-                        pending.push(Pending::Value(value));
-                        pending.push(Pending::Raw(key));
+                head(out, 5, map.len() as u64);
+                if self.deterministic {
+                    if !map.is_empty() {
+                        self.pending.push(Pending::Entry(map, 0));
                     }
                 } else {
                     for (key, value) in map.keys.iter().zip(&map.values).rev() {
-                        pending.push(Pending::Value(value));
-                        pending.push(Pending::Value(key));
+                        self.pending.push(Pending::Value(value));
+                        self.pending.push(Pending::Value(key));
                     }
                 }
             }
             Value::Tag(number, content) => {
-                head(&mut out, 6, *number);
-                pending.push(Pending::Value(content));
+                head(out, 6, *number);
+                self.pending.push(Pending::Value(content));
             }
         }
+        true
     }
-    out
 }
 
 // ---- diagnostic notation ----

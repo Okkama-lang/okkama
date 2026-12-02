@@ -213,6 +213,21 @@ object WebApplication does Handling {
         }
     }
 
+    async test "a request log line the destination refuses does not change the response (#1212)" {
+        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        defer clock.close();
+        let probe = RequestLogProbe(clock);
+        let app = WebApplication(
+            routes: WebRoutes(Post(path: "/notes", endpoint: probe.created)),
+            policy: ServerPolicy(),
+            clock: clock,
+            logger: Logger(name: "web", destination: RefusingRequestLogs())
+        );
+        let client = WebTestClient(app);
+        test.is((await client.post("/notes", TextBody(text: "")))::Head::code, 201);
+        test.is((await client.get("/missing"))::Head::code, 404);
+    }
+
     async test "request logging covers responses exceptions and propagated failures" {
         let kept = CollectedLogs();
         let logger = Logger(name: "test.web", destination: kept);
@@ -481,6 +496,21 @@ hidden object ShutdownLogs does LogWriting {
 }
 
 hidden enum RequestLogFailure is Error = (broken);
+
+// A destination whose every write fails, as stderr does when its reader has gone (#1212).
+hidden object RefusingRequestLogs does LogWriting {
+    RefusingRequestLogs();
+
+    write(record is LogRecord) is void {
+        throw RequestLogFailure.broken;
+    }
+
+    enabled(name is LogName, level is LogLevel) is bool {
+        true;
+    }
+
+    async drain() is void {}
+}
 
 hidden object RequestLogProbe {
     has clock is ManualClock;
