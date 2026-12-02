@@ -1,0 +1,355 @@
+module t v1.0.0;
+
+// t/lang: what a defer makes directly, outside a block of its own (#1245):
+// a reduce and a map that collect resources, a map over a source with a
+// destroy of its own, a filter, a find, an await of a started Future. Each
+// scope runs three ways: to its end, left by `next` from an inner block (the
+// defer then runs after that block has closed), and failing. All three give
+// the same destroys, once each, after the last use, newest first.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Bad is Error = (boom(n is int));
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        log.replace(log.value() + "u" + n.string() + " ");
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Keeper {
+    has kept is @Res = [];
+
+    Keeper();
+
+    keep(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    total() is int {
+        kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+    }
+}
+
+object Feed does Iterating<int> {
+    has log is Atomic<string>;
+
+    Feed(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    cursor() is Cursor<int> {
+        [1, 2].cursor();
+    }
+
+    destroy {
+        log.replace(log.value() + "cF ");
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    count(items is @Res) is int {
+        items.size();
+    }
+
+    found(item is Maybe<Res>) is int {
+        match item {
+            case Maybe.some(r) {
+                r.number();
+            }
+            else {
+                0;
+            }
+        };
+    }
+
+    start(n is int) is Future<Res> {
+        self.fresh(n);
+    }
+
+    async fresh(n is int) is Res {
+        Res(n, log);
+    }
+
+    async tick(n is int) is int {
+        n + 1;
+    }
+
+    reduce_in_defer(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                let start is @Res = [];
+                defer self.mark("f" + self.count((0..2).reduce(start) -> kept, i {
+                    kept + [Res(60 + i, log)];
+                }).string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    map_in_defer(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                defer self.mark("m" + self.count((0..2).map() -> i {
+                    Res(65 + i, log);
+                }).string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    cursor_source_in_defer(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                defer self.mark("x" + (Feed(log).map() -> x {
+                    x + 1;
+                }).size().string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    filter_in_defer(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                let items is @Res = [Res(90, log), Res(91, log)];
+                defer self.mark("h" + self.count(items.filter() -> x {
+                    x.number() > 90;
+                }).string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    find_element_in_defer(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                let items is @Res = [Res(92, log), Res(93, log)];
+                defer self.mark("q" + self.found(items.find() -> x {
+                    x.number() > 92;
+                }).string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    async await_started_future(mode is int) is string {
+        let got = try {
+            for 0..1 -> n {
+                let r = Res(1, log);
+                defer self.mark("a" + (await self.start(33)).number().string());
+                if mode == 1 {
+                    if n == 0 {
+                        next;
+                    }
+                }
+                if mode == 2 {
+                    throw Bad.boom(7);
+                }
+                self.mark("b");
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(18);
+    t = t.is(
+        Probe(Atomic("")).reduce_in_defer(0),
+        "b f2 c61 c60 c1 g0 ",
+        "a reduce in a defer, at the end"
+    );
+    t = t.is(
+        Probe(Atomic("")).reduce_in_defer(1),
+        "f2 c61 c60 c1 g0 ",
+        "a reduce in a defer, after next"
+    );
+    t = t.is(
+        Probe(Atomic("")).reduce_in_defer(2),
+        "f2 c61 c60 c1 g7 ",
+        "a reduce in a defer, on failure"
+    );
+    t = t.is(
+        Probe(Atomic("")).map_in_defer(0),
+        "b m2 c66 c65 c1 g0 ",
+        "a map of resources in a defer, at the end"
+    );
+    t = t.is(
+        Probe(Atomic("")).map_in_defer(1),
+        "m2 c66 c65 c1 g0 ",
+        "a map of resources in a defer, after next"
+    );
+    t = t.is(
+        Probe(Atomic("")).map_in_defer(2),
+        "m2 c66 c65 c1 g7 ",
+        "a map of resources in a defer, on failure"
+    );
+    t = t.is(
+        Probe(Atomic("")).cursor_source_in_defer(0),
+        "b x2 cF c1 g0 ",
+        "a map over a source with a destroy, at the end"
+    );
+    t = t.is(
+        Probe(Atomic("")).cursor_source_in_defer(1),
+        "x2 cF c1 g0 ",
+        "a map over a source with a destroy, after next"
+    );
+    t = t.is(
+        Probe(Atomic("")).cursor_source_in_defer(2),
+        "x2 cF c1 g7 ",
+        "a map over a source with a destroy, on failure"
+    );
+    t = t.is(
+        Probe(Atomic("")).filter_in_defer(0),
+        "b u90 u91 h1 c91 c90 c1 g0 ",
+        "a filter in a defer, at the end"
+    );
+    t = t.is(
+        Probe(Atomic("")).filter_in_defer(1),
+        "u90 u91 h1 c91 c90 c1 g0 ",
+        "a filter in a defer, after next"
+    );
+    t = t.is(
+        Probe(Atomic("")).filter_in_defer(2),
+        "u90 u91 h1 c91 c90 c1 g7 ",
+        "a filter in a defer, on failure"
+    );
+    t = t.is(
+        Probe(Atomic("")).find_element_in_defer(0),
+        "b u92 u93 u93 q93 c93 c92 c1 g0 ",
+        "a find in a defer, at the end"
+    );
+    t = t.is(
+        Probe(Atomic("")).find_element_in_defer(1),
+        "u92 u93 u93 q93 c93 c92 c1 g0 ",
+        "a find in a defer, after next"
+    );
+    t = t.is(
+        Probe(Atomic("")).find_element_in_defer(2),
+        "u92 u93 u93 q93 c93 c92 c1 g7 ",
+        "a find in a defer, on failure"
+    );
+    t = t.is(
+        await Probe(Atomic("")).await_started_future(0),
+        "b u33 c33 a33 c1 g0 ",
+        "an await of a started Future in a defer, at the end"
+    );
+    t = t.is(
+        await Probe(Atomic("")).await_started_future(1),
+        "u33 c33 a33 c1 g0 ",
+        "an await of a started Future in a defer, after next"
+    );
+    t = t.is(
+        await Probe(Atomic("")).await_started_future(2),
+        "u33 c33 a33 c1 g7 ",
+        "an await of a started Future in a defer, on failure"
+    );
+    t.done();
+}
