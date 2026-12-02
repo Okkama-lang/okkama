@@ -11,17 +11,18 @@ a5ce92b58: CI, Audit, Wave 46883774854, Miri 46883774998, Packages 46883781743 (
 times, green on the 4th attempt); the manual full Fuzz was taken out of 0.7.0 by the owner. develop = dfbe55fe6
 (main merged; decisions.md kept both sides). #1201 closed by the owner with its numbers.
 
-## #1243 (0.7.1): a rebound successor keeps what a nested scope owned — fixed locally, not merged (2026-12-02)
+## #1243 + #1245 (0.7.1): a rebound successor keeps what nested scopes owned — fixed locally, not merged (2026-12-03)
 
 Worktree okkama-work/p-0710-1243, branch fix/1243-payload-lifetime from release/071 acb86179c; targets
 okkama-work/t-0710-1243 (release, `--cfg okkama_release`; `base/okkama` = acb86179c) and t-0710-1243-test (no
-release cfg, honours OKKAMA_VERIFY_OWNERSHIP). Fix: `rebind` → `hand_to` (decisions.md). Tests: lowering_ownership
-`a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope`, tweed_ownership `a_payload_…`/`a_field_or_a_let_…`
-(all three fail with the fix reverted), t/lang/stored-payload.ok (8 checks, 4 configs + Full verify). SPB of bench,
-t and examples against acb86179c: 1102 identical, 12 differ (11-rotation `Runs.rebound`, std
-`Redirecting.response`, `MemoryHttpCache.entry`, `StaticFiles.companions`, `CookieFlagSnapshot.flags`), 71 fail to
-build on both. http-cache-response micro A/B within noise. Open: the http redirect path is not run locally
-(network); a rebind inside a `defer` ICEs in the linearity check (pre-existing, no ticket yet). No push.
+release cfg, honours OKKAMA_VERIFY_OWNERSHIP). First round 13d49bfbd/1900192b2/c0ea202b0; Fable's review fixes on
+top (chained transfers incl. `transfer_to_root`, closed regions skipped, builder guard, JIT tests the source region
+first, #1245, docs: Bible 13.5 EN/RU, docs/agents/language.md, OIR-2 §3.3/§9.1 in okkama-docs, uncommitted there).
+Tests: lowering_ownership (rebind chain, defers), tweed_ownership (payload, field/let, holder chain + defer,
+failure-path defer), t/lang/stored-payload.ok (9), t/lang/kept-by-successor.ok (9, from Fable's positive programs).
+Perf for the owner: keep_8000 (one resource in the loop body) 341 → 482 ms (medians of 5), a walk of the growing keeper per iteration; a
+body that owns nothing is unchanged (340/340 ms). Open: http redirect path not run locally (network); `return`
+inside a `defer` overflows the compiler's stack (pre-existing, no ticket yet). No push.
 
 ## Release 0.7.1 (release/071 from 32047a14b): #287 + #288 — implemented, reviewed, not pushed (2026-12-02)
 

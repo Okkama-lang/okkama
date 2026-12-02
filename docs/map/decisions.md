@@ -4,25 +4,32 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A rebind hands its value to the binding's scope (#1243, 2026-12-02; fix by me for the coordinator, owner's constraints)
+## A rebind hands its value to the binding's scope (#1243, 2026-12-02; fix by me for the coordinator, reviewed by Fable)
 
 - Invariant restored: a resource is destroyed once, by the scope that owns it, and never while a live binding can
-  still reach it. A rebind (`keeper = keeper.keep(item)`) is the one escape from a nested scope that did not move
-  ownership: it adopted only the free part of the successor (`adopt_into`), so a value a nested scope owned (a
-  `match` payload, a lent field, a block's `let`) stayed with that scope and was destroyed while the outer binding
-  still held it. `rebind` now calls `hand_to` (`lowering/body/mod.rs`, `scopes.rs`), the rule constructor fields
-  (`transfer_to_root`) and `reduce` builders (#266) already follow: each nested region transfers what it owns of
-  the value, innermost first, then the binding's region adopts what is free. A rebind in the binding's own scope
-  emits nothing new.
-- Chosen over refusing the program (no program the base accepted is refused; no new language rule) and over a
-  payload-only "move out of the variant" (a payload binding is a borrow like a field read; one rule for both).
-  `destroy` itself is unchanged: once, owner's scope exit, reverse creation order.
-- The Full verifier (`ir/linearity.rs`) is not extended: it checks the shape of region operations and that fresh
-  values get an owner; a borrow that outlives its owner is a run-time reachability fact (the payload is owned by
-  the variant's region through the runtime walk, no IR operation names it), so catching it would need a points-to
-  analysis over the census' store edges, not a cheap check.
-- Found on the way, not fixed (pre-existing, also without the fix): a rebind inside a `defer` (e.g. in an `if`
-  expression) fails the linearity check with "may still be open" in a non-release build.
+  still reach it. A rebind (`keeper = keeper.keep(item)`) was the one escape from a nested scope that did not move
+  ownership: it adopted only the free part of the successor, so a value a nested scope owned (a `match` payload, a
+  lent object, a block's `let`) was destroyed while the outer binding still held it. `rebind` now calls `hand_to`
+  (`lowering/body/mod.rs`, `scopes.rs`), the rule constructor fields (`transfer_to_root`) and `reduce` builders
+  (#266) already follow. No program is refused; `destroy` itself is unchanged.
+- **Supersedes the #592 ruling** that a rebound value is always fresh, so no borrow can outlive its owner through a
+  rebind: a successor can store a borrowed argument. A rebind now takes ownership of what nested scopes own of the
+  new value, which lives until the binding's scope ends (Bible 13.5, docs/agents/language.md, OIR-2 §3.3/§9.1 in
+  okkama-docs).
+- Transfers are chained (Fable's review): each nested region to the next one out, the last to the binding's region,
+  then the adopt; as the scopes' own exits would. A runtime transfer walks only through values free or owned by its
+  source, so transfers straight to the binding's region left behind what a holder from an inner scope kept of a
+  middle scope. `transfer_to_root` (constructor fields) had the same gap and is chained too. Regions an exit has
+  already closed while it runs a defer (`BodyLowerer.left`) take no part. The JIT tests a transfer's source region
+  first: one never made transfers nothing, and the target is not made for it.
+- #1245 (fixed with it): `close_cleanup` pops the closing scope's cleanup before lowering its defers on the failure
+  path while the scope stays in `scopes`, so a block inside such a defer computed its depth from `scopes` one too
+  far and never left its region ("may still be open"). The block's depth now comes from `cleanups`; the region
+  being unwound is listed in `BodyLowerer.unwinding` at its old position, so a rebind in that defer transfers from
+  it. Keeping a placeholder cleanup instead was tried and dropped: it also moved where those defers track their
+  temporaries, which changed ~100 std functions' bytecode.
+- The Full verifier is not extended: a borrow outliving its owner is a run-time reachability fact (no IR operation
+  names the payload), so catching it would need a points-to analysis over the census' store edges.
 
 ## Nested variant patterns (#288, 2026-12-02; design by Fable, decisions 1–5 approved by the owner on the issue)
 

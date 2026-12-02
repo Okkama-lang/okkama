@@ -1346,6 +1346,9 @@ The rules follow objects, not names:
 - **A rebind does not destroy the old value early**; it lives until its scope
   ends. In long-running code, replace a resource in a scope that ends (a
   `reduce` step, a loop iteration).
+- **A rebind takes what the new value holds from nested scopes** (#1243): a
+  successor that keeps a `match` payload, a lent object or an iteration's
+  `let` moves it to the binding's scope, which destroys it when it ends.
 - **An object whose constructor failed is never destroyed**; the fields it
   had bound are.
 - An `Atomic` names an object but does not own it.
