@@ -54,8 +54,8 @@ first_negative(values is @int) is int {
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
   itself stays alive for the caller.
-- `return` is not allowed directly in a constructor, a `destroy` or a test
-  body.
+- `return` is not allowed directly in a constructor, a `destroy`, a test
+  body or a `defer` (Chapter 11).
 
 `void` is a result marker, not a type. There is no `void` value, no `Unit`
 and no `null` behind it. A field, a parameter, a variable or a collection
