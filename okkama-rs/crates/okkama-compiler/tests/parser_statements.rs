@@ -127,6 +127,20 @@ fn match_statements() {
     );
 }
 
+/// #288: a case guard is not part of the language; the parser says so at
+/// `if` instead of expecting the case's block.
+#[test]
+fn a_case_guard_is_refused_by_name() {
+    for body in ["match m { case Maybe.some(x) if x > 0 { x; } else { 0; } }", "match n { case 1, 2 if true: 1; }"] {
+        let (message, found, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
+        assert_eq!(
+            (message.as_str(), found.as_str()),
+            ("Case guards are not supported; test the binding inside the case.", "if"),
+            "{body}"
+        );
+    }
+}
+
 /// #987: the else branch of a match comes after every case, in both forms,
 /// as the formatter prints it; an earlier one is refused at the next case.
 #[test]
