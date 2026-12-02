@@ -7491,6 +7491,14 @@ the block that contains it ends.
 - **Every `defer` is attempted.** If one fails, the remaining ones still run.
   An existing failure of the body has priority. The failure of a `defer`
   cancels a pending `return`, and otherwise the first `defer` failure wins.
+- **A `defer` cannot `return`.** Its code runs while its block is already
+  ending, so it cannot leave the action: `return` inside a `defer` is a
+  semantic error (`` `return` cannot leave the action from a `defer`; the
+  deferred code runs as its block ends ``, #1246). An anonymous action called
+  inside a `defer` returns from itself as usual, and a loop inside a `defer`
+  keeps its own `next` and `last`; a `next` or `last` that would leave the
+  `defer` for a loop outside it is refused the same way (`` `next` cannot
+  leave a `defer` for a loop outside it ``).
 - **A `defer` may await.** In an async action, `defer await audit.flush();`
   suspends the scope's exit until the work is done, cancellation included.
 - **The discard rules still apply.** A `defer` cannot silently drop a value
@@ -10148,8 +10156,8 @@ first_negative(values is @int) is int {
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
   itself stays alive for the caller.
-- `return` is not allowed directly in a constructor, a `destroy` or a test
-  body.
+- `return` is not allowed directly in a constructor, a `destroy`, a test
+  body or a `defer` (Chapter 11).
 
 `void` is a result marker, not a type. There is no `void` value, no `Unit`
 and no `null` behind it. A field, a parameter, a variable or a collection

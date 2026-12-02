@@ -62,6 +62,8 @@ pub(super) struct LoopCtx {
     pub bare_last_ok: bool,
     /// Ожидаемый тип значения цикла: граница значений `last`.
     pub expected: Option<Ty>,
+    /// How many `defer`s enclosed the loop when it began: `next`/`last` cannot leave a `defer` for it.
+    pub deferred: usize,
 }
 
 /// Видимые снаружи локальные для тела анонимного действия.
@@ -96,6 +98,9 @@ pub(super) struct Checker<'r, 'a> {
     pub locals: Vec<Local>,
     pub scopes: Vec<HashMap<String, LocalId>>,
     pub loops: Vec<LoopCtx>,
+    /// The `defer` expressions being checked around the current point (#1246); an anonymous action inside one is a
+    /// checker of its own and starts at zero.
+    pub deferred: usize,
     /// Глубина тел `catch`: `throw;` допустим только внутри.
     pub catch_depth: usize,
     /// Текст ошибки `role.narrow` для текущей границы (`let x is R = …`).
@@ -475,6 +480,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             locals: Vec::new(),
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+            deferred: 0,
             catch_depth: 0,
             narrow_message: None,
             unbounded: Vec::new(),

@@ -50,6 +50,10 @@ refused, cascade fixed, t/lang/nested-patterns.ok, Book and docs/agents) and d37
 ends with "…"). Fable: two review rounds, no must-fix; 2,000 + 1,000 oracle-fuzzer seeds, SPB identity 1,067/1,067.
 Checks: lib patterns 12, analysis 83, lowering_match 7, parser_statements 20, sparrow_variants 25, t/ 107 on 4
 configs + Full verify, Bible 248/252 examples, SPB identity 1258 identical / 0 differ against 0f2a9e582.
+**#1246** (owner's rulings): `return`, and `next`/`last` that leave a `defer` for an outer loop, are semantic errors;
+inner loops keep their jumps (fix/1246-defer-exit 646c9132d + 0700e2f39, fix/1246-defer-jumps bdba82bcb/ce9b4d7ab/
+e4aafbdce; Fable: three rounds, no must-fix left). Book, Bible 11/13, docs/agents and the external spec (local) changed.
+Open in 0.7.1: #1247 (exit_scopes/run_defers_from guards, after #1245); #1245 (region identity) with the agent.
 **For the owner:** two diagnostic texts outside decision 5 ("Payload-free enum patterns are not supported inside a
 variant pattern", "Case guards are not supported; test the binding inside the case."). Follow-ups #1241 (literal
 subpatterns), #1242 (guards); findings #1243 (0.7.0 ownership: a match-bound payload kept after destroy), #1244

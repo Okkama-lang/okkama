@@ -19,6 +19,20 @@ the session's memory; older rulings live in the commits and tickets named.
 - The removed partial patch (block depth from `cleanups.len()`, an `unwinding` list) is not used. No verifier rule
   changed; `return` inside a `defer` (#1246) is not handled here.
 
+## `return` inside a `defer` (#1246, 2026-12-03; owner's ruling)
+
+- A `return` from the deferred expression itself out to its action is a semantic error ("`return` cannot leave the
+  action from a `defer`; the deferred code runs as its block ends"); a separate anonymous action inside the defer
+  returns from itself, and a loop inside the defer keeps its own `next`/`last`. This replaces the earlier spec text
+  that let a deferred `return` replace a pending one (OkkamaBook, okkama-spec, llm-context): that path crashed the
+  compiler (the return re-ran its own defer) and the owner chose the refusal. The refused statement is a diverging
+  poisoned expression, so no `Return` out of a defer reaches flow or lowering. #997's "defers count on every exit"
+  holds for every exit that remains.
+- `next`/`last` leaving a `defer` for an outer loop has the same defect (Fable, by reading flow.rs and lowering) and is
+  refused the same way ("`next` cannot leave a `defer` for a loop outside it"); a loop inside the defer keeps its own.
+  Every refused `next`/`last` (leaving a defer, outside a loop, directly in a functional block) is a diverging
+  poisoned expression, never a jump, so flow and lowering cannot bind it to an enclosing loop.
+
 ## A rebind hands its value to the binding's scope (#1243, 2026-12-02/03; fix by me for the coordinator, reviewed twice by Fable)
 
 - Invariant restored: a resource is destroyed once, by the scope that owns it, and never while a live binding can
