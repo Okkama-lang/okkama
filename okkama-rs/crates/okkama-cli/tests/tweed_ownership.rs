@@ -1064,3 +1064,79 @@ fn a_bound_async_action_releases_its_argument_once_however_its_future_is_used() 
     // Inside run: 3 (inner block), 4 (awaited), 6 (spawned, awaited); at run's end, newest first, 5, 2, 1.
     support::assert_value(&discarded_futures(true), "3460346521");
 }
+
+/// #1243: a value a nested scope owns, stored by a successor into an object an outer binding keeps, moves to the
+/// binding's scope with the rebind: usable while the keeper lives, destroyed once at the keeper's scope's end,
+/// after its last use. Digits: a use logs the tag's id, its destroy id + 5, 9 marks the end of the loop or blocks.
+const KEEPER: &str = r#"
+    object Tag {
+        has log is Log;
+        has id is int;
+        Tag(:log, :id);
+        use() is int { log.add(id); id; }
+        destroy { log.add(id + 5); }
+    }
+    object Holder {
+        has tag is Tag;
+        Holder(:tag);
+        lent() is Tag { tag; }
+    }
+    enum Slot = (full(tag is Tag), pair(first is Tag, second is Tag));
+    object Keeper {
+        has kept is @Tag = [];
+        Keeper();
+        keep(t is Tag) is ^Keeper { ^kept = kept + [t]; }
+        total() is int { kept.reduce(0) -> s, t { s + t.use(); }; }
+    }
+"#;
+
+#[test]
+fn a_payload_a_match_binds_and_a_successor_keeps_closes_with_the_rebound_binding() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                for 0..2 -> n {
+                    let s = if n == 0 { Slot.full(Tag(log: log, id: 1)); } else { Slot.pair(Tag(log: log, id: 2), Tag(log: log, id: 3)); };
+                    match s {
+                        case Slot.full(t) { keeper = keeper.keep(t); }
+                        case Slot.pair(a, b) { keeper = keeper.keep(b); }
+                    }
+                }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000000 + log.value();
+        }
+    "#));
+    // The unkept 2 closes with its iteration (7); 9; the uses 1, 3; at run's end 3 (8), then 1 (6).
+    support::assert_value(&module, "4791386");
+}
+
+#[test]
+fn a_field_or_a_let_a_successor_keeps_closes_with_the_rebound_binding() {
+    let module = lower(&format!("{LEDGERS}{KEEPER}{}", r#"
+        object Probe {
+            Probe();
+            run(log is Log) is int {
+                let keeper = Keeper();
+                { let h = Holder(tag: Tag(log: log, id: 1)); keeper = keeper.keep(h.lent()); }
+                { let t = Tag(log: log, id: 2); keeper = keeper.keep(t); }
+                log.add(9);
+                keeper.total();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            let total = Probe().run(log);
+            total * 1000000 + log.value();
+        }
+    "#));
+    // Nothing closes with the blocks; 9; the uses 1, 2; at run's end 2 (7), then 1 (6).
+    support::assert_value(&module, "3091276");
+}

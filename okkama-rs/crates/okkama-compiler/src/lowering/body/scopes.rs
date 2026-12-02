@@ -212,6 +212,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// step's region keeps only what its result reaches, and a builder is
     /// never walked. The nested regions transfer what they own, and the
     /// scope's region adopts what is free.
+    ///
+    /// A rebind hands its value the same way (#1243): the successor it binds
+    /// may hold a value a nested scope owns (a payload a `match` bound, a
+    /// field, a `let`), and the binding outlives that scope.
     pub(super) fn hand_to(&mut self, scope: usize, value: &Typed, span: Span) {
         if self.ctx.is_plain(&value.ty) {
             return;

@@ -2167,8 +2167,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let Some(typed) = self.value(value)? else {
             return Ok(Out::Diverged);
         };
-        // Rebind принимает новое значение в регион исходной привязки (§7).
-        self.adopt_into(self.vars[var].scope, &typed, value.span);
+        // Rebind принимает новое значение в регион исходной привязки (§7),
+        // вместе с тем, чем из него владеют вложенные области (#1243).
+        self.hand_to(self.vars[var].scope, &typed, value.span);
         self.vars[var].value = Some(typed);
         self.assigned(var);
         Ok(Out::Unit)

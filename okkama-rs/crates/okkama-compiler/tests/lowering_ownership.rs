@@ -180,7 +180,7 @@ fn destroy_rules_are_semantic_errors() {
 fn regions_without_identities_are_elided() {
     let module = module(&format!(
         "{RES} object Point {{ has x is int; Point(:x); sum(b is int) is int {{ x + b; }} }} \
-         object Holder {{ has res is Res; Holder(:res); }} \
+         object Holder {{ has res is Res; Holder(:res); lent() is Res {{ res; }} }} \
          main() is int {{ let r = Res(n: 1); let h = Holder(res: Res(n: 3)); Point(x: 2).sum(1); }}"
     ));
     // Только скаляры: регионы не открываются вовсе.
@@ -311,6 +311,68 @@ fn reduce_builders_hand_pushed_resources_to_their_scope() {
     }
     let bound = function(&built, "Maker.bound");
     assert!(count(bound, |kind| matches!(kind, InstKind::RegionTransfer { .. })) >= 1, "{text}");
+}
+
+/// A rebind hands its successor to the binding's scope (#1243): what the
+/// successor reaches that a nested scope owns (a payload a `match` bound, a
+/// holder's field, a `let`) is transferred out of every nested region, so the
+/// binding's scope, not the nested one, destroys it. A rebind in the
+/// binding's own scope has nothing nested to take from.
+#[test]
+fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
+    let built = module(&format!(
+        "{RES} enum Slot = (full(res is Res), empty); \
+         object Holder {{ has res is Res; Holder(:res); lent() is Res {{ res; }} }} \
+         object Keeper {{ has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper {{ ^kept = kept + [r]; }} \
+         size() is int {{ kept.size(); }} }} \
+         object Probe {{ Probe(); \
+         payload() is int {{ let keeper = Keeper(); for 0..2 -> n {{ let s = Slot.full(Res(n: n + 1)); \
+         match s {{ case Slot.full(r) {{ keeper = keeper.keep(r); }} case Slot.empty {{ }} }} }} keeper.size(); }} \
+         field() is int {{ let keeper = Keeper(); {{ let h = Holder(res: Res(n: 1)); keeper = keeper.keep(h.lent()); }} keeper.size(); }} \
+         flat() is int {{ let keeper = Keeper(); let r = Res(n: 1); keeper = keeper.keep(r); keeper.size(); }} }} \
+         main() is int {{ let p = Probe(); p.payload() + p.field() + p.flat(); }}"
+    ));
+    let text = built.to_string();
+    for symbol in ["Probe.payload", "Probe.field"] {
+        let body = function(&built, symbol);
+        let adopted: Vec<ir::ValueId> = body
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insts)
+            .filter_map(|inst| match inst.kind {
+                InstKind::RegionAdopt { region, .. } => Some(region),
+                _ => None,
+            })
+            .collect();
+        let transfers: Vec<(ir::ValueId, ir::ValueId)> = body
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insts)
+            .filter_map(|inst| match inst.kind {
+                InstKind::RegionTransfer { from, to, .. } => Some((from, to)),
+                _ => None,
+            })
+            .collect();
+        assert!(!transfers.is_empty(), "{symbol}: {text}");
+        for (from, to) in transfers {
+            assert_ne!(from, to, "{symbol}: {text}");
+            assert!(adopted.contains(&to), "{symbol}: a transfer into a region that adopts the successor: {text}");
+        }
+    }
+    // The payload's rebind is three scopes deep (the loop's body, the match, the arm): one transfer from each.
+    let payload = function(&built, "Probe.payload");
+    let sources: std::collections::HashSet<ir::ValueId> = payload
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter_map(|inst| match inst.kind {
+            InstKind::RegionTransfer { from, .. } => Some(from),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sources.len(), 3, "{text}");
+    let flat = function(&built, "Probe.flat");
+    assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
 }
 
 /// Whether `function` closes its regions with `region.settle` (#328): every
