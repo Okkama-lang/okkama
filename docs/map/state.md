@@ -13,6 +13,13 @@ Candidate (release commit "Release 0.7.2"): version 0.7.2 (06d9be787), CHANGELOG
 examples/bible 248/248; 13 ownership t files (218 checks) on 4 configs and under Full; L07 67/67 under Full. Next:
 push release/072 + wave/072-1, Miri and Packages (with gate) dispatched on the same SHA, PR to main without merge,
 smoke of the Packages artifacts (macOS arm64, Linux x86_64). No manual full Fuzz; no merge/tag/publication.
+First candidate 428676a2a (PR #1255): CI, Wave and the gate red on future_outcomes'
+accepted_connection_survives_peer_start_and_dispatch, a #1252 regression (a running child sent to the root took the
+Futures its own groups held); Audit, Miri green. Fixed on fix/1252-own-frame (ff1cf19c7, b5bf2ba6f after Fable's
+must-fix, 5503973f5 for m2/m2c — a Future is a lent value too, pre-existing since d4b9886b4, fixed per the owner's
+rule — and 6933b7de5 for Fable's should-fix), Fable accepted; fast-forwarded into release/072. The ICU patch for
+std/locale/collation.ok (fix/collation-pinned-icu, 33c371364) waits for the owner's decision and is not merged: the
+collation test stays a known failure of the environment (no pinned ICU in CI/gate).
 
 ## #1252 regression (0.7.2): a Future a group holds stays with its group on the root path — fix/1252-own-frame (2026-12-03)
 
