@@ -31,6 +31,24 @@ sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with O
 --check`, `check`, `lint` (no unused) and an LSP stdio smoke (hover, symbols, formatting) clean. Mutant (index fallback
 back to `expression()`): parser, analysis, formatter and IDE tests fail. Docs: Book 11.5, Bible 7.4 + grammar appendix
 (EN, RU; md/HTML/PDF rebuilt with this tree's okkama), CHANGELOG [0.7.3] Fixed. Waiting: Wave CI, merge into release/073.
+## #1270: request log status = wire status — fix/1270-log-status, local (2026-12-04); merge waits for the owner
+
+Worktree okkama-work/p-0730-1270 from fix/1269-test-client-500 (ec73110d5); binary: the #1269 Docker volume (same
+Rust tree). Not pushed or merged. Tables `Http1FailureStatus`/`Http2FailureStatus` in http/internal/failure_response
+(used by HttpServer.run(), http2_server, RequestLog, AccessLog); decisions.md has the ruling. Tests: failure_response
+2/2 (table by phase), web/app 12/12 (new: a real HTTP/1.1 and an HTTPS HTTP/2 server, seven error kinds each, the
+log's status token == the wire status, error level, cause; the 409 test now 500 at error), web/around 5/5 (AccessLog
+writes 503 for TimedOut), request_log 3/3, testing 7/7, http/server 12/12, http2_server 7/7. Mutants 9/9 caught
+(run's 408, the log's 408, HTTP/2 table ignored by log or server, the log's literal 500, AccessLog's 500, two table
+arms, the old Exception arm). Bible 24.7 EN/RU, build.py, `--check` 252 rc 0. Inventory title updated.
+Fable accepted 220c909a6; should-fixes in the next commit: a network-free test of `RequestLog.status` (seven kinds ×
+HTTP/1.0, 1.1, 2; mutants on the 408 arm, the phase literal and the version switch caught), the HTTP/2 stream fault
+documented with the cancelled handler, issue #1281 (the server should report what it wrote; owner's decision).
+Owner approved #1270 for 0.7.3 (version must be the connection's): pins added — version.ok, http1_head.ok and a
+loopback server test (seven non-1.x heads → 400, handler never called; h2c offer handled as HTTP/1.1), web/app's
+handled 409 rows (thrown and replied → 409 at info, no cause). Mutant: ParsedHttp1Version accepting HTTP/2.0 as
+HTTP/1.1 fails all three; as http_2 the head's own check still refuses it (version.ok fails).
+
 ## #1269: WebTestClient answers a failure as HttpServer — fix/1269-test-client-500, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1269 from release/073 ea8bf5be1; Linux gate-profile okkama in Docker volume

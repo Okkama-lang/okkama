@@ -70,6 +70,14 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   server, and a `WebApplication` logger logs it at error; the 500 is made after the chain. A test that wants the
   error calls the table's `handling()` directly. The Bible (chapter 24) now says that a `TimedOut` leaving an
   endpoint reaches the client as 503, as the server answers it, not 500.
+- **A request log line carries the status the server answers (#1270).** `WebApplication(…, logger:)` and `AccessLog`
+  wrote 500 for every error that left the routes, and an `Exception` that escaped them with its own status at info,
+  while the server answered 503 for a `TimedOut`, 400/408/413/431 over HTTP/1.1 for a broken or too large request,
+  and 500 for the escaped `Exception`. Both now ask the servers' own tables (`http/internal/failure_response`,
+  HTTP/1 by phase and HTTP/2, which `HttpServer` uses too), by the request's version: the status token changes, an
+  escaped `Exception` is logged at error with itself as cause; format, levels otherwise and the `address` field
+  are unchanged. A cancelled handler is still logged as 500 (documented): the server answers 503 when its deadline
+  cancelled it and nothing when the client left, which the log cannot tell apart.
 
 ## [0.7.2] — 2026-12-03
 

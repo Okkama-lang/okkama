@@ -38,11 +38,12 @@ module web/testing v1.0.0;
 //
 // The arounds of the routes see the error pass through them, as under a
 // server: the 500 is made after the whole chain, so an around that records
-// failures sees the error, not a 500 reply. A WebApplication's logger logs an
-// error that is not an Exception at error with its cause; an escaped
-// Exception is logged with its own status at info until #1270. Five errors reach the test instead, because the
-// server answers them from the state of its connection, which a test client
-// has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
+// failures sees the error, not a 500 reply. A WebApplication's logger logs it
+// at error with its cause and the status the server answers (#1270); a
+// cancelled handler and an HTTP/2 stream fault, which the server answers by
+// its own state, are logged 500 (#1281). Five errors reach the test instead,
+// because the server answers them from the state of its connection, which a
+// test client has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
 // (408), InvalidHttpMessage (400) and Http1LimitExceeded (413 or 431). A test
 // that wants the error itself calls handling() of the table directly.
 

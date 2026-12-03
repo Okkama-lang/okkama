@@ -35,6 +35,7 @@ import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "testing/time" take ManualClock;
+import "async/timeout" take TimedOut;
 
 // Code that goes around endpoints with web/routing's Around (#77):
 //
@@ -54,7 +55,8 @@ import "testing/time" take ManualClock;
 // Usually pass logger: to WebApplication to log every completed request.
 // AccessLog stays for an explicit text destination or a route-local log.
 // A request that fails with an error other than an Exception is written with
-// status 500, and the error passes on.
+// the status the server answers it with, as WebApplication's log writes it
+// (#1270), and the error passes on.
 object AccessLog does Surrounding {
     has out is WritingText;
     has clock is Timing;
@@ -77,7 +79,7 @@ object AccessLog does Surrounding {
             await inner(request);
         }
         catch failure is Error {
-            log.write(out, "500");
+            log.write(out, log.status(failure));
             throw failure;
         };
         log.write(out, StatusCode(answer.response()::Head::status).number().string());
@@ -549,6 +551,10 @@ hidden object TimedAccessProbe {
         clock.advance(Duration(seconds: 412 / 1000000));
         throw AccessLogFailure.broken;
     }
+
+    async late(request is WebRequest) is Responding {
+        throw TimedOut.elapsed;
+    }
 }
 
 async test "an access log keeps its exact timing and failure format" {
@@ -563,6 +569,7 @@ async test "an access log keeps its exact timing and failure format" {
             Around(AccessLog(out: AroundLines(lines), clock: clock)),
             Get(path: "/notes", endpoint: probe.answer),
             Get(path: "/failed", endpoint: probe.failed),
+            Get(path: "/late", endpoint: probe.late),
         )
     );
     test.is(await table.status("/notes", Maybe.some("q=a%20b&limit=5"), ""), "201");
@@ -574,9 +581,18 @@ async test "an access log keeps its exact timing and failure format" {
         failure == AccessLogFailure.broken;
     };
     test.ok(propagated);
+    // The server answers a TimedOut with 503, and the line says so (#1270).
+    let timed = try {
+        await table.status("/late", Maybe<string>.none, "");
+        false;
+    }
+    catch failure is TimedOut {
+        true;
+    };
+    test.ok(timed);
     test.is(
         lines.value().join("\n"),
-        "192.0.2.7 \"GET /notes?q=a%20b&limit=5\" 201 1234.567 ms\n192.0.2.7 \"GET /failed?\" 500 0.412 ms"
+        "192.0.2.7 \"GET /notes?q=a%20b&limit=5\" 201 1234.567 ms\n192.0.2.7 \"GET /failed?\" 500 0.412 ms\n192.0.2.7 \"GET /late\" 503 0.000 ms"
     );
 }
 

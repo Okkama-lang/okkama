@@ -32,6 +32,28 @@ the session's memory; older rulings live in the commits and tickets named.
   only on the missing path (lazy: the error, its arguments and their side effects exist only there). Control flow
   (`return`, `next`, `last`) is still not a fallback. Grammar appendix: `fallback = "throw" expression | expression`,
   used by both the general and the index fallback.
+## A request log line carries the status on the wire (#1270, 2026-12-04; ruling by Fable; merge waits for the owner)
+
+- `http/internal/failure_response` holds the servers' tables: `Http1FailureStatus(failure, phase)` (0 head,
+  1 handling, 2 writing; the chain that was inline in `HttpServer.run()`) and `Http2FailureStatus(failure)`
+  (TimedOut 503, else 500; http2_server's handling catch uses it). Rethrow-and-catch inside expresses the table.
+- `HttpServerBodyTimedOut` is declared in http/server, which the internal module cannot import: its 408 arm stays in
+  `run()` and is repeated in `RequestLog.status`, pinned by the loopback test in web/app. The enum is not moved
+  (public path = owner's call).
+- `RequestLog.status(cause)` picks the table by `request::Head::version` (HttpRequestContext has no public version;
+  not added); `error()` and `AccessLog` use it. The `catch Exception.status` arm in `WebApplication.handling` is gone:
+  an escaped Exception logs 500 at error, itself as cause. Levels are not keyed on the status class.
+- A cancelled handler logs 500 with cause Cancelled; the wire has 503 (handling deadline) or nothing (client gone);
+  indistinguishable at this layer — documented, a real fix needs the server to report what it wrote (owner, #1281).
+  Over HTTP/2 a stream fault (rethrown, stream reset, no status) also logs 500; documented alike. Fable accepted
+  220c909a6 with the version taken from the request.
+- Owner approved #1270 for 0.7.3 (2026-12-04): escaped Exception → 500 at error; response and record format
+  unchanged; a 409 the table answers stays 409 at info. Condition: the version is the connection's, not the
+  client's. Pinned by tests: ParsedHttp1Version / ParsedHttp1RequestHead refuse HTTP/2.0, HTTP/2, HTTP/3, HTTP/1.2,
+  http/1.1, HTTP/1.10 and the PRI preface; an HTTP/1 server answers them 400 before handling; an `Upgrade: h2c`
+  offer stays HTTP/1.1 (no h2c upgrade path exists).
+- Changes visible log output (status token, one level) and Bible 24: not merged until the owner agrees.
+
 ## WebTestClient answers a failure as the HTTP/1 server does (#1269, 2026-12-04; ruling by Fable, owner put it in 0.7.3)
 
 - WebTestClient catches the set HttpServer's HTTP/1 path catches around handling and answers the same response:

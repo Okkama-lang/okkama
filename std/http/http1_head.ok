@@ -19,7 +19,7 @@ import "http/target" take RequestTarget, ParsedRequestTarget, InvalidRequestTarg
 import "http/status" take Status, InvalidStatus, StatusCode;
 import "http/version" take HttpVersion, ParsedHttp1Version, UnsupportedHttpVersion;
 import "http/header" take Headers, Header, HeaderName, HeaderLimits, InvalidHeader;
-import "http/body" take BodyOpening;
+import "http/body" take BodyOpening, EmptyBody;
 import "url/value" take InvalidUrl, UrlParts;
 import "encoding/single_byte" take Latin1Encoded;
 import "runtime/single_byte" take latin1_representable_prefix, ascii_representable_prefix;
@@ -461,4 +461,33 @@ test "a Host field is one authority: a host and an optional port" {
             ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: " + bad + "\r\n\r\n").head();
         };
     }
+}
+
+// A request log picks its server's table by the request's version (#1270), so
+// an HTTP/1 head never carries another one, and an h2c upgrade offer stays
+// HTTP/1.1.
+test "an HTTP/1 request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
+    for ["HTTP/2.0", "HTTP/2", "HTTP/3", "HTTP/1.2", "http/1.1", "HTTP/1.10"] -> text {
+        let refused = try {
+            ParsedHttp1RequestHead("GET / " + text + "\r\nHost: example.com\r\n\r\n").head();
+            false;
+        }
+        catch e is InvalidHttpMessage {
+            true;
+        };
+        test.ok(refused);
+    }
+    let preface = try {
+        ParsedHttp1RequestHead("PRI * HTTP/2.0\r\n\r\n").head();
+        false;
+    }
+    catch e is InvalidHttpMessage {
+        true;
+    };
+    test.ok(preface);
+    let offer = ParsedHttp1RequestHead(
+        "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
+    ).head();
+    test.ok(offer::Head::version == HttpVersion.http_1_1);
+    test.ok(offer.request(EmptyBody())::Head::version == HttpVersion.http_1_1);
 }
