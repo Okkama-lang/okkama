@@ -738,3 +738,25 @@ fn a_tracked_value_a_close_keeps_is_its_own_while_its_destroys_run() {
     twin.close(after, &[]);
     assert_eq!(twin.on.destroys().lines().count(), 1 + 6);
 }
+
+/// #1253: a kept resource the closing region owns lies between two that die: the newest dies first, then the
+/// oldest's destroy reaches the kept one through a late edge and adopts it. The kept one stays the region's until
+/// every destroy has run, so it survives both.
+#[test]
+fn a_kept_resource_between_two_destroys_stays_kept() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let oldest = twin.res();
+    let kept = twin.res();
+    let newest = twin.res();
+    for object in [oldest, kept, newest] {
+        twin.adopt(scope, object);
+    }
+    twin.both(|side| {
+        let (oldest, kept) = (side.objects[oldest], side.objects[kept]);
+        side.runtime.heap.set_field(oldest, 1, kept);
+    });
+    twin.close(scope, &[kept]);
+    assert_eq!(twin.on.destroys().lines().count(), 2, "the newest and the oldest; the kept one lives");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[kept]), Some(Owner::Free));
+}
