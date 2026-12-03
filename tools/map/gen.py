@@ -34,6 +34,7 @@ LAYERS = [
     ("sparrow-core/src/failures.rs", "ownership-runtime"),
     ("sparrow-core/src/tasks.rs", "ownership-runtime"),
     ("sparrow-core/src/packets.rs", "ownership-runtime"),
+    ("sparrow-core/src/lent.rs", "ownership-runtime"),
     ("sparrow-core/src", "sparrow"),
     ("okkama-devtrace/src", "devtrace"),
     ("okkama-cli/src", "cli"),

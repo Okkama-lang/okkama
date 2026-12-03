@@ -1600,3 +1600,71 @@ main() is int {
     assert!(long <= short * 5, "{short} walk steps for 500 links, {long} for 2000");
     assert!(long <= 2000 * 64, "{long} walk steps for 2000 links");
 }
+
+/// #1252: a value lent to many children one after another, each child still running when the block that started it
+/// ends: each pins the value while it can run, and its pins go when it ends, so the pins held at once do not grow
+/// with the number of children (`PINS_PEAK_STAT`); the value is destroyed once, when its owner ends.
+#[test]
+fn pins_on_a_value_lent_to_repeated_children_do_not_pile_up() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+object Res {
+    has log is Atomic<string>;
+    Res(log is Atomic<string>) { self.log = log; }
+    destroy { log.replace(log.value() + "c "); }
+}
+object Worker {
+    has done is Event;
+    Worker(done is Event) { self.done = done; }
+    async one(r is Res, gate is Event) is int { await gate.wait(); done.set(); 0; }
+}
+object Probe {
+    has log is Atomic<string>;
+    Probe(log is Atomic<string>) { self.log = log; }
+    async repeated(group is FutureGroup<int>, count is int) is int {
+        let r = Res(log);
+        for 1..=count -> i {
+            let gate = Event();
+            let done = Event();
+            {
+                let child = Worker(done).one(r, gate);
+                group.start(child);
+            }
+            gate.set();
+            await done.wait();
+        }
+        log.replace(log.value() + "left ");
+        0;
+    }
+}
+async main() is int {
+    let log = Atomic("");
+    let group is FutureGroup<int> = FutureGroup();
+    await Probe(log).repeated(group, LINKS);
+    await group.wait();
+    Stdout().writeln(log.value());
+    0;
+}
+"#;
+    let peak = |count: usize| {
+        let dir = std::env::temp_dir().join(format!("tweed-lent-{count}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program.replace("LINKS", &count.to_string())).unwrap();
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "left c \n", "{stderr}");
+        stderr
+            .lines()
+            .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::PINS_PEAK_STAT))
+            .and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("no pins line: {stderr}"))
+    };
+    let (few, many) = (peak(5), peak(50));
+    assert_eq!(few, many, "pins held at once: {few} for 5 children, {many} for 50");
+    assert!(many <= 2, "{many} pins held at once");
+}

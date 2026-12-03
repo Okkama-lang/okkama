@@ -1,0 +1,132 @@
+//! Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
+//! from keeps the value until the child ends, and a value whose child outlives its owner lives until the child's
+//! keeper (its group, or the root for a detached task) ends.
+//!
+//! When a region closes while a Future it holds survives it (a group child goes to its group's packet, a running task
+//! to the root), the Future takes to that keeper what it reaches of the closing region, as before (#914, #817), and
+//! now also *pins* the identities owned by other regions where that walk stops (the stops of the walk, the frontiers
+//! of the packets it skipped, #1254, and what summarized containers among them reach). The pins' holder is a region of
+//! the Future's own (`lent_holders`), released when the Future completes or closes: a child that has ended keeps
+//! nothing, and repeated children do not pile pins up. While a pin is held, the owner that closes hands the identity
+//! over (`hand_to_pin_holder`, #915) to the Future's keeper, together with what it reaches of the closing region, and
+//! the new stops are pinned in turn.
+//!
+//! A pinned identity is never a packet member (`pin` dissolves its packet first, #1250).
+use super::*;
+
+/// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
+pub const PINS_PEAK_STAT: &str = "pins, most held at once";
+
+impl Runtime {
+    /// #1252: `future`, which `region`'s close leaves running (to the root) or held by a group (`keeper` is the group's
+    /// packet), takes what it reaches of `region` to `keeper` and pins what other owners keep of what it reaches.
+    pub(super) fn lend_survivor(&mut self, future: Word, region: Word, keeper: Word) {
+        let holder = match self.resources.lent_holders.get(&future) {
+            Some(&holder) => holder,
+            None => {
+                let holder = self.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+                self.resources.lent_holders.insert(future, holder);
+                holder
+            }
+        };
+        self.resources.lent_keepers.insert(holder, (keeper, future));
+        self.lend(&[future], region, keeper, holder, future);
+    }
+
+    /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
+    /// was already handed to its keeper stays there).
+    pub(crate) fn release_lent(&mut self, future: Word) {
+        if let Some(holder) = self.resources.lent_holders.remove(&future) {
+            okkama_devtrace::count!("runtime", "lent pins released: the child ended");
+            self.release_pins(holder);
+            self.resources.lent_keepers.remove(&holder);
+        }
+    }
+
+    /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
+    /// regions own where the walk stops; not what `future` owns itself (its inputs, its cache): that ends with it.
+    pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word) {
+        okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
+        let mut info = packets::WalkInfo::measuring(Vec::new());
+        let found = self.walk(roots, Some(region), None, Some(&mut info));
+        for child in found {
+            self.set_owner(child, Owner::Region(keeper));
+            self.region_push(keeper, child);
+            self.dev_owned(child, keeper);
+        }
+        for &token in &info.packets {
+            let packet = &self.resources.packets[&token];
+            if packet.owner == Owner::Free || packet.owner == Owner::Region(region) {
+                self.packet_owned(token, keeper);
+                self.list_packet(token, keeper);
+            }
+        }
+        // The stops, and what a packet taken whole without walking its frontier stops at (#1254).
+        let mut stops = std::mem::take(&mut info.stops);
+        for &token in &info.skipped {
+            if let Some(packet) = self.packet(token) {
+                stops.extend(packet.frontier.iter().copied());
+            }
+        }
+        let own = [self.held(future, crate::tasks::Held::Inputs), self.held(future, crate::tasks::Held::Owned)];
+        self.pin_stops(&stops, keeper, holder, own);
+    }
+
+    /// Pin with `holder` every identity in `stops` that a region other than `keeper` owns (a static resource too),
+    /// looking through summarized containers for the identities they hold.
+    fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: [Word; 2]) {
+        let mut pending: Vec<(Word, Repr)> = stops.to_vec();
+        let mut seen = Vec::new();
+        while let Some((word, repr)) = pending.pop() {
+            let Some(object) = repr.pointer(word) else { continue };
+            let header = self.heap.header_of(object);
+            if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
+                let pinned = self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder));
+                match self.owner_of(object) {
+                    Some(Owner::Region(owner)) if owner != keeper && owner != holder && !own.contains(&owner) && !pinned => {
+                        self.pin(object, holder);
+                    }
+                    Some(Owner::Static) if !pinned => self.pin(object, holder),
+                    _ => {}
+                }
+                continue;
+            }
+            // A container among the stops is summarized: it holds no free identity, but may hold owned ones.
+            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD) || !self.heap.visit(object) {
+                continue;
+            }
+            seen.push(object);
+            match heap::kind(header) {
+                heap::ARRAY => {
+                    if header & heap::PACKED == 0 {
+                        let repr = Repr::from_bits((header >> 9) & 3);
+                        pending.extend(self.heap.elements(object).iter().map(|&element| (element, repr)));
+                    }
+                }
+                heap::CLOSURE => {
+                    let layout = &self.heap.layouts().closures[heap::payload(header) as usize];
+                    for (index, &field) in layout.iter().enumerate() {
+                        pending.push((self.heap.field(object, index), field));
+                    }
+                }
+                _ => {
+                    if let Some(map) = self.heap.payload::<crate::ops::MapValue>(object) {
+                        pending.extend(map.entries.values().map(|(_, value)| (*value, map.value)));
+                    } else if let Some(boxed) = self.heap.payload::<crate::ops::AnyBox>(object) {
+                        pending.push((boxed.value, boxed.repr));
+                    }
+                }
+            }
+        }
+        for object in seen {
+            self.heap.unvisit(object);
+        }
+        if self.stats.is_some() {
+            let held = self.resources.pins.values().map(Vec::len).sum::<usize>() as u64;
+            if let Some(stats) = &mut self.stats {
+                let peak = stats.entry(PINS_PEAK_STAT.to_string()).or_default();
+                *peak = (*peak).max(held);
+            }
+        }
+    }
+}

@@ -23,6 +23,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
     not when the scope around it ends; a cursor's item a step drops still dies with its step.
   - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
   - Still open: an array from `map`, `filter` or a growing `reduce` passed to a spawned task (#1251).
+- **A value lent to a child task is kept while the child can read it (#1252, a 0.7.1 defect).** Bible §20.9 says
+  every owner a child task borrows from keeps the value until the child ends; Sparrow took to a surviving child only
+  the closing scope's own values. A `spawn` of a binding, of a part or of a filter of one, a group child bound in an
+  inner block, a group child lent a parameter: the owner destroyed the value before the child read it. A Future that
+  survives a close (a group child, a running task) now also pins what other owners keep of what it borrows; when such
+  an owner ends while the child can still run, the value goes to the child's group, or to the root for a spawned task,
+  and is destroyed when that ends. A child that has already ended keeps nothing (t/lang/lent-to-children.ok).
 - **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
   keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
   the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action

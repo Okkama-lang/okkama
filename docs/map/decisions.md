@@ -4,6 +4,24 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A value lent to a child is pinned while the child can run (#1252, 2026-12-03; owner's D3 keeps Bible §20.9, design by Fable, built by me)
+
+- Runtime only (`sparrow-core/src/lent.rs`, a child of `failures`). At a region close, a Future that survives it
+  (a group child that is cold or running: `lend_survivor` to its group's packet; a running task: to the root,
+  replacing the bare `detach_to_root`) takes what it reaches of the closing region to that keeper (#914's rule, now on
+  the root path too) and pins with a holder region of its own (`lent_holders`) the identities other regions own where
+  the walk stops: the walk's stops, the frontiers of the packets it skipped (#1254, Fable's warning), and the
+  identities summarized containers among them hold.
+- A pinned identity whose owner closes goes to the Future's keeper (`lent_keepers`), not to the holder, with what it
+  reaches of the closing region, and the new stops are pinned in turn (`hand_to_pin_holder(identity, from)`; #915
+  message pins are unchanged). The holder's pins go when the Future completes (`publish`) or closes: a child that has
+  ended keeps nothing, so repeated children do not pile pins up (`pins, most held at once`), and what was handed over
+  lives until the group or the program ends (D3).
+- A group child that has already completed when its block ends is handled as before (moves only, no pins): a value
+  is kept for a child only while the child can still run. A pinned packet member dissolves its packet (`pin`). What
+  the Future owns itself (its INPUTS, its cache) is never lent-pinned: it ends with the child (a fresh value passed
+  straight to `spawn` is destroyed when the task ends, t/lang/reduce-chains.ok 20).
+
 ## A packet's frontier is skipped while nothing in it can be found (#1254, 2026-12-03; owner put it in 0.7.2, Fable's fmax idea, built by me)
 
 - A whole walk skips a packet's frontier (`frontier_quiet`) when (1) the packet is sealed in the current seal epoch,
