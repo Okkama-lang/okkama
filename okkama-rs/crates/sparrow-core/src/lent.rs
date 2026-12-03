@@ -16,6 +16,8 @@ use super::*;
 
 /// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
 pub const PINS_PEAK_STAT: &str = "pins, most held at once";
+/// The stops and container elements a surviving Future's pinning looked at (#1252: bounded per child).
+pub const LENT_STEPS_STAT: &str = "lent pin steps";
 
 impl Runtime {
     /// #1252: `future`, which `region`'s close leaves running (to the root) or held by a group (`keeper` is the group's
@@ -68,16 +70,27 @@ impl Runtime {
                 stops.extend(packet.frontier.iter().copied());
             }
         }
-        let own = [self.held(future, crate::tasks::Held::Inputs), self.held(future, crate::tasks::Held::Owned)];
-        self.pin_stops(&stops, keeper, holder, own);
+        // What a Future the walk passed through owns itself (its inputs, its cache) ends with that task: not lent.
+        let mut own = Vec::new();
+        for frame in info.frames.iter().copied().chain([future]) {
+            for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+                let region = self.held(frame, held);
+                if region != UNBOUND && !own.contains(&region) {
+                    own.push(region);
+                }
+            }
+        }
+        self.pin_stops(&stops, keeper, holder, &own);
     }
 
     /// Pin with `holder` every identity in `stops` that a region other than `keeper` owns (a static resource too),
     /// looking through summarized containers for the identities they hold.
-    fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: [Word; 2]) {
+    fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: &[Word]) {
         let mut pending: Vec<(Word, Repr)> = stops.to_vec();
         let mut seen = Vec::new();
+        let mut steps = 0u64;
         while let Some((word, repr)) = pending.pop() {
+            steps += 1;
             let Some(object) = repr.pointer(word) else { continue };
             let header = self.heap.header_of(object);
             if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
@@ -126,6 +139,7 @@ impl Runtime {
             if let Some(stats) = &mut self.stats {
                 let peak = stats.entry(PINS_PEAK_STAT.to_string()).or_default();
                 *peak = (*peak).max(held);
+                *stats.entry(LENT_STEPS_STAT.to_string()).or_default() += steps;
             }
         }
     }

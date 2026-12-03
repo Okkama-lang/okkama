@@ -20,7 +20,17 @@ the session's memory; older rulings live in the commits and tickets named.
 - A group child that has already completed when its block ends is handled as before (moves only, no pins): a value
   is kept for a child only while the child can still run. A pinned packet member dissolves its packet (`pin`). What
   the Future owns itself (its INPUTS, its cache) is never lent-pinned: it ends with the child (a fresh value passed
-  straight to `spawn` is destroyed when the task ends, t/lang/reduce-chains.ok 20).
+  straight to `spawn` is destroyed when the task ends, t/lang/reduce-chains.ok 20). Fable's review (M1): neither is
+  what any other Future the walk passes through owns (`WalkInfo::frames`): a task given another task's Future must
+  not keep that task's fresh input past its end (probe k1 `nested`, t/lang/lent-to-children.ok "a task given another
+  task's Future").
+- The pins also go when the Future is closed without completing (the groups loop sets it dead: a group drained, the
+  root closer at shutdown); otherwise a pin would hand its identity to a keeper that has closed, and nothing would
+  destroy it (twin `a_lent_future_the_root_closes_releases_its_pins`).
+- Cost: a surviving Future's pinning looks at its walk's stops and the elements of summarized containers among them,
+  once per survival (`lent pin steps`, bounded per child by tweed_ownership `pinning_a_lent_array_costs_the_same_for
+  _every_child`). The first pin on a packet member dissolves that packet (`pin` → `leave_packet`): O(members) once,
+  after which the members are single identities.
 
 ## A packet's frontier is skipped while nothing in it can be found (#1254, 2026-12-03; owner put it in 0.7.2, Fable's fmax idea, built by me)
 

@@ -1668,3 +1668,77 @@ async main() is int {
     assert_eq!(few, many, "pins held at once: {few} for 5 children, {many} for 50");
     assert!(many <= 2, "{many} pins held at once");
 }
+
+/// #1252: a big array of the action's resources (summarized when the action takes it) lent to many children one
+/// after another, each from an inner block: each child pins what the array holds once, so the pinning work grows with
+/// the children and the array, never with both squared (`LENT_STEPS_STAT`), and the pins held at once stay bounded.
+#[test]
+fn pinning_a_lent_array_costs_the_same_for_every_child() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(n is int, closed is Atomic<int>) { self.n = n; self.closed = closed; }
+    number() is int { n; }
+    destroy { closed.replace(closed.value() + 1); }
+}
+object Worker {
+    has done is Event;
+    Worker(done is Event) { self.done = done; }
+    async many(items is @Res, gate is Event) is int {
+        await gate.wait();
+        done.set();
+        items.size();
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(closed is Atomic<int>) { self.closed = closed; }
+    async repeated(group is FutureGroup<int>, count is int) is int {
+        let items = (1..=64).map() -> i { Res(i, closed); };
+        for 1..=count -> i {
+            let gate = Event();
+            let done = Event();
+            {
+                let child = Worker(done).many(items, gate);
+                group.start(child);
+            }
+            gate.set();
+            await done.wait();
+        }
+        closed.value();
+    }
+}
+async main() is int {
+    let closed = Atomic(0);
+    let group is FutureGroup<int> = FutureGroup();
+    let during = await Probe(closed).repeated(group, LINKS);
+    await group.wait();
+    Stdout().writeln(during.string() + " " + closed.value().string());
+    0;
+}
+"#;
+    let run = |count: usize| {
+        let dir = std::env::temp_dir().join(format!("tweed-lent-array-{count}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program.replace("LINKS", &count.to_string())).unwrap();
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "0 64\n", "{stderr}");
+        let stat = |key: &str| stderr.lines()
+            .find_map(|line| line.trim().strip_suffix(key))
+            .and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("no {key}: {stderr}"));
+        (stat(sparrow_core::failures::LENT_STEPS_STAT), stat(sparrow_core::failures::PINS_PEAK_STAT))
+    };
+    let ((few, few_pins), (many, many_pins)) = (run(5), run(50));
+    // Ten times the children, ten times the work (65 steps a child: the array and its 64 resources).
+    assert!(many <= few * 11, "pinning steps: {few} for 5 children, {many} for 50");
+    assert_eq!(few_pins, many_pins, "pins held at once: {few_pins} for 5 children, {many_pins} for 50");
+}

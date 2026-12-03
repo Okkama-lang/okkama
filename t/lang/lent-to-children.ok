@@ -82,6 +82,22 @@ object Worker {
         0;
     }
 
+    // Owns a fresh resource it was given; ends when its gate opens.
+    async inner(r is Res, gate is Event) is int {
+        await gate.wait();
+        log.replace(log.value() + "i" + r.number().string() + " ");
+        r.number();
+    }
+
+    // Awaits another task, then waits for a second gate.
+    async outer(first is Future<int>, later is Event) is int {
+        let got = await first;
+        log.replace(log.value() + "o" + got.string() + " ");
+        await later.wait();
+        self.mark("O");
+        0;
+    }
+
     async now(r is Res) is int {
         r.number();
     }
@@ -119,6 +135,12 @@ object Probe {
         let r = Res(1, log);
         spawn Worker(log, done).one(r, gate);
         self.note("left");
+    }
+
+    // A spawned task is given another task's Future; that task owns a fresh resource, which dies with that task.
+    nested(gate is Event, later is Event, done is Event) is int {
+        spawn Worker(log, done).outer(Worker(log, done).inner(Res(1, log), gate), later);
+        self.note("kicked");
     }
 
     spawnPart(gate is Event, done is Event) is int {
@@ -258,6 +280,26 @@ object Run {
         log.value();
     }
 
+    async nested() is string {
+        let log = Atomic("");
+        let p = Probe(log);
+        let gate = Event();
+        let later = Event();
+        let done = Event();
+        p.nested(gate, later, done);
+        p.note("back");
+        gate.set();
+        let seen = (1..=3).reduce(0) -> n, i {
+            await Event(true).wait();
+            n + 1;
+        };
+        p.note("mid");
+        later.set();
+        await done.wait();
+        p.note("end");
+        log.value();
+    }
+
     // The group lives in a block: the lent value dies when that block ends, after the child read it.
     async grouped(name is string) is string {
         let log = Atomic("");
@@ -301,7 +343,7 @@ object Run {
 }
 
 async main() is int {
-    let t = Tap(10);
+    let t = Tap(11);
     let run = Run();
     t = t.is(await run.spawned("let"), "left back w1 read ", "spawn of a binding");
     t = t.is(await run.spawned("part"), "left back w2 read ", "spawn of a part");
@@ -309,6 +351,11 @@ async main() is int {
         await run.spawned("filter"),
         "left c3 back w4 read ",
         "spawn of a filter of a binding"
+    );
+    t = t.is(
+        await run.nested(),
+        "kicked back mid i1 c1 o1 O end ",
+        "a task given another task's Future"
     );
     t = t.is(
         await run.grouped("inner"),

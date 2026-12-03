@@ -1263,6 +1263,8 @@ impl Runtime {
                     events += 1;
                     if measure && let Some(info) = whole.as_deref_mut() {
                         info.plain = false;
+                        // #1252: what this Future owns itself (its inputs, its cache) is not lent to another.
+                        info.frames.push(object);
                     }
                     let Some(owner) = self.owner_of(object) else { continue };
                     if owner == Owner::Free || Some(owner) == via.map(Owner::Region) {
@@ -3299,7 +3301,7 @@ mod packets;
 
 #[path = "lent.rs"]
 mod lent;
-pub use lent::PINS_PEAK_STAT;
+pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
