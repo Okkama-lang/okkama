@@ -6,6 +6,98 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.2] — 2026-12-03
+
+0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It
+changes no syntax and no std API. It fixes the ownership defects found while preparing it: building a chain of
+resource holders with `reduce` or by recursion is linear again, a fresh value a functional operation reads in place
+can no longer be destroyed by a call it is lent to, a value a scope keeps stays kept while that scope's destroys run,
+and a value lent to a spawned task or a group's child lives while the child can read it.
+
+Compatibility with 0.7.1 (owner's rulings of 2026-12-03, Bible §11.5 and 11.11): three resources may now be destroyed
+earlier, at the end of the operation that last needs them, instead of when the scope around it ends:
+- a `reduce` accumulator a step replaces and neither keeps nor passes on dies at the end of that step;
+- what a `map`, `filter`, `reduce` or `find` does not keep from a temporary source dies when the operation ends;
+- an array a functional operation builds and passes straight to a call is the call's and dies when the call returns.
+A `destroy` that logs or closes something therefore runs sooner in such programs; the conformance case L07
+traversal.early-exits records the new order. Nothing that a program still uses is destroyed earlier.
+
+### Fixed
+
+- **Each `reduce` step owns its accumulator (#1249).** A `reduce` whose accumulator may hold a resource owns the
+  start in a region of its own; each step takes the accumulator it is given into a region of its own and closes it
+  keeping its new value, which the reduce then owns (Bible 11.11: each step is an iteration). The result leaves
+  fresh, so a call, a spawned task or a send that takes it owns it, as before.
+  - Building a chain of resource holders link by link, `(0..n).reduce(Held.none_left) -> rest, i {
+    Held.held(Res(i), rest); }`, was quadratic: 5 000 links 0.99 s, 20 000 links 15.8 s; an object with a `Maybe` link
+    11.4 s for 5 000. The chain stayed free, so every step's region close and a constructor's adopt of the previous
+    link walked all of it. Now 40 000 links take 0.05–0.08 s (17 walk steps a link, with kept packets, #1250).
+  - Resources destroyed while the accumulator still held them: an accumulator passed to a call in a step (the call
+    adopted it); one read by a step's `defer`; items a cursor or a batching source made, which the chain keeps.
+  - A start value passed to a call in a step was destroyed by that call and then used (`reduce(Res(20)) -> acc, i {
+    self.see(acc); acc; }`).
+  - Timing, a difference from 0.7.1 (owner's ruling, Bible 11.11): a replaced accumulator neither kept nor passed on
+    is destroyed at the end of its step; in 0.7.1 it lived until the scope around the `reduce` ended. A fold that
+    rotates a log closes each old segment as soon as its successor exists (examples/bible/11-rotation). A cursor
+    item the chain keeps and later drops dies at the end of the step that drops it.
+  - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
+- **A fresh value is moved whole or read in place (#1251).** Where a fresh value (a call's result, a literal, what
+  a functional operation built) is used decides who owns it. Moved whole (an argument or receiver of a call, a
+  `spawn` or `send` argument, a constructor field, a literal element, a `let`, a return), its taker owns it. Read
+  in place, an owner adopts it first, so its parts are only lent and no call can adopt and destroy them:
+  - `map`, `filter`, a growing `reduce` and the other functional operations own what they build, and a temporary
+    array or dictionary they read, in a region of their own, closed keeping the result: the result is fresh. An
+    array from `map` passed to a spawned task was owned by the scope that made it and destroyed before the task
+    read it (`kicked c3 c2 c1 back m6`). Passed straight to a call, the call owns it and destroys it when it returns
+    (owner's ruling, Bible §11.5: one rule for fresh direct arguments; in 0.7.1 it lived until the scope ended).
+  - The source of a `for` that is a temporary array or dictionary is owned by the scope around the loop, as a
+    cursor source is (#483); before, `for [Res(1), Res(2)] -> r { … }` destroyed each item at the first call it was
+    lent to, and never destroyed the rest.
+  - A fresh cursor item is owned by its step: a call the step lends it to no longer destroys it; one the step
+    keeps moves on with its value.
+  - The base of an index (`tmp[i]`) and of a builtin that lends a part (`first()`, `values()`, a slice) is owned by
+    the scope that reads it: `map(…)[0].number()` and `[Res(1), Res(2)].filter() -> r { r.number() < 3; }` destroyed
+    the items they read at once.
+  - Timing (owner's ruling): the items a functional operation does not keep from a temporary source die when the
+    operation ends: `map(…).reduce(0) -> s, r { s + r.number(); }` destroys the map's items before the sum is used.
+    That holds for a temporary list or other cursor or batching source too: `self.listed().filter(…)` passed to a
+    spawned task was destroyed before the task read it. An outer borrow never becomes owned; a bound source and
+    the source of a `for` stay with their owner (#483). Conformance case L07 traversal.early-exits changes with it
+    (`-src` before `mapped3` and `found1`), per D2.
+  - A throw in a cursor step of a `reduce` destroys the step's links before the cursor's item: `c2 c1 c3`.
+- **A value lent to a child task is kept while the child can read it (#1252, a 0.7.1 defect).** Bible §20.9 says
+  every owner a child task borrows from keeps the value until the child ends; Sparrow took to a surviving child only
+  the closing scope's own values. A `spawn` of a binding, of a part or of a filter of one, a group child bound in an
+  inner block, a group child lent a parameter: the owner destroyed the value before the child read it. A Future that
+  survives a close (a group child, a running task) now also pins what other owners keep of what it borrows; when such
+  an owner ends while the child can still run, the value goes to the child's group, or to the root for a spawned task,
+  and is destroyed when that ends. A child that has already ended keeps nothing (t/lang/lent-to-children.ok).
+  - A task (a `Future`) lent to a child is kept for it the same way, whether an outer scope or a group owns it: its
+    result was destroyed before the child read it. A task a child registers in its own group still ends with that
+    group, when the child's body ends.
+- **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
+  keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
+  the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
+  let that action take it and destroy it while the scope was returning it, whether the scope owned the value (bound)
+  or only tracked it (a call's result returned unbound). The scope now owns what it keeps until those destroys have
+  run and sets it free afterwards; it is destroyed once, after its last use (t/lang/kept-while-destroying.ok).
+- **A chain of resource holders built by recursion is linear (#1250).** A function that returns what it built
+  closes its region keeping the result, which left every kept identity free; the caller then tracked the result,
+  walking all of it, and its own close walked it again, so each level of `Held.held(Res(i), self.chain(i - 1))`
+  walked the whole chain: 2 000 links 1.7 s (48 M walk steps), 4 000 links 6.9 s. Sparrow now keeps such a graph
+  as one *kept packet*: a close that keeps one value reaching at least 8 identities hands them on as a unit, and the
+  next track, adopt, transfer or close takes the unit at its root instead of walking it (see `docs/map/ownership.md`).
+  - Linear in every shape checked: a variant or an object with a `Maybe` built by recursion, `let rest = ` the
+    recursive call, a tree of two sub-results, async recursion, an accumulator passed down and returned, a
+    successor rebound in a loop. 2 000 links: 8–34 walk steps per link instead of 24 000.
+  - Unchanged: which resources are destroyed, by which scope, in which order and when. Anything that would take a
+    packet apart (a pin, a message, a group) dissolves it first into
+    exactly the state without packets. `SPARROW_CORE_PACKETS=0` turns packets off (the oracle of the differential);
+    `SPARROW_CORE_PACKET_MIN=N` sets the threshold (default 8; 1 is the stress setting).
+  - A region close no longer repeats its keep walk when no group or Future was drained (the same set, walked twice).
+  - Also linear when each link borrows a distinct resource an outer scope owns (#1254): such a packet's frontier grows
+    by one entry a link, and walks skip it while nothing in it can be found (2 000 links: 8 M → 20 k walk steps).
+
 ## [0.7.1] — 2026-12-03
 
 0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum
@@ -9783,7 +9875,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11

@@ -368,6 +368,208 @@ fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
     assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
 }
 
+/// A `reduce` owns its accumulator in a region of its own (#1249): the start and each step's value are adopted
+/// there before the loop goes round with them (a step's value in place of the track its block ends with), and the
+/// region closes keeping the result, which the scope around only tracks, so it leaves fresh. Only tracked by the
+/// scope around, a chain built link by link stayed free and every step's walks went through all of it, and a call
+/// the start was passed to adopted and destroyed it. A plain accumulator needs no region.
+#[test]
+fn a_reduce_owns_its_accumulator_in_a_region_of_its_own() {
+    let built = module(&format!(
+        "{RES} enum Held = (none_left, held(r is Res, rest is Held)); \
+         object Maker {{ Maker(); \
+         chain(count is int) is int {{ let c = (0..count).reduce(Held.none_left) -> rest, i {{ Held.held(Res(n: i + 1), rest); }}; 0; }} \
+         start(count is int) is int {{ let r = (0..count).reduce(Res(n: 9)) -> acc, i {{ acc; }}; 0; }} \
+         plain(count is int) is int {{ (0..count).reduce(0) -> sum, i {{ sum + i; }}; }} }} \
+         main() is int {{ let m = Maker(); m.chain(2) + m.start(2) + m.plain(2); }}"
+    ));
+    let text = built.to_string();
+    for symbol in ["Maker.chain", "Maker.start"] {
+        let body = function(&built, symbol);
+        let root = body.blocks[0]
+            .insts
+            .iter()
+            .find_map(|inst| matches!(inst.kind, InstKind::RegionEnter).then_some(inst.result).flatten())
+            .expect("a root region");
+        // The regions that adopt a value the loop carries: the start, then each step's value.
+        let mut owners = Vec::new();
+        for block in &body.blocks {
+            let TermKind::Br(target) = &block.term.kind else { continue };
+            for inst in &block.insts {
+                match inst.kind {
+                    InstKind::RegionAdopt { region, value } if target.args.contains(&value) => owners.push(region),
+                    InstKind::RegionTrack { value, .. } if target.args.contains(&value) => {
+                        panic!("{symbol}: a carried value is tracked, not only adopted: {text}")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(owners.len(), 2, "{symbol}: the start and each step's value are adopted: {text}");
+        assert_eq!(owners[0], owners[1], "{symbol}: {text}");
+        let own = owners[0];
+        assert_ne!(own, root, "{symbol}: the reduce's region is its own: {text}");
+        assert_eq!(
+            count(body, |kind| matches!(kind, InstKind::RegionLeave { region, keep: Some(_) } if *region == own)),
+            1,
+            "{symbol}: the reduce's region closes keeping the result: {text}"
+        );
+    }
+    let plain = function(&built, "Maker.plain");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
+}
+
+/// Each step of a `reduce` owns the accumulator it is given (#1249, Bible 11.11: a step is an iteration): the step
+/// opens a region of its own, the reduce's region transfers the incoming accumulator to it, the step closes keeping
+/// its value, and the reduce's region adopts that value (never a track: it would take packets apart, #1250). What
+/// the value no longer reaches dies at the end of its step. Over a temporary source the reduce's accumulator has a
+/// region apart from the one that owns the source (#1251).
+#[test]
+fn a_reduce_step_owns_the_incoming_accumulator() {
+    let built = module(&format!(
+        "{RES} enum Held = (none_left, held(r is Res, rest is Held)); \
+         object Maker {{ Maker(); \
+         chain(count is int) is int {{ let c = (0..count).reduce(Held.none_left) -> rest, i {{ Held.held(Res(n: i + 1), rest); }}; 0; }} \
+         sourced() is int {{ let c = [Res(n: 1), Res(n: 2)].reduce(Held.none_left) -> rest, r {{ Held.held(r, rest); }}; 0; }} }} \
+         main() is int {{ let m = Maker(); m.chain(2) + m.sourced(); }}"
+    ));
+    let text = built.to_string();
+    for symbol in ["Maker.chain", "Maker.sourced"] {
+        let body = function(&built, symbol);
+        let all: Vec<&ir::Inst> = body.blocks.iter().flat_map(|block| &block.insts).collect();
+        // The reduce's region: the one that adopts a value the loop carries back.
+        let carried: Vec<ir::ValueId> = body
+            .blocks
+            .iter()
+            .filter_map(|block| match &block.term.kind {
+                TermKind::Br(target) => Some(target.args.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let own = all
+            .iter()
+            .find_map(|inst| match inst.kind {
+                InstKind::RegionAdopt { region, value } if carried.contains(&value) => Some(region),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{symbol}: the reduce's region: {text}"));
+        let steps: Vec<ir::ValueId> = all
+            .iter()
+            .filter_map(|inst| match inst.kind {
+                InstKind::RegionTransfer { from, to, .. } if from == own => Some(to),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(steps.len(), 1, "{symbol}: one step region takes the incoming accumulator: {text}");
+        let step = steps[0];
+        assert_ne!(step, own, "{symbol}: {text}");
+        // The step closes keeping its value, and right after that the reduce's region adopts it, not a track.
+        let closes = body.blocks.iter().any(|block| {
+            block.insts.windows(2).any(|pair| {
+                matches!((&pair[0].kind, &pair[1].kind),
+                    (InstKind::RegionLeave { region, keep: Some(kept) }, InstKind::RegionAdopt { region: owner, value })
+                    if *region == step && *owner == own && kept == value)
+            })
+        });
+        assert!(closes, "{symbol}: the step closes keeping the value the reduce's region then adopts: {text}");
+        assert!(
+            !all.iter().any(|inst| matches!(inst.kind, InstKind::RegionTrack { region, .. } if region == own)),
+            "{symbol}: nothing is tracked by the reduce's region: {text}"
+        );
+    }
+    // Over a temporary source: the region that owns the literal is not the accumulator's.
+    let sourced = function(&built, "Maker.sourced");
+    let all: Vec<&ir::Inst> = sourced.blocks.iter().flat_map(|block| &block.insts).collect();
+    let literal = all
+        .iter()
+        .find_map(|inst| matches!(&inst.kind, InstKind::ArrayNew(parts) if !parts.is_empty()).then_some(inst.result).flatten())
+        .expect("the literal");
+    let source_owner = all
+        .iter()
+        .find_map(|inst| match inst.kind {
+            InstKind::RegionAdopt { region, value } if value == literal => Some(region),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the source is adopted: {text}"));
+    assert!(
+        !all.iter().any(|inst| matches!(inst.kind, InstKind::RegionTransfer { from, .. } if from == source_owner)),
+        "the accumulator is not in the source's region: {text}"
+    );
+}
+
+/// A fresh value read in place (#1251) is adopted first, so a call its parts are lent to cannot adopt them: the
+/// base of an index or of a builtin that lends a part by the scope that reads it, the source of a `for` by the
+/// scope around the loop, the source of a functional operation by the operation's own region, which closes keeping
+/// the result. A binding read in place and a plain temporary are not adopted again.
+#[test]
+fn a_temporary_read_in_place_is_adopted_by_its_reader() {
+    let built = module(
+        "module app v1.0.0; object Res { has n is int; Res(:n); get() is int { n; } destroy { confirm n > 0; } } \
+         object Probe { Probe(); count(items is @Res) is int { items.size(); } \
+         indexed() is int { [Res(n: 1), Res(n: 2)][0].get(); } \
+         first() is int { [Res(n: 1)].first().get(); } \
+         looped() is int { for [Res(n: 1)] -> r { r.get(); } 0; } \
+         filtered() is int { let kept = [Res(n: 1)].filter() -> r { r.get() > 0; }; kept.size(); } \
+         mapped() is int { self.count((0..2).map() -> i { Res(n: i + 1); }); } \
+         bound() is int { let xs = [Res(n: 1)]; xs[0].get() + xs.first().get(); } \
+         plain() is int { [1, 2][0]; } } \
+         main() is int { let p = Probe(); p.indexed() + p.first() + p.looped() + p.filtered() + p.mapped() + p.bound() + p.plain(); }",
+    );
+    let text = built.to_string();
+    let insts = |body: &'_ ir::Function| body.blocks.iter().flat_map(|block| block.insts.clone()).collect::<Vec<_>>();
+    // The regions that adopt the value of the function's array literal.
+    let adopters = |symbol: &str| {
+        let body = function(&built, symbol);
+        let all = insts(body);
+        let literal = all
+            .iter()
+            .find_map(|inst| matches!(&inst.kind, InstKind::ArrayNew(parts) if !parts.is_empty()).then_some(inst.result).flatten())
+            .unwrap_or_else(|| panic!("{symbol}: an array literal: {text}"));
+        all.iter()
+            .filter_map(|inst| match inst.kind {
+                InstKind::RegionAdopt { region, value } if value == literal => Some(region),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let root = |symbol: &str| {
+        function(&built, symbol).blocks[0]
+            .insts
+            .iter()
+            .find_map(|inst| matches!(inst.kind, InstKind::RegionEnter).then_some(inst.result).flatten())
+            .unwrap_or_else(|| panic!("{symbol}: a root region: {text}"))
+    };
+    for symbol in ["Probe.indexed", "Probe.first", "Probe.looped"] {
+        assert_eq!(adopters(symbol), vec![root(symbol)], "{symbol}: the reading scope adopts the literal: {text}");
+    }
+    // The filter's own region adopts its source and closes keeping the result.
+    let own = adopters("Probe.filtered");
+    assert_eq!(own.len(), 1, "{text}");
+    assert_ne!(own[0], root("Probe.filtered"), "the filter's region is its own: {text}");
+    let filtered = function(&built, "Probe.filtered");
+    assert_eq!(
+        count(filtered, |kind| matches!(kind, InstKind::RegionLeave { region, keep: Some(_) } if *region == own[0])),
+        1,
+        "the filter's region closes keeping the result: {text}"
+    );
+    // A map's result leaves its own region fresh: the map's region closes keeping it.
+    let mapped = function(&built, "Probe.mapped");
+    let finished = insts(mapped)
+        .iter()
+        .find_map(|inst| matches!(inst.kind, InstKind::BuilderFinish(_)).then_some(inst.result).flatten())
+        .expect("the map's array");
+    assert_eq!(
+        count(mapped, |kind| matches!(kind, InstKind::RegionLeave { keep: Some(kept), .. } if *kept == finished)),
+        1,
+        "{text}"
+    );
+    // A binding is adopted by its let only.
+    assert_eq!(adopters("Probe.bound").len(), 1, "{text}");
+    let plain = function(&built, "Probe.plain");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
+}
+
 const DEFER_KEEPER: &str = "object Keeper { has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper { ^kept = kept + [r]; } \
      size() is int { kept.size(); } } enum Stop is Error = (now);";
 

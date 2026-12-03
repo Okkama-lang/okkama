@@ -1,5 +1,215 @@
 # State (update at the end of every task)
 
+## release/072 (0.7.2, stabilization #1224): #1250/#1253, #1254, the #1249/#1251 wave and #1252 merged locally (2026-12-03)
+
+Merged: aa710fb47 (#1250 packets, #1253), d4b9886b4 (#1254), then the wave fix/1249-1251-wave (072d1090a; L07
+change 30565c55e under D2, diff checked against the ruling by the coordinator). Then #1252 (lent values to
+spawn/group children; D3 keeps §20.9; Fable accepted after one rework, k3 forms added in bdc57e058). Not pushed; no merge to main, tag or
+publication without the owner's permission.
+Checks on 2ec4feaaa: tweed_ownership under Full 42/42; 12 ownership t files (205 checks) green on 4 configs, under
+Full and at SPARROW_CORE_PACKET_MIN=1; L07 run cases 67/67 with and without Full; examples/bible 248/248.
+Candidate (release commit "Release 0.7.2"): version 0.7.2 (06d9be787), CHANGELOG [0.7.2] (afcd94c5f), #1252 merged
+(d2c3f42c8); the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.2, `build.py --check` rc 0,
+examples/bible 248/248; 13 ownership t files (218 checks) on 4 configs and under Full; L07 67/67 under Full. Next:
+push release/072 + wave/072-1, Miri and Packages (with gate) dispatched on the same SHA, PR to main without merge,
+smoke of the Packages artifacts (macOS arm64, Linux x86_64). No manual full Fuzz; no merge/tag/publication.
+First candidate 428676a2a (PR #1255): CI, Wave and the gate red on future_outcomes'
+accepted_connection_survives_peer_start_and_dispatch, a #1252 regression (a running child sent to the root took the
+Futures its own groups held); Audit, Miri green. Fixed on fix/1252-own-frame (ff1cf19c7, b5bf2ba6f after Fable's
+must-fix, 5503973f5 for m2/m2c — a Future is a lent value too, pre-existing since d4b9886b4, fixed per the owner's
+rule — and 6933b7de5 for Fable's should-fix), Fable accepted; fast-forwarded into release/072. The ICU patch for
+std/locale/collation.ok (fix/collation-pinned-icu, 33c371364) waits for the owner's decision and is not merged: the
+collation test stays a known failure of the environment (no pinned ICU in CI/gate).
+
+## #1252 regression (0.7.2): a Future a group holds stays with its group on the root path — fix/1252-own-frame (2026-12-03)
+
+CI on candidate 428676a2a failed `future_outcomes ... accepted_connection_survives_peer_start_and_dispatch`. A running
+task rehomed to the root at its group's close took everything it reached of the closing block to the root, including
+a Future it had registered in its own group; that group no longer settled it at the task's body end, so its value
+lived to program end. Fix (ff1cf19c7, branch fix/1252-own-frame from 428676a2a, worktree okkama-work/p-0720-1252b,
+targets t-0720-1252b, t-0720-1252b-test): the root path and the handover cascade skip Futures a group holds; the group
+path (#914) is unchanged. t/lang/lent-to-children.ok check 5 (the peer shape; fails on the #1252 binary), mutants
+grouped-futures-taken (check 5) and all-futures-kept (check 6) caught. Under Full: future_outcomes 50/50,
+lowering_ownership 30/30, tweed_ownership 44/44; t/lang+base+op 63 files/900 checks on 4 configs green on release and
+Full release; debug Full: only reduce-chains gc-stress over the 60 s limit, the same on the pre-fix trial binary
+(97 vs 98 s, passes at --timeout 300). Fable's probes k1/k2/k3/c2 identical to #1252. Not pushed.
+Fable's review (must-fix): skipping alone reopened a use-after-destroy (probe m1 `outer group`). Second commit: the
+skipped Future is pinned with the survivor's holder; `hand_to_pin_holder` drops a lent pin when the frame running the
+close (`running.last()`, which covers the synchronous `region.leave` the peer's group closes by) is the survivor
+itself, and honours it otherwise. lent-to-children 16 checks: 6 "outer scope's group" (fails on ff1cf19c7), 7 "same
+scope". Mutants: rev ff1cf19c7, skip-not-pinned (check 6), own-close-honoured, grouped-futures-taken (check 5) caught;
+all-futures-kept now equivalent (pinned and handed over, as moved). Same runs green (future_outcomes 50, lowering 30,
+tweed 44 under Full; t 63 files/902 checks; debug: the same reduce-chains timeout). Fable accepted b5bf2ba6f.
+m2 (a use-after-destroy since before #1252: a Future another owner keeps, grouped or not, lent to a spawned child):
+fixed in this release by the owner's rule, third commit: `lend` pins every Future the walk passed that another region
+keeps (not `own`). lent-to-children 20 checks (the three m2 forms fail on b5bf2ba6f; a fresh task owned by a passed
+task still ends with it). Mutants: rev b5bf2ba6f, frames-not-pinned, frames-own-pinned, own-close-honoured,
+grouped-futures-taken caught.
+
+## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
+
+Worktree okkama-work/p-0720-1251, branch fix/1249-1251-wave from release/072 aa710fb47 (#1250 packets, #1253).
+Targets: okkama-work/t-0720-1251 (release cfg; `base-aa7/okkama` = aa710fb47) and t-0720-1251-test (Full).
+Commits:
+- b7204fb34 — #1251 cherry-picked;
+- 67d42da82 — step-owned reduce;
+- 42cfe496d — defer-direct 1–6, owner's ruling;
+- 4858b5390 — Bible §11.5 EN/RU;
+- the records.
+
+Owner's rulings 2026-12-03 (D1 per Bible 11.11, D2, §11.5 one rule for fresh direct arguments) are in
+decisions.md.
+
+Checks:
+- 17 ownership t files (281 checks) green on 4 configs, under Full and at SPARROW_CORE_PACKET_MIN=1.
+- lowering_ownership, statics, tweed_ownership and sparrow_variants green under Full.
+- L07 75/75 (with Full).
+- examples/bible/check.py 248/248; docs/OkkamaBible/build.py --check 252 checked. 11-rotation matches again.
+- Fable's probes a1–a8 and c3 green under Full.
+
+SPB against aa710fb47: 1034 identical, 90 differ, 71 fail on both. 99 std functions differ, only in region
+operations:
+- an adopt of a read-in-place temporary (~58);
+- a cursor item adopted by its step (11);
+- a functional operation's own region (~29);
+- HttpServerState.remove: step region and transfer.
+
+Micro A/B (75 cells, 5 alternating pairs): median +0.1 %, none beyond its spread. http1-body-writing-output was
++2.5 % on its rerun (spread 3 %). Chains: 17 walk steps a link; 40k links 0.05 s (variant), 0.08 s (`Maybe`).
+
+Fable's review: M1 fixed (eed6fd781: a temporary cursor/batch source belongs to the operation), defer-direct 7–9
+(60b4a0154), L07 traversal.early-exits map/find rows (30565c55e, D2; diff checked against the ruling), test c
+(`latest`, `twice`) and the temporary-list rows added.
+
+HTML/PDF of the Bible not rebuilt (Docker; at the release). No push.
+
+## #1254 (0.7.2): a large packet frontier is skipped — merged into release/072 as d4b9886b4 (2026-12-03)
+
+## #1252 (0.7.2): a value lent to a child task is kept while the child can read it — merged into release/072 (2026-12-03)
+
+**Rework after Fable's review:** M1 (not pinning what other Futures the walk passes own: k1 `nested` as on base), M2
+(closed-Future release twin), pinning-steps bound test, packet-dissolve note; 9bfb7acf2. 11 mutants caught; 61 t files ×
+4 configs on release, non-release and debug (rebuilt after the last edit) green; probes c2/k1/k2 differ from base only
+where a lent value now outlives its owner. Trial merge redone (1d5823a52 on trial/1252-on-072): only state.md
+conflicted; 63 t files × 4 configs under Full, tweed_ownership 44, lib failures 61 green.
+
+Worktree okkama-work/p-0720-1252, branch fix/1252-lent-pins from d4b9886b4 (release/072 with #1254); targets
+t-0720-1252 (release cfg; `base/okkama` = d4b9886b4) and t-0720-1252-test (Full, debug). Design in decisions.md
+(D3 keeps Bible §20.9; lent pins, `lent.rs`). t/lang/lent-to-children.ok 10 checks (8 fail on d4b9886b4), 61 t files
+× 4 configs on three binaries green, Full suites green, pins test, 9 mutants caught. Micro A/B: lang median +0.0 %
+(−8.2…+7.2; event-many-waiters +7.2 % first, +1.5/+2.0 % on repeat), http +0.2 %, keep_8000 ±0. Differential (Docker, base d4b9886b4,
+1281 programs × 4 configs, thresholds 8 and 1): packets off == on everywhere; against base only t/lang/lent-to-children.ok
+differs (the fix); L07 67/67 on base, release, threshold 1, GC stress and Full. Trial merge into release/072 (982bd8b0f, worktree
+p-0720-1252-trial, branch trial/1252-on-072, not for merging): conflicts only in CHANGELOG.md (adjacent entries) and
+tweed_ownership.rs (tests appended at the same place; resolved by taking release/072's file and appending #1252's
+test); failures.rs merged cleanly. On the trial: 63 t files × 4 configs under Full on release and non-release binaries,
+tweed_ownership 43, lowering_ownership 30, lib failures 60, all green. No push.
+
+## #1254 (0.7.2): a large packet frontier is skipped — committed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1254, branch fix/1254-frontier from aa710fb47 (release/072 with #1250/#1253); targets
+t-0720-1254 (release cfg; `base/okkama` = aa710fb47) and t-0720-1254-test (Full, debug). Design in decisions.md
+(seal epochs, `fowners`, `cmax`). Chain of links each borrowing a distinct outer resource: 500/1000/2000/4000 links
+0.5 M/2 M/8 M/— → 5 k/10 k/20 k/40 k walk steps (2 000 links 102 → 37 ms); the eight #1250 shapes unchanged or
+better (fold 34 k → 28 k at 2 000). Twins 30 (10 new), 28 mutants caught, tweed_ownership walk-step bound on the
+Okkama shape. Micro A/B (5 pairs): lang median −0.1 % (−6.2…+4.0), http +0.3 % (−2.2…+2.2), keep_8000 −1.1 %, e1/e2
+±3 %. Full suites, t/ 60 files × 4 configs on three binaries green. Differential (Docker, base aa710fb47, 1280 programs × 4 configs, thresholds 8 and 1): all identical, base
+included; L07 67/67 on base, release, threshold 1, GC stress and Full. No push. Next: #1252 after Fable's review.
+
+## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
+
+**Second review (2026-12-03):** M1, M2, oldest, equivalence closed by Fable; #1253 completed for kept values the scope
+only tracks (`protect_kept`, 76e0cccfe; d3 probe; t file 11 checks; twins incl. 730c4cc2c). 18 runtime mutants caught.
+Re-run on the final tree: Full suites, t/ 60 files × 4 configs on the release, non-release release and debug
+binaries, L07 67/67, differential (1280 programs, 4 configs, thresholds 8 and 1): off == on everywhere; only the
+#1253 test differs from base, by design.
+
+**Rework after Fable's review (2026-12-03):** #1253 (0.7.1 defect: a close freed kept values before older destroys;
+fixed, 80a0736ea, t/lang/kept-while-destroying.ok 9 checks failing on 0.7.1), M1 (kept through a dissolve) and M2
+(smaller-side scans) fixed, the region's cached oldest refreshed, the split rule retired (moot after #1253);
+8be91c3b6, a129cef37. The #1249 step-owned reduce shape (adopt → transfer → leave keep) is linear (twin test).
+#1254 filed (Backlog: large frontier). Twins 19 tests, 16 runtime mutants + the JIT one caught. e1/e2 (20 000
+chains of 8, caged): 2.58 → 1.24 s and 4.94 → 1.25 s (base → fix). Micro A/B on the reworked binary: lang median
++0.1 % (−7.6…+6.9, cells above +4 % within their spreads; cancel-async-cleanup steadily +5 %), http +0.2 %
+(−1.9…+1.8), keep_8000 +2.7 %, e1-5000/e2-5000 −54 %/−65 %. Differential (1280 programs, 4 configs, thresholds 8 and 1): packets off == on everywhere; against base only
+t/lang/kept-while-destroying.ok differs (the #1253 fix, by design). L07 67/67 on base, release, threshold 1, GC
+stress and Full.
+
+Worktree okkama-work/p-0720-1250, branch fix/1250-packets from b4622cabd (release/072 with #1249); targets
+okkama-work/t-0720-1250 (release cfg; `base/okkama` = b4622cabd) and t-0720-1250-test (no release cfg, Full).
+Design Fable's, built with one deviation (a frontier instead of the fmax seal; decisions.md). Runtime only:
+`sparrow-core/src/packets.rs` (child of `failures`), `failures.rs`, the ephemerons in `runtime.rs`.
+
+Recursion chain (macOS, release cfg, caged while Docker built; walk steps): 1k/2k/4k/8k links base 1.9/7.0/29/117 s
+(12 M/48 M/192 M/768 M steps) → 0.7/0.2/0.3/0.3 s with the cage's own start-up (8 k/16 k/32 k/64 k steps); uncaged
+2 000 links 1.68 → 0.01 s. Seven shapes linear (tweed_ownership): 8–34 steps per link at 2 000.
+
+Micro A/B (local, base vs final, 5 alternating pairs, N ≤ 10⁵): 66 lang cells median +0.2 % (−6.0…+12.4; above
++4 % only cells with spreads 6–27 %: event-wake, method-call, spawn, event-many-waiters, cancel-async-cleanup),
+20 http cells median −0.2 % (−1.4…+2.7). keep_8000 (64 M walk steps, no packet) 527 → 539 ms (+2.3 %, 6 pairs on the
+final binary): the walk's per-step packet checks; the first build was +6.7 %, cut by #[cold] branches and a
+once-per-walk `measure`. Remaining tax left for the owner (no over-tuning).
+
+Tests: sparrow-core `packet_tests` (15; each runs packets on and off and compares owners, region holdings and the
+destroy trace after every step), 13 mutants caught (frontier, walk dissolve, settle dissolve, split, set_owner guard,
+held members, pin guard, drain expand, outcome whole, listing prefix, absorb listing, kept member, ephemeron);
+tweed_ownership `a_chain_built_by_recursion_walks_each_link…` (fails with SPARROW_CORE_PACKETS=0: 32 M steps);
+lib failures 45, region_payload, gc_layouts, lowering_ownership + statics + tweed_ownership + sparrow_variants
+under Full, t/lang on 4 configs (release and Full binaries).
+
+Differential (Docker, Linux builds of base b4622cabd and the final tree; scratchpad p1250/diff/differential.py):
+1279 programs (t/ with t/gen, okkama-rs/examples, examples/bible, 866 conformance run cases), each with
+SPARROW_CORE_PACKETS=0 and =1: stdout with the destroy trace interleaved (SPARROW_TRACE_DESTROY=/dev/stdout),
+stderr and exit status. Configurations: release with trace (base too), release without trace (machine-code
+ownership), GC stress, the non-release binary under OKKAMA_VERIFY_OWNERSHIP=1. All 1279 identical in all four, at
+the default threshold and at SPARROW_CORE_PACKET_MIN=1 (the corpora form packets in 3 programs at 8, in 38
+programs / 6 250 packets at 1). The stress run had found two differences (bible 11-resources, L12
+return-defer-destroy-order): machine code skipped the pin of a static resource that came back as a packet member;
+fixed (e02776b88, decisions.md). L07 run cases against their case.json: 67/67 on base, release, release at
+threshold 1, GC stress at 1, Full at 1.
+
+Commits: 66ce59726 (packets), ebba9e000 (cold branches), ca6be50fa (walk measure), 3aa2b361e
+(SPARROW_CORE_PACKET_MIN), e02776b88 (machine-code pin), then the records. Not covered by a test: members a
+destroy's code dissolves into the region whose destroy loop runs (`late`), a safety net. Docker volume
+okkama-gate-target-p-0720-1250 kept for a rerun (remove with the worktree). No push.
+
+## #1249 (0.7.2): a scalar `reduce` owns its accumulator — reworked after Fable's review, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1249, branch fix/1249-quadratic-adopt from v0.7.1 (52bf2cf52); targets
+okkama-work/t-0720-1249 (release cfg; `base/okkama` = 52bf2cf52) and t-0720-1249-test (no release cfg, Full).
+The first patch (e2d426c83) gave each step's value to the scope around. Fable rejected it: the result was no longer
+fresh (a spawned task read destroyed resources), and the start was not owned. The rework is the design in
+decisions.md: the reduce gets its own region, and the result leaves fresh. Fable's probes a1–a7: spawn, direct
+arguments, sends and groups behave as on 0.7.1. Fixed: premature destroys of an accumulator passed to a call or
+read by a step's defer, of cursor- or batch-made items, and the start's use after destroy. D1 timing: what the steps
+drop dies when the reduce ends.
+
+Before/after (macOS, release cfg, wall, 5k/10k/20k/40k):
+- variant chain 0.99/3.89/15.8/>30 s → 0.04/0.04/0.05/0.07 s;
+- `Maybe` chain 11.4/>30/>30/>30 s → 0.04/0.05/0.07/0.11 s;
+- reversed fields 4.2/17.2/>30/>30 s → 0.04/0.05/0.06/0.10 s.
+
+Walk steps: 31 per link (variant), 51 (`Maybe`); 1500 and 6000 per link before, at 500/2000 links.
+
+Micro A/B (5 alternating pairs, local; bench/micro SPB identical): http cells −3.2…+1.0 %, keep_8000 488/488 ms,
+lang cells within their spreads (map-reduce +4.4 % at spread 8 %).
+
+SPB against 52bf2cf52: 1106 identical, 15 differ (4 functions: HttpServerState.remove, Store.new, Pool.named,
+Runs.folded, plus the t file), 71 fail on both.
+
+Tests:
+- lowering_ownership `a_reduce_owns_its_accumulator_in_a_region_of_its_own`;
+- tweed_ownership walk steps;
+- t/lang/reduce-chains.ok (25 checks; 6 fail on 0.7.1).
+
+Five mutants, each caught: step `adopt_into` (cursor/batch), no start adopt, no own region (direct/spawn/D1), no
+step hand-over (walk test and 4 checks), no track collapse.
+
+**#1251 not done:** the same wrapper for map/filter/builder reduce makes their elements free, and a call on an
+element of a temporary result destroys it (`map().filter(r.number())`, `map()[0].number()`; 0.7.1 has this for
+literals). Options are on the issue (comment 7365127866). Test program: scratchpad p1249/built-results-1251.ok.
+Open: #1250 (recursion). No push.
+
 ## Release 0.7.0: published (2026-12-02)
 
 **v0.7.0 = merge 32047a14b** (PR #1240 from release/070b, candidate a5ce92b58, tree identical). The tag was moved

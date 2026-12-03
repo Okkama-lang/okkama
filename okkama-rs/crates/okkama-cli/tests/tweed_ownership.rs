@@ -1299,3 +1299,509 @@ fn a_loop_in_a_defer_closes_the_same_on_both_paths() {
     "#));
     support::assert_value(&module, "7349867349861");
 }
+
+/// The resource walk steps of `program` with `LINKS` replaced by `links`, run through the CLI with
+/// `SPARROW_CORE_STATS`; its standard output must be `expected` with `LINKS` replaced too.
+fn walk_steps(name: &str, program: &str, links: usize, expected: &str) -> u64 {
+    let dir = std::env::temp_dir().join(format!("tweed-{name}-{links}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program.replace("LINKS", &links.to_string())).unwrap();
+    let output = tree::okkama()
+        .args(["run", file.to_str().unwrap()])
+        .env("SPARROW_CORE_STATS", "1")
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected.replace("LINKS", &links.to_string()), "{stderr}");
+    stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::WALK_STEPS_STAT))
+        .and_then(|count| count.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no walk steps: {stderr}"))
+}
+
+/// #1249: a chain of resource holders built one link at a time by `reduce` (a recursive variant, an object with a
+/// `Maybe`) costs the resource walks a bounded number of steps per link. The `reduce` owns its accumulator in a
+/// region of its own, as a rebind's scope does (#1243); only tracked by the scope around, the chain stayed free and
+/// every step walked all of it (5 000 links 0.9 s, 40 000 links 60 s). Each resource is destroyed once, after the
+/// chain's last use.
+#[test]
+fn a_chain_built_by_reduce_walks_each_link_a_bounded_number_of_times() {
+    let header = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has closed is Atomic<int>;
+    Res(:closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+"#;
+    let variant = format!("{header}{}", r#"
+enum Held = (none_left, held(r is Res, rest is Held));
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let chain = (0..LINKS).reduce(Held.none_left) -> rest, i { Held.held(Res(closed: closed), rest); };
+        Count().links(chain).string() + " " + closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#);
+    let maybe = format!("{header}{}", r#"
+object Node {
+    has r is Res;
+    has tail is Maybe<Node>;
+    Node(:r, :tail);
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let head is Maybe<Node> = (0..LINKS).reduce(Maybe<Node>.none) -> rest, i {
+            Maybe.some(Node(r: Res(closed: closed), tail: rest));
+        };
+        closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#);
+    for (name, program, expected) in [("chain-variant", &variant, "LINKS 0 LINKS\n"), ("chain-maybe", &maybe, "0 LINKS\n")] {
+        let short = walk_steps(name, program, 500, expected);
+        let long = walk_steps(name, program, 2000, expected);
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). The fix takes 31
+        // (variant) and 51 (Maybe) steps a link; the quadratic walk took 6 000 a link at 2 000 links.
+        assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
+        assert!(long <= 2000 * 100, "{name}: {long} walk steps for 2000 links");
+    }
+}
+
+/// #1250: a chain of resource holders built by recursion costs the resource walks a bounded number of steps per
+/// link. A callee's close keeps its result whole as a packet (`sparrow_core::failures` packets), which the caller
+/// tracks, adopts or keeps at its root and which absorbs each new link; before, every level walked the whole chain
+/// again (2 000 links: 48 M steps, 1.7 s). Shapes: a variant built by recursion, `let rest = ` the recursive call,
+/// an object with a `Maybe` built through a constructor, a tree of two sub-results, async recursion, an accumulator
+/// passed down and returned (a reduce by hand), and a successor rebound in a loop. Each resource is destroyed once.
+#[test]
+fn a_chain_built_by_recursion_walks_each_link_a_bounded_number_of_times() {
+    let header = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(:n, :closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+enum Held = (none_left, held(r is Res, rest is Held));
+enum Tree = (leaf, node(r is Res, left is Tree, right is Tree));
+object Node {
+    has r is Res;
+    has tail is Maybe<Node>;
+    Node(:r, :tail);
+}
+object Chain {
+    has head is Held = Held.none_left;
+    Chain();
+    push(r is Res) is ^Chain { ^head = Held.held(r, head); }
+    top() is Held { head; }
+}
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+    nodes(t is Tree) is int {
+        match t { case Tree.node(_r, l, r) { 1 + self.nodes(l) + self.nodes(r); } case Tree.leaf { 0; } };
+    }
+}
+object Maker {
+    has closed is Atomic<int>;
+    Maker(:closed);
+    chain(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), self.chain(i - 1));
+    }
+    bound(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        let rest = self.bound(i - 1);
+        Held.held(Res(n: i, closed: closed), rest);
+    }
+    maybe(i is int) is Maybe<Node> {
+        if i == 0 { return Maybe<Node>.none; }
+        Maybe.some(Node(r: Res(n: i, closed: closed), tail: self.maybe(i - 1)));
+    }
+    tree(n is int) is Tree {
+        if n == 0 { return Tree.leaf; }
+        let half = ((n - 1) / 2).int();
+        Tree.node(Res(n: n, closed: closed), self.tree(half), self.tree(n - 1 - half));
+    }
+    async later(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), await self.later(i - 1));
+    }
+    fold(acc is Held, i is int) is Held {
+        if i == 0 { return acc; }
+        self.fold(Held.held(Res(n: i, closed: closed), acc), i - 1);
+    }
+}
+"#;
+    let run = |body: &str| format!("{header}{}", r#"
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    async run() is string {
+        let m = Maker(closed: closed);
+        BODY
+    }
+}
+async main() is int {
+    let closed = Atomic(0);
+    let inside = await Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#.replace("BODY", body));
+    let shapes = [
+        ("recursion-variant", "let c = m.chain(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-let-rest", "let c = m.bound(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-maybe", "let c = m.maybe(LINKS); \
+            let some = match c { case Maybe.some(_n) { \"some\"; } case Maybe.none { \"none\"; } }; \
+            some + \" \" + closed.value().string();"),
+        ("recursion-tree", "let t = m.tree(LINKS); Count().nodes(t).string() + \" \" + closed.value().string();"),
+        ("recursion-async", "let c = await m.later(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-fold", "let c = m.fold(Held.none_left, LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("rebound-successor", "let c = Chain(); for 1..=LINKS -> i { c = c.push(Res(n: i, closed: closed)); } \
+            Count().links(c.top()).string() + \" \" + closed.value().string();"),
+    ];
+    for (name, body) in shapes {
+        let program = run(body);
+        let expected = if name == "recursion-maybe" { "some 0 LINKS\n" } else { "LINKS 0 LINKS\n" };
+        let short = walk_steps(name, &program, 500, expected);
+        let long = walk_steps(name, &program, 2000, expected);
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). Measured per link
+        // at 2 000 links: 8-9 (variant, let, async), 12 (Maybe), 17 (fold), 22 (successor), 34 (tree); 24 000 before.
+        assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
+        assert!(long <= 2000 * 64, "{name}: {long} walk steps for 2000 links");
+    }
+}
+
+/// #1250: a call's result a caller makes a static resource (`resource.pin`, done in machine code) may come back as a
+/// member of a kept packet (here, with `SPARROW_CORE_PACKET_MIN=1`, a packet of the result alone). Machine code then
+/// reads an owner word with the packet tag: it leaves the pin to the runtime, which dissolves the packet and pins
+/// the resource, so it is destroyed at the end of its scope, as without packets.
+#[test]
+fn a_static_resource_that_comes_back_in_a_packet_is_still_pinned() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+object Handle {
+    has name is string;
+    Handle(:name) { Stdout().writeln("open " + name); }
+    label() is string { name; }
+    destroy { Stdout().writeln("close " + name); }
+}
+object Opener {
+    Opener();
+    kept(name is string) is Handle {
+        let temp = Handle(name: name + ".tmp");
+        Handle(name: name);
+    }
+}
+main() is int {
+    let kept = Opener().kept("report");
+    Stdout().writeln("caller holds " + kept.label());
+    Stdout().writeln("end of main");
+    0;
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-static-packet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    for (switch, value) in [("SPARROW_CORE_PACKET_MIN", "1"), ("SPARROW_CORE_PACKETS", "0")] {
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env(switch, value).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "open report.tmp\nopen report\nclose report.tmp\ncaller holds report\nend of main\nclose report\n",
+            "{switch}={value}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1254: a chain built by recursion whose links each borrow a distinct resource the caller owns: the packet's
+/// frontier grows by one entry a link, and the walks skip it while nothing in it can be found (no entry free or owned
+/// by the walk's region), so the steps stay linear (before: 2 000 links, 8 M steps). Every resource is destroyed once.
+#[test]
+fn a_chain_of_links_borrowing_outer_resources_walks_each_link_a_bounded_number_of_times() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(:n, :closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+enum Held = (none_left, held(r is Res, outer is Res, rest is Held));
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, _o, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+}
+object Maker {
+    has closed is Atomic<int>;
+    Maker(:closed);
+    // Each link holds a resource of its own and borrows a distinct one the caller owns.
+    chain(i is int, outers is @Res) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), outers[i - 1], self.chain(i - 1, outers));
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let outers is @Res = (0..LINKS).map() -> i { Res(n: 0 - i, closed: closed); };
+        let c = Maker(closed: closed).chain(LINKS, outers);
+        Count().links(c).string() + " " + closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#;
+    let short = walk_steps("borrowing", program, 500, "500 0 1000\n");
+    let long = walk_steps("borrowing", program, 2000, "2000 0 4000\n");
+    // Measured: 10 steps a link; 4 000 a link at 2 000 links before.
+    assert!(long <= short * 5, "{short} walk steps for 500 links, {long} for 2000");
+    assert!(long <= 2000 * 64, "{long} walk steps for 2000 links");
+}
+
+/// #1251: a fresh cursor item is read in place by its step. It is not tracked by the scope around the loop; the
+/// step's region adopts it, so a call the body lends it to cannot adopt it, and one the step keeps moves out with
+/// its value. Each item is destroyed once, after the step's last use of it.
+#[test]
+fn a_fresh_cursor_item_is_owned_by_its_step() {
+    let module = lower(r#"
+        import "collections/iteration" take Iterating, Cursor;
+        object Log {
+            has n is Atomic<int>;
+            Log(:n);
+            add(digit is int) is void { n.replace(n.value() * 10 + digit); }
+            value() is int { n.value(); }
+        }
+        object Res {
+            has log is Log;
+            has id is int;
+            Res(:log, :id);
+            number() is int { id; }
+            destroy { log.add(id); }
+        }
+        object Fresh does Cursor<Res> {
+            has at is int;
+            has log is Log;
+            Fresh(:at, :log);
+            available() is bool { at <= 2; }
+            item() is Res { Res(log: log, id: at); }
+            successor() is Cursor<Res> { Fresh(at: at + 1, log: log); }
+        }
+        object Freshes does Iterating<Res> {
+            has log is Log;
+            Freshes(:log);
+            cursor() is Cursor<Res> { Fresh(at: 1, log: log); }
+        }
+        object Probe {
+            Probe();
+            see(r is Res) is int { r.number(); }
+            run(log is Log) is int {
+                for Freshes(log: log) -> r {
+                    self.see(r);
+                    log.add(self.see(r) + 4);
+                }
+                log.value();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            Probe().run(log);
+        }
+    "#);
+    let run = module.functions.iter().find(|function| function.symbol == "Probe.run").expect("Probe.run");
+    let insts: Vec<&ir::Inst> = run.blocks.iter().flat_map(|block| &block.insts).collect();
+    let items: Vec<ir::ValueId> = insts
+        .iter()
+        .filter(|inst| matches!(&inst.kind, ir::InstKind::CallRole { slot, args, .. } if args.is_empty() && *slot == 1))
+        .filter_map(|inst| inst.result)
+        .collect();
+    let adopted = |value: ir::ValueId| insts.iter().any(|inst| matches!(inst.kind, ir::InstKind::RegionAdopt { value: v, .. } if v == value));
+    let tracked = |value: ir::ValueId| insts.iter().any(|inst| matches!(inst.kind, ir::InstKind::RegionTrack { value: v, .. } if v == value));
+    assert!(items.iter().any(|&item| adopted(item) && !tracked(item)), "{}", ir::print::function_text(&module, run));
+    // Each item lives through both calls of its step: 1 + 4 = 5, then 1; 2 + 4 = 6, then 2.
+    support::assert_value(&module, "5162");
+}
+
+/// #1252: a value lent to many children one after another, each child still running when the block that started it
+/// ends: each pins the value while it can run, and its pins go when it ends, so the pins held at once do not grow
+/// with the number of children (`PINS_PEAK_STAT`); the value is destroyed once, when its owner ends.
+#[test]
+fn pins_on_a_value_lent_to_repeated_children_do_not_pile_up() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+object Res {
+    has log is Atomic<string>;
+    Res(log is Atomic<string>) { self.log = log; }
+    destroy { log.replace(log.value() + "c "); }
+}
+object Worker {
+    has done is Event;
+    Worker(done is Event) { self.done = done; }
+    async one(r is Res, gate is Event) is int { await gate.wait(); done.set(); 0; }
+}
+object Probe {
+    has log is Atomic<string>;
+    Probe(log is Atomic<string>) { self.log = log; }
+    async repeated(group is FutureGroup<int>, count is int) is int {
+        let r = Res(log);
+        for 1..=count -> i {
+            let gate = Event();
+            let done = Event();
+            {
+                let child = Worker(done).one(r, gate);
+                group.start(child);
+            }
+            gate.set();
+            await done.wait();
+        }
+        log.replace(log.value() + "left ");
+        0;
+    }
+}
+async main() is int {
+    let log = Atomic("");
+    let group is FutureGroup<int> = FutureGroup();
+    await Probe(log).repeated(group, LINKS);
+    await group.wait();
+    Stdout().writeln(log.value());
+    0;
+}
+"#;
+    let peak = |count: usize| {
+        let dir = std::env::temp_dir().join(format!("tweed-lent-{count}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program.replace("LINKS", &count.to_string())).unwrap();
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "left c \n", "{stderr}");
+        stderr
+            .lines()
+            .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::PINS_PEAK_STAT))
+            .and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("no pins line: {stderr}"))
+    };
+    let (few, many) = (peak(5), peak(50));
+    assert_eq!(few, many, "pins held at once: {few} for 5 children, {many} for 50");
+    assert!(many <= 2, "{many} pins held at once");
+}
+
+/// #1252: a big array of the action's resources (summarized when the action takes it) lent to many children one
+/// after another, each from an inner block: each child pins what the array holds once, so the pinning work grows with
+/// the children and the array, never with both squared (`LENT_STEPS_STAT`), and the pins held at once stay bounded.
+#[test]
+fn pinning_a_lent_array_costs_the_same_for_every_child() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(n is int, closed is Atomic<int>) { self.n = n; self.closed = closed; }
+    number() is int { n; }
+    destroy { closed.replace(closed.value() + 1); }
+}
+object Worker {
+    has done is Event;
+    Worker(done is Event) { self.done = done; }
+    async many(items is @Res, gate is Event) is int {
+        await gate.wait();
+        done.set();
+        items.size();
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(closed is Atomic<int>) { self.closed = closed; }
+    async repeated(group is FutureGroup<int>, count is int) is int {
+        let items = (1..=64).map() -> i { Res(i, closed); };
+        for 1..=count -> i {
+            let gate = Event();
+            let done = Event();
+            {
+                let child = Worker(done).many(items, gate);
+                group.start(child);
+            }
+            gate.set();
+            await done.wait();
+        }
+        closed.value();
+    }
+}
+async main() is int {
+    let closed = Atomic(0);
+    let group is FutureGroup<int> = FutureGroup();
+    let during = await Probe(closed).repeated(group, LINKS);
+    await group.wait();
+    Stdout().writeln(during.string() + " " + closed.value().string());
+    0;
+}
+"#;
+    let run = |count: usize| {
+        let dir = std::env::temp_dir().join(format!("tweed-lent-array-{count}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program.replace("LINKS", &count.to_string())).unwrap();
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "0 64\n", "{stderr}");
+        let stat = |key: &str| stderr.lines()
+            .find_map(|line| line.trim().strip_suffix(key))
+            .and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("no {key}: {stderr}"));
+        (stat(sparrow_core::failures::LENT_STEPS_STAT), stat(sparrow_core::failures::PINS_PEAK_STAT))
+    };
+    let ((few, few_pins), (many, many_pins)) = (run(5), run(50));
+    // Ten times the children, ten times the work (65 steps a child: the array and its 64 resources).
+    assert!(many <= few * 11, "pinning steps: {few} for 5 children, {many} for 50");
+    assert_eq!(few_pins, many_pins, "pins held at once: {few_pins} for 5 children, {many_pins} for 50");
+}

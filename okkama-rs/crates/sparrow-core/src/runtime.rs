@@ -473,6 +473,8 @@ impl Runtime {
                 is_async: f.is_async,
             })
         }).collect::<Result<Box<[_]>, Error>>()?;
+        // #1250: a malformed packet threshold stops the program before it runs, as other count switches do.
+        crate::env_switch::count("SPARROW_CORE_PACKET_MIN", crate::failures::PACKET_MIN_MAX).map_err(Error)?;
         let resources = crate::failures::Resources::new(&loaded.program);
         heap.set_identity_words(resources.inline.iter().map(Option::is_some).collect());
         heap.set_shareable(shareable_objects(&loaded.program, &held_objects(&loaded.program), &loaded.layouts()));
@@ -561,6 +563,8 @@ impl Runtime {
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
         kept.extend(self.pin_roots());
+        // #1250: kept packets live while their token or a member does.
+        let packets = &self.resources.packets;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -599,6 +603,9 @@ impl Runtime {
                 if matches!(state, crate::primitives::State::Group(_)) && marked(object) {
                     state.trace(visit);
                 }
+            }
+            if !packets.is_empty() {
+                Runtime::packet_ephemerons(packets, marked, visit);
             }
         });
         let released = self.heap.take_released();

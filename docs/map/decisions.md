@@ -4,6 +4,187 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A value lent to a child is pinned while the child can run (#1252, 2026-12-03; owner's D3 keeps Bible §20.9, design by Fable, built by me)
+
+- Runtime only (`sparrow-core/src/lent.rs`, a child of `failures`). At a region close, a Future that survives it
+  (a group child that is cold or running: `lend_survivor` to its group's packet; a running task: to the root,
+  replacing the bare `detach_to_root`) takes what it reaches of the closing region to that keeper (#914's rule, now on
+  the root path too) and pins with a holder region of its own (`lent_holders`) the identities other regions own where
+  the walk stops: the walk's stops, the frontiers of the packets it skipped (#1254, Fable's warning), and the
+  identities summarized containers among them hold.
+- A pinned identity whose owner closes goes to the Future's keeper (`lent_keepers`), not to the holder, with what it
+  reaches of the closing region, and the new stops are pinned in turn (`hand_to_pin_holder(identity, from)`; #915
+  message pins are unchanged). The holder's pins go when the Future completes (`publish`) or closes: a child that has
+  ended keeps nothing, so repeated children do not pile pins up (`pins, most held at once`), and what was handed over
+  lives until the group or the program ends (D3).
+- A group child that has already completed when its block ends is handled as before (moves only, no pins): a value
+  is kept for a child only while the child can still run. A pinned packet member dissolves its packet (`pin`). What
+  the Future owns itself (its INPUTS, its cache) is never lent-pinned: it ends with the child (a fresh value passed
+  straight to `spawn` is destroyed when the task ends, t/lang/reduce-chains.ok 20). Fable's review (M1): neither is
+  what any other Future the walk passes through owns (`WalkInfo::frames`): a task given another task's Future must
+  not keep that task's fresh input past its end (probe k1 `nested`, t/lang/lent-to-children.ok "a task given another
+  task's Future").
+- A Future the survivor's walk reaches that a group holds stays with its group on the root path and in the handover
+  cascade (#914 took everything only for a group child's survival, and still does): a task that registers a Future it
+  was given in a group of its own (HttpServerPeer `waiting`, `future_outcomes`
+  future_outcome_accepted_connection_survives_peer_start_and_dispatch) lost it to the root, so its resource lived until
+  the program ended instead of dying with the task's body. Futures no group holds (a bound array of tasks lent to a
+  child) still go with the child. Found by CI on 428676a2a; fix on fix/1252-own-frame.
+- Fable's review of that fix: skipping alone reopened a use-after-destroy (probe m1 `outer group`: a task in an outer
+  scope's group, lent to a spawned child; the group ended in another frame's close before the child read the result).
+  Rule: it is about who closes the group. The skipped Future is pinned with the survivor's holder. When its owner
+  closes, `hand_to_pin_holder` honours the pin (the Future, and what it reaches, goes to the survivor's keeper) unless
+  the frame running that close is the survivor itself (`running.last()`): a task closing a scope of its own drops its
+  own lent pins there. Fable proposed recording `this` in `rt_region_settle` only; the peer's `connections` closes by
+  a synchronous `region.leave` in the task's body, so the innermost frame on the machine stack is used for every
+  close (settle, leave, a sync callee's, the inputs' release). Checks: lent-to-children "a task in an outer scope's
+  group" (fails on ff1cf19c7) and "… of the same scope"; peer (check 5) still settles A at the task's end.
+- A Future is a lent value like any other (m2, a use-after-destroy since before #1252, d4b9886b4 too; rule agreed
+  with Fable). The walk goes through a Future rather than stopping at it, so `pin_stops` never saw one another
+  owner keeps: a task of an outer scope (in a group or not) lent to a child a callee spawns, or one its group took
+  before the child's block ended, was destroyed by that owner's close while the child could still read it. `lend` now
+  pins every Future the walk passed (`info.frames`) other than the survivor whose owner is a region other than the
+  keeper and the holder and not in `own` (a fresh argument of the survivor or of a passed task ends with that task);
+  the Futures it takes to the keeper are the keeper's by then, and the grouped ones it leaves with their group are
+  pinned the same way. The owner's close hands the Future to the keeper (`hand_to_pin_holder` in the drain loop), the
+  child's own close drops the pin, the child's publish releases it. Checks: lent-to-children "an outer scope's task in
+  its group…", "an outer scope's task…", "a task its group took first…" (all fail on b5bf2ba6f); "a task given another
+  task's Future that owns a fresh task" holds the `own` exclusion for Futures (the fresh task dies with its owner).
+- The pins also go when the Future is closed without completing (the groups loop sets it dead: a group drained, the
+  root closer at shutdown); otherwise a pin would hand its identity to a keeper that has closed, and nothing would
+  destroy it (twin `a_lent_future_the_root_closes_releases_its_pins`).
+- Cost: a surviving Future's pinning looks at its walk's stops and the elements of summarized containers among them,
+  once per survival (`lent pin steps`, bounded per child by tweed_ownership `pinning_a_lent_array_costs_the_same_for
+  _every_child`). The first pin on a packet member dissolves that packet (`pin` → `leave_packet`): O(members) once,
+  after which the members are single identities.
+
+## A packet's frontier is skipped while nothing in it can be found (#1254, 2026-12-03; owner put it in 0.7.2, Fable's fmax idea, built by me)
+
+- A whole walk skips a packet's frontier (`frontier_quiet`) when (1) the packet is sealed in the current seal epoch,
+  (2) the walk's region owns no frontier identity (`fowners`: the owning regions noted when sealed) and (3) for a
+  walk through a region, every entry of it is newer than `cmax` (the newest summary serial of a frontier container;
+  such a walk would skip the container anyway). Then pushing the frontier would only produce stops: exact.
+- The seal: `freed` of a serial ≤ `fmax_max`, `set_owner` to a region of an identity that old, or a packet given a
+  region as owner whose oldest member is that old, starts a new epoch (O(1); `fmax_max` = the largest `fmax` of a
+  packet sealed in the epoch). An unsealed packet verifies its frontier on its next whole walk (O(|frontier|), what
+  walking it costs anyway) and seals again with fresh `fowners`, `fmax`, `cmax`; nothing dissolves, the fallback is
+  today's exact walk. A packet formed from a walk carries skipped frontiers over (deduplicated by `frontier_set`) and
+  verifies its new stops when it forms (a destroy in that close may have set one free).
+- Why owners, not only Fable's `oldest(via) > fmax`: when the borrowed resources are made between links, the
+  closing region lists the packet's own token (its oldest member) older than `fmax`, and the test fails at every link
+  (twin `a_chain_of_borrowing_links_skips_its_frontier`). `oldest > cmax` stays for containers.
+
+## A close sets what it keeps free after its destroys (#1253, 2026-12-03; found by Fable, 0.7.1 defect fixed in 0.7.2)
+
+- `region_close_until` collects the kept entries the closing region owns (`CloseAction::Kept`: identities and
+  packets' tokens) and sets them free after the destroy loop (`release_kept`), not where the sorted loop meets them.
+  A destroy that reached a kept value through an Atomic and passed it to an action let the callee adopt and destroy
+  it while it was being returned (probe d2: the chain's tail died before `back`). The destroy order is unchanged;
+  only the moment kept values go free moves (it is unobservable except by such a destroy).
+- Fable's re-review: a kept value the scope only *tracks* (a call's result never bound) was free during the
+  destroys all along (probe d3). Before the first destroy of a close, the closing region takes the kept free
+  identities and free packets as its own entries (`protect_kept`, lazily: a close that destroys nothing pays
+  nothing; as entries, so a suspended async close finds them when it resumes) and `release_kept` frees them after.
+- Test: t/lang/kept-while-destroying.ok (11 shapes, all failing on 0.7.1), twins
+  `a_destroy_cannot_take_a_member_of_a_packet_its_close_keeps`, `a_tracked_value_a_close_keeps_is_its_own_while_its
+  _destroys_run`.
+- For the #1249 lowering (Fable, notes only): under #1251 the accumulator's region must not be the region that owns
+  the temporary source; the cursor-step transfer T→S should stop at the S-owned packet root so it stays O(1); the
+  #1249 walk-steps test stays the end-to-end gate.
+
+## Kept packets: a kept graph travels as one unit (#1250, 2026-12-03; design by Fable, built by me with one deviation)
+
+- Runtime only (`sparrow-core/src/packets.rs`, a child of `failures`): no change to lowering, IR, SPB or the
+  verifier; one branch in machine code (below). A close that keeps one value whose kept graph has ≥ 8 identities, or holds a packet, makes the
+  graph a packet: each member's owner word is `Owner::Packet(token)` (the token's address | 4, never 0/1/2 or a
+  region), and `owner_of` answers with the packet's owner (Free or a region), so every owner comparison keeps its
+  meaning. **Second deviation:** Fable expected the JIT to read a packet word as owned and need no change, since a
+  static resource (a lone identity with plain fields) is never a member. The stress differential found one that
+  was (a call's result in a one-member packet at `SPARROW_CORE_PACKET_MIN=1`; at the default a lone leaf cannot
+  form one, but nothing rules out a free packet's member reaching a pin): the inline `resource.pin` skipped it while
+  the runtime's pins it. The inline pin now calls the helper when the word has the packet tag; `resource.leave`
+  needs nothing (a member is never static).
+- Whole-packet paths: `region_add` (track lists the token, adopt also sets the owner), the close's keep walk,
+  `region_transfer` (moves the owner) and `take_outcome` (sets it free); each only at the packet's root. Every
+  other path dissolves first (P4): a walk meeting a member below the root, `set_owner`, a pin, a rehomed cache,
+  a region a dying group or Future drains. Dissolving writes the packet's owner into each member and pushes into
+  each listing region the members it tracked then (`listed`: region and count; members are appended, so the
+  count is a prefix): exactly the state without packets.
+- **Deviation: a frontier instead of Fable's seal (`fmax`).** A packet records where its forming walk stopped
+  (identities owned elsewhere, summarized containers); a whole-packet walk goes on from there, so it finds what
+  walking the members would, whatever became free or owned since, and needs no unsealing. With the seal, a chain
+  whose outside link is owned by the closing region itself (an accumulator passed down and returned: `fold(acc,
+  i)`) failed the "no entry of the region ≤ fmax" test at every level and stayed quadratic (2 000 links 32 M steps).
+- Exactness rules found while building it: a tracking walk stops at what its region already holds, so a region
+  holding a member one by one whose fields may reach an identity takes the walk instead of the whole packet
+  (`holds_members_of`, scanning the smaller side: the region or the packet's members; a held leaf hides nothing); a
+  close dissolves before its sort every packet it destroys (`settle_packets`); members a destroy's code dissolves
+  into the closing region are taken after the loop (`late`) and stay kept when their packet was (`dissolved`,
+  Fable's M1); a token listed again refreshes the region's cached oldest serial. An unwind (a failure so far) keeps
+  nothing whole and forms nothing. The first build's split rule (dissolve a kept packet a dying entry falls inside)
+  went with #1253 below.
+- Fable's review (2026-12-03): the frontier and the machine-code pin branch accepted; M1 and M2 (quadratic scans
+  with many packets in one region: 20 000 chains of 8, 2.2 → 6.7 s) fixed; a large frontier (links each borrowing a
+  distinct outer resource) stays quadratic, no worse than before: #1254 (Backlog, fmax as a pre-filter).
+- The #1249 step-owned reduce must use only paths without `known`: adopt the step's value into the result region,
+  transfer the accumulator from it into the next step, leave the step keeping the new link. A track into the result
+  region would hold the first links one by one and dissolve at every step (twin test
+  `a_step_owned_reduce_by_transfer_and_adopt_is_linear`).
+- GC: packets live in `Resources::packets`; the collector keeps one while its token or any member is marked
+  (ephemerons), and then its members, frontier and listing regions; `forget` drops a released token.
+- Not used from Fable's sketch: `in_flight` (the ephemerons keep a free packet alive while a member is), the seal.
+- `SPARROW_CORE_PACKETS=0` forms none (default on); `SPARROW_CORE_PACKET_MIN=N` (default 8) sets the threshold,
+  1 being the stress setting of the differential (the corpora form packets in 3 programs at 8, in 38 at 1). The close's second keep walk is skipped when no group or Future
+  was drained (same set).
+
+## A fresh value is moved whole or read in place (#1251, 2026-12-03; rule by Fable, implemented by me)
+
+- A fresh value (a call's result, a literal, a functional operation's result) has one of two fates, decided by the
+  syntax where it is used. **Moved whole** (argument or receiver of a call, `spawn`/`send` argument, constructor
+  field, literal element, `let`, return): the taker owns it, unchanged. **Read in place**: an owner adopts it first,
+  so its parts are lent and no callee adopts them.
+- Read in place, by form (`lowering/body`): the source of a functional operation, by the operation's own region
+  (`functional` → `owning_result`, opened when the result is non-plain or the source is a non-plain temporary array
+  or dictionary; closed through `exit_scopes` keeping the result, which leaves fresh); the source of a `for`, by the
+  scope around the loop (`source`); a fresh cursor item, by its step's region (`cursor_loop`, `emit_untracked` +
+  adopt; kept items move out through `hand_to`); the base of an index and of a builtin with a non-plain result, by
+  the reading scope (`index`, `calls::builtin`). Only syntactic temporaries are adopted (`is_temporary`: calls,
+  literals, functional operations, variants, awaits, block-like expressions), so indexing a binding costs nothing.
+- A temporary cursor or batching source (a fresh `Iterating`/`Batching` a functional operation reads in place) is
+  owned by the operation's region and dies when it ends (Fable's review M1, D2): #483 only required the source to
+  outlive the traversal. A bound source and a `for` source stay with the scope around. L07 traversal.early-exits
+  changes with it (30565c55e, under D2); defer-direct 7–9 (60b4a0154).
+- A throw in a cursor step of a `reduce`: the step's region unwinds before the cursor's (`c2 c1 c3`).
+- The accumulator's region is apart from a temporary source's (`latest`, `twice` in t/lang/reduce-chains.ok show
+  the shared region releasing a source element early).
+- D2 (owner's ruling 2026-12-03): the unkept items of a temporary source die when the operation ends; an outer
+  borrow never becomes ownership, only a temporary source is adopted.
+- One rule for fresh direct arguments (owner's ruling 2026-12-03, Bible §11.5): a `map`/`filter`/`reduce` result
+  passed straight to an action is that action's, destroyed when it returns. t/lang/defer-direct.ok checks 1–6
+  changed to it (42cfe496d); §11.5 EN/RU states the rule (4858b5390).
+- Before: the source and result of map/filter/builder reduce were owned by the scope around (so a task spawned
+  with the result read destroyed resources), and a literal's or map result's items were adopted and destroyed by
+  the first call they were lent to. No runtime change, no new op, no verifier rule changed.
+
+## Each `reduce` step owns the accumulator it is given (#1249, 2026-12-03; design Fable, owner's ruling on D1)
+
+- A scalar `reduce` (not a #243 builder) whose accumulator may hold a resource: the reduce's region (`owning_result`)
+  owns the start; each step opens a cleanup of its own, `region.transfer` takes the incoming accumulator into it
+  (whole when it is a packet, #1250), the body's block closes into it, `take_from_traversals` transfers what a
+  cursor's or batch's step region owns of the value (stopping at the step-owned packet), the step closes keeping
+  the value (after the step's defers) and the reduce's region adopts it whole. Never a track into the reduce's region:
+  it would hold the first links one by one and take packets apart at every step (twin
+  `a_step_owned_reduce_by_transfer_and_adopt_is_linear`). Over a temporary source (#1251) the accumulator has a
+  region apart from the one that owns the source. The result leaves fresh (direct argument, `spawn`, `send`).
+- D1 (owner's ruling 2026-12-03, per Bible 11.11: each step is an iteration): a replaced accumulator neither kept
+  nor passed on dies at the end of its step. This differs from 0.7.1, where it lived until the scope around ended
+  unless a call adopted it. The first merged version (option (a): until the reduce ends) broke 11-rotation.
+- Fixed besides the quadratic walk: premature destroys of an accumulator passed to a call or read by a step's
+  defer, of cursor- or batch-made items the chain keeps, and the start passed to a call (use after destroy).
+- History: the first patch handed each step's value to the scope around (Fable rejected: the result was not fresh);
+  the second kept every step's value in the reduce's region (D1 (a), merged in b4622cabd, superseded here).
+- No verifier rule changed. Chains built by recursion: #1250 (packets).
+
 ## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
 
 - A cleanup has a `CleanupId` (`lowering/body/scopes.rs`), unique in the body; the root's is `CleanupId::ROOT`. A
