@@ -4,7 +4,8 @@ module t v1.0.0;
 // child borrows from keeps the value until the child ends; a value whose child
 // outlives its owner lives until the child's group ends, or the program for a
 // spawned task. Shapes: spawn of a binding, of a part, of a filter of a
-// binding; a group child bound in an inner block; a group child lent a
+// binding; tasks reached through a bound array or a lent holder (their own
+// inputs die with them); a group child bound in an inner block; a group child lent a
 // parameter; what a lent holder holds that its owner owns too; a lent chain
 // that borrows the outer scope's resources; repeated children; a child that
 // has already finished (its owner destroys the value as before). Before #1252
@@ -41,6 +42,25 @@ object Holder {
 
     res() is Res {
         r;
+    }
+}
+
+// Holds a task and a resource for whoever is lent the pair.
+object Pair {
+    has task is Future<int>;
+    has tag is Res;
+
+    Pair(task is Future<int>, tag is Res) {
+        self.task = task;
+        self.tag = tag;
+    }
+
+    task() is Future<int> {
+        task;
+    }
+
+    tag() is int {
+        tag.number();
     }
 }
 
@@ -98,6 +118,26 @@ object Worker {
         0;
     }
 
+    // Awaits every task it was lent, then waits for a second gate.
+    async all(tasks is @Future<int>, later is Event) is int {
+        let sum = tasks.reduce(0) -> total, task {
+            total + (await task);
+        };
+        log.replace(log.value() + "a" + sum.string() + " ");
+        await later.wait();
+        self.mark("A");
+        0;
+    }
+
+    // Awaits the task of a pair it was lent and reads the pair's resource.
+    async paired(pair is Pair, later is Event) is int {
+        let got = await pair.task();
+        log.replace(log.value() + "p" + got.string() + "t" + pair.tag().string() + " ");
+        await later.wait();
+        self.mark("P");
+        0;
+    }
+
     async now(r is Res) is int {
         r.number();
     }
@@ -141,6 +181,28 @@ object Probe {
     nested(gate is Event, later is Event, done is Event) is int {
         spawn Worker(log, done).outer(Worker(log, done).inner(Res(1, log), gate), later);
         self.note("kicked");
+    }
+
+    // A bound array of tasks, each owning a fresh resource, lent to a spawned child.
+    listed(gate is Event, later is Event, done is Event) is int {
+        let pending = [
+            Worker(log, done).inner(Res(1, log), gate),
+            Worker(log, done).inner(Res(2, log), gate)
+        ];
+        spawn Worker(log, done).all(pending, later);
+        self.note("kicked");
+    }
+
+    kick(pair is Pair, later is Event, done is Event) is int {
+        spawn Worker(log, done).paired(pair, later);
+        self.note("kicked");
+    }
+
+    // A bound object holding a task and a resource, lent to a child a callee spawns; this scope ends later.
+    held(gate is Event, later is Event, done is Event) is int {
+        let pair = Pair(Worker(log, done).inner(Res(1, log), gate), Res(9, log));
+        self.kick(pair, later, done);
+        self.note("left");
     }
 
     spawnPart(gate is Event, done is Event) is int {
@@ -300,6 +362,32 @@ object Run {
         log.value();
     }
 
+    // Tasks reached through a bound container: their own resources die with them, the container lives on.
+    async contained(name is string) is string {
+        let log = Atomic("");
+        let p = Probe(log);
+        let gate = Event();
+        let later = Event();
+        let done = Event();
+        if name == "listed" {
+            p.listed(gate, later, done);
+        }
+        if name == "held" {
+            p.held(gate, later, done);
+        }
+        p.note("back");
+        gate.set();
+        let seen = (1..=4).reduce(0) -> n, i {
+            await Event(true).wait();
+            n + 1;
+        };
+        p.note("mid");
+        later.set();
+        await done.wait();
+        p.note("end");
+        log.value();
+    }
+
     // The group lives in a block: the lent value dies when that block ends, after the child read it.
     async grouped(name is string) is string {
         let log = Atomic("");
@@ -343,7 +431,7 @@ object Run {
 }
 
 async main() is int {
-    let t = Tap(11);
+    let t = Tap(13);
     let run = Run();
     t = t.is(await run.spawned("let"), "left back w1 read ", "spawn of a binding");
     t = t.is(await run.spawned("part"), "left back w2 read ", "spawn of a part");
@@ -356,6 +444,16 @@ async main() is int {
         await run.nested(),
         "kicked back mid i1 c1 o1 O end ",
         "a task given another task's Future"
+    );
+    t = t.is(
+        await run.contained("listed"),
+        "kicked back mid i1 c1 i2 c2 a3 A end ",
+        "a bound array of tasks lent to a spawned child"
+    );
+    t = t.is(
+        await run.contained("held"),
+        "kicked left back mid i1 c1 p1t9 P end ",
+        "a lent holder of a task and a resource whose owner ends first"
     );
     t = t.is(
         await run.grouped("inner"),
