@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Per-exchange groups belong to the exchange; the root's rule stands (#1271, 2026-12-04; mine, by Bible 20.9)
+
+- A FutureGroup that must settle its members is bound by the scope that awaits them (or a field of an object that
+  owns it), never only named by an `Atomic`: an Atomic borrows, so a group made as a constructor local is dead when
+  the constructor returns, and every start into it is an orphan (`GroupStart`): a running member goes to the root
+  and stays, with what it reaches, until the program ends. `Http1Session.exchange` now binds the lease's `writes`
+  and `reads` groups and passes them to `Http1SessionLease`; `release_startup` and the settlements are unchanged.
+- The runtime's rule is not changed: the root keeps a detached Future until shutdown (Bible 20.9, D3 of #1252).
+  Releasing a finished detached Future that owns nothing would also cover HTTP/2 (#1291), but it is a model change
+  for the owner; std waits for its children instead.
+- `OKKAMA_DEV=runtime` counts `future detached to the root: <function>` at both detach sites
+  (`Runtime::dev_detached`) and `root entries at shutdown`: zero per-request entries is the check for a request path.
+
 ## A Surrounding learns the matched route's template (#1268, 2026-12-04; scope by the owner, ruling by Fable)
 
 - **Scope (owner).** 0.7.3; a narrow API, the full template with scope prefixes, an explicit fallback, never the raw

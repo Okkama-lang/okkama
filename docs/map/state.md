@@ -8,6 +8,21 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1271: an HTTP/1.1 client request no longer keeps its body — fix/1271-client-body-memory, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1271 from release/073 f0072ecaf; Linux gate-profile okkama in Docker volume
+okkama-gate-target-p-0730-1271 (cloned from p-0730-1269's). Not pushed or merged. Cause: `Http1SessionLease` made its
+write and head-read FutureGroups as constructor locals kept only in Atomics, so both were orphans; each request's
+write (head + body bytes as its input) and head read went to the root until exit. Fix in std/http/http1_session.ok
+(the exchange binds both groups). Repro (Python sink, 8 MiB PUTs, Docker RSS): N=1/4/16/32 278/278/386/607 →
+279/273/277/277 MiB; fresh client per request 295→581 (4→32) before, 298→303 after; pieced body 304→582 before,
+303→309 after; 1 MiB × 32/256 pieced 227/607 → 219/223. Test http1_session "an exchange releases its request's write
+when it ends (#1271)" (fails with the old lease: mutant checked). Narrow: http1_session, client, connection,
+http1_continue, server, proxy, redirect, retry, websocket_client, client_request, transport_observation,
+http1_message_writing, web/testing green; http1_session/client/http1_continue and the repro with
+OKKAMA_VERIFY_OWNERSHIP=1. Finding #1291 (Hotfixes TBD): HTTP/2 client still leaves `Http2StreamHolding.run` to the
+root per request (4 MiB × 4/16/32: 245/367/526 MiB); server per stream and per connection.
+
 ## #1268: a Surrounding learns the matched route's template — fix/1268-web-route, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1268 from release/073 ea8bf5be1; target okkama-work/t-0730-1268 (release). Not pushed or

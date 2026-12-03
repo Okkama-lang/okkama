@@ -2001,6 +2001,16 @@ impl Runtime {
         self.resources.enabled && self.owner_of(object) == Some(Owner::Dead)
     }
 
+    /// Devtrace: a Future detached to the root, counted in all and by its function (#1271: what outlives its owner
+    /// stays until shutdown).
+    fn dev_detached(&self, future: Word) {
+        okkama_devtrace::count!("runtime", "future detached to the root");
+        okkama_devtrace::count!("runtime", format!(
+            "future detached to the root: {}",
+            self.loaded.program.functions[self.function_of(future)].symbol
+        ));
+    }
+
     /// #817: the root region, made on first use.
     fn root_region(&mut self) -> Word {
         if let Some(root) = self.resources.root {
@@ -2014,7 +2024,7 @@ impl Runtime {
     /// #817: a Future that outlives its owner (still running) or starts after its group's owner closed: the root
     /// owns it until shutdown.
     pub(crate) fn detach_to_root(&mut self, future: Word) {
-        okkama_devtrace::count!("runtime", "future detached to the root");
+        self.dev_detached(future);
         let root = self.root_region();
         self.set_owner(future, Owner::Region(root));
         self.region_push(root, future);
@@ -2031,6 +2041,7 @@ impl Runtime {
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx) -> Option<Word> {
         let root = self.resources.root.take()?;
+        okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
         self.roots.push((root, Repr::Ref));
         self.resources.root_closing = true;
         let failure = self.region_close(ctx, root, &[], None);
@@ -2246,7 +2257,7 @@ impl Runtime {
             {
                 // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
                 // of this region, and pins on what other owners keep (#1252).
-                okkama_devtrace::count!("runtime", "future detached to the root");
+                self.dev_detached(object);
                 let root = self.root_region();
                 self.lend_survivor(object, region, root, false);
                 continue;

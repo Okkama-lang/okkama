@@ -70,6 +70,15 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   server, and a `WebApplication` logger logs it at error; the 500 is made after the chain. A test that wants the
   error calls the table's `handling()` directly. The Bible (chapter 24) now says that a `TimedOut` leaving an
   endpoint reaches the client as 503, as the server answers it, not 500.
+- **An HTTP/1.1 client request no longer keeps its body until the program ends (#1271).** Every request an
+  `HttpClient` sent over HTTP/1.1 kept about its body's size in memory for the rest of the run (8 MiB × 32 PUTs
+  peaked at about 600 MiB), whether the client was kept, made fresh per request or the body streamed in pieces. The
+  session's two per-exchange groups, the request's write and the response head's read, were made inside the
+  lease's constructor and named only by an `Atomic`, which borrows, so their owner had closed before anything
+  started in them: each write, with the head and body bytes it sends, and each head read went to the root and stayed
+  there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
+  PUTs peak at about 280 MiB, as 4 do. HTTP/2 still keeps a Future per request (#1291). `OKKAMA_DEV=runtime`
+  counts the Futures left to the root by function (`future detached to the root: <function>`).
 
 ## [0.7.2] — 2026-12-03
 
