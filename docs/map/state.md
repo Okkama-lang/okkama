@@ -1,5 +1,45 @@
 # State (update at the end of every task)
 
+## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1250, branch fix/1250-packets from b4622cabd (release/072 with #1249); targets
+okkama-work/t-0720-1250 (release cfg; `base/okkama` = b4622cabd) and t-0720-1250-test (no release cfg, Full).
+Design Fable's, built with one deviation (a frontier instead of the fmax seal; decisions.md). Runtime only:
+`sparrow-core/src/packets.rs` (child of `failures`), `failures.rs`, the ephemerons in `runtime.rs`.
+
+Recursion chain (macOS, release cfg, caged while Docker built; walk steps): 1k/2k/4k/8k links base 1.9/7.0/29/117 s
+(12 M/48 M/192 M/768 M steps) → 0.7/0.2/0.3/0.3 s with the cage's own start-up (8 k/16 k/32 k/64 k steps); uncaged
+2 000 links 1.68 → 0.01 s. Seven shapes linear (tweed_ownership): 8–34 steps per link at 2 000.
+
+Micro A/B (local, base vs final, 5 alternating pairs, N ≤ 10⁵): 66 lang cells median +0.2 % (−6.0…+12.4; above
++4 % only cells with spreads 6–27 %: event-wake, method-call, spawn, event-many-waiters, cancel-async-cleanup),
+20 http cells median −0.2 % (−1.4…+2.7). keep_8000 (64 M walk steps, no packet) 527 → 539 ms (+2.3 %, 6 pairs on the
+final binary): the walk's per-step packet checks; the first build was +6.7 %, cut by #[cold] branches and a
+once-per-walk `measure`. Remaining tax left for the owner (no over-tuning).
+
+Tests: sparrow-core `packet_tests` (15; each runs packets on and off and compares owners, region holdings and the
+destroy trace after every step), 13 mutants caught (frontier, walk dissolve, settle dissolve, split, set_owner guard,
+held members, pin guard, drain expand, outcome whole, listing prefix, absorb listing, kept member, ephemeron);
+tweed_ownership `a_chain_built_by_recursion_walks_each_link…` (fails with SPARROW_CORE_PACKETS=0: 32 M steps);
+lib failures 45, region_payload, gc_layouts, lowering_ownership + statics + tweed_ownership + sparrow_variants
+under Full, t/lang on 4 configs (release and Full binaries).
+
+Differential (Docker, Linux builds of base b4622cabd and the final tree; scratchpad p1250/diff/differential.py):
+1279 programs (t/ with t/gen, okkama-rs/examples, examples/bible, 866 conformance run cases), each with
+SPARROW_CORE_PACKETS=0 and =1: stdout with the destroy trace interleaved (SPARROW_TRACE_DESTROY=/dev/stdout),
+stderr and exit status. Configurations: release with trace (base too), release without trace (machine-code
+ownership), GC stress, the non-release binary under OKKAMA_VERIFY_OWNERSHIP=1. All 1279 identical in all four, at
+the default threshold and at SPARROW_CORE_PACKET_MIN=1 (the corpora form packets in 3 programs at 8, in 38
+programs / 6 250 packets at 1). The stress run had found two differences (bible 11-resources, L12
+return-defer-destroy-order): machine code skipped the pin of a static resource that came back as a packet member;
+fixed (e02776b88, decisions.md). L07 run cases against their case.json: 67/67 on base, release, release at
+threshold 1, GC stress at 1, Full at 1.
+
+Commits: 66ce59726 (packets), ebba9e000 (cold branches), ca6be50fa (walk measure), 3aa2b361e
+(SPARROW_CORE_PACKET_MIN), e02776b88 (machine-code pin), then the records. Not covered by a test: members a
+destroy's code dissolves into the region whose destroy loop runs (`late`), a safety net. Docker volume
+okkama-gate-target-p-0720-1250 kept for a rerun (remove with the worktree). No push.
+
 ## #1249 (0.7.2): a scalar `reduce` owns its accumulator — reworked after Fable's review, not merged (2026-12-03)
 
 Worktree okkama-work/p-0720-1249, branch fix/1249-quadratic-adopt from v0.7.1 (52bf2cf52); targets

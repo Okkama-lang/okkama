@@ -4,6 +4,42 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Kept packets: a kept graph travels as one unit (#1250, 2026-12-03; design by Fable, built by me with one deviation)
+
+- Runtime only (`sparrow-core/src/packets.rs`, a child of `failures`): no change to lowering, IR, SPB or the
+  verifier; one branch in machine code (below). A close that keeps one value whose kept graph has ≥ 8 identities, or holds a packet, makes the
+  graph a packet: each member's owner word is `Owner::Packet(token)` (the token's address | 4, never 0/1/2 or a
+  region), and `owner_of` answers with the packet's owner (Free or a region), so every owner comparison keeps its
+  meaning. **Second deviation:** Fable expected the JIT to read a packet word as owned and need no change, since a
+  static resource (a lone identity with plain fields) is never a member. The stress differential found one that
+  was (a call's result in a one-member packet at `SPARROW_CORE_PACKET_MIN=1`; at the default a lone leaf cannot
+  form one, but nothing rules out a free packet's member reaching a pin): the inline `resource.pin` skipped it while
+  the runtime's pins it. The inline pin now calls the helper when the word has the packet tag; `resource.leave`
+  needs nothing (a member is never static).
+- Whole-packet paths: `region_add` (track lists the token, adopt also sets the owner), the close's keep walk,
+  `region_transfer` (moves the owner) and `take_outcome` (sets it free); each only at the packet's root. Every
+  other path dissolves first (P4): a walk meeting a member below the root, `set_owner`, a pin, a rehomed cache,
+  a region a dying group or Future drains. Dissolving writes the packet's owner into each member and pushes into
+  each listing region the members it tracked then (`listed`: region and count; members are appended, so the
+  count is a prefix): exactly the state without packets.
+- **Deviation: a frontier instead of Fable's seal (`fmax`).** A packet records where its forming walk stopped
+  (identities owned elsewhere, summarized containers); a whole-packet walk goes on from there, so it finds what
+  walking the members would, whatever became free or owned since, and needs no unsealing. With the seal, a chain
+  whose outside link is owned by the closing region itself (an accumulator passed down and returned: `fold(acc,
+  i)`) failed the "no entry of the region ≤ fmax" test at every level and stayed quadratic (2 000 links 32 M steps).
+- Exactness rules found while building it: a tracking walk stops at what its region already holds, so a region
+  holding a member one by one whose fields may reach an identity takes the walk instead of the whole packet
+  (`holds_members_of`; a held leaf hides nothing); a close dissolves before its sort every packet it destroys, and
+  a kept packet it owns when an entry that dies falls between its members' serials (`settle_packets`), so every
+  identity goes free or dies at its own place; members a destroy's code dissolves into the closing region are taken
+  after the loop (`late`). An unwind (a failure so far) keeps nothing whole and forms nothing.
+- GC: packets live in `Resources::packets`; the collector keeps one while its token or any member is marked
+  (ephemerons), and then its members, frontier and listing regions; `forget` drops a released token.
+- Not used from Fable's sketch: `in_flight` (the ephemerons keep a free packet alive while a member is), the seal.
+- `SPARROW_CORE_PACKETS=0` forms none (default on); `SPARROW_CORE_PACKET_MIN=N` (default 8) sets the threshold,
+  1 being the stress setting of the differential (the corpora form packets in 3 programs at 8, in 38 at 1). The close's second keep walk is skipped when no group or Future
+  was drained (same set).
+
 ## A scalar `reduce` owns its accumulator in a region of its own (#1249, 2026-12-03; design Fable's review, implemented by me)
 
 - `owning_result` (`lowering/body/collections.rs`) gives a scalar `reduce` (not a #243 builder) its own cleanup.
