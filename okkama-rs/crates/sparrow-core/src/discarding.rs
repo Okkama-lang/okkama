@@ -1,0 +1,257 @@
+//! `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
+//! finishes. `FutureGroup` keeps every child listed (with its outcome) until the group closes; a long-running owner
+//! (a server's connections, a session's streams) then keeps one finished child per unit of work.
+//!
+//! A member that settles with no waiter (a success, or the cancellation the group asked for) is queued by `publish`
+//! (`DISCARDING_MEMBER`), and the scheduler drains the queue between turns, never inside `publish`. Draining unlists
+//! the member from the group's entries, its packet and the identity's `groups`, and closes it (`close_future`) when
+//! the group's packet owned it: its frame, its result and what only they reach are freed then, not when the group
+//! closes. A member whose lexical owner still holds it is only unlisted: that owner closes it as any Future. A member
+//! someone awaits when it settles is delivered and stays listed until the group closes; a failure stays listed and is
+//! reported by `wait()` in registration order, as in `FutureGroup`, and so does a failure of the result's destroy.
+//! A running group wait treats a member let go (`DISCARDED`) as settled. The group's close is §20.9 unchanged: a
+//! running child goes to the root. Values a closed scope handed to the group for a running child (#914, #1252) stay
+//! with the group until it closes; `discarding group: values kept until it closes` counts them (devtrace).
+use super::*;
+use crate::tasks::{self, DISCARDED, DISCARDING_MEMBER};
+
+/// The `SPARROW_CORE_STATS` line of the most entries a discarding group listed at once (#1291: finished children
+/// must not pile up).
+pub const DISCARDED_STAT: &str = "discarding group entries, most at once";
+/// The `SPARROW_CORE_STATS` line of the members discarding groups let go.
+pub const LET_GO_STAT: &str = "discarding group members let go";
+
+impl Runtime {
+    /// `GroupStart` registered `future` in discarding `group` (not an orphan; after `group_own`): it is let go when it
+    /// settles with no waiter, or between turns now when it has settled already.
+    pub(crate) fn discarding_member(&mut self, group: Word, future: Word) {
+        tasks::set(future, tasks::FLAGS, tasks::get(future, tasks::FLAGS) | DISCARDING_MEMBER);
+        let groups = self.resources.discard_members.entry(future).or_default();
+        if !groups.contains(&group) {
+            groups.push(group);
+        }
+        let (packet, listed) = match self.group_mut(group) {
+            Some(g) => (g.resources, g.entries.len() as u64),
+            None => (None, 0),
+        };
+        if let Some(packet) = packet {
+            self.resources.discarding_packets.insert(packet);
+        }
+        if let Some(stats) = &mut self.stats {
+            let peak = stats.entry(DISCARDED_STAT.to_string()).or_default();
+            *peak = (*peak).max(listed);
+        }
+        if matches!(tasks::get(future, tasks::STATE), tasks::DONE | tasks::FAILURE_STATE) {
+            self.resources.discarded.push(future);
+        }
+    }
+
+    /// Is `packet` a discarding group's (devtrace of the values handed to it)?
+    pub(super) fn discarding_packet(&self, packet: Word) -> bool {
+        !self.resources.discarding_packets.is_empty() && self.resources.discarding_packets.contains(&packet)
+    }
+
+    /// A finished member a closing scope still owns that every group listing it will let go at its next drain (it
+    /// settled with no waiter): the scope closes it as any Future instead of handing it, and what it reaches of the
+    /// scope, to the group. Only a success; a cancellation the group asked for goes to the group and is let go there.
+    pub(super) fn let_go_at_close(&self, future: Word) -> bool {
+        if tasks::get(future, tasks::FLAGS) & DISCARDING_MEMBER == 0
+            || tasks::get(future, tasks::STATE) != tasks::DONE
+            || !self.resources.discarded.contains(&future)
+        {
+            return false;
+        }
+        let packets = self.resources.identities.get(&future).map(|identity| identity.groups.as_slice()).unwrap_or(&[]);
+        packets.iter().all(|packet| self.resources.discarding_packets.contains(packet)) && !self.holds_async_destroy(future, 0)
+    }
+
+    /// The scheduler's drain between turns: let go of the queued members (see the module comment). Stops on a fatal
+    /// engine status, leaving the rest queued.
+    pub(crate) fn drain_discarded(&mut self, ctx: *mut Ctx) {
+        // The queue stays a GC root while destroys run: walk it in place.
+        let mut next = 0;
+        while next < self.resources.discarded.len() {
+            let frame = self.resources.discarded[next];
+            next += 1;
+            self.let_go(ctx, frame);
+            if unsafe { (*ctx).status } != OK {
+                break;
+            }
+        }
+        self.resources.discarded.drain(..next);
+    }
+
+    /// Let `frame` go from the discarding groups that list it, if its outcome allows.
+    fn let_go(&mut self, ctx: *mut Ctx, frame: Word) {
+        let flags = tasks::get(frame, tasks::FLAGS);
+        if flags & DISCARDING_MEMBER == 0 {
+            return;
+        }
+        tasks::set(frame, tasks::FLAGS, flags & !DISCARDING_MEMBER);
+        let Some(groups) = self.resources.discard_members.remove(&frame) else { return };
+        let state = tasks::get(frame, tasks::STATE);
+        let quiet = state == tasks::FAILURE_STATE && self.failure(tasks::get(frame, tasks::FAILURE))
+            .is_some_and(|failure| matches!(failure.kind, FailureKind::Cancelled) && failure.secondary.is_empty());
+        // A group that has closed decides nothing any more (§20.9: its running children went to the root).
+        let mut leaving: Vec<(Word, Option<Word>)> = Vec::new();
+        for group in groups {
+            if self.owner_is_dead(group) {
+                continue;
+            }
+            let Some(g) = self.group_mut(group) else { continue };
+            let let_go = state == tasks::DONE || (quiet && g.cancelled);
+            if let_go && g.entries.contains(&frame) {
+                leaving.push((group, g.resources));
+            }
+        }
+        if leaving.is_empty() {
+            return;
+        }
+        let packets: Vec<Word> = leaving.iter().filter_map(|&(_, packet)| packet).collect();
+        let owned_here = matches!(self.owner_of(frame), Some(Owner::Region(owner)) if packets.contains(&owner));
+        if owned_here && self.holds_async_destroy(frame, 0) {
+            // Nothing between turns can await a destroy: the group's close settles it (its owner awaits it).
+            okkama_devtrace::count!("runtime", "discarding group: kept until it closes, an async destroy");
+            return;
+        }
+        for &packet in &packets {
+            self.region_remove(packet, frame);
+            if let Some(identity) = self.resources.identities.get_mut(&frame) {
+                identity.groups.retain(|&listed| listed != packet);
+            }
+        }
+        let mut failure = None;
+        if owned_here {
+            let another = self.resources.identities.get(&frame).and_then(|identity| identity.groups.first().copied());
+            match another {
+                // Another group lists it too: that group's packet keeps it now.
+                Some(packet) => {
+                    self.set_owner(frame, Owner::Region(packet));
+                    self.region_push(packet, frame);
+                }
+                None => {
+                    self.roots.push((frame, Repr::Ref));
+                    failure = self.close_future(ctx, frame);
+                    self.roots.pop();
+                    if unsafe { (*ctx).status } != OK {
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(failure) = failure {
+            // The result's destroy failed: that is the child's failure, reported by `wait()` in its place.
+            okkama_devtrace::count!("runtime", "discarding group: a result's destroy failed");
+            tasks::set(frame, tasks::RESULT, UNBOUND);
+            tasks::set(frame, tasks::FAILURE, failure);
+            tasks::set(frame, tasks::STATE, tasks::FAILURE_STATE);
+            return;
+        }
+        for (group, _) in leaving {
+            if let Some(g) = self.group_mut(group)
+                && let Some(index) = g.entries.iter().position(|&entry| entry == frame)
+            {
+                g.entries.remove(index);
+                g.owned.remove(index);
+            }
+        }
+        if self.owner_is_dead(frame) {
+            // Closed: no outcome remains to read (an await of it fails as a consumed Future would).
+            tasks::set(frame, tasks::RESULT, UNBOUND);
+            tasks::set(frame, tasks::FAILURE, UNBOUND);
+            tasks::set(frame, tasks::STATE, tasks::CONSUMED);
+        }
+        tasks::set(frame, tasks::FLAGS, tasks::get(frame, tasks::FLAGS) | DISCARDED);
+        okkama_devtrace::count!("runtime", "discarding group: member let go");
+        self.count(|_| LET_GO_STAT.to_string());
+    }
+
+    /// May closing `frame` meet an async destroy (its cache, its inputs, the Futures they hold)? Conservative: a
+    /// packet, a group or a channel among them counts.
+    fn holds_async_destroy(&self, frame: Word, depth: usize) -> bool {
+        for held in [tasks::Held::Owned, tasks::Held::Inputs] {
+            let region = self.held(frame, held);
+            if region == UNBOUND {
+                continue;
+            }
+            for index in 0..self.region_len(region) {
+                let entry = self.region_get(region, index);
+                if !self.resources.packets.is_empty() && self.live_token(entry) {
+                    return true;
+                }
+                let header = self.heap.header_of(entry);
+                match heap::kind(header) {
+                    heap::FRAME if depth >= 4 || self.holds_async_destroy(entry, depth + 1) => return true,
+                    heap::OBJECT => {
+                        if self.states.contains_key(&entry) {
+                            return true;
+                        }
+                        let descriptor = heap::payload(header) as usize;
+                        if self.loaded.program.objects[descriptor].destroy
+                            .is_some_and(|destroy| self.loaded.program.functions[destroy.0 as usize].is_async)
+                        {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
+    /// Remove `object` from `region`'s list (order is not kept: a close sorts by serial).
+    fn region_remove(&mut self, region: Word, object: Word) {
+        let length = self.region_len(region);
+        let Some(index) = (0..length).find(|&index| self.region_get(region, index) == object) else { return };
+        let last = self.region_get(region, length - 1);
+        if length <= REGION_SLOTS {
+            self.heap.set_field(region, index + 1, last);
+            self.heap.set_field(region, length, UNBOUND);
+            return;
+        }
+        // The last entry is in the overflow: it takes the removed one's place.
+        let overflow = self.heap.field(region, 0);
+        let value = self.heap.payload_mut::<RegionValue>(overflow).expect("region");
+        value.entries.pop();
+        if index < REGION_SLOTS {
+            value.members.remove(&last);
+        } else {
+            value.members.remove(&object);
+            if index - REGION_SLOTS < value.entries.len() {
+                value.entries[index - REGION_SLOTS] = last;
+            }
+        }
+        if value.entries.is_empty() {
+            value.oldest = None;
+        }
+        if index < REGION_SLOTS {
+            self.heap.set_field(region, index + 1, last);
+        }
+    }
+
+    /// The collector reclaimed `released`: a discarding group among them no longer lists its members.
+    pub(crate) fn discarding_released(&mut self, released: &[Word]) {
+        if self.resources.discard_members.is_empty() && self.resources.discarding_packets.is_empty() {
+            return;
+        }
+        for object in released {
+            self.resources.discard_members.remove(object);
+            let Some(crate::primitives::State::Group(group)) = self.states.get(object) else { continue };
+            if !group.discarding {
+                continue;
+            }
+            if let Some(packet) = group.resources {
+                self.resources.discarding_packets.remove(&packet);
+            }
+            for entry in group.entries.clone() {
+                if let Some(groups) = self.resources.discard_members.get_mut(&entry) {
+                    groups.retain(|&listed| listed != *object);
+                    if groups.is_empty() {
+                        self.resources.discard_members.remove(&entry);
+                    }
+                }
+            }
+        }
+    }
+}

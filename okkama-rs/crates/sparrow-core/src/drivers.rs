@@ -738,6 +738,11 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
         let Some(&child) = s.entries.get(s.index) else {
             break;
         };
+        // #1291: a child its discarding group let go has settled (and may be closed): nothing to wait for.
+        if tasks::get(child, tasks::FLAGS) & tasks::DISCARDED != 0 {
+            s.index += 1;
+            continue;
+        }
         let outcome = if deliver {
             deliver = false;
             runtime.remove_waiter(child, frame);

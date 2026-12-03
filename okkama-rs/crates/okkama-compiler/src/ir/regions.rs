@@ -232,7 +232,7 @@ impl Plain {
         // Registered Futures are hidden intrinsic state, rather than fields.
         for function in &module.functions {
             if let Some((name, objects)) = function.intrinsic()
-                && matches!(name, "okkama.scope.FutureGroup.new" | "okkama.scope.FutureScope.outcome")
+                && matches!(name, "okkama.scope.FutureGroup.new" | "okkama.scope.DiscardingFutureGroup.new" | "okkama.scope.FutureScope.outcome")
             {
                 plain.objects[objects[0].0] = false;
             }

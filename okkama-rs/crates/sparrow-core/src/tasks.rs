@@ -78,6 +78,12 @@ const COMPLETING: u64 = 512;
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
 pub const SELECTING: u64 = 2048;
+/// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
+/// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
+pub(crate) const DISCARDING_MEMBER: u64 = 4096;
+/// #1291: let go by its discarding group (unlisted; closed when the group's packet owned it). A running group wait
+/// treats it as settled.
+pub(crate) const DISCARDED: u64 = 8192;
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
@@ -248,6 +254,10 @@ impl Runtime {
         let waiters = get(frame, WAITER);
         set(frame, WAITER, UNBOUND);
         if waiters == UNBOUND {
+            // #1291: a discarding group's member nobody awaits is let go between turns, not here.
+            if get(frame, FLAGS) & DISCARDING_MEMBER != 0 {
+                self.resources.discarded.push(frame);
+            }
             return;
         }
         // One waiter, the common `await`, is the frame itself: woken without
@@ -544,6 +554,13 @@ impl Runtime {
                     return;
                 }
             self.poll_io();
+            // #1291: members discarding groups let go, between turns.
+            if !self.resources.discarded.is_empty() {
+                self.drain_discarded(ctx);
+                if unsafe { (*ctx).status } != OK {
+                    return;
+                }
+            }
             let Some(frame) = self.ready.pop_front() else {
                 if self.wait_external() {
                     continue;

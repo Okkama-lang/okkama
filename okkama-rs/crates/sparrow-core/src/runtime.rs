@@ -559,6 +559,8 @@ impl Runtime {
         let states = &self.states;
         // #817: the root region of detached Futures, until the root closer closes it.
         let mut kept: Vec<Word> = self.resources.root.into_iter().collect();
+        // #1291: members discarding groups have yet to let go.
+        kept.extend(self.resources.discarded.iter().copied());
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
@@ -609,6 +611,7 @@ impl Runtime {
             }
         });
         let released = self.heap.take_released();
+        self.discarding_released(&released);
         self.resources.forget(&released);
         for object in &released {
             self.states.remove(object);

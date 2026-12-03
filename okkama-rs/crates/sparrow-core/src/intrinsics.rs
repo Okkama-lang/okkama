@@ -57,6 +57,7 @@ pub enum Intrinsic {
     SelectionItem,
     EndpointClose,
     GroupNew,
+    DiscardingGroupNew,
     GroupStart,
     GroupActive,
     GroupCancel,
@@ -148,6 +149,12 @@ impl Intrinsic {
             "okkama.scope.FutureGroup.active" => GroupActive,
             "okkama.scope.FutureGroup.cancel" => GroupCancel,
             "okkama.scope.FutureGroup.wait" => GroupWait,
+            // #1291: the same group, letting go of a child when it finishes.
+            "okkama.scope.DiscardingFutureGroup.new" => DiscardingGroupNew,
+            "okkama.scope.DiscardingFutureGroup.start" => GroupStart,
+            "okkama.scope.DiscardingFutureGroup.active" => GroupActive,
+            "okkama.scope.DiscardingFutureGroup.cancel" => GroupCancel,
+            "okkama.scope.DiscardingFutureGroup.wait" => GroupWait,
             "okkama.scope.FutureScope.outcome" => ScopeResult,
             "okkama.collect.AllFutures.results" => CollectAll,
             "okkama.collect.Raced.winner" => CollectRace,
@@ -513,10 +520,11 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             runtime.channel_close(&channel);
             VOID
         }
-        GroupNew => {
+        GroupNew | DiscardingGroupNew => {
             let object = new(runtime, &[]);
             runtime.created(related(runtime, function, 0) as usize, object);
-            runtime.state_new(object, State::Group(primitives::Group::default()));
+            let discarding = intrinsic == DiscardingGroupNew;
+            runtime.state_new(object, State::Group(primitives::Group { discarding, ..Default::default() }));
             Value(object, Repr::Ref)
         }
         GroupStart => {
@@ -529,6 +537,11 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
             if group.sealed && !known {
                 return Fail(thrown(runtime, function, 0, &[]));
             }
+            // #1291: a child its discarding group has let go is gone already: starting it again changes nothing.
+            let discarding = group.discarding;
+            if discarding && crate::tasks::get(future, crate::tasks::FLAGS) & crate::tasks::DISCARDED != 0 {
+                return VOID;
+            }
             // #817: after the group's owner closed, a new member has no group duty to join. It settles on its own:
             // a finished one releases its outcome at the call, a running one detaches to the root.
             let orphan = !known && dead;
@@ -537,6 +550,9 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                 group.owned.push(false);
                 if !orphan {
                     runtime.group_own(receiver, future);
+                    if discarding {
+                        runtime.discarding_member(receiver, future);
+                    }
                 }
             }
             runtime.spawn(ctx, future);

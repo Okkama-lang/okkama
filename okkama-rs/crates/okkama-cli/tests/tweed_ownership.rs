@@ -1805,3 +1805,118 @@ async main() is int {
     assert!(many <= few * 11, "pinning steps: {few} for 5 children, {many} for 50");
     assert_eq!(few_pins, many_pins, "pins held at once: {few_pins} for 5 children, {many_pins} for 50");
 }
+
+/// #1291: a DiscardingFutureGroup lets go of each child that finishes with no waiter: N children one after another
+/// leave the group listing a constant number of entries (`DISCARDED_STAT`), each child's result is destroyed when it
+/// finishes (before the group is waited for), and the children the group's own `cancel()` stops are let go as well
+/// (`LET_GO_STAT`), but for the one `wait()` is awaiting when it ends: delivered to it, it stays to the group's close.
+#[test]
+fn a_discarding_group_lists_a_constant_number_of_finished_children() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take DiscardingFutureGroup;
+object Res {
+    has closed is Atomic<int>;
+    Res(closed is Atomic<int>) { self.closed = closed; }
+    destroy { closed.replace(closed.value() + 1); }
+}
+object Child {
+    Child();
+    async step(gate is Event, done is Event, closed is Atomic<int>) is Res {
+        await gate.wait();
+        done.set();
+        Res(closed);
+    }
+    async never(gate is Event, closed is Atomic<int>) is Res { await gate.wait(); Res(closed); }
+}
+object Starter {
+    Starter();
+    start(group is DiscardingFutureGroup<Res>, gate is Event, done is Event, closed is Atomic<int>) is void {
+        group.start(Child().step(gate, done, closed));
+    }
+    idle(group is DiscardingFutureGroup<Res>, gate is Event, closed is Atomic<int>) is void {
+        group.start(Child().never(gate, closed));
+    }
+}
+async main() is int {
+    let closed = Atomic(0);
+    let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+    for 1..=LINKS -> i {
+        let gate = Event();
+        let done = Event();
+        Starter().start(group, gate, done, closed);
+        gate.set();
+        await done.wait();
+    }
+    let never = Event();
+    for 1..=3 -> i {
+        Starter().idle(group, never, closed);
+    }
+    let before = closed.value();
+    group.cancel();
+    await group.wait();
+    Stdout().writeln(before.string() + " " + group.active().string());
+    0;
+}
+"#;
+    let run = |count: usize| {
+        let dir = std::env::temp_dir().join(format!("tweed-discarding-{count}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program.replace("LINKS", &count.to_string())).unwrap();
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // Each child's result is destroyed between its turn and the next: all of them before the group is waited for.
+        assert_eq!(String::from_utf8_lossy(&output.stdout), format!("{count} 0\n"), "{stderr}");
+        let stat = |key: &str| stderr.lines()
+            .find_map(|line| line.trim().strip_suffix(key))
+            .and_then(|count| count.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("no {key}: {stderr}"));
+        (stat(sparrow_core::failures::DISCARDED_STAT), stat(sparrow_core::failures::LET_GO_STAT))
+    };
+    let ((few_entries, few_gone), (many_entries, many_gone)) = (run(100), run(10_000));
+    assert_eq!(few_entries, many_entries, "entries at once: {few_entries} for 100 children, {many_entries} for 10000");
+    assert!(many_entries <= 5, "entries at once: {many_entries}");
+    assert_eq!((few_gone, many_gone), (102, 10_002), "children let go");
+}
+
+/// #1291, Bible §20.9 unchanged: a DiscardingFutureGroup's child still running when the group's owner closes goes to
+/// the root; it finishes later and the root closer destroys its result at the end of the program. A child that
+/// finished while the scope that made it still holds it is only unlisted: that scope destroys it when it closes.
+#[test]
+fn a_discarding_groups_running_child_at_its_close_goes_to_the_root() {
+    let output = stdout_of("discarding-root", r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/scope" take DiscardingFutureGroup;
+import "async/event" take Event;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+object Res { has name is string; Res(:name); destroy { Stdout().writeln("destroy " + name); } }
+object Holding {
+    Holding();
+    async held(name is string, gate is Event) is Res { await gate.wait(); Stdout().writeln("done " + name); Res(name: name); }
+}
+object Helper {
+    Helper();
+    async go(gate is Event) is void {
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        group.start(Holding().held("running", gate));
+        group.start(Holding().held("finished", Event(ready: true)));
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Stdout().writeln("owner closes");
+    }
+}
+async main() is int {
+    let gate = Event();
+    await Helper().go(gate);
+    gate.set();
+    await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    Stdout().writeln("main ends");
+    0;
+}
+"#);
+    assert_eq!(output, "done finished\nowner closes\ndestroy finished\ndone running\nmain ends\ndestroy running\n");
+}

@@ -299,7 +299,7 @@ impl Plain {
             .functions
             .iter()
             .filter_map(|function| function.intrinsic())
-            .filter(|(name, _)| matches!(*name, "okkama.scope.FutureGroup.new" | "okkama.scope.FutureScope.outcome"))
+            .filter(|(name, _)| matches!(*name, "okkama.scope.FutureGroup.new" | "okkama.scope.DiscardingFutureGroup.new" | "okkama.scope.FutureScope.outcome"))
             .map(|(_, objects)| objects[0].0)
             .collect();
         loop {

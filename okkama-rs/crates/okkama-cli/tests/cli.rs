@@ -2693,6 +2693,29 @@ fn devtrace_counts_futures_left_to_the_root() {
     assert_eq!(count("root entries at shutdown"), Some(1), "{summary}");
 }
 
+/// #1291: devtrace counts the members a DiscardingFutureGroup lets go and the values a closing scope hands it for a
+/// running child (they stay until the group closes): here the box the child borrows from `start`.
+#[test]
+fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
+    let source = TempFile::new(
+        "discarding.ok",
+        b"module app v1.0.0;\nimport \"async/scope\" take DiscardingFutureGroup;\nimport \"async/event\" take Event;\n\
+        object Res {\n    Res();\n    destroy { }\n}\n\
+        object Box {\n    has res is Res;\n    Box(:res);\n}\n\
+        object Child {\n    Child();\n    async read(held is Box, gate is Event) is int { await gate.wait(); 1; }\n}\n\
+        object Starter {\n    Starter();\n\
+            start(group is DiscardingFutureGroup<int>, gate is Event) is void {\n\
+                let held = Box(res: Res());\n        group.start(Child().read(held, gate));\n    }\n}\n\
+        async main() is int {\n    let group is DiscardingFutureGroup<int> = DiscardingFutureGroup();\n\
+            let gate = Event();\n    Starter().start(group, gate);\n    gate.set();\n    await group.wait();\n    0;\n}\n",
+    );
+    let summary = runtime_counters(&["run", source.path()], "discarding");
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count("discarding group: values kept until it closes").is_some_and(|kept| kept >= 1), "{summary}");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
 /// #1271: an HTTP/1.1 exchange owns what it starts (the request's write, the response head's read): its tests leave
 /// nothing to the root, which would keep each request's bytes until the program ends.
 #[test]

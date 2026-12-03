@@ -33,6 +33,21 @@ import "async/event" take Event;
 // the primary failure and later failures remain ordered secondary diagnostics.
 // Typed catches continue to see the unchanged primary error.
 //
+// `DiscardingFutureGroup<T>` is the same group for long-lived owners (a
+// server's connections, a session's streams): `start()` takes the future, and
+// a child that finishes with no one awaiting it is let go then, its result
+// destroyed, instead of being kept until the group closes. A child someone
+// awaits when it finishes is delivered and kept until the group closes.
+// Failures stay, and `wait()` reports them as `FutureGroup` does; a failure of
+// the result's destroy is the child's. A child cancelled by the group's own
+// `cancel()` is let go like a finished one. A child still running when the
+// group closes is kept to the end of the program, as for any group. Values a
+// closed scope lends a running child stay with the group until it closes:
+// give the child fresh values it takes and destroys itself.
+//
+//     let connections is DiscardingFutureGroup<bool> = DiscardingFutureGroup();
+//     connections.start(Client(id: 1).serve());
+//
 // `FutureScope<T,R>` binds that group lifecycle to one async body. The body is
 // invoked once, receives only the `Supervising<T>` capability and may register
 // children without gaining a separate way to finish the group. The scope waits
@@ -99,6 +114,33 @@ object FutureGroup<T> does Supervising<T> {
     }
 }
 
+// Futures started together that let go of a child when it finishes; failures are not lost.
+object DiscardingFutureGroup<T> does Supervising<T> {
+    // An empty group.
+    DiscardingFutureGroup() {}
+
+    // Starts origin in the group, which takes it; FinishedFutureGroup after wait().
+    start(origin is Future<T>) is void {
+        throw FinishedFutureGroup.finished;
+    }
+
+    // How many are still running.
+    active() is int {
+        panic "DiscardingFutureGroup.active is a VM intrinsic";
+    }
+
+    // Closes the group and asks every child to stop; wait() afterwards.
+    cancel() is void {
+        panic "DiscardingFutureGroup.cancel is a VM intrinsic";
+    }
+
+    // Closes the group and waits for every child; the first failure is thrown.
+    async wait() is DiscardingFutureGroup<T> {
+        panic "DiscardingFutureGroup.wait is a VM intrinsic";
+        self;
+    }
+}
+
 // A block run with a group that is waited for before it ends.
 object FutureScope<T, R> {
     has action is async (Supervising<T>) is R;
@@ -141,6 +183,37 @@ async test "a group waits for its children and seals" {
 
 async test "a cancelled group cancels what is still running" {
     let group is FutureGroup<Event> = FutureGroup();
+    let never = Event();
+    group.start(never.wait());
+    group.cancel();
+    await group.wait();
+    test.is(group.active(), 0);
+}
+
+async test "a discarding group lets a finished child go and seals" {
+    let group is DiscardingFutureGroup<Event> = DiscardingFutureGroup();
+    let gate = Event();
+    let waiting = gate.wait();
+    group.start(waiting);
+    group.start(waiting);
+    test.is(group.active(), 1);
+    gate.set();
+    await group.wait();
+    test.is(group.active(), 0);
+    test.is(
+        try {
+            group.start(Event(ready: true).wait());
+            "started";
+        }
+        catch error is FinishedFutureGroup {
+            "finished";
+        },
+        "finished"
+    );
+}
+
+async test "a cancelled discarding group cancels what is still running" {
+    let group is DiscardingFutureGroup<Event> = DiscardingFutureGroup();
     let never = Event();
     group.start(never.wait());
     group.cancel();

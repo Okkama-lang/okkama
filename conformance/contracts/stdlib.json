@@ -395,7 +395,7 @@
     },
     {
       "id": "STD.ASYNC.SCOPE",
-      "title": "std async/scope public contract (FinishedFutureGroup, FutureGroup, FutureScope, Supervising)",
+      "title": "std async/scope public contract (DiscardingFutureGroup, FinishedFutureGroup, FutureGroup, FutureScope, Supervising)",
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/scope.ok"
