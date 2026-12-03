@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## 0.7.2 released; 0.7.3 opened (2026-12-03)
+
+Owner's explicit permission («Тогда выпускай релиз», «Тег пушить можно»). PR #1255 merged = 95aceb8e3 (tree identical to
+the checked candidate 5dc34fced); new annotated tag v0.7.2 (bb41d8d0c → 95aceb8e3); tagged Packages 47159542833 green
+on the first attempt (builds, gate, Publish); https://github.com/Okkama-lang/okkama/releases/tag/v0.7.2 Latest, 20
+assets, anonymous download + SHA-256 of all 10 checksummed assets OK, published macOS arm64 and Linux x86_64 archives
+install and run. Gate std 399 modules, 1 known failure (std/locale/collation.ok, no pinned ICU 76.1 in CI; patch
+fix/collation-pinned-icu 33c371364 awaits the owner). #1224, #1252 closed; milestone 0.7.2 closed (7/7).
+develop not updated by this release (not requested). Side branches, not merged or pushed: #1237 image
+(feature/1237-runtime-image 7e69ecbb2, smoked OCI archive okkama-work/images/1237), #1238 Rust SDK
+(feature/1238-ext-sdk d208221d1; GPL-3.0-only for extension authors is the owner's call).
+release/073 (local, from main 95aceb8e3, worktree okkama-work/p-0730): 0.7.3 = unstable release of the line; its
+scope is not agreed yet (no milestone) — nothing is published.
+
 ## release/072 (0.7.2, stabilization #1224): #1250/#1253, #1254, the #1249/#1251 wave and #1252 merged locally (2026-12-03)
 
 Merged: aa710fb47 (#1250 packets, #1253), d4b9886b4 (#1254), then the wave fix/1249-1251-wave (072d1090a; L07
