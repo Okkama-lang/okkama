@@ -4480,7 +4480,9 @@ it:
 <code>names[5] else "past the end"</code> and
 <code>stock["kiwi"] else 0</code> read an element or an entry that may
 not exist. Without the <code>else</code>, a miss is a runtime failure:
-the fallback is part of the expression, not an afterthought. A map
+the fallback is part of the expression, not an afterthought. It follows
+the rules of §7.5: it is lazy, and when a miss is the caller's failure
+it throws, <code>stock[name] else throw Missing.item(name)</code>. A map
 answers <code>has(key)</code> without looking the value up, so an action
 that wants to return absence is one <code>if</code> away from a
 <code>Maybe</code> (the <code>Directory.phone</code> action above).</li>
@@ -27076,7 +27078,8 @@ catch_clause = &quot;catch&quot; BINDING &quot;is&quot; type { &quot;,&quot; typ
 "is" after catch error name."); there is no catch-all form, and
 <code>finally</code> is not supported.</p>
 <h2 id="a4-expressions"><span class="num">A.4</span> Expressions</h2>
-<pre class="text"><code>expression = binary [ &quot;else&quot; ( &quot;throw&quot; expression | expression ) ] ;   (* fallback, loosest *)
+<pre class="text"><code>expression = binary [ &quot;else&quot; fallback ] ;                              (* fallback, loosest *)
+fallback   = &quot;throw&quot; expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( &quot;!&quot; | &quot;-&quot; | &quot;~&quot; ) unary
            | &quot;await&quot; unary
@@ -27084,7 +27087,7 @@ unary      = ( &quot;!&quot; | &quot;-&quot; | &quot;~&quot; ) unary
            | &quot;panic&quot; expression
            | postfix ;
 postfix    = primary { &quot;::&quot; name | &quot;.&quot; name | call [ functional ]
-                     | &quot;[&quot; expression &quot;]&quot; [ &quot;else&quot; expression ] | &quot;...&quot; } ;
+                     | &quot;[&quot; expression &quot;]&quot; [ &quot;else&quot; fallback ] | &quot;...&quot; } ;
 call       = &quot;(&quot; [ argument { &quot;,&quot; argument } [ &quot;,&quot; ] ] &quot;)&quot; ;
 argument   = [ name &quot;:&quot; ] expression ;</code></pre>
 <p class="lead-in">Precedence from loosest to tightest. Every binary level is

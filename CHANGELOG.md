@@ -8,11 +8,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [0.7.3] — 2026-12-04
 
-0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling. `okkama check` now catches
-an invalid literal Regex pattern before the program runs, with the runtime's own validator and words, and
-`okkama lint` notes an action that only hands out a field. Both are advisory: `check` stays exit 0 for such a pattern,
-and a lint note never fails `okkama lint`. The std web API gains one addition: a `Surrounding` learns which route
-matched. Nothing changes in the language, build or run.
+0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling, and the fixes found while an
+external package (Prometheus, #1262) was written on 0.7.2. `okkama check` now catches an invalid literal Regex pattern
+before the program runs, with the runtime's own validator and words, and `okkama lint` notes an action that only
+hands out a field; both are advisory (`check` stays exit 0 for such a pattern, a lint note never fails `okkama
+lint`). The std web API gains one addition: a `Surrounding` learns which route matched. An index or a key fallback may
+`throw`, as the language guide documents. Build and run are unchanged.
 
 ### Added
 
@@ -47,6 +48,16 @@ matched. Nothing changes in the language, build or run.
   pass no `Surrounding`, and a table served under another http table reports its own template, without the outer
   prefix. `WebRequest(…)` takes an optional `route:` (default `WebRoute.fallback`); `AccessLog` and the
   `WebApplication` logger write what they wrote before.
+
+### Fixed
+
+- **An index or a key fallback may `throw` (#1267).** `m[k] else throw E.missing(k)` and
+  `xs[i] else throw E.position(i)` were a syntax error ("Expect \";\" after let declaration"), though the language
+  guide (section 5, Absence) and the Bible (7.5) give the fallback after a `Maybe`, an index or a key the same three
+  right sides. The index postfix parsed its `else` with a plain expression; it now shares the general fallback's
+  right side (a value, `panic "…"` or `throw value`, also used by a compact match case). The fallback stays lazy:
+  the error and its arguments are built only when the element or the key is missing; the expression has the
+  element's type, and a value of another type is still an error.
 
 ## [0.7.2] — 2026-12-03
 

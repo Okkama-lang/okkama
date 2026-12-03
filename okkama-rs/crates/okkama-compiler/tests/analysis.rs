@@ -2568,3 +2568,33 @@ fn nested_pattern_edges_from_the_review() {
           W.w(Maybe.some(K.k4(_))), W.w(Maybe.some(K.k5(_))), …"]
     );
 }
+
+/// #1267: `xs[i] else throw …` and `m[k] else throw …` diverge on the absent path, so the expression has the
+/// element's type; the value side keeps its checks and the thrown side the checks of every `throw`.
+#[test]
+fn an_index_fallback_that_throws_has_the_elements_type() {
+    let decls = "enum E is Error = (missing(name is string), position(at is int));";
+    let check = |body: &str| {
+        messages(&format!(
+            "{decls} main() is int {{ let m = [\"a\": 1]; let xs = [\"x\"]; let k = \"a\"; {body} 0; }}"
+        ))
+    };
+    for body in [
+        "let c is int = m[k] else throw E.missing(k);",
+        "let s is string = xs[3] else throw E.position(3);",
+        "let n = (m[k] else throw E.missing(k)) + 1; let total is int = n;",
+        "let s = xs[0] else panic \"gone\"; let text is string = s;",
+        "let c = m[\"b\"] else m[k] else throw E.missing(k); let n is int = c;",
+        "let c = try? (m[k] else throw E.missing(k)) else 0; let n is int = c;",
+    ] {
+        assert!(check(body).is_empty(), "{body}: {:?}", check(body));
+    }
+    for (body, expected) in [
+        ("let c is string = m[k] else throw E.missing(k);", "Cannot initialize variable \"c\" of type string with int"),
+        ("let c = m[k] else \"none\";", "Branches produce different types: int and string"),
+        ("let c = m[k] else throw 5;", "Type \"int\" cannot be thrown; only error enums are thrown: `enum Name is Error = (...)`"),
+        ("let c = m[1] else throw E.missing(k);", "Map key must be string, got int"),
+    ] {
+        assert_eq!(check(body), [expected], "{body}");
+    }
+}

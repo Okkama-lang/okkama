@@ -4131,7 +4131,9 @@ found the answer: no phone
 - **Indexes and keys, with a fallback.** `names[5] else "past the end"` and
   `stock["kiwi"] else 0` read an element or an entry that may not exist. Without
   the `else`, a miss is a runtime failure: the fallback is part of the
-  expression, not an afterthought. A map answers `has(key)` without looking the
+  expression, not an afterthought. It follows the rules of §7.5: it is lazy,
+  and when a miss is the caller's failure it throws,
+  `stock[name] else throw Missing.item(name)`. A map answers `has(key)` without looking the
   value up, so an action that wants to return absence is one `if` away from a
   `Maybe` (the `Directory.phone` action above).
 - **Actions that say so.** Any action may declare `is Maybe<T>`; the standard
@@ -26369,7 +26371,8 @@ error name."); there is no catch-all form, and `finally` is not supported.
 ## A.4 Expressions
 
 ```text
-expression = binary [ "else" ( "throw" expression | expression ) ] ;   (* fallback, loosest *)
+expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
+fallback   = "throw" expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
@@ -26377,7 +26380,7 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" expression ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression ;
 ```

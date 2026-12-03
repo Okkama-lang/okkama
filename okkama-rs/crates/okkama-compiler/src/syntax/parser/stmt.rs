@@ -514,13 +514,7 @@ impl Parser<'_> {
         if !self.eat(TokenKind::Colon) {
             return Ok((self.block()?, false));
         }
-        let value = if self.eat(TokenKind::Throw) {
-            let start = self.previous().span;
-            let value = self.expression()?;
-            Expr { span: start.to(value.span), kind: ExprKind::Throw(Box::new(value)) }
-        } else {
-            self.expression()?
-        };
+        let value = self.value_or_throw()?;
         self.consume(TokenKind::Semicolon, "Expect \";\" after a compact match case.")?;
         let span = value.span;
         Ok((crate::syntax::ast::Block {

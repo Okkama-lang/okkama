@@ -20,6 +20,18 @@ the session's memory; older rulings live in the commits and tickets named.
   chain: no Surrounding runs (documented, not changed). A table served under another http table reports its own
   template, without the outer prefix (documented). `WebRequest(…)` gains an optional `route:` defaulting to
   `fallback`; Surrounding, ExceptionScope, AccessLog output and the WebApplication logger unchanged.
+## An index or a key fallback takes the general fallback's right side (#1267, 2026-12-04; owner: into 0.7.3, as documented)
+
+- **One right side.** `xs[i] else …` and `m[k] else …` accept exactly what `maybe else …` accepts: a value,
+  `panic "…"` (a unary form) or `throw value`. The parser has one function for it, `Parser::value_or_throw`
+  (`syntax/parser/expr.rs`), shared by the general fallback, the index postfix and a compact match case; the index
+  postfix used a plain `expression()` and refused `throw` although language.md §5 and Bible 7.5 document it.
+- **Nothing downstream changes.** The thrown fallback is the same `ExprKind::Throw` the general fallback builds: the
+  check types it as a diverging block (the index joins it with the element type, so the result is the element's
+  type; a value of another type stays "Branches produce different types"), and the lowering evaluates the fallback
+  only on the missing path (lazy: the error, its arguments and their side effects exist only there). Control flow
+  (`return`, `next`, `last`) is still not a fallback. Grammar appendix: `fallback = "throw" expression | expression`,
+  used by both the general and the index fallback.
 
 ## `okkama check` validates literal Regex patterns (#1221, 2026-12-03; scope by the owner, design ruling by Fable, built by an agent)
 

@@ -19,6 +19,18 @@ request), reply/around green; examples/web, app.ok, testing.ok check clean. Muta
 LinkScope without the route, WebEndpoint without the route, fallback given a template, WebSocketEndpoint without the
 route. Inventory written (`conformance/tools/inventory_std.py --check` current); Bible 24.7 EN/RU paragraph, md
 rebuilt (HTML/PDF at release); CHANGELOG [0.7.3] Added. Lint: `route()` is an `accessor` note by the ruling's shape.
+## #1267: an index or a key fallback may throw — fix/1267-index-else-throw, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1267 from release/073 ea8bf5be1; targets okkama-work/t-0730-1267 (release) and
+t-0730-1267-dev. Not pushed or merged. f22ff1588: `Parser::value_or_throw` (syntax/parser/expr.rs) is the right side of
+the general fallback, the index fallback and a compact match case; check and lowering unchanged (decisions.md).
+Narrow tests green: parser_expressions `an_index_fallback_may_throw_or_panic` (and the whole file, 41), analysis
+`an_index_fallback_that_throws_has_the_elements_type`, lib `an_index_fallback_that_throws` (formatter round trip, IDE
+inspection), parser_robustness/analysis neighbours of the compact match; t/lang/index-else-throw.ok 24 checks on
+sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; `okkama fmt
+--check`, `check`, `lint` (no unused) and an LSP stdio smoke (hover, symbols, formatting) clean. Mutant (index fallback
+back to `expression()`): parser, analysis, formatter and IDE tests fail. Docs: Book 11.5, Bible 7.4 + grammar appendix
+(EN, RU; md/HTML/PDF rebuilt with this tree's okkama), CHANGELOG [0.7.3] Fixed. Waiting: Wave CI, merge into release/073.
 
 ## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
 
