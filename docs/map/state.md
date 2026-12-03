@@ -8,6 +8,11 @@ spawn/group children; D3 keeps §20.9; Fable accepted after one rework, k3 forms
 publication without the owner's permission.
 Checks on 2ec4feaaa: tweed_ownership under Full 42/42; 12 ownership t files (205 checks) green on 4 configs, under
 Full and at SPARROW_CORE_PACKET_MIN=1; L07 run cases 67/67 with and without Full; examples/bible 248/248.
+Candidate (release commit "Release 0.7.2"): version 0.7.2 (06d9be787), CHANGELOG [0.7.2] (afcd94c5f), #1252 merged
+(d2c3f42c8); the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.2, `build.py --check` rc 0,
+examples/bible 248/248; 13 ownership t files (218 checks) on 4 configs and under Full; L07 67/67 under Full. Next:
+push release/072 + wave/072-1, Miri and Packages (with gate) dispatched on the same SHA, PR to main without merge,
+smoke of the Packages artifacts (macOS arm64, Linux x86_64). No manual full Fuzz; no merge/tag/publication.
 
 ## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
 
