@@ -13,7 +13,7 @@
 
 mod complete;
 mod index;
-mod lint;
+pub(crate) mod lint;
 pub(crate) mod outline;
 mod std_paths;
 pub use std_paths::{Stamp, StdCompletion, StdKind, StdTree, std_completions};

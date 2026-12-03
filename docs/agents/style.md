@@ -3008,7 +3008,9 @@ Run them after every change (`okkama agents workflow`):
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
   arguments for shorthand constructors, no mixed calls, no `Cell` in fields
-  or async code, no self calls in constructors.
+  or async code, no self calls in constructors. It also warns about a string
+  literal given to `Regex(expression)` that is not Regex Dialect 1 (the
+  constructor would throw at its first use); a warning keeps exit status 0.
 
 ## 13. Checklist
 

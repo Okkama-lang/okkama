@@ -11,6 +11,13 @@ Reports every compile-time error of the program and its imports, one per line:
 The place is `file:line:column`; the kind is `syntax error`, `semantic error` or `import error`. Fix them in order:
 a later error is often a consequence of an earlier one. Exit status 0 means the program compiles.
 
+Without errors it prints its warnings, which keep exit status 0. One of them is check's own: a string literal given
+to `Regex(expression)` that is not Regex Dialect 1, at the place the constructor's `InvalidRegex` would name:
+
+    app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
+
+A pattern built at run time is validated when the regex is first used, as before.
+
 ## 2. `okkama fmt -w FILE.ok`
 
 Rewrites the file in the one canonical layout (4-space indentation, one statement or member per line, `else` and

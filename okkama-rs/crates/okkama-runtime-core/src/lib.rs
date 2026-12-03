@@ -14,6 +14,8 @@ pub mod host;
 pub mod native;
 pub mod ops;
 pub mod range;
+// Regex Dialect 1's parser and NFA compiler, ungated: Sparrow matches with it, `okkama check` validates (#1221).
+pub mod regex_dialect;
 // The one switch policy of every crate (#1095); only tests read a switch here.
 #[cfg(all(test, feature = "host"))]
 use okkama_devtrace::env_switch;

@@ -1413,6 +1413,29 @@ fn check_reports_errors_that_only_lowering_finds() {
     assert!(stderr(&output).contains("Infinite recursion"), "{}", stderr(&output));
 }
 
+/// #1221: `okkama check` warns about a literal pattern of the standard `Regex` that is not Dialect 1, at the
+/// scalar the runtime would name, and passes (exit 0); a valid literal says nothing. Checking std/regex/pattern.ok
+/// itself warns about the pattern its test builds on purpose to catch the throw.
+#[test]
+fn check_warns_about_an_invalid_literal_regex_pattern() {
+    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let output = run_stdin(&["check", "-"], source.as_bytes());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        "<stdin>:6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes (\\p{…}, \\P{…}) are not \
+         part of Okkama Regex Dialect 1\n"
+    );
+    let pattern = std_dir().join("regex/pattern.ok");
+    let output = run(&["check", pattern.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stderr(&output).ends_with(":571:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 /// #1215 (Fable's audit): an `Iterating` source calls the role's `cursor()` right after the source, before a
 /// `reduce`'s initial value, and that call can fail: a Future awaited in the initial value is not yet awaited in the
 /// handler, so it is reported.
