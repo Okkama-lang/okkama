@@ -1393,3 +1393,113 @@ main() is int {
         assert!(long <= 2000 * 100, "{name}: {long} walk steps for 2000 links");
     }
 }
+
+/// #1250: a chain of resource holders built by recursion costs the resource walks a bounded number of steps per
+/// link. A callee's close keeps its result whole as a packet (`sparrow_core::failures` packets), which the caller
+/// tracks, adopts or keeps at its root and which absorbs each new link; before, every level walked the whole chain
+/// again (2 000 links: 48 M steps, 1.7 s). Shapes: a variant built by recursion, `let rest = ` the recursive call,
+/// an object with a `Maybe` built through a constructor, a tree of two sub-results, async recursion, an accumulator
+/// passed down and returned (a reduce by hand), and a successor rebound in a loop. Each resource is destroyed once.
+#[test]
+fn a_chain_built_by_recursion_walks_each_link_a_bounded_number_of_times() {
+    let header = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(:n, :closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+enum Held = (none_left, held(r is Res, rest is Held));
+enum Tree = (leaf, node(r is Res, left is Tree, right is Tree));
+object Node {
+    has r is Res;
+    has tail is Maybe<Node>;
+    Node(:r, :tail);
+}
+object Chain {
+    has head is Held = Held.none_left;
+    Chain();
+    push(r is Res) is ^Chain { ^head = Held.held(r, head); }
+    top() is Held { head; }
+}
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+    nodes(t is Tree) is int {
+        match t { case Tree.node(_r, l, r) { 1 + self.nodes(l) + self.nodes(r); } case Tree.leaf { 0; } };
+    }
+}
+object Maker {
+    has closed is Atomic<int>;
+    Maker(:closed);
+    chain(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), self.chain(i - 1));
+    }
+    bound(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        let rest = self.bound(i - 1);
+        Held.held(Res(n: i, closed: closed), rest);
+    }
+    maybe(i is int) is Maybe<Node> {
+        if i == 0 { return Maybe<Node>.none; }
+        Maybe.some(Node(r: Res(n: i, closed: closed), tail: self.maybe(i - 1)));
+    }
+    tree(n is int) is Tree {
+        if n == 0 { return Tree.leaf; }
+        let half = ((n - 1) / 2).int();
+        Tree.node(Res(n: n, closed: closed), self.tree(half), self.tree(n - 1 - half));
+    }
+    async later(i is int) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), await self.later(i - 1));
+    }
+    fold(acc is Held, i is int) is Held {
+        if i == 0 { return acc; }
+        self.fold(Held.held(Res(n: i, closed: closed), acc), i - 1);
+    }
+}
+"#;
+    let run = |body: &str| format!("{header}{}", r#"
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    async run() is string {
+        let m = Maker(closed: closed);
+        BODY
+    }
+}
+async main() is int {
+    let closed = Atomic(0);
+    let inside = await Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#.replace("BODY", body));
+    let shapes = [
+        ("recursion-variant", "let c = m.chain(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-let-rest", "let c = m.bound(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-maybe", "let c = m.maybe(LINKS); \
+            let some = match c { case Maybe.some(_n) { \"some\"; } case Maybe.none { \"none\"; } }; \
+            some + \" \" + closed.value().string();"),
+        ("recursion-tree", "let t = m.tree(LINKS); Count().nodes(t).string() + \" \" + closed.value().string();"),
+        ("recursion-async", "let c = await m.later(LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("recursion-fold", "let c = m.fold(Held.none_left, LINKS); Count().links(c).string() + \" \" + closed.value().string();"),
+        ("rebound-successor", "let c = Chain(); for 1..=LINKS -> i { c = c.push(Res(n: i, closed: closed)); } \
+            Count().links(c.top()).string() + \" \" + closed.value().string();"),
+    ];
+    for (name, body) in shapes {
+        let program = run(body);
+        let expected = if name == "recursion-maybe" { "some 0 LINKS\n" } else { "LINKS 0 LINKS\n" };
+        let short = walk_steps(name, &program, 500, expected);
+        let long = walk_steps(name, &program, 2000, expected);
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). Measured per link
+        // at 2 000 links: 8-9 (variant, let, async), 12 (Maybe), 17 (fold), 22 (successor), 34 (tree); 24 000 before.
+        assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
+        assert!(long <= 2000 * 64, "{name}: {long} walk steps for 2000 links");
+    }
+}

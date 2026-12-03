@@ -561,6 +561,8 @@ impl Runtime {
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
         kept.extend(self.pin_roots());
+        // #1250: kept packets live while their token or a member does.
+        let packets = &self.resources.packets;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -599,6 +601,9 @@ impl Runtime {
                 if matches!(state, crate::primitives::State::Group(_)) && marked(object) {
                     state.trace(visit);
                 }
+            }
+            if !packets.is_empty() {
+                Runtime::packet_ephemerons(packets, marked, visit);
             }
         });
         let released = self.heap.take_released();

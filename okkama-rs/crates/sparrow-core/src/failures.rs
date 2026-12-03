@@ -22,13 +22,18 @@ enum Owner {
     Dead,
     /// #909 2b: a static resource, destroyed by its scope's `resource.leave`/`resource.unwind`; no walk takes it.
     Static,
+    /// #1250: a member of the kept packet whose token this is (`packets.rs`). Only the raw owner word says so:
+    /// `owner_of` answers with the packet's owner.
+    Packet(Word),
 }
 
-/// The owner word of an inline identity (#528): free, dead, static (#909), or a region's address (aligned to 8,
-/// so never 0, 1 or 2).
+/// The owner word of an inline identity (#528): free, dead, static (#909), a region's address (aligned to 8,
+/// so never 0, 1 or 2), or a packet token's address with bit 2 set (#1250; machine code reads such a word as
+/// owned, neither free nor static).
 const OWNER_FREE: u64 = 0;
 const OWNER_DEAD: u64 = 1;
 const OWNER_STATIC: u64 = 2;
+const OWNER_PACKET: u64 = 4;
 
 fn encode_owner(owner: Owner) -> u64 {
     match owner {
@@ -36,6 +41,7 @@ fn encode_owner(owner: Owner) -> u64 {
         Owner::Dead => OWNER_DEAD,
         Owner::Static => OWNER_STATIC,
         Owner::Region(region) => region,
+        Owner::Packet(token) => token | OWNER_PACKET,
     }
 }
 
@@ -54,6 +60,7 @@ fn decode_owner(word: u64) -> Owner {
         OWNER_FREE => Owner::Free,
         OWNER_DEAD => Owner::Dead,
         OWNER_STATIC => Owner::Static,
+        packet if packet & 7 == OWNER_PACKET => Owner::Packet(packet & !7),
         region => Owner::Region(region),
     }
 }
@@ -83,6 +90,8 @@ pub struct Resources {
     /// its fields reach no identity? Not with a destroy of its own, a builtin (a runtime cell that changes in
     /// place) or a `once let` slot (filled after construction).
     pub(crate) leaf_capable: Vec<bool>,
+    /// Per descriptor (#1250): may an instance be a packet member (P1: not builtin, no `once` slot)?
+    pub(crate) packable: Vec<bool>,
     serial: u64,
     identities: HashMap<Word, Identity>,
     /// Work list, visited set and open containers of `resource_graph`, reused.
@@ -121,6 +130,16 @@ pub struct Resources {
     /// `SPARROW_TRACE_DESTROY=FILE`: one line per destroyed identity, type and
     /// creation serial, the oracle for static ownership (#555).
     trace: Option<std::fs::File>,
+    /// #1250 kept packets, by token (`packets.rs`); the collector reads them as ephemerons.
+    pub(crate) packets: HashMap<Word, packets::Packet>,
+    /// Closes form packets (`SPARROW_CORE_PACKETS`, on unless set to off).
+    packets_on: bool,
+    /// Regions in their destroy loop, and the members a dissolve pushed into one of them meanwhile: the loop takes
+    /// those after its own entries.
+    closing: Vec<Word>,
+    late: Vec<(Word, Word)>,
+    /// The keep walk's stops (`WalkInfo::stops`), reused.
+    stops: Vec<(Word, Repr)>,
 }
 
 /// A container whose elements `resource_graph` is walking: its subtree is
@@ -207,6 +226,9 @@ impl Resources {
                 .then(|| 8 * (1 + object.fields.len().max(1)) as u32)).collect(),
             leaf_capable: program.objects.iter().map(|object| object.destroy.is_none() && !object.builtin
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
+            packable: program.objects.iter().map(|object| !object.builtin
+                && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
+            packets_on: crate::env_switch::enabled_or("SPARROW_CORE_PACKETS", true),
             trace: std::env::var_os("SPARROW_TRACE_DESTROY")
                 .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok()),
             ..Self::default()
@@ -219,6 +241,7 @@ impl Resources {
             && extended.flags.starts_with(&self.flags)
             && extended.inline.starts_with(&self.inline)
             && extended.leaf_capable.starts_with(&self.leaf_capable)
+            && extended.packable.starts_with(&self.packable)
     }
 
     /// #588: take an extended program's ownership metadata (checked by `metadata_prefix_of`); runtime state stays.
@@ -226,6 +249,7 @@ impl Resources {
         self.flags = extended.flags;
         self.inline = extended.inline;
         self.leaf_capable = extended.leaf_capable;
+        self.packable = extended.packable;
     }
 
     /// #909: machine code may count serials, write inline identities and destroy static resources itself when
@@ -250,6 +274,8 @@ impl Resources {
             self.origins.remove(object);
             self.structure.remove(object);
             self.positions.remove(object);
+            // A token dies only with all its members (`packet_ephemerons`).
+            self.packets.remove(object);
         }
     }
 }
@@ -442,9 +468,8 @@ impl Runtime {
         self.resources.inline[heap::payload(header) as usize].map(|offset| object + offset as Word)
     }
 
-    /// The owner of `object`'s identity, if it has one.
-    fn owner_of(&self, object: Word) -> Option<Owner> {
-        okkama_devtrace::count!("cleanup-count", "owner_of");
+    /// The owner word of `object`'s identity, if it has one: `Owner::Packet` for a member of a packet (#1250).
+    fn raw_owner(&self, object: Word) -> Option<Owner> {
         if let Some(slot) = self.inline_slot(object) {
             // SAFETY: the identity words of a live object.
             return Some(decode_owner(unsafe { *((slot + 8) as *const u64) }));
@@ -452,8 +477,26 @@ impl Runtime {
         self.resources.identities.get(&object).map(|identity| identity.owner)
     }
 
+    /// The owner of `object`'s identity, if it has one; a packet member's is its packet's (#1250).
+    fn owner_of(&self, object: Word) -> Option<Owner> {
+        okkama_devtrace::count!("cleanup-count", "owner_of");
+        match self.raw_owner(object) {
+            Some(Owner::Packet(token)) => Some(self.resources.packets[&token].owner),
+            owner => owner,
+        }
+    }
+
+    /// Give `object` its own owner; a packet member's packet dissolves first (#1250, P4).
     fn set_owner(&mut self, object: Word, owner: Owner) {
         okkama_devtrace::count!("cleanup-count", "set_owner");
+        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(object) {
+            self.dissolve(token);
+        }
+        self.write_owner(object, owner);
+    }
+
+    /// Write `object`'s owner word as it is.
+    fn write_owner(&mut self, object: Word, owner: Owner) {
         if let Some(slot) = self.inline_slot(object) {
             // SAFETY: as in `owner_of`.
             unsafe { *((slot + 8) as *mut u64) = encode_owner(owner) };
@@ -470,6 +513,10 @@ impl Runtime {
     }
 
     fn set_rehomed(&mut self, object: Word) {
+        // P1 (#1250): a rehomed identity is no packet member.
+        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(object) {
+            self.dissolve(token);
+        }
         if self.inline_slot(object).is_some() {
             self.heap.set_header_bits(object, heap::REHOMED);
             return;
@@ -806,6 +853,10 @@ impl Runtime {
 
     /// #915: `holder` pins `identity`.
     fn pin(&mut self, identity: Word, holder: Word) {
+        // P1 (#1250): a pinned identity is no packet member.
+        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(identity) {
+            self.dissolve(token);
+        }
         // The holder lists it, as a tracked entry: a region with entries is never skipped at its exit (machine code
         // leaves an empty region without calling the runtime), so its pins are always released.
         self.region_push(holder, identity);
@@ -997,6 +1048,17 @@ impl Runtime {
         if !pinned.is_empty() {
             self.resources.pending_pins = Some((crate::tasks::get(frame, crate::tasks::RESULT), pinned));
         }
+        // #1250: a packet the cache owns is set free whole first, so its members listed one by one are free already.
+        if !self.resources.packets.is_empty() {
+            for index in 0..self.region_len(owned) {
+                let entry = self.region_get(owned, index);
+                if let Some(packet) = self.resources.packets.get_mut(&entry).filter(|packet| packet.owner == Owner::Region(owned)) {
+                    packet.owner = Owner::Free;
+                    let serial = packet.lo;
+                    self.freed(serial);
+                }
+            }
+        }
         for index in 0..self.region_len(owned) {
             let object = self.region_get(owned, index);
             if self.owner_of(object) == Some(Owner::Region(owned)) {
@@ -1025,6 +1087,13 @@ impl Runtime {
     /// structure held by an open region then costs one walk, not one per
     /// value that points into it.
     fn resource_graph_into(&mut self, roots: &[Word], via: Option<Word>, known: Option<Word>) -> Vec<Word> {
+        self.walk(roots, via, known, None)
+    }
+
+    /// `resource_graph_into`; with `whole` (#1250), a packet met at its root is taken whole into `whole.packets`
+    /// and the walk goes on from its frontier, and the walk measures what forming a packet needs. Any other packet
+    /// member the walk would take dissolves first (P4).
+    fn walk(&mut self, roots: &[Word], via: Option<Word>, known: Option<Word>, mut whole: Option<&mut packets::WalkInfo>) -> Vec<Word> {
         if !self.resources.enabled {
             return Vec::new();
         }
@@ -1066,20 +1135,51 @@ impl Runtime {
                     if header & heap::IDENTITY == 0 {
                         continue;
                     }
-                    let Some(owner) = self.owner_of(object) else {
+                    let Some(raw) = self.raw_owner(object) else {
                         continue;
                     };
+                    let owner = match raw {
+                        Owner::Packet(token) => self.resources.packets[&token].owner,
+                        owner => owner,
+                    };
                     if owner != Owner::Free && Some(owner) != via.map(Owner::Region) {
+                        // A packet formed from this walk starts its next walks here (its frontier).
+                        if owner != Owner::Dead && let Some(info) = whole.as_deref_mut().filter(|info| info.measure) {
+                            info.stops.push((word, repr));
+                        }
                         continue;
                     }
                     events += 1;
+                    if let Owner::Packet(token) = raw {
+                        // A tracking walk stops at what its region holds: when it holds members one by one, only the
+                        // walk itself knows which members it would find.
+                        if let Some(info) = whole.as_deref_mut()
+                            && self.resources.packets[&token].root == object
+                            && known.is_none_or(|region| !self.holds_members_of(region, token))
+                        {
+                            // The packet whole: its members are what a walk would find inside, and the walk goes on
+                            // from where its members reach outside it.
+                            if self.heap.visit(object) {
+                                seen.push(object);
+                                info.packets.push(token);
+                                pending.extend(self.resources.packets[&token].frontier.iter().rev().copied());
+                            }
+                            continue;
+                        }
+                        self.dissolve(token);
+                    }
                     if known.is_some_and(|region| self.region_contains(region, object)) || !self.heap.visit(object) {
                         continue;
                     }
                     seen.push(object);
                     let layout = &self.heap.layouts().objects[heap::payload(header) as usize];
                     for (index, &field) in layout.iter().enumerate().rev() {
-                        pending.push((self.heap.field(object, index), field));
+                        let word = self.heap.field(object, index);
+                        // A reference set after construction is a late edge: no packet over it (P1).
+                        if word == UNBOUND && field == Repr::Ref && let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
+                        pending.push((word, field));
                     }
                     found.push(object);
                     continue;
@@ -1088,6 +1188,10 @@ impl Runtime {
                 _ => continue,
             }
             if header & heap::SUMMARY != 0 && self.summary_holds(object, via, &mut oldest) {
+                // What a summarized container reaches is no newer than its summary.
+                if let Some(info) = whole.as_deref_mut().filter(|info| info.measure) {
+                    info.stops.push((word, repr));
+                }
                 continue;
             }
             if !self.heap.visit(object) {
@@ -1101,6 +1205,9 @@ impl Runtime {
                     // The outcome has a private owner. Only retained inputs
                     // follow the Future through lexical ownership transfers.
                     events += 1;
+                    if let Some(info) = whole.as_deref_mut() {
+                        info.plain = false;
+                    }
                     let Some(owner) = self.owner_of(object) else { continue };
                     if owner == Owner::Free || Some(owner) == via.map(Owner::Region) {
                         found.push(object);
@@ -1127,6 +1234,9 @@ impl Runtime {
                     let elements = self.heap.elements(object);
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
+                        if let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
                         pending.extend(elements.iter().rev().map(|&e| (e, repr)));
                     } else {
                         let (index, positions) = self.array_structure(&elements, repr);
@@ -1150,6 +1260,9 @@ impl Runtime {
                     } else {
                         // Other payloads (region entries, waiters) change in
                         // place: never summarized.
+                        if let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
                         continue;
                     };
                     let index = self.structure_of(children.into_iter());
@@ -1442,16 +1555,32 @@ impl Runtime {
         while *index > 0 {
             *index -= 1;
             let object = self.region_get(region, *index);
-            if let Some(action) = self.region_action(region, object, kept.contains(&object)) {
+            if let Some(action) = self.region_action(region, object, kept) {
                 return Some(action);
             }
         }
         None
     }
 
-    /// Select one entry using the same ownership, keep and pin rules for every close path.
-    fn region_action(&mut self, region: Word, object: Word, kept: bool) -> Option<CloseAction> {
-        let owner = self.owner_of(object)?;
+    /// Select one entry using the same ownership, keep and pin rules for every close path. A kept packet (#1250)
+    /// owned by `region` is set free whole at its token, which stands for its oldest member; its members listed
+    /// one by one are kept with it.
+    fn region_action(&mut self, region: Word, object: Word, kept: &HashSet<Word>) -> Option<CloseAction> {
+        let Some(raw) = self.raw_owner(object) else {
+            if kept.contains(&object)
+                && let Some(packet) = self.resources.packets.get_mut(&object)
+                && packet.owner == Owner::Region(region)
+            {
+                packet.owner = Owner::Free;
+                return Some(CloseAction::Freed(packet.lo));
+            }
+            return None;
+        };
+        let (owner, kept) = match raw {
+            Owner::Packet(token) if kept.contains(&token) => return None,
+            Owner::Packet(token) => (self.resources.packets[&token].owner, kept.contains(&object)),
+            owner => (owner, kept.contains(&object)),
+        };
         if kept {
             if owner == Owner::Region(region) {
                 self.set_owner(object, Owner::Free);
@@ -1530,7 +1659,11 @@ impl Runtime {
             // SAFETY: as in `owner_of`.
             return unsafe { *(slot as *const u64) };
         }
-        self.resources.identities.get(&object).map_or(0, |identity| identity.serial)
+        match self.resources.identities.get(&object) {
+            Some(identity) => identity.serial,
+            // A packet's token stands for its oldest member in a region (#1250).
+            None => self.resources.packets.get(&object).map_or(0, |packet| packet.lo),
+        }
     }
 
     /// The oldest serial among the region's entries (`u64::MAX`: none).
@@ -1599,12 +1732,20 @@ impl Runtime {
         // must still take ownership of tracked objects.
         let known = if own { None } else { Some(region) };
         okkama_devtrace::count!("runtime", "walk from: region add");
-        for object in self.resource_graph_into(&[value], None, known) {
+        let mut info = packets::WalkInfo::default();
+        for object in self.walk(&[value], None, known, Some(&mut info)) {
             if own || self.rehomed(object) {
                 self.set_owner(object, Owner::Region(region));
                 self.dev_owned(object, region);
             }
             self.region_push(region, object);
+        }
+        // #1250: a free packet met at its root is tracked or adopted whole (the walk takes only free ones here).
+        for token in info.packets {
+            if own {
+                self.resources.packets.get_mut(&token).expect("packet").owner = Owner::Region(region);
+            }
+            self.list_packet(token, region);
         }
         // #529: an adopting walk (from no region) took every free identity the value reaches, so a reference
         // array reaches none now. A big one is summarized at once (the walk's own size rule), so the slices and
@@ -1629,11 +1770,20 @@ impl Runtime {
             return;
         }
         okkama_devtrace::count!("runtime", "walk from: region transfer");
-        for object in self.resource_graph(&[value], Some(from)) {
+        let mut info = packets::WalkInfo::default();
+        for object in self.walk(&[value], Some(from), None, Some(&mut info)) {
             if self.owner_of(object) == Some(Owner::Region(from)) {
                 self.set_owner(object, Owner::Region(to));
                 self.region_push(to, object);
                 self.dev_owned(object, to);
+            }
+        }
+        // #1250: a packet `from` owns moves whole.
+        for token in info.packets {
+            let packet = self.resources.packets.get_mut(&token).expect("packet");
+            if packet.owner == Owner::Region(from) {
+                packet.owner = Owner::Region(to);
+                self.list_packet(token, to);
             }
         }
     }
@@ -1943,7 +2093,7 @@ impl Runtime {
                     .is_some_and(|destroy| self.loaded.program.functions[destroy.0 as usize].is_async)
             {
                 okkama_devtrace::count!("cleanup-count", "single async close");
-                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, false) {
+                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, &HashSet::default()) {
                     self.dev_destroyed(object, region);
                     // An async destroy only selects the body here; rt_region_settle runs it,
                     // roots it, shields cancellation and links failures exactly as on the general path.
@@ -1956,10 +2106,18 @@ impl Runtime {
                 return Closed::Done(primary);
             }
         }
+        // #1250: a normal exit keeps a packet whole and may form one; an unwind treats a packet as not kept.
+        let whole = self.resources.packets_on && primary.is_none();
+        // Only a close that keeps one value forms a packet: only it measures (stops in a reused vector).
+        let mut info = packets::WalkInfo::default();
+        if let [_] = keep {
+            info = packets::WalkInfo::measuring(std::mem::take(&mut self.resources.stops));
+        }
         let mut kept: HashSet<Word> =
             if keep.is_empty() { HashSet::default() } else {
                 okkama_devtrace::count!("runtime", "walk from: region close keep");
-                self.resource_graph(keep, Some(region)).into_iter().collect()
+                let found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                found.into_iter().chain(info.packets.iter().copied()).collect()
             };
         // Groups add ownership edges, including to bound Futures. Drain
         // dying groups first, withdrawing their edges before deciding which
@@ -1971,6 +2129,8 @@ impl Runtime {
         for index in 0..self.region_len(region) {
             self.queue_private(self.region_get(region, index), &mut groups, &mut futures);
         }
+        // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
+        let drained = !groups.is_empty() || !futures.is_empty();
         while let Some(object) = groups.pop().or_else(|| futures.pop()) {
             if kept.contains(&object) || !self.owner_of(object)
                 .is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
@@ -2010,6 +2170,8 @@ impl Runtime {
             };
             for owned in regions.into_iter().flatten() {
                 self.release_pins(owned);
+                // Rehomed identities are no packet members (P1): its packets dissolve into it first.
+                self.expand_packets(owned);
                 for index in 0..self.region_len(owned) {
                     let child = self.region_get(owned, index);
                     if group && let Some(identity) = self.resources.identities.get_mut(&child) {
@@ -2030,14 +2192,30 @@ impl Runtime {
             }
         }
         self.resources.close_lists = (groups, futures);
-        if !keep.is_empty() {
+        if !keep.is_empty() && drained {
             kept.extend(self.resource_graph(keep, Some(region)));
+        }
+        if !self.resources.packets.is_empty() {
+            self.settle_packets(region, &mut kept);
         }
         self.region_sort(region);
         // The region and the primary failure stay alive while destroys run.
         self.roots.push((region, Repr::Ref));
+        self.resources.closing.push(region);
+        let mut stopped = false;
         let mut index = self.region_len(region);
-        while let Some(action) = self.region_next_action(region, &mut index, &kept) {
+        loop {
+            let action = match self.region_next_action(region, &mut index, &kept) {
+                Some(action) => action,
+                None => match self.take_late(region) {
+                    // Members a dissolve pushed here while destroys ran (#1250).
+                    Some(member) => match self.region_action(region, member, &kept) {
+                        Some(action) => action,
+                        None => continue,
+                    },
+                    None => break,
+                },
+            };
             let (object, serial) = match action {
                 CloseAction::Freed(serial) => {
                     self.freed(serial);
@@ -2049,18 +2227,92 @@ impl Runtime {
             match self.destroy_one(ctx, object, serial, primary, awaits) {
                 DestroyStep::Next(next) => primary = next,
                 DestroyStep::Async(next) => {
+                    self.end_closing(region);
                     self.roots.pop();
+                    if info.measure {
+                        self.resources.stops = info.stops;
+                    }
                     return Closed::Async(object, next);
                 }
                 DestroyStep::Stop(next) => {
                     primary = next;
+                    stopped = true;
                     break;
                 }
             }
         }
+        self.end_closing(region);
         self.roots.pop();
         self.region_clear(region);
+        if let [root] = keep
+            && whole
+            && info.plain
+            && !drained
+            && !stopped
+            && primary.is_none()
+            && (!info.packets.is_empty() || kept.len() >= packets::PACKET_MIN)
+        {
+            self.form_packet(*root, &kept, &info.stops);
+        }
+        if info.measure {
+            info.stops.clear();
+            self.resources.stops = info.stops;
+        }
         Closed::Done(primary)
+    }
+
+    /// #1250: before a close sorts `region`, a packet it lists and does not keep, free or its own, dissolves into
+    /// it, so it destroys the members it tracked one by one, as without packets. A kept packet it owns dissolves
+    /// too when an entry that dies falls between its members' serials: each member then goes free at its own place
+    /// among the destroys.
+    fn settle_packets(&mut self, region: Word, kept: &mut HashSet<Word>) {
+        let entries = |runtime: &Self| -> Vec<Word> {
+            (0..runtime.region_len(region)).map(|index| runtime.region_get(region, index)).collect()
+        };
+        let ours = |runtime: &Self, token: Word| {
+            runtime.packet(token).is_some_and(|packet| packet.owner == Owner::Free || packet.owner == Owner::Region(region))
+        };
+        for token in entries(self) {
+            if ours(self, token) && !kept.contains(&token) {
+                self.dissolve(token);
+            }
+        }
+        let entries = entries(self);
+        for &token in &entries {
+            let Some(packet) = self.packet(token).filter(|packet| packet.owner == Owner::Region(region)) else { continue };
+            let (lo, hi) = (packet.lo, packet.hi);
+            let dies = |runtime: &Self, entry: Word| {
+                let serial = runtime.serial_of(entry);
+                entry != token
+                    && serial > lo
+                    && serial < hi
+                    && !kept.contains(&entry)
+                    && !matches!(runtime.raw_owner(entry), Some(Owner::Packet(other)) if kept.contains(&other))
+                    && matches!(runtime.owner_of(entry), Some(owner) if owner == Owner::Free || owner == Owner::Region(region))
+            };
+            if entries.iter().any(|&entry| dies(self, entry)) {
+                okkama_devtrace::count!("runtime", "kept packet dissolved: a destroy falls among its members");
+                let members = self.dissolve(token);
+                kept.remove(&token);
+                kept.extend(members);
+            }
+        }
+    }
+
+    /// A member a dissolve pushed into closing `region` (#1250).
+    fn take_late(&mut self, region: Word) -> Option<Word> {
+        let at = self.resources.late.iter().rposition(|&(late, _)| late == region)?;
+        Some(self.resources.late.swap_remove(at).1)
+    }
+
+    /// `region`'s destroy loop ends: what was late for it is in it.
+    fn end_closing(&mut self, region: Word) {
+        if let Some(at) = self.resources.closing.iter().rposition(|&closing| closing == region) {
+            self.resources.closing.remove(at);
+        }
+        if !self.resources.late.is_empty() {
+            self.resources.late.retain(|&(late, _)| late != region);
+        }
     }
 
     /// Text of a failure that reached the top, running `Error.text` for
@@ -2912,3 +3164,11 @@ mod inline_identity_tests {
 #[cfg(test)]
 #[path = "async_destroy_tests.rs"]
 mod async_destroy_tests;
+
+#[path = "packets.rs"]
+mod packets;
+pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT};
+
+#[cfg(test)]
+#[path = "packet_tests.rs"]
+mod packet_tests;
