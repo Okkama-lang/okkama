@@ -6,6 +6,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.2] — 2026-12-03
+
+0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It
+changes no syntax and no std API. It fixes the ownership defects found while preparing it: building a chain of
+resource holders with `reduce` or by recursion is linear again, a fresh value a functional operation reads in place
+can no longer be destroyed by a call it is lent to, a value a scope keeps stays kept while that scope's destroys run,
+and a value lent to a spawned task or a group's child lives while the child can read it.
+
+Compatibility with 0.7.1 (owner's rulings of 2026-12-03, Bible §11.5 and 11.11): three resources may now be destroyed
+earlier, at the end of the operation that last needs them, instead of when the scope around it ends:
+- a `reduce` accumulator a step replaces and neither keeps nor passes on dies at the end of that step;
+- what a `map`, `filter`, `reduce` or `find` does not keep from a temporary source dies when the operation ends;
+- an array a functional operation builds and passes straight to a call is the call's and dies when the call returns.
+A `destroy` that logs or closes something therefore runs sooner in such programs; the conformance case L07
+traversal.early-exits records the new order. Nothing that a program still uses is destroyed earlier.
+
 ### Fixed
 
 - **Each `reduce` step owns its accumulator (#1249).** A `reduce` whose accumulator may hold a resource owns the
@@ -9856,7 +9872,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
