@@ -146,6 +146,8 @@ pub struct Resources {
     dissolved: HashMap<Word, Word>,
     /// `PACKET_SCANS_STAT` so far (counted under a shared borrow), moved into the stats after each walk.
     scans: std::cell::Cell<u64>,
+    /// `PACKET_RESEALS_STAT` so far, moved into the stats after each walk.
+    reseals: std::cell::Cell<u64>,
     /// The keep walk's stops (`WalkInfo::stops`), reused.
     stops: Vec<(Word, Repr)>,
     /// A close's kept entries to set free after its destroys (#1253), reused.
@@ -1313,6 +1315,10 @@ impl Runtime {
             let scans = self.resources.scans.take();
             if scans > 0 {
                 *stats.entry(PACKET_SCANS_STAT.to_string()).or_default() += scans;
+            }
+            let reseals = self.resources.reseals.take();
+            if reseals > 0 {
+                *stats.entry(PACKET_RESEALS_STAT.to_string()).or_default() += reseals;
             }
         }
         found.sort_unstable_by_key(|&o| self.serial_of(o));
@@ -3254,7 +3260,7 @@ mod async_destroy_tests;
 
 #[path = "packets.rs"]
 mod packets;
-pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_SCANS_STAT};
+pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
 pub const PACKET_MIN_MAX: usize = 1 << 20;

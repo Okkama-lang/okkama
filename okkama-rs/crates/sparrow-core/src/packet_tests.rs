@@ -837,8 +837,8 @@ fn a_close_of_the_frontiers_owner_keeping_the_chain_walks_the_frontier() {
     assert!(twin.on.destroys().is_empty(), "every borrowed resource is reached from the kept chain");
 }
 
-/// #1254: an unrelated old resource set free unseals every packet; the next walk verifies the frontier once, seals
-/// it again and skips it from then on.
+/// #1254: an unrelated old resource set free unseals every packet; the next walk verifies the frontier once (its 12
+/// entries, counted in `PACKET_RESEALS_STAT`), seals it again and skips it from then on: further walks verify nothing.
 #[test]
 fn an_unseal_is_followed_by_one_verification() {
     let mut twin = Twin::new();
@@ -851,9 +851,17 @@ fn an_unseal_is_followed_by_one_verification() {
     let token = twin.token_of(head).expect("a packet");
     twin.close(early, &[old]);
     assert_ne!(twin.on.runtime.resources.packets[&token].sealed, Some(twin.on.runtime.resources.seal_epoch));
+    let before = twin.on.stat(PACKET_RESEALS_STAT);
     let scope = twin.region();
     twin.track(scope, head);
     assert_eq!(twin.on.runtime.resources.packets[&token].sealed, Some(twin.on.runtime.resources.seal_epoch));
+    assert_eq!(twin.on.stat(PACKET_RESEALS_STAT) - before, 12, "one verification of the 12 frontier entries");
+    for _ in 0..5 {
+        let again = twin.region();
+        twin.track(again, head);
+        twin.close(again, &[head]);
+    }
+    assert_eq!(twin.on.stat(PACKET_RESEALS_STAT) - before, 12, "sealed again: no further verification");
     twin.close(scope, &[]);
 }
 

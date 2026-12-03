@@ -106,6 +106,8 @@ pub const PACKETS_FORMED_STAT: &str = "packets formed";
 pub const PACKETS_DISSOLVED_STAT: &str = "packets dissolved";
 /// The entries and members a tracking walk looked at to decide whether a region holds a packet's members (M2).
 pub const PACKET_SCANS_STAT: &str = "packet member scans";
+/// #1254: the frontier entries a reseal verified (after an unseal): work the walk-step count does not see.
+pub const PACKET_RESEALS_STAT: &str = "packet frontier entries verified";
 
 impl Runtime {
     fn packet_stat(&mut self, key: &'static str) {
@@ -400,6 +402,7 @@ impl Runtime {
     fn reseal(&mut self, token: Word) -> bool {
         okkama_devtrace::count!("runtime", "packet frontier verified");
         let frontier = std::mem::take(&mut self.resources.packets.get_mut(&token).expect("packet").frontier);
+        self.resources.reseals.set(self.resources.reseals.get() + frontier.len() as u64);
         let (mut fmax, mut cmax, mut fowners) = (0, 0, Vec::new());
         let quiet = frontier.iter().all(|&(word, repr)| self.frontier_note(word, repr, &mut fmax, &mut cmax, &mut fowners));
         let epoch = self.resources.seal_epoch;
