@@ -26,8 +26,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
   keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
   the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
-  let that action take it and destroy it while the scope was returning it. The kept value is now set free after those
-  destroys; it is destroyed once, after its last use (t/lang/kept-while-destroying.ok).
+  let that action take it and destroy it while the scope was returning it, whether the scope owned the value (bound)
+  or only tracked it (a call's result returned unbound). The scope now owns what it keeps until those destroys have
+  run and sets it free afterwards; it is destroyed once, after its last use (t/lang/kept-while-destroying.ok).
 - **A chain of resource holders built by recursion is linear (#1250).** A function that returns what it built
   closes its region keeping the result, which left every kept identity free; the caller then tracked the result,
   walking all of it, and its own close walked it again, so each level of `Held.held(Res(i), self.chain(i - 1))`

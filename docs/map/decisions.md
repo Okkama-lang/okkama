@@ -11,7 +11,16 @@ the session's memory; older rulings live in the commits and tickets named.
   A destroy that reached a kept value through an Atomic and passed it to an action let the callee adopt and destroy
   it while it was being returned (probe d2: the chain's tail died before `back`). The destroy order is unchanged;
   only the moment kept values go free moves (it is unobservable except by such a destroy).
-- Test: t/lang/kept-while-destroying.ok (9 shapes, all failing on 0.7.1).
+- Fable's re-review: a kept value the scope only *tracks* (a call's result never bound) was free during the
+  destroys all along (probe d3). Before the first destroy of a close, the closing region takes the kept free
+  identities and free packets as its own entries (`protect_kept`, lazily: a close that destroys nothing pays
+  nothing; as entries, so a suspended async close finds them when it resumes) and `release_kept` frees them after.
+- Test: t/lang/kept-while-destroying.ok (11 shapes, all failing on 0.7.1), twins
+  `a_destroy_cannot_take_a_member_of_a_packet_its_close_keeps`, `a_tracked_value_a_close_keeps_is_its_own_while_its
+  _destroys_run`.
+- For the #1249 lowering (Fable, notes only): under #1251 the accumulator's region must not be the region that owns
+  the temporary source; the cursor-step transfer T→S should stop at the S-owned packet root so it stays O(1); the
+  #1249 walk-steps test stays the end-to-end gate.
 
 ## Kept packets: a kept graph travels as one unit (#1250, 2026-12-03; design by Fable, built by me with one deviation)
 

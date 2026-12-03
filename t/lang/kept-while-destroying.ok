@@ -7,8 +7,9 @@ module t v1.0.0;
 // that callee take and destroy it: the kept value dies once, after its last
 // use, newest first. Shapes: a chain's tail and its head, a single resource,
 // a holder object, an array, a block's value, a chain long enough to travel
-// as one kept unit (#1250). Before #1253 the callee destroyed what it was
-// given while the scope was returning it.
+// as one kept unit (#1250), a call's result the scope only tracks. Before
+// #1253 the callee destroyed what it was given while the scope was returning
+// it.
 import "tap" take Tap;
 import "async/atomic" take Atomic;
 
@@ -192,6 +193,28 @@ object Maker {
         chain;
     }
 
+    // Stores the chain's tail in the cell and hands the chain back.
+    remember(cell is Atomic<Held>, chain is Held) is Held {
+        cell.replace(self.tail(chain));
+        chain;
+    }
+
+    // The kept value is a call's result the scope never bound: the scope only tracks it.
+    unbound(links is int) is Held {
+        let cell = Atomic(Held.none_left);
+        let watcher = HeldWatcher(cell, log);
+        self.remember(cell, self.chain(links));
+    }
+
+    runUnbound(links is int) is string {
+        {
+            let chain = self.unbound(links);
+            self.mark("back h" + self.head(chain).string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
     single(wrap is bool) is Res {
         let cell is Atomic<Maybe<Res>> = Atomic(Maybe<Res>.none);
         let watcher = ResWatcher(cell, log, wrap);
@@ -277,7 +300,7 @@ object Maker {
 }
 
 main() is int {
-    let t = Tap(9);
+    let t = Tap(11);
     t = t.is(
         Maker(Atomic("")).run(4, false),
         "w3 back h4 c1 c2 c3 c4 end ",
@@ -318,6 +341,16 @@ main() is int {
         Maker(Atomic("")).runBlock(3),
         "w2 back h3 c1 c2 c3 end ",
         "a block's value passed on"
+    );
+    t = t.is(
+        Maker(Atomic("")).runUnbound(4),
+        "w3 back h4 c1 c2 c3 c4 end ",
+        "an unbound call result kept"
+    );
+    t = t.is(
+        Maker(Atomic("")).runUnbound(12),
+        "w11 back h12 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 end ",
+        "an unbound result kept as one unit"
     );
     t.done();
 }

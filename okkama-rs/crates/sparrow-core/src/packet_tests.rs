@@ -711,3 +711,30 @@ fn a_step_owned_reduce_by_transfer_and_adopt_is_linear() {
     twin.close(result, &[]);
     assert_eq!(twin.on.destroys().lines().count(), 61);
 }
+
+/// #1253: a close keeps a value it only tracks (a call's result it never bound: free, with its packet). A destroy
+/// it runs reaches one of the value's resources through a late edge and adopts it: the close owns what it keeps
+/// while its destroys run, so the destroy's region cannot take it; the value goes free afterwards, whole.
+#[test]
+fn a_tracked_value_a_close_keeps_is_its_own_while_its_destroys_run() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let doomed = twin.res();
+    let head = twin.returned_chain(6, None);
+    twin.adopt(scope, doomed);
+    twin.track(scope, head);
+    assert!(twin.token_of(head).is_some(), "tracked whole, free");
+    // The edge is written after the adds, as an Atomic's holder would be.
+    let newer = head - 1;
+    twin.both(|side| {
+        let (doomed, newer) = (side.objects[doomed], side.objects[newer]);
+        side.runtime.heap.set_field(doomed, 1, newer);
+    });
+    twin.close(scope, &[head]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "only the doomed resource; the kept chain stays whole");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[head]), Some(Owner::Free), "free again after the close");
+    let after = twin.region();
+    twin.track(after, head);
+    twin.close(after, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 6);
+}

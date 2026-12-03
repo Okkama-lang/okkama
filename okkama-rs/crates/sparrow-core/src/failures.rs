@@ -2233,6 +2233,7 @@ impl Runtime {
         let mut stopped = false;
         let mut released = std::mem::take(&mut self.resources.released);
         released.clear();
+        let mut protected = false;
         let mut index = self.region_len(region);
         loop {
             let action = match self.region_next_action(region, &mut index, &kept) {
@@ -2254,6 +2255,11 @@ impl Runtime {
                 }
                 CloseAction::Destroy(object, serial) => (object, serial),
             };
+            // #1253: before the first destroy, what the close keeps and only tracks becomes its own too.
+            if !protected {
+                protected = true;
+                self.protect_kept(region, &kept, &mut released);
+            }
             self.dev_destroyed(object, region);
             match self.destroy_one(ctx, object, serial, primary, awaits) {
                 DestroyStep::Next(next) => primary = next,
@@ -2313,6 +2319,27 @@ impl Runtime {
         for token in entries(self) {
             if ours(self, token) && !kept.contains(&token) {
                 self.dissolve(token);
+            }
+        }
+    }
+
+    /// #1253: a close that is about to run a destroy owns what it keeps and only tracks (free identities and free
+    /// packets), as entries of its own, so no destroy's callee can adopt and destroy a value being returned (a
+    /// suspended async close finds them again when it resumes); `release_kept` sets them free after the loop.
+    fn protect_kept(&mut self, region: Word, kept: &HashSet<Word>, released: &mut Vec<Word>) {
+        let kept: Vec<Word> = kept.iter().copied().collect();
+        for entry in kept {
+            if self.live_token(entry) {
+                let packet = self.resources.packets.get_mut(&entry).expect("packet");
+                if packet.owner == Owner::Free {
+                    packet.owner = Owner::Region(region);
+                    self.list_packet(entry, region);
+                    released.push(entry);
+                }
+            } else if self.raw_owner(entry) == Some(Owner::Free) {
+                self.write_owner(entry, Owner::Region(region));
+                self.region_push(region, entry);
+                released.push(entry);
             }
         }
     }
