@@ -1254,6 +1254,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 };
                 let start = self.take(start, initial.span);
                 let accumulator = start.ty.clone();
+                // The accumulator is rebound each step: its new value belongs
+                // to the scope of the `reduce`, as a rebind's does (#1243,
+                // #1249). Only tracked there, a chain built link by link
+                // stayed free, and every step's walks went through all of it.
+                let home = self.home_cleanup();
                 let (out, state) =
                     self.traverse(source, vec![start], body, span, |lowerer, items, state| {
                         let mut values = vec![state[0].clone()];
@@ -1262,6 +1267,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             return Ok(None);
                         };
                         let value = lowerer.normalize(&value, &accumulator, span);
+                        lowerer.hand_to(home, &value, span);
                         Ok(Some(vec![value.value]))
                     })?;
                 Ok(match out {

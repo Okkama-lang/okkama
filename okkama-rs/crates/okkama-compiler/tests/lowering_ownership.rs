@@ -368,6 +368,37 @@ fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
     assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
 }
 
+/// A `reduce` rebinds its accumulator each step (#1249): the step's value is handed to the scope of the `reduce`
+/// as a rebind's is (#1243), adopted by that scope's region before the loop goes round with it. Only tracked
+/// there, a chain built link by link stayed free and every step's walks went through all of it. A plain
+/// accumulator needs no region.
+#[test]
+fn a_reduce_hands_each_steps_value_to_its_scope() {
+    let built = module(&format!(
+        "{RES} enum Held = (none_left, held(r is Res, rest is Held)); \
+         object Maker {{ Maker(); \
+         chain(count is int) is int {{ let c = (0..count).reduce(Held.none_left) -> rest, i {{ Held.held(Res(n: i + 1), rest); }}; 0; }} \
+         plain(count is int) is int {{ (0..count).reduce(0) -> sum, i {{ sum + i; }}; }} }} \
+         main() is int {{ let m = Maker(); m.chain(2) + m.plain(2); }}"
+    ));
+    let text = built.to_string();
+    // The value a block passes back to the loop's header is adopted in that block.
+    let adopted_and_carried = |body: &ir::Function| {
+        body.blocks
+            .iter()
+            .filter(|block| {
+                let TermKind::Br(target) = &block.term.kind else { return false };
+                target.args.iter().any(|arg| {
+                    block.insts.iter().any(|inst| matches!(inst.kind, InstKind::RegionAdopt { value, .. } if value == *arg))
+                })
+            })
+            .count()
+    };
+    assert_eq!(adopted_and_carried(function(&built, "Maker.chain")), 1, "{text}");
+    let plain = function(&built, "Maker.plain");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
+}
+
 const DEFER_KEEPER: &str = "object Keeper { has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper { ^kept = kept + [r]; } \
      size() is int { kept.size(); } } enum Stop is Error = (now);";
 

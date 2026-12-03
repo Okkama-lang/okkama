@@ -1161,6 +1161,10 @@ impl Runtime {
         self.resources.scratch = (pending, seen, open);
         okkama_devtrace::count!("runtime", "resource graph walks");
         okkama_devtrace::count!("runtime", "resource graph steps", steps);
+        // #1249: release builds too, so a test can see a walk that grows with what a value already reaches.
+        if let Some(stats) = &mut self.stats {
+            *stats.entry("resource walk steps".to_string()).or_default() += steps as u64;
+        }
         found.sort_unstable_by_key(|&o| self.serial_of(o));
         found
     }
