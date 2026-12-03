@@ -148,6 +148,8 @@ pub struct Resources {
     scans: std::cell::Cell<u64>,
     /// The keep walk's stops (`WalkInfo::stops`), reused.
     stops: Vec<(Word, Repr)>,
+    /// A close's kept entries to set free after its destroys (#1253), reused.
+    released: Vec<Word>,
 }
 
 /// A container whose elements `resource_graph` is walking: its subtree is
@@ -2229,7 +2231,8 @@ impl Runtime {
             self.resources.closing.push(region);
         }
         let mut stopped = false;
-        let mut released = Vec::new();
+        let mut released = std::mem::take(&mut self.resources.released);
+        released.clear();
         let mut index = self.region_len(region);
         loop {
             let action = match self.region_next_action(region, &mut index, &kept) {
@@ -2262,6 +2265,7 @@ impl Runtime {
                     if info.measure {
                         self.resources.stops = info.stops;
                     }
+                    self.resources.released = released;
                     return Closed::Async(object, next);
                 }
                 DestroyStep::Stop(next) => {
@@ -2276,6 +2280,7 @@ impl Runtime {
         }
         // #1253: what the close keeps goes free only now, after every destroy ran.
         self.release_kept(region, &released);
+        self.resources.released = released;
         self.roots.pop();
         self.region_clear(region);
         if let [root] = keep
