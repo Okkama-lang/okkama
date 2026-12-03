@@ -103,8 +103,8 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 - **An HTTP/2 client request no longer keeps its body until the program ends (#1291).** Over HTTP/2 each request
   left its stream's task to the root, which keeps it until the program ends (Bible 20.9), and the task named the
   request: 4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now ends with the response that keeps it: the
-  read that delivers the end of the body, or the exchange when the answer is a head alone, waits for a stream that is
-  over, so nothing is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a
+  read that delivers the end of the body, the exchange when the answer is a head alone, and an exchange that fails or
+  times out before its response wait for a stream that is over, so nothing is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a
   stream that ends after its response or never, cannot wait, but its task no longer names the request (32 unread
   responses: 539 → 262 MiB). Known residue, kept until the program ends as on 0.7.2: one small task per abandoned
   HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about 400 KB per connection (client and server

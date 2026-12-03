@@ -21,6 +21,10 @@ cli `an_http2_stream_that_ends_leaves_nothing_to_the_root`, `an_abandoned_http2_
 emptying, body not keeping the holding; the prime settle survives (the FIFO scheduler finishes the holding first; kept
 for determinism per the ruling). Module tests http2_session, http2_server, http2_tls, http2_settings, client, server,
 client_protocols, web/testing green; http2_session/client/server/http2_server with OKKAMA_VERIFY_OWNERSHIP=1.
+Fable's review of 5d5ae25da: must-fix (writer stops on `stopped` before the body; test "an entry closed as its head
+goes out settles quietly", failed with Http2SessionClosed before) and should-fix (`Http2ExchangeCleanup` settles a
+released holding; test "a request timed out before its head leaves nothing behind": 6 → 0 detaches, module 12 → 8)
+done; both mutants caught.
 Residue (owner's decision, #1291; long-standing: v0.7.2 built from its tag shows the same per connection,
 ~390/405 KB h1/h2 both sides, and 10 → 5 KB per h2 request): abandoned responses, server streams, connections. #1293 filed
 (HTTP/2 PUT ~14× slower than HTTP/1.1; unchanged by this fix: 32 × 4 MiB 21.7 s).

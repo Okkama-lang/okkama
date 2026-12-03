@@ -20,8 +20,11 @@ the session's memory; older rulings live in the commits and tickets named.
 - The client's `Http2StreamHolding` (the task that owns a stream's entry) is kept by the response body
   (`Http2SessionBody`, `Http2SessionReading`), not by `Http2SessionExchange.run`'s scope. Where an async edge exists and
   the stream is already released, the exchange waits for the holding: the read that delivers the end
-  (`Http2SessionReading.bytes`) and the head-only prime in `Http2SessionExchange.run` `await holding.settled()`, so a
-  finished member closes in place and nothing goes to the root. Not when unreleased (the end would wait for an upload).
+  (`Http2SessionReading.bytes`), the head-only prime in `Http2SessionExchange.run` and `Http2ExchangeCleanup.close`
+  (an exchange that fails or times out before its response; Fable's should-fix) `await holding.settled()`, so a
+  finished member closes in place and nothing goes to the root. The entry's writer stops before taking the body when
+  the entry was closed while its head went out (`stopped`): the writer runs on to its next await (Bible 20.5), and
+  the emptied request would otherwise throw `Http2SessionClosed` instead of settling quietly (Fable's must-fix). Not when unreleased (the end would wait for an upload).
 - A response left unread, or a stream that ends after the response or never, cannot wait (a synchronous destroy closes
   it), so its holding may still go to the root (Bible 20.9). It keeps no body: the holding and the entry hold the
   request in an `Atomic`, emptied by `release()` (which `close(failure)` calls) and by the entry's `close()`.
