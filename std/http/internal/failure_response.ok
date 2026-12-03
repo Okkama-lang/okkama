@@ -1,0 +1,46 @@
+module http/internal/failure_response v1.0.0;
+
+// The response an HTTP/1 server gives when it ends a request in failure:
+// the status, `Connection: close` and no body. FailureResponse() is the
+// answer to handling that failed with an error the server has no status of
+// its own for: 500 Internal Server Error. HttpServer writes it and
+// WebTestClient answers it (#1269), so a test reads what a client gets.
+//
+// Internal to the http and web modules; programs do not import it.
+
+import "http/message" take Response;
+import "http/status" take Status;
+import "http/header" take Headers, Header, HeaderName;
+
+// A failure the server answers and then closes the connection.
+object FailureResponse {
+    has status is Status;
+
+    // Handling that failed: 500 Internal Server Error.
+    FailureResponse() {
+        status = Status.internal_server_error;
+    }
+
+    // A failure the server answers with status.
+    FailureResponse(status is Status) {
+        self.status = status;
+    }
+
+    // status, Connection: close, no body.
+    response() is Response {
+        Response(
+            status: status,
+            headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
+        );
+    }
+}
+
+test "a failure response closes the connection and has no body" {
+    let failed = FailureResponse().response();
+    test.ok(failed::Head::status == Status.internal_server_error);
+    test.is(failed::Head::headers.text("Connection"), "close");
+    test.is(failed::Head::headers.entries().size(), 1);
+    test.is(failed.body().length(), 0);
+    test.ok(FailureResponse(Status.service_unavailable).response()::Head::status ==
+        Status.service_unavailable);
+}

@@ -31,6 +31,19 @@ sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with O
 --check`, `check`, `lint` (no unused) and an LSP stdio smoke (hover, symbols, formatting) clean. Mutant (index fallback
 back to `expression()`): parser, analysis, formatter and IDE tests fail. Docs: Book 11.5, Bible 7.4 + grammar appendix
 (EN, RU; md/HTML/PDF rebuilt with this tree's okkama), CHANGELOG [0.7.3] Fixed. Waiting: Wave CI, merge into release/073.
+## #1269: WebTestClient answers a failure as HttpServer — fix/1269-test-client-500, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1269 from release/073 ea8bf5be1; Linux gate-profile okkama in Docker volume
+okkama-gate-target-p-0730-1269 (std tests with loopback servers run there, `--network none`). Not pushed or merged.
+New internal module std/http/internal/failure_response.ok (`FailureResponse`), used by http/server (handling catch
+and `failure_response`) and web/testing; the client's catch set mirrors the server's (ruling in decisions.md).
+Tests: web/testing 7/7 (three new: 500 + HEAD + problem reply + an around sees the error; the five rethrown; a real
+HttpServer over loopback against the test client), web/app 11/11 (four tests rewritten to the 500 + log record),
+http/server and failure_response green. Mutants caught (8): client builds its own 500, stops catching, catches each
+of the five; server builds its own 500. Bible 24 EN/RU (TimedOut → 503; arounds see the error; 24.10), build.py,
+`--check` 252 examples rc 0 (in Docker, OKKAMA_BIBLE_RUNNER=env); HTML/PDF not rebuilt. Book EN/RU one clause.
+Inventory: +STD.HTTP.INTERNAL.FAILURE_RESPONSE. Finding #1270 (Hotfixes TBD): the request log's status differs from
+the wire for an escaped Exception (409 vs 500) and for TimedOut and the other four (500 vs 503/400/408/413).
 
 ## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
 

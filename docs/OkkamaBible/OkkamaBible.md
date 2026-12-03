@@ -22916,11 +22916,14 @@ section: the store refuses in its own terms, and an exception scope turns
 the refusal into a status.
 
 **Bugs** are not caught. Any other error reaches the server, which answers
-500 without a body. The client learns that the request failed and nothing
-about why, which is both the safe answer and the honest one. A failure of
-the database itself, a lost connection or a timeout, takes the same path: it
-is not the client's mistake, and nothing the client could change would fix
-it.
+500 without a body (over HTTP/1.1 with `Connection: close`, closing the
+connection; HTTP/2 has no such field). The client learns that the
+request failed and nothing about why, which is both the safe answer and the
+honest one. A failure of the database itself or a lost connection takes the
+same path: it is not the client's mistake, and nothing the client could
+change would fix it. A timeout is answered alike, with another status: a
+`TimedOut` that leaves the endpoint gets 503 Service Unavailable, the answer
+the server also gives when its own deadline for the handler runs out.
 
 ## 24.6 Exception scopes
 
@@ -22985,6 +22988,12 @@ log, authentication, a maintenance switch, headers that every reply carries.
 to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
+
+An endpoint's `Exception` reaches the arounds as its problem reply already.
+Any other error passes through them on its way out: `await inner(request)`
+throws it, and an around may catch it, record it and throw it on. The
+server's 500 is made after the whole chain, so no around sees that reply;
+an around that counts failed requests counts the errors.
 
 For request logging, pass the application's `Logger` as
 `WebApplication(routes: routes, logger: log)`. It logs every completed request,
@@ -23305,7 +23314,7 @@ Building the pool opens nothing; the first connection is made when the
 first request needs one. `PoolOptions` bounds the pool, at most eight
 connections here, replaced after five idle minutes or thirty in service, and
 a request that cannot get a connection within five seconds fails with
-`TimedOut`, which reaches the client as a 500, not as a hang.
+`TimedOut`, which reaches the client as a 503, not as a hang.
 
 The tests of this chapter run over `MemoryStore`, in the book's sandbox, with
 no database. They check the HTTP contract, which is the same for both
@@ -23465,6 +23474,12 @@ PASS
 - Tests are `async test`, because endpoints are `async` actions.
 - Nothing here listens on a port, so the tests run in parallel with others,
   in the book's sandbox, and in CI without a network.
+- A failure comes back as a real client sees it. An error that is not an
+  `Exception` is the server's HTTP/1.1 500 with `Connection: close` and no
+  body, the very value the server writes, after the arounds have seen the error pass.
+  Five errors that the server answers from the state of its connection reach
+  the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
+  `InvalidHttpMessage` and `Http1LimitExceeded`.
 
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run
