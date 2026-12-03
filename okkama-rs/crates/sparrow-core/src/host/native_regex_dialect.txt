@@ -1,0 +1,113 @@
+0 -1 -1 0 48807cf8b3de70b2 ; 0 -1 -1 0 48807cf8b3de70b2	
+0 -1 -1 0 a92431c25a7eb9e1 ; 0 -1 -1 0 e544f2ffd631f720	 5\\d\\d 
+0 -1 -1 0 60881d7d96ca18e2 ; 0 -1 -1 0 68a5dcf06b982227	 a 
+0 -1 -1 0 b9fd6b637110af9d ; 0 -1 -1 0 706c514866ebab10	# c\n a b
+2 -1 1 256 0000000000000000 ; 2 -1 1 256 0000000000000000	((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+0 -1 -1 0 63a65d74799bd30f ; 0 -1 -1 0 63a65d74799bd30f	(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+0 -1 -1 0 4bc9f08d6921431f ; 0 -1 -1 0 4bc9f08d6921431f	()
+0 -1 -1 0 4ec19c7b52c22e98 ; 0 -1 -1 0 4ec19c7b52c22e98	()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+2 -1 2 1024 0000000000000000 ; 2 -1 2 1024 0000000000000000	()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()()
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	(?
+0 -1 -1 0 48807cf8b3de70b2 ; 0 -1 -1 0 48807cf8b3de70b2	(?:)
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	(?<1x>a)
+0 -1 -1 0 ce3467d433d867b3 ; 0 -1 -1 0 324b4787f30d41db	(?<first>\\w+) (?<last>\\w+)
+0 -1 -1 0 fda889902e41a556 ; 0 -1 -1 0 fda889902e41a556	(?<key>[a-z]+)(?<id>\\d)?=(?<num>\\d+)
+0 -1 -1 0 d63a414990c140ae ; 0 -1 -1 0 d63a414990c140ae	(?<key>\\w)=(?<value>\\d)
+0 -1 -1 0 836f2ff4f9f3f9d8 ; 0 -1 -1 0 836f2ff4f9f3f9d8	(?<key>\\w+)=(\\d+)?
+0 -1 -1 0 f16e2fd16777d2c6 ; 0 -1 -1 0 a6f5cdb28cadf426	(?<key>k)(?<id>\\d)=(?<num>\\d+) name=(?<rest>\\w+)
+0 -1 -1 0 91899a360cc1f222 ; 0 -1 -1 0 74f365ac1113391d	(?<last>\\w+), (?<first>\\w+)
+0 -1 -1 0 5fb46b33ce467b18 ; 0 -1 -1 0 2d120cf9e8ab6f94	(?<method>[A-Z]+) (?<path>/\\w*) (?<status>\\d{3})
+0 -1 -1 0 78530062996845ce ; 0 -1 -1 0 78530062996845ce	(?<n>\\d)
+1 10 -1 0 0000000000000000 ; 1 10 -1 0 0000000000000000	(?<x>a)(?<x>b)
+1 13 -1 0 0000000000000000 ; 1 13 -1 0 0000000000000000	(?<year>\\d{4}
+0 -1 -1 0 ca33c1c92f4fe724 ; 0 -1 -1 0 ca33c1c92f4fe724	(?<year>\\d{4})-(?<month>\\d{2})
+0 -1 -1 0 cd9e860942e0a9b3 ; 0 -1 -1 0 cd9e860942e0a9b3	(?<year>\\d{4})-(?<month>\\d{2})(-(?<day>\\d{2}))?
+0 -1 -1 0 95a53a7a8d47d916 ; 0 -1 -1 0 eb98143aa93e2f0a	(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2}) (?<event>\\w+)
+0 -1 -1 0 6ee92490b6202cf4 ; 0 -1 -1 0 6ee92490b6202cf4	(?<year>\\d{4}|x{4})-(?<month>\\d{2})(-(?<day>\\d{2}))?
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	(?=a)
+0 -1 -1 0 9f80614e4ca1ea9c ; 0 -1 -1 0 9f80614e4ca1ea9c	([a-z]+)
+0 -1 -1 0 5cf524794a397a59 ; 0 -1 -1 0 5cf524794a397a59	(\\d+)-(\\d+)-(\\d+)
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	(a
+0 -1 -1 0 46f908e0d6dda1a2 ; 0 -1 -1 0 46f908e0d6dda1a2	(a)
+1 4 -1 0 0000000000000000 ; 1 4 -1 0 0000000000000000	(a)\\1
+0 -1 -1 0 6bafb3ace1344c4a ; 0 -1 -1 0 6bafb3ace1344c4a	(a+)+$
+2 -1 3 16384 0000000000000000 ; 2 -1 3 16384 0000000000000000	(a{4096}){4}
+0 -1 -1 0 aa12b390ffb73e94 ; 0 -1 -1 0 aa12b390ffb73e94	(Σ)|(σ)
+0 -1 -1 0 1013f3804405073e ; 0 -1 -1 0 1013f3804405073e	(Σ|ΣΣ)
+0 -1 -1 0 08f20ec4b4450ab3 ; 0 -1 -1 0 08f20ec4b4450ab3	(Σ|ΣΣ)([a-z])?(𐐀)
+0 -1 -1 0 2c2f1a21b3cd0f9f ; 0 -1 -1 0 2c2f1a21b3cd0f9f	,
+0 -1 -1 0 358773a5a91da151 ; 0 -1 -1 0 358773a5a91da151	,\\s*
+0 -1 -1 0 51a550c1c988b3cf ; 0 -1 -1 0 51a550c1c988b3cf	-
+0 -1 -1 0 1f69c86330bdefb0 ; 0 -1 -1 0 1f69c86330bdefb0	.
+0 -1 -1 0 764e4ac50ddf8a0e ; 0 -1 -1 0 764e4ac50ddf8a0e	1+1
+0 -1 -1 0 9d42daceae6b361d ; 0 -1 -1 0 9d42daceae6b361d	;\\s*
+0 -1 -1 0 2c7ffb282e40a142 ; 0 -1 -1 0 2c7ffb282e40a142	ABC
+0 -1 -1 0 da6b4bbd9c1c5438 ; 0 -1 -1 0 da6b4bbd9c1c5438	OK
+1 1 -1 0 0000000000000000 ; 1 1 -1 0 0000000000000000	[
+0 -1 -1 0 14811b767f48a763 ; 0 -1 -1 0 14811b767f48a763	[,;]\\s*
+0 -1 -1 0 552eb161a18febaf ; 0 -1 -1 0 552eb161a18febaf	[/\\\\\\x{0}]
+0 -1 -1 0 b7825152d9e5442f ; 0 -1 -1 0 b7825152d9e5442f	[0-9]+
+0 -1 -1 0 45a58d72fa92171a ; 0 -1 -1 0 45a58d72fa92171a	[\\d-z]
+0 -1 -1 0 611285b771370b64 ; 0 -1 -1 0 611285b771370b64	[\\x{0}-\\x{8}\\x{B}\\x{C}\\x{E}-\\x{1F}\\x{FFFE}\\x{FFFF}]
+0 -1 -1 0 e7b92653d19f93e4 ; 0 -1 -1 0 e7b92653d19f93e4	[\\x{0}-\\x{8}\\x{b}\\x{c}\\x{e}-\\x{1f}\\x{7f}]
+1 1 -1 0 0000000000000000 ; 1 1 -1 0 0000000000000000	[]
+0 -1 -1 0 f72cfdf6b6638e3c ; 0 -1 -1 0 f72cfdf6b6638e3c	[^\\\\"\\x{0}-\\x{1f}\\x{7f}]+|[\\\\"\\x{0}-\\x{1f}\\x{7f}]
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	[^]
+1 5 -1 0 0000000000000000 ; 1 5 -1 0 0000000000000000	[a-\\d]
+0 -1 -1 0 6a66c4d61d9b9c45 ; 0 -1 -1 0 6a66c4d61d9b9c45	[a-z]+
+0 -1 -1 0 95f687cc5e7a0d78 ; 0 -1 -1 0 95f687cc5e7a0d78	[a-z]{3}-\\d{4}
+1 3 0 0 0000000000000000 ; 1 3 0 0 0000000000000000	[a\\P{Lu}]
+0 -1 -1 0 f3113b5778ec856d ; 0 -1 -1 0 f3113b5778ec856d	[cC][hH][aA][rR][sS][eE][tT][ \\t]*=[ \\t]*([A-Za-z0-9._-]+)
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	[z-a]
+0 -1 -1 0 1b83f7990a5e5d9e ; 0 -1 -1 0 1b83f7990a5e5d9e	[😀-😁]
+0 -1 -1 0 544baf876053e13b ; 0 -1 -1 0 544baf876053e13b	\\ 
+0 -1 -1 0 4da60ad3a7718f6f ; 0 -1 -1 0 4da60ad3a7718f6f	\\#
+0 -1 -1 0 51a550c1c988b3cf ; 0 -1 -1 0 51a550c1c988b3cf	\\-
+0 -1 -1 0 770afef92f3e2a36 ; 0 -1 -1 0 770afef92f3e2a36	\\d
+0 -1 -1 0 d3c38cc91ef080bd ; 0 -1 -1 0 d3c38cc91ef080bd	\\d+
+0 -1 -1 0 b36a84ad3896fdd3 ; 0 -1 -1 0 b36a84ad3896fdd3	\\d\\x{41}
+0 -1 -1 0 5a48276d0075447b ; 0 -1 -1 0 b6e74aa64fa5bb39	\\d{4} 
+0 -1 -1 0 af0a470a89086b0d ; 0 -1 -1 0 af0a470a89086b0d	\\d{4}-\\d{2}-\\d{2}
+0 -1 -1 0 04cc1447e97e0e74 ; 0 -1 -1 0 04cc1447e97e0e74	\\n\\r\\t
+1 1 0 0 0000000000000000 ; 1 1 0 0 0000000000000000	\\p{L}
+1 1 0 0 0000000000000000 ; 1 1 0 0 0000000000000000	\\p{L}+
+1 1 -1 0 0000000000000000 ; 1 1 -1 0 0000000000000000	\\q
+0 -1 -1 0 e09a3d68c787dbe0 ; 0 -1 -1 0 e09a3d68c787dbe0	\\s*[,;]\\s*
+0 -1 -1 0 7fbbcb4203efde5b ; 0 -1 -1 0 7fbbcb4203efde5b	\\s+
+1 8 -1 0 0000000000000000 ; 1 8 -1 0 0000000000000000	\\x{110000}
+0 -1 -1 0 05f22f79fdd2bb7b ; 0 -1 -1 0 05f22f79fdd2bb7b	\\x{41}
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	\\x{D800}
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	\\x{}
+0 -1 -1 0 ca42b1211f06d433 ; 0 -1 -1 0 ca42b1211f06d433	^$
+0 -1 -1 0 70991b16d627fbe8 ; 0 -1 -1 0 70991b16d627fbe8	^[a-f0-9]{32}$
+0 -1 -1 0 cd0c8c5e73318f32 ; 0 -1 -1 0 cd0c8c5e73318f32	^\\d+$
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	a(?=b)
+1 3 -1 0 0000000000000000 ; 1 3 -1 0 0000000000000000	a(b
+1 1 -1 0 0000000000000000 ; 1 1 -1 0 0000000000000000	a)
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	a**
+0 -1 -1 0 d3bcb55ae1480a70 ; 0 -1 -1 0 d3bcb55ae1480a70	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+2 -1 0 4096 0000000000000000 ; 2 -1 0 4096 0000000000000000	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+0 -1 -1 0 740fb726e1afd76e ; 0 -1 -1 0 740fb726e1afd76e	abc
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	a{,3}
+0 -1 -1 0 48807cf8b3de70b2 ; 0 -1 -1 0 48807cf8b3de70b2	a{0}
+0 -1 -1 0 aba5b4059f2284d9 ; 0 -1 -1 0 aba5b4059f2284d9	a{2,}
+1 4 -1 0 0000000000000000 ; 1 4 -1 0 0000000000000000	a{3,2}
+1 5 -1 0 0000000000000000 ; 1 5 -1 0 0000000000000000	a{4097}
+0 -1 -1 0 8a2aac9c972c6be5 ; 0 -1 -1 0 8a2aac9c972c6be5	a|
+0 -1 -1 0 eec70652f38f839f ; 0 -1 -1 0 eec70652f38f839f	b
+0 -1 -1 0 257dd603ffc8cb31 ; 0 -1 -1 0 257dd603ffc8cb31	b+(é)
+0 -1 -1 0 902a27f37f1d4d07 ; 0 -1 -1 0 902a27f37f1d4d07	i
+0 -1 -1 0 1567bd676e1e8bdf ; 0 -1 -1 0 1567bd676e1e8bdf	id=(?<id>\\d+)
+0 -1 -1 0 bb058282a1af7cf9 ; 0 -1 -1 0 bb058282a1af7cf9	id=(\\d+)
+0 -1 -1 0 c95e425f6d42d64f ; 0 -1 -1 0 c95e425f6d42d64f	k
+0 -1 -1 0 81a862d1da9fb271 ; 0 -1 -1 0 81a862d1da9fb271	plain
+0 -1 -1 0 89fb8dc165a1df5f ; 0 -1 -1 0 1fc10f719032001d	price: $5.00
+0 -1 -1 0 8d9f429adb2af78e ; 0 -1 -1 0 a71f581a6d608b5d	price: $5.00 (a|b)*
+0 -1 -1 0 92165aa7ce9c4d3d ; 0 -1 -1 0 92165aa7ce9c4d3d	x
+0 -1 -1 0 68d2874abe8377b2 ; 0 -1 -1 0 68d2874abe8377b2	x*
+0 -1 -1 0 ab08f0209a023258 ; 0 -1 -1 0 ab08f0209a023258	x{4096}
+0 -1 -1 0 a546d7caf11dd0e0 ; 0 -1 -1 0 a546d7caf11dd0e0	|
+1 2 -1 0 0000000000000000 ; 1 2 -1 0 0000000000000000	é(
+0 -1 -1 0 2e9bba36442d2287 ; 0 -1 -1 0 2e9bba36442d2287	σ
+0 -1 -1 0 59ef677c9063b45f ; 0 -1 -1 0 59ef677c9063b45f	K
+1 1 -1 0 0000000000000000 ; 1 1 -1 0 0000000000000000	😀)
