@@ -4,6 +4,31 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Rust extension SDK: a public ABI crate of its own (#1238, 2026-12-03; Fable's recommendation, checked against the code by me)
+
+- **What external code needs.** An extension uses only `okkama-runtime-abi/src/ext.rs` (the C ABI 1 structs,
+  status and kind constants, `OKKAMA_EXT_ABI`, `OKKAMA_EXT_STACK`) and `include/okkama_ext.h`; nothing in ABI 1
+  changed since v0.6.8. The rest of okkama-runtime-abi (the std native table with wire IDs, regenerated from
+  `std/runtime` by gen-abi.py; the catalogue; the `Type`/`Signature` parser) belongs to the compiler and Sparrow and
+  changes with std: publishing it would leak it and force an SDK release for every std change.
+- **Choice:** a new crate `okkama-ext-abi` with no dependencies holds ext.rs and the header, moved verbatim (layout,
+  symbol names, semantics unchanged). okkama-runtime-abi re-exports it as `ext`, so the host and the SDK share one
+  definition and internal paths stay. `okkama-ext` depends on it; `okkama-ext-macros` does not need it (its output
+  names only `::okkama_ext::…`), a refinement of Fable's "both depend on it". The native table stays internal.
+- **Refused:** publishing all three crates as they are (leaks the table, ties the SDK to std); folding ext.rs into
+  okkama-ext (the host would depend on the SDK with num-bigint and the macros, or keep a second copy of the layout).
+- **Wire text outside the crate:** the signature grammar (`async (@@int, %string:?int) -> void`) is part of ABI 1
+  but has no shared code: the macros write it, the host parses it (`Signature::try_parse`); the macros' unit test
+  pins the Rust-type table.
+- **Versions:** the SDK crates have their own semver (0.1.0), apart from the toolchain (`version` of the workspace)
+  and the wire ABI (`OKKAMA_EXT_ABI` = 1, matched exactly by the host). okkama-ext pins okkama-ext-macros exactly,
+  since the macro output uses okkama-ext's hidden `__private`. Before 1.0 a new wire ABI or a breaking Rust API is
+  a minor bump. docs/extensions.md keeps the table of SDK ↔ ABI ↔ tested Okkama releases.
+- **License and publication:** unchanged. GPL-3.0-only (the workspace's; okkama-ext and the macros had no field and
+  fall under the repository's LICENSE, now stated). What GPL means for extension authors who link the SDK is the
+  owner's call before any publication; `publish = false` stays.
+
+
 ## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
 
 - Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).

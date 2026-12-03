@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1238 Rust extension SDK: split out, verified locally, not pushed (2026-12-03)
+
+Worktree okkama-work/p-1238, branch feature/1238-ext-sdk from main 52bf2cf52 (v0.7.1); targets okkama-work/t-1238
+(tests), t-1238-pkg (`cargo package` output). Outside the release chain. Design in decisions.md: new crate
+`okkama-ext-abi` (ext.rs + okkama_ext.h moved verbatim, no dependencies, `tests/header.rs` compiles the header
+against the Rust definitions, mutation-checked: a dropped `const`, swapped fields, a constant, an extra C enum, a
+Rust field type and an argument type all fail); okkama-runtime-abi re-exports it as `ext`; okkama-ext depends on it
+and pins okkama-ext-macros exactly; all three at SDK version 0.1.0, `license.workspace` (GPL-3.0-only), MSRV 1.97,
+`publish = false`. Lockfiles of the samples, examples, bench extension, blade fixture and fuzz refreshed offline.
+Verified: `cargo package` of the three (with `publish` lifted only for that run, restored; nothing published)
+builds okkama-ext against crates.io num-bigint 0.4.8 without the repository's patch; a cdylib outside the workspace
+(scratch, path dependency and the packaged crates) exports `add`, `echo`, `twice` and loads in the released 0.7.0
+and 0.7.1 (macOS arm64 archives, SHA-256 checked; `ext declare` and `run --ext`, also `OKKAMA_EXT_CHECK=1`): 0,
+±2^63 neighbours and ±2^127 round-trip. Linux not run locally. Open for the owner: the SDK's license for extension
+authors (GPL), crate names and publisher on crates.io, first publication. Small finding: `extension!` requires
+`states: []` even without states.
+
+
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
 Final candidate after the first one (ea8bf5be1, superseded, never released): beyond #1221 and #1195 it holds

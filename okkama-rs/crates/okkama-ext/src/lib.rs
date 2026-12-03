@@ -14,7 +14,7 @@
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
 
 pub use okkama_ext_macros::{extension, native, state};
-pub use okkama_runtime_abi::ext::*;
+pub use okkama_ext_abi::*;
 pub use num_bigint::BigInt;
 use std::{collections::BTreeMap, sync::Arc};
 

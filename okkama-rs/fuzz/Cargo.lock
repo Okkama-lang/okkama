@@ -1130,6 +1130,10 @@ name = "okkama-devtrace"
 version = "0.7.3"
 
 [[package]]
+name = "okkama-ext-abi"
+version = "0.1.0"
+
+[[package]]
 name = "okkama-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -1177,6 +1181,9 @@ version = "0.7.3"
 [[package]]
 name = "okkama-runtime-abi"
 version = "0.7.3"
+dependencies = [
+ "okkama-ext-abi",
+]
 
 [[package]]
 name = "okkama-runtime-core"

@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Changed
+
+- **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
+  `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
+  so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose
+  std native table stays internal, so the SDK (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) contains no
+  compiler, Sparrow or other workspace crate and needs no vendored patch. The SDK has its own version, 0.1.0, apart
+  from Okkama's and from the wire ABI's number; existing extensions build unchanged. A test compiles the C header
+  against the Rust definitions (sizes, offsets, constants, callback prototypes). An extension built outside the
+  repository loads in the released Okkama 0.7.0 and 0.7.1; docs/extensions.md gives the manifest and the tested
+  versions. Nothing is published to crates.io yet.
+
 ## [0.7.3] — 2026-12-04
 
 Okkama 0.7.3 continues the 0.7.x development series with tooling and runtime fixes; the first stable release is planned

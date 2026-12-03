@@ -15,7 +15,7 @@ ordinary scalar arguments typed rather than serializing every call.
 
 ## C ABI 1
 
-The contract is [okkama_ext.h](../okkama-rs/crates/okkama-runtime-abi/include/okkama_ext.h).
+The contract is [okkama_ext.h](../okkama-rs/crates/okkama-ext-abi/include/okkama_ext.h).
 Include it and export the data symbol `const okk_extension okkama_extension`.
 The descriptor names exports, signatures, parameter names and state types; its
 `abi` is `OKKAMA_EXT_ABI` (1), its `size` is `sizeof(okk_extension)`. ABI and size
@@ -87,9 +87,36 @@ reactor. Model event streams with pull operations such as `native async next`.
 
 ## Rust SDK
 
-The SDK lives in `okkama-rs/crates/okkama-ext` and the proc macros in
-`okkama-ext-macros`. A standalone crate in `examples/extensions/imagekit/native`
-uses this manifest layout (adjust the relative SDK path for your project):
+The SDK is three crates in `okkama-rs/crates` (#1238). An extension depends only
+on `okkama-ext`; the other two come with it:
+
+| Crate | Holds | Dependencies |
+|---|---|---|
+| `okkama-ext` | `#[native]`, `#[state]`, `extension!`, `Failure`, `Shared<T>`, the value mapping | `okkama-ext-abi`, `okkama-ext-macros` (exactly the same version), `num-bigint` 0.4.8+ |
+| `okkama-ext-macros` | the proc macros; their output names only `okkama_ext` | `syn`, `quote`, `proc-macro2` |
+| `okkama-ext-abi` | ABI 1: the `okk_*` types and constants, and `include/okkama_ext.h` | none |
+
+None of them depends on the compiler, Sparrow or any other workspace crate. The
+host shares `okkama-ext-abi` (`okkama-runtime-abi` re-exports it as `ext`), and
+its `tests/header.rs` compiles the C header against the Rust definitions.
+
+**Versions.** The SDK has its own semver, apart from the Okkama toolchain's
+version and from the wire ABI's number (`OKKAMA_EXT_ABI`, which the host matches
+exactly). The three crates are released together. Before 1.0, a new wire ABI or
+a breaking change to the Rust API raises the minor version; anything else the
+patch version. MSRV is the workspace's `rust-version` (1.97), edition 2024. The
+crates are GPL-3.0-only, like the rest of the repository; they are not on
+crates.io yet (`publish = false`).
+
+| SDK | Wire ABI | Tested with released Okkama |
+|---|---|---|
+| 0.1.0 | 1 | 0.7.0 and 0.7.1, macOS arm64 (`okkama run --ext`, `okkama ext declare`) |
+
+ABI 1 has not changed since Okkama 0.6.8, which introduced it.
+
+A project outside the repository needs nothing from it but the SDK: no
+`[patch]` and no vendored crates (`num-bigint` comes from crates.io). Until the
+first publication, point the dependency at a checkout:
 
 ```toml
 [package]
@@ -102,16 +129,17 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = { path = "../../../../okkama-rs/crates/okkama-ext" }
+okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+# after publication: okkama-ext = "0.1"
 
 [workspace]
-
-[patch.crates-io]
-num-bigint = { path = "../../../../okkama-rs/vendor/num-bigint" }
 ```
 
-Keep its own Cargo.lock. Build with `cargo build --offline --locked -j 4` after
-resolving its dependencies. Here is a complete library:
+The in-repository examples (`examples/extensions/imagekit/native`) use relative
+paths and also patch `num-bigint` with the repository's faster copy; an
+extension does not need that. Keep the extension's own Cargo.lock; a build with
+`--offline --locked` needs its dependencies fetched first. `extension!` takes
+`states: [...]` even when empty. Here is a complete library:
 
 ```rust
 use okkama_ext::{extension, native, state, Failure, Shared};

@@ -36,16 +36,20 @@ dependencies = [
 
 [[package]]
 name = "okkama-ext"
-version = "0.7.3"
+version = "0.1.0"
 dependencies = [
  "num-bigint",
+ "okkama-ext-abi",
  "okkama-ext-macros",
- "okkama-runtime-abi",
 ]
 
 [[package]]
+name = "okkama-ext-abi"
+version = "0.1.0"
+
+[[package]]
 name = "okkama-ext-macros"
-version = "0.7.3"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -58,10 +62,6 @@ version = "0.0.0"
 dependencies = [
  "okkama-ext",
 ]
-
-[[package]]
-name = "okkama-runtime-abi"
-version = "0.7.3"
 
 [[package]]
 name = "proc-macro2"

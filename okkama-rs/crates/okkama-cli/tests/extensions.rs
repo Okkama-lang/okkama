@@ -27,7 +27,7 @@ fn libraries() -> Option<&'static (PathBuf, PathBuf)> {
             let path = dir.join(format!("{name}.{}", std::env::consts::DLL_EXTENSION));
             let output = Command::new("cc").args(["-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werror"])
                 .arg(format!("-DSAMPLE_ABI={abi}"))
-                .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-runtime-abi/include"))
+                .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-ext-abi/include"))
                 .arg(sample("sample.c")).arg("-o").arg(&path).output().unwrap();
             assert!(output.status.success(), "C sample: {}", String::from_utf8_lossy(&output.stderr));
             path
@@ -213,7 +213,7 @@ const okk_extension okkama_extension = {descriptor};
         let path = file.with_extension(std::env::consts::DLL_EXTENSION);
         std::fs::write(&file, source).unwrap();
         let output = Command::new("cc").args(["-shared", "-fPIC", "-std=c11"])
-            .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-runtime-abi/include"))
+            .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-ext-abi/include"))
             .arg(&file).arg("-o").arg(&path).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let message = error(run(&path, &[]));

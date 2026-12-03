@@ -1,4 +1,8 @@
 //! Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
+//!
+//! The C ABI between an Okkama host and a native extension, and nothing else: no dependencies, no compiler or VM
+//! types (#1238). Rust extensions use it through `okkama-ext`; C extensions include the header. `tests/header.rs`
+//! compiles the header against these definitions (sizes, offsets, constants, callback prototypes).
 #![allow(non_camel_case_types, unsafe_code)]
 
 use core::ffi::{c_char, c_void};

@@ -13,7 +13,7 @@ fn native_extensions_on_sparrow_entry_points() {
     std::fs::create_dir_all(&dir).unwrap();
     let library = dir.join(format!("sample.{}", std::env::consts::DLL_EXTENSION));
     let output = Command::new("cc").args(["-shared", "-fPIC", "-std=c11"])
-        .arg("-I").arg(crates.join("okkama-runtime-abi/include"))
+        .arg("-I").arg(crates.join("okkama-ext-abi/include"))
         .arg(crates.join("okkama-cli/tests/extensions/c/sample.c"))
         .arg("-o").arg(&library).output().unwrap();
     assert!(output.status.success(), "stdout: {}\nstderr: {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
