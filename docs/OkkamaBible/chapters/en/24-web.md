@@ -176,7 +176,8 @@ section: the store refuses in its own terms, and an exception scope turns
 the refusal into a status.
 
 **Bugs** are not caught. Any other error reaches the server, which answers
-500 with `Connection: close` and without a body. The client learns that the
+500 without a body (over HTTP/1.1 with `Connection: close`, closing the
+connection; HTTP/2 has no such field). The client learns that the
 request failed and nothing about why, which is both the safe answer and the
 honest one. A failure of the database itself or a lost connection takes the
 same path: it is not the client's mistake, and nothing the client could
@@ -421,8 +422,8 @@ routes, their arounds and exception scopes, and comes back as the same
 - Nothing here listens on a port, so the tests run in parallel with others,
   in the book's sandbox, and in CI without a network.
 - A failure comes back as a real client sees it. An error that is not an
-  `Exception` is the server's 500 with `Connection: close` and no body, the
-  very value the server writes, after the arounds have seen the error pass.
+  `Exception` is the server's HTTP/1.1 500 with `Connection: close` and no
+  body, the very value the server writes, after the arounds have seen the error pass.
   Five errors that the server answers from the state of its connection reach
   the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
   `InvalidHttpMessage` and `Http1LimitExceeded`.

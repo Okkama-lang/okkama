@@ -29,16 +29,18 @@ module web/testing v1.0.0;
 //
 // An endpoint's Exception is its problem reply, made inside the table. Any
 // other error that leaves the table, an Exception that escapes it included,
-// comes back as the response HttpServer sends for it (#1269): 500 Internal
-// Server Error, `Connection: close` and no body, the one value both use:
+// comes back as the response HttpServer sends for it over HTTP/1.1 (#1269):
+// 500 Internal Server Error, `Connection: close` and no body, the one value
+// both use (over HTTP/2 the server's 500 has no Connection field):
 //
 //     let failed = await client.post("/notes", TextBody("x"));
 //     test.is(failed::Head::code, 500);
 //
 // The arounds of the routes see the error pass through them, as under a
 // server: the 500 is made after the whole chain, so an around that records
-// failures sees the error, not a 500 reply. A WebApplication's logger logs it
-// at error with its cause. Five errors reach the test instead, because the
+// failures sees the error, not a 500 reply. A WebApplication's logger logs an
+// error that is not an Exception at error with its cause; an escaped
+// Exception is logged with its own status at info until #1270. Five errors reach the test instead, because the
 // server answers them from the state of its connection, which a test client
 // has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
 // (408), InvalidHttpMessage (400) and Http1LimitExceeded (413 or 431). A test
