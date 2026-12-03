@@ -1123,7 +1123,9 @@ cash.add_bonus(bonus: 10);
   A call may leave them out — positionally from the end, or by name in any
   combination — and each left-out parameter takes its value, evaluated at
   that call in the *declaring* module: it sees module names, not the caller's
-  locals or `self`. A parameter after a defaulted one needs a default too;
+  locals or `self`. In a generic object a default may name the object's type
+  parameters, `pick(c is Maybe<T> = Maybe<T>.none)`: `T` is the call's type
+  argument (#1294). A parameter after a defaulted one needs a default too;
   variadic actions, role signatures, natives and enum payloads have none.
 - Anonymous actions are ordinary expression values and use the same call
   syntax; their grammar, lexical capture and explicit signatures are covered

@@ -106,6 +106,12 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
   PUTs peak at about 280 MiB, as 4 do. HTTP/2 still keeps a Future per request (#1291). `OKKAMA_DEV=runtime`
   counts the Futures left to the root by function (`future detached to the root: <function>`).
+- **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
+  or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
+  reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
+  declaring module, and that check saw none of the object's type parameters. It now sees them, standing for the
+  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included;
+  a default that fits no type argument is still reported once, at its declaration. Book 11.4 and Bible 13.2 say so.
 
 ## [0.7.2] — 2026-12-03
 

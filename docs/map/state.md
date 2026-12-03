@@ -8,6 +8,19 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1294: a default naming a generic object's type parameter — fix/1294-generic-default, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1294 from release/073 97b182b72; target okkama-work/t-0730-1294 (dev). Not pushed or
+merged. Cause: `param_default` re-checked a default at the call with `generics` emptied, so `Maybe<T>` became an
+error type whose errors were dropped (reported at the declaration only) → `internal compiler error: type <error>
+reached lowering`. Fix in analysis/check (call.rs `param_default`/`DefaultRef::env`/closure, mod.rs `bound` +
+`resolve_type`, stmt/variants/expr use it); decisions.md has the shape. Tests: analysis
+`defaults_name_the_declaring_objects_type_parameters`, `an_ill_typed_generic_default_is_reported_at_its_declaration`,
+lowering_generics `defaults_naming_type_parameters_lower_per_specialization`; t/lang/generic-defaults.ok 27 checks on
+sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; check, fmt,
+LSP stdio smoke clean. Mutants caught: scope left empty (ICE back), no substitution, closure without the scope.
+Book 11.4 EN/RU, Bible 13.2 EN/RU (md rebuilt; HTML/PDF at release), CHANGELOG [0.7.3] Fixed.
+
 ## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
 
 Worktree okkama-work/p-0730-cont-b from release/073 9cb7f4233; not pushed or merged. Fable's probe: no 100 within

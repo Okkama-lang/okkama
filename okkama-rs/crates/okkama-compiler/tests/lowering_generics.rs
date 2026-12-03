@@ -82,3 +82,29 @@ fn generic_rule_violations_use_the_interpreter_texts() {
         assert_eq!(error.message(), expected, "{text}");
     }
 }
+
+/// A default value naming the declaring object's type parameters (#1294) lowers at each call with that call's type
+/// arguments: `Maybe<T>.none` and a user enum's `Bound<T>.unbounded`, for actions and constructors, in two
+/// specializations and from generic code; before, the default reached lowering with an error type.
+#[test]
+fn defaults_naming_type_parameters_lower_per_specialization() {
+    let module = lower(
+        "module app v1.0.0; enum Bound<T> = (unbounded, included(key is T)); \
+         object Show<T> { has b is Bound<T>; Show(b is Bound<T> = Bound<T>.unbounded) { self.b = b; } \
+         pick(c is Maybe<T> = Maybe<T>.none) is bool { c == Maybe<T>.none; } } \
+         object Outer<U> { has inner is Show<Maybe<U>>; Outer() { inner = Show(); } nested() is bool { inner.pick(); } } \
+         main() is int { let s is Show<string> = Show(); let n is Show<int> = Show(b: Bound.included(1)); \
+         let o is Outer<int> = Outer(); \
+         if s.pick() && n.pick(c: Maybe.some(2)) && o.nested() { 1; } else { 0; } }",
+    )
+    .expect("lowering succeeds");
+    ir::verify(&module).expect("valid IR");
+    let names: Vec<&str> = module.objects.iter().map(|object| object.name.as_str()).collect();
+    for expected in ["Show<string>", "Show<int>", "Outer<int>", "Show<Maybe<int>>"] {
+        assert!(names.contains(&expected), "{expected} in {names:?}");
+    }
+    let text = module.to_string();
+    for expected in ["func @Show<string>.pick(", "func @Show<int>.pick(", "func @Show<Maybe<int>>.pick("] {
+        assert!(text.contains(expected), "{expected} in\n{text}");
+    }
+}

@@ -229,10 +229,7 @@ impl Checker<'_, '_> {
     ) -> (StmtKind, Flow) {
         // Locals declared from here on belong to the value itself (#491).
         let mark = self.locals.len();
-        let declared = ty.map(|ty| {
-            let generics = self.generics.clone();
-            self.reg.resolve(ty, &generics)
-        });
+        let declared = ty.map(|ty| self.resolve_type(ty));
         // `let xs = values...;` — новый массив из распаковки (§11.8.1).
         let checked = match &strip_grouping(value).kind {
             ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),

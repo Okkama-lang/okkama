@@ -10327,7 +10327,9 @@ int 7 / string x / something else
 - **Where a default is computed.** The default is evaluated at each call,
   in the *declaring* module. It sees module names, not the caller's locals
   and not `self`. Moving a call to another module never changes what a
-  default means.
+  default means. In a generic object it may name the object's type
+  parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
+  `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
   left to right, in the caller's scope.
 
