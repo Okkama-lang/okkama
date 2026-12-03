@@ -228,7 +228,7 @@ object WebApplication does Handling {
         test.is((await client.get("/missing"))::Head::code, 404);
     }
 
-    async test "request logging covers responses exceptions and propagated failures" {
+    async test "request logging covers responses exceptions and failures" {
         let kept = CollectedLogs();
         let logger = Logger(name: "test.web", destination: kept);
         let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
@@ -250,14 +250,8 @@ object WebApplication does Handling {
         test.is((await client.post("/notes?limit=5&q=a%20b", TextBody(text: "")))::Head::code, 201);
         test.is((await client.get("/missing"))::Head::code, 404);
         test.is((await client.get("/gone"))::Head::code, 410);
-        let propagated = try {
-            await client.get("/failed?");
-            false;
-        }
-        catch failure is RequestLogFailure {
-            failure == RequestLogFailure.broken;
-        };
-        test.ok(propagated);
+        // Another error is logged here and answered with the server's 500 (#1269).
+        test.is((await client.get("/failed?"))::Head::code, 500);
         test.is((await client.get("/unavailable"))::Head::code, 503);
         test.is(kept.size(), 5);
         let records = kept.records();
@@ -310,10 +304,7 @@ object WebApplication does Handling {
         );
         let client = WebTestClient(app);
         test.is((await client.get("/missing"))::Head::code, 404);
-        try {
-            await client.get("/failed");
-        }
-        catch failure is RequestLogFailure {}
+        test.is((await client.get("/failed"))::Head::code, 500);
         test.is(kept.size(), 1);
         test.is(kept.records().first()::Entry::message, "GET /failed 500 12.345 ms");
         test.ok(kept.records().first()::Entry::level == LogLevel.error);
@@ -332,14 +323,11 @@ object WebApplication does Handling {
             logger: Logger(name: "web", destination: kept)
         );
         let client = WebTestClient(app);
-        let propagated = try {
-            await client.get("/late");
-            false;
-        }
-        catch Exception.status(code, detail) {
-            code == 409 && detail == "late conflict";
-        };
-        test.ok(propagated);
+        // The server does not know web exceptions: one that escapes the
+        // table is its 500 (#1269), and the log keeps the exception's status.
+        let late = await client.get("/late");
+        test.is(late::Head::code, 500);
+        test.is(late::Head::headers.text("Connection"), "close");
         test.is(kept.size(), 1);
         test.is(kept.records().first()::Entry::message, "GET /late 409 0.000 ms");
         test.ok(kept.records().first()::Entry::level == LogLevel.info);
@@ -381,14 +369,7 @@ object WebApplication does Handling {
             test.is((await client.post("/notes", TextBody(text: "")))::Head::code, 201);
             test.is((await client.get("/missing"))::Head::code, 404);
             test.is((await client.get("/gone"))::Head::code, 410);
-            let propagated = try {
-                await client.get("/failed");
-                false;
-            }
-            catch failure is RequestLogFailure {
-                failure == RequestLogFailure.broken;
-            };
-            test.ok(propagated);
+            test.is((await client.get("/failed"))::Head::code, 500);
         }
     }
 }

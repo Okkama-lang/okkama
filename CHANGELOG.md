@@ -35,6 +35,18 @@ and a lint note never fails `okkama lint`. Nothing changes in the language, the 
   `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
   status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
 
+### Fixed
+
+- **`WebTestClient` answers an endpoint's error as `HttpServer` does (#1269).** An error that leaves the route table
+  and is not an `Exception` (an escaped `Exception` too, which the server does not know) used to reach the test as
+  the error; it now comes back as the server's response, 500 with `Connection: close` and no body, which both take
+  from one internal value (`http/internal/failure_response`). The five errors the HTTP/1 server answers from its
+  connection's state still reach the test, as documented in `web/testing`: `Cancelled`, `TimedOut`,
+  `HttpServerBodyTimedOut`, `InvalidHttpMessage` and `Http1LimitExceeded`. Arounds see the error pass, as under a
+  server, and a `WebApplication` logger logs it at error; the 500 is made after the chain. A test that wants the
+  error calls the table's `handling()` directly. The Bible (chapter 24) now says that a `TimedOut` leaving an
+  endpoint reaches the client as 503, as the server answers it, not 500.
+
 ## [0.7.2] — 2026-12-03
 
 0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It

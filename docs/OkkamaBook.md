@@ -4221,7 +4221,8 @@ HTTP/1.1 by ALPN. On SIGTERM or SIGINT it stops accepting, gives the
 requests in flight 10 seconds and returns; a second signal ends the
 process at once. In tests
 `await WebTestClient(routes).get("/notes/7")` sends a request through the
-routes without a network and answers the `ClientResponse` a real client gets.
+routes without a network and answers the `ClientResponse` a real client gets,
+the server's 500 for an error that is not an `Exception` included (#1269).
 Every method takes `headers:`, and `WebTestClient(routes: routes, cookies:
 MemoryCookieJar())` keeps the cookies replies set and sends them back, so a
 login and the requests after it are tested end to end.

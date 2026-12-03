@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## WebTestClient answers a failure as the HTTP/1 server does (#1269, 2026-12-04; ruling by Fable, owner put it in 0.7.3)
+
+- WebTestClient catches the set HttpServer's HTTP/1 path catches around handling and answers the same response:
+  500, `Connection: close`, no body, from one internal value `http/internal/failure_response.FailureResponse`
+  (the server's handling catch and its `failure_response` use it too; no copy). It rethrows the same five the
+  server rethrows to its own answers: Cancelled, TimedOut (503), HttpServerBodyTimedOut (408), InvalidHttpMessage
+  (400 while handling), Http1LimitExceeded (413/431). No rethrow option: a test that wants the error calls the
+  table's `handling()`. The two catch lists are kept in step by a comment at each and by the tests.
+- Arounds see the error pass (not a reply); the 500 is made after the chain, in server and client alike.
+- An Exception that escapes the table (e.g. a `Responding.response()` that throws) is a 500 too: the server does
+  not know web exceptions. The application log still records the exception's own status (409) at info.
+- Bible 24: a `TimedOut` leaving an endpoint reaches the client as 503 (code: `run()` answers TimedOut after the
+  head is read with 503), not 500; the text was fixed, not the code.
+
 ## `okkama check` validates literal Regex patterns (#1221, 2026-12-03; scope by the owner, design ruling by Fable, built by an agent)
 
 - **Scope (owner).** Only explicit `okkama check`; only a string literal passed straight to the standard

@@ -3229,6 +3229,21 @@
       }
     },
     {
+      "id": "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
+      "title": "std http/internal/failure_response public contract (FailureResponse)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/failure_response.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.HTTP.INTERNAL.HPACK",
       "title": "std http/internal/hpack public contract (HpackBudget, HpackDecodedBlock, HpackDecoder, HpackEncoded)",
       "family": "Standard library: http",

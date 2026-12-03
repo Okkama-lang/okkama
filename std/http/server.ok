@@ -49,6 +49,7 @@ import "http/target" take RequestTargetKind;
 import "http/websocket_server" take WebSocketAccepting;
 import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/websocket_output" take WebSocketOutputSettlement;
+import "http/internal/failure_response" take FailureResponse;
 import "net/tcp" take TcpListener, TcpConnection, TcpListening, TcpConnecting;
 import "net/tls" take TlsServerPolicy, TlsServerHandshake, TlsConnection, TlsIdentity, TlsFailure,
     TlsPhase;
@@ -701,10 +702,7 @@ hidden object HttpServerPeer {
 
     async failure_response(stream is HttpServerStream, status is int) is bool {
         if !sent.value() && !(phase.value() == 0 && seen.value() == 0) {
-            let response = Response(
-                status: StatusCode(status).status(),
-                headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
-            );
+            let response = FailureResponse(StatusCode(status).status()).response();
             let pending = Http1ResponseWriting(
                 origin: stream.output(),
                 response: response,
@@ -870,6 +868,9 @@ hidden object HttpServerPeer {
             );
             let waiting = handler_deadline.outcome();
             handlers.start(waiting);
+            // The five rethrown errors get their answers in run(); any other
+            // is the shared FailureResponse. WebTestClient (web/testing)
+            // catches the same set the same way (#1269): change both.
             let result is HandlingResult = try {
                 await waiting;
             }
@@ -889,12 +890,7 @@ hidden object HttpServerPeer {
                 throw;
             }
             catch e is Error {
-                ResponseHandling(
-                    Response(
-                        status: Status.internal_server_error,
-                        headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
-                    )
-                );
+                ResponseHandling(FailureResponse().response());
             };
             if result.kind() == HandlingKind.websocket {
                 confirm plan::Plan::kind == Http1BodyKind.empty
