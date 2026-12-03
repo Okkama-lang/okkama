@@ -20,7 +20,7 @@ import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "web/request" take WebRequest, WebLinks, RouteParameter;
+import "web/request" take WebRequest, WebLinks, RouteParameter, WebRoute;
 import "http/static" take StaticFiles, StaticPolicy, FileTags;
 import "fs/root" take FileRoot;
 import "fs/temp" take TemporaryDirectory;
@@ -87,6 +87,13 @@ role ExceptionScope {
 // rest of the chain as inner. It may answer by itself without calling inner,
 // as a refused login does, or call inner and work with its reply. An Exception
 // thrown further in reaches it as its problem reply; other errors pass through.
+//
+// request.route() tells it which route matched (#1268), so one Around at the
+// top of the table can label metrics and logs by route:
+// WebRoute.template("/api/notes/:id") with every prefix, the GET route's for
+// a HEAD it answers, and WebRoute.fallback on the way to the Fallback or the
+// table's 404. Requests the table answers before any chain (405, a malformed
+// path, the redirect to a path's declared final slash) pass no Surrounding.
 role Surrounding {
     // Runs inner for request, with code before and after: logging,
     // authentication, compression.
@@ -618,11 +625,16 @@ object Files does WebRouting {
 
     // The routes it adds under prefix; WebRoutes calls this.
     routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+        let compiled = http_routing.RoutePattern(prefix + path + "/*file");
         [
             http_routing.Route(
                 method: Method.get,
-                pattern: http_routing.RoutePattern(prefix + path + "/*file"),
-                handling: WebEndpoint(FilesEndpoint(files).answer, scopes)
+                pattern: compiled,
+                handling: WebEndpoint(
+                    endpoint: FilesEndpoint(files).answer,
+                    scopes: scopes,
+                    route: WebRoute.template(compiled.string())
+                )
             ),
         ];
     }
@@ -899,7 +911,7 @@ hidden object WebRouteTable {
         };
         http_routing.Routes(
             routes: all,
-            fallback: WebEndpoint(fallback, chain),
+            fallback: WebEndpoint(endpoint: fallback, scopes: chain, route: WebRoute.fallback),
             rejection: WebRejection(),
             slashes: WebSlashesOf(routings).policy()
         );
@@ -969,7 +981,12 @@ hidden object LinkScope does ExceptionScope {
         endpoint is async (WebRequest) is Responding
     ) is Responding {
         await endpoint(
-            WebRequest(request: request.request(), context: request.context(), links: links)
+            WebRequest(
+                request: request.request(),
+                context: request.context(),
+                links: links,
+                route: request.route()
+            )
         );
     }
 }
@@ -1079,7 +1096,11 @@ hidden object MethodRoute {
                 "an empty route path is only valid inside a Scope or a Resource"
             );
         let compiled = http_routing.RoutePattern(pattern);
-        let handling = WebEndpoint(endpoint, scopes);
+        let handling = WebEndpoint(
+            endpoint: endpoint,
+            scopes: scopes,
+            route: WebRoute.template(compiled.string())
+        );
         let route = match method {
             case Maybe.some(one) {
                 http_routing.Route(method: one, pattern: compiled, handling: handling, name: name);
@@ -1116,11 +1137,16 @@ object WebSocket does WebRouting {
             else throw InvalidWebRoute.because(
                 "an empty route path is only valid inside a Scope or a Resource"
             );
+        let compiled = http_routing.RoutePattern(pattern);
         [
             http_routing.Route(
                 method: Method.get,
-                pattern: http_routing.RoutePattern(pattern),
-                handling: WebSocketEndpoint(application: application, scopes: scopes)
+                pattern: compiled,
+                handling: WebSocketEndpoint(
+                    application: application,
+                    scopes: scopes,
+                    route: WebRoute.template(compiled.string())
+                )
             ),
         ];
     }
@@ -1147,10 +1173,16 @@ object WebSocket does WebRouting {
 hidden object WebSocketEndpoint does Handling {
     has application is WebSocketHandling;
     has scopes is @ExceptionScope;
+    has route is WebRoute;
 
-    WebSocketEndpoint(application is WebSocketHandling, scopes is @ExceptionScope) {
+    WebSocketEndpoint(
+        application is WebSocketHandling,
+        scopes is @ExceptionScope,
+        route is WebRoute
+    ) {
         self.application = application;
         self.scopes = scopes;
+        self.route = route;
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
@@ -1163,7 +1195,7 @@ hidden object WebSocketEndpoint does Handling {
                     scopes: scopes,
                     index: 0
                 ).call(
-                    WebRequest(request: request, context: context)
+                    WebRequest(request: request, context: context, route: route)
                 );
             }
             catch Exception.status(code, detail) {
@@ -1218,20 +1250,27 @@ hidden object WebPrefix {
     }
 }
 
-// Adapts one endpoint and its scope chain to std Handling.
+// Adapts one endpoint and its scope chain to std Handling. route is fixed when
+// the table is built: the route's full pattern, or the fallback (#1268).
 hidden object WebEndpoint does Handling {
     has endpoint is async (WebRequest) is Responding;
     has scopes is @ExceptionScope;
+    has route is WebRoute;
 
-    WebEndpoint(endpoint is async (WebRequest) is Responding, scopes is @ExceptionScope) {
+    WebEndpoint(
+        endpoint is async (WebRequest) is Responding,
+        scopes is @ExceptionScope,
+        route is WebRoute
+    ) {
         self.endpoint = endpoint;
         self.scopes = scopes;
+        self.route = route;
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
         let answer is Responding = try {
             await ScopedEndpoint(endpoint: endpoint, scopes: scopes, index: 0).call(
-                WebRequest(request: request, context: context)
+                WebRequest(request: request, context: context, route: route)
             );
         }
         catch Exception.status(code, detail) {
@@ -1305,6 +1344,49 @@ hidden object RoutingProbe {
     async linked(request is WebRequest) is Responding {
         let link = request.link("note", RouteParameter(name: "id", value: name));
         Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: link)));
+    }
+
+    // Answers with the route it was reached by.
+    async routed(request is WebRequest) is Responding {
+        let label = RouteLabel(request.route()).string();
+        Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: label)));
+    }
+}
+
+// A route as the tests below write it: its template, or "(fallback)".
+hidden object RouteLabel {
+    has route is WebRoute;
+
+    RouteLabel(route is WebRoute) {
+        self.route = route;
+    }
+
+    string() is string {
+        match route {
+            case WebRoute.template(pattern) {
+                pattern;
+            }
+            case WebRoute.fallback {
+                "(fallback)";
+            }
+        }
+    }
+}
+
+// Writes its name and the route the request matched into the trace, then
+// calls inner.
+hidden object RouteAround does Surrounding {
+    has name is string;
+    has trace is Atomic<@string>;
+
+    RouteAround(name is string, trace is Atomic<@string>) {
+        self.name = name;
+        self.trace = trace;
+    }
+
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+        trace.replace(trace.value() + [name + " " + RouteLabel(request.route()).string()]);
+        await inner(request);
     }
 }
 
@@ -1587,6 +1669,119 @@ async test "named routes give links to endpoints" {
     };
 }
 
+async test "a surrounding learns the full template of the route that matched" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/health", endpoint: probe.routed),
+            Scope(
+                "/api",
+                Resource(
+                    "/notes/:id",
+                    Around(RouteAround(name: "note", trace: trace)),
+                    Get(probe.routed),
+                    Delete(probe.routed)
+                ),
+                Scope("/v2", Get(path: "/items/*rest", endpoint: probe.routed)),
+                Any(path: "/proxy/:target", endpoint: probe.routed),
+            ),
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes/7"), "/api/notes/:id");
+    test.is(trace.value().join(", "), "top /api/notes/:id, note /api/notes/:id");
+    trace.replace(empty);
+    test.is(await table.answer(Method.delete, "/api/notes/8"), "/api/notes/:id");
+    test.is(await table.answer(Method.head, "/api/notes/9"), "/api/notes/:id");
+    test.is(await table.answer(Method.get, "/api/v2/items/a/b"), "/api/v2/items/*rest");
+    test.is(await table.answer(Method.other("PURGE"), "/api/proxy/x"), "/api/proxy/:target");
+    test.is(await table.answer(Method.get, "/health"), "/health");
+    test.is(
+        trace.value().join(", "),
+        "top /api/notes/:id, note /api/notes/:id, top /api/notes/:id, note /api/notes/:id, " +
+            "top /api/v2/items/*rest, top /api/proxy/:target, top /health"
+    );
+    for trace.value() -> line {
+        test.ok(!line.contains("/7") && !line.contains("/8") && !line.contains("/9"));
+        test.ok(!line.contains("/a/b") && !line.contains("/x"));
+    }
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/missing/7"), "404");
+    test.is(trace.value().join(", "), "top (fallback)");
+    trace.replace(empty);
+    test.is(await table.answer(Method.post, "/health"), "405 GET, HEAD");
+    test.is(await table.answer(Method.get, "/health/"), "308 /health");
+    test.is(trace.value().join(", "), "");
+}
+
+async test "a request on its way to the Fallback has the fallback route" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Slashes(http_routing.SlashPolicy.strict),
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/notes/:id", endpoint: probe.routed),
+            Fallback(probe.routed),
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes/1"), "/notes/:id");
+    test.is(await table.answer(Method.get, "/nowhere/notes/1"), "(fallback)");
+    test.is(await table.answer(Method.get, "/notes/1/"), "(fallback)");
+    test.is(trace.value().join(", "), "top /notes/:id, top (fallback), top (fallback)");
+}
+
+async test "a table with named routes keeps the route through its links" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/notes/:id", endpoint: probe.routed, name: "note"),
+            Scope("/api", Post(path: "/notes/:id/tags", endpoint: probe.routed)),
+            Fallback(probe.routed),
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes/3"), "/notes/:id");
+    test.is(await table.answer(Method.post, "/api/notes/3/tags"), "/api/notes/:id/tags");
+    test.is(await table.answer(Method.get, "/elsewhere"), "(fallback)");
+    test.is(
+        trace.value().join(", "),
+        "top /notes/:id, top /api/notes/:id/tags, top (fallback)"
+    );
+}
+
+async test "a WebSocket route gives its template to the arounds before the upgrade" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let routes = WebRoutes(
+        Around(RouteAround(name: "top", trace: trace)),
+        Scope("/live", WebSocket(path: "/:room", application: SilentSocket())),
+    );
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+    );
+    let context = HttpRequestContext(
+        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        cancellation: Cancellation().cancelling()
+    );
+    let open = await routes.handling(
+        Request(target: OriginTarget(path: "/live/kitchen", query: Maybe<string>.none)),
+        context
+    );
+    test.is(open.kind(), HandlingKind.websocket);
+    test.is(trace.value().join(", "), "top /live/:room");
+}
+
 async test "files are served below a path, passing the arounds" {
     let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "web-files-test-");
     let base = scratch.path();
@@ -1598,8 +1793,12 @@ async test "files are served below a path, passing the arounds" {
     let trace = Atomic(empty);
     defer trace.close();
     let probe = RoutingProbe("own");
+    let routed is @string = [];
+    let routes = Atomic(routed);
+    defer routes.close();
     let table = WebRoutes(
         Around(TraceAround(name: "log", trace: trace)),
+        Around(RouteAround(name: "route", trace: routes)),
         Files(path: "/assets", root: root, cache: "no-cache"),
         Get(path: "/assets/own", endpoint: probe.answer),
     );
@@ -1622,6 +1821,10 @@ async test "files are served below a path, passing the arounds" {
     test.is(served::Head::headers.text("Cache-Control"), "no-cache");
     test.is(served::Head::headers.text("Content-Type"), "text/plain");
     test.ok(trace.value().contains("<log 200"));
+    test.is(
+        routes.value().join(", "),
+        "route /assets/own, route /assets/*file, route /assets/*file"
+    );
     test.throws(InvalidWebRoute) {
         Files(path: "/assets/", root: root);
     };

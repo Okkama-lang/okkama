@@ -7464,7 +7464,7 @@
     },
     {
       "id": "STD.WEB.REQUEST",
-      "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest)",
+      "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest, WebRoute)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/request.ok"

@@ -11,7 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling. `okkama check` now catches
 an invalid literal Regex pattern before the program runs, with the runtime's own validator and words, and
 `okkama lint` notes an action that only hands out a field. Both are advisory: `check` stays exit 0 for such a pattern,
-and a lint note never fails `okkama lint`. Nothing changes in the language, the std API, build or run.
+and a lint note never fails `okkama lint`. The std web API gains one addition: a `Surrounding` learns which route
+matched. Nothing changes in the language, build or run.
 
 ### Added
 
@@ -34,6 +35,18 @@ and a lint note never fails `okkama lint`. Nothing changes in the language, the 
   calls. It is the first finding of the new severity `note` (owner's ruling): `okkama lint` prints
   `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
   status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
+- **A `Surrounding` learns the matched route's template (#1268).** `WebRequest.route()` answers the new
+  `web/request.WebRoute`: `template(pattern)`, the full pattern of the route that matched with every `Scope` and
+  `Resource` prefix (`"/api/notes/:id"` for `/api/notes/7`, the text a named route links from), or `fallback` for a
+  request no route matched (the table's `Fallback` or its 404) and for a `WebRequest` built without a table. One
+  `Around` at the top of a table can now label metrics, logs and traces by route, with a bounded number of series,
+  instead of repeating each path in a per-resource `Around`; the request's path never appears in it. A HEAD answered by
+  a GET route gives the GET route's template, `Any`, `Files` (`"/assets/*file"`) and `WebSocket` routes give theirs,
+  and a table with named routes keeps it. The template is fixed when the table is built; `http/routing` is unchanged.
+  Requests the table answers before any chain (405, a malformed path, the redirect to a declared final slash) still
+  pass no `Surrounding`, and a table served under another http table reports its own template, without the outer
+  prefix. `WebRequest(…)` takes an optional `route:` (default `WebRoute.fallback`); `AccessLog` and the
+  `WebApplication` logger write what they wrote before.
 
 ## [0.7.2] — 2026-12-03
 
