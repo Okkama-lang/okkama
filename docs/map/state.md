@@ -1,5 +1,38 @@
 # State (update at the end of every task)
 
+## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — ready, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1251, branch fix/1249-1251-wave from release/072 aa710fb47 (#1250 packets, #1253).
+Targets: okkama-work/t-0720-1251 (release cfg; `base-aa7/okkama` = aa710fb47) and t-0720-1251-test (Full).
+Commits:
+- b7204fb34 — #1251 cherry-picked;
+- 67d42da82 — step-owned reduce;
+- 42cfe496d — defer-direct 1–6, owner's ruling;
+- 4858b5390 — Bible §11.5 EN/RU;
+- the records.
+
+Owner's rulings 2026-12-03 (D1 per Bible 11.11, D2, §11.5 one rule for fresh direct arguments) are in
+decisions.md.
+
+Checks:
+- 17 ownership t files (281 checks) green on 4 configs, under Full and at SPARROW_CORE_PACKET_MIN=1.
+- lowering_ownership, statics, tweed_ownership and sparrow_variants green under Full.
+- L07 75/75 (with Full).
+- examples/bible/check.py 248/248; docs/OkkamaBible/build.py --check 252 checked. 11-rotation matches again.
+- Fable's probes a1–a8 and c3 green under Full.
+
+SPB against aa710fb47: 1034 identical, 90 differ, 71 fail on both. 99 std functions differ, only in region
+operations:
+- an adopt of a read-in-place temporary (~58);
+- a cursor item adopted by its step (11);
+- a functional operation's own region (~29);
+- HttpServerState.remove: step region and transfer.
+
+Micro A/B (75 cells, 5 alternating pairs): median +0.1 %, none beyond its spread. http1-body-writing-output was
++2.5 % on its rerun (spread 3 %). Chains: 17 walk steps a link; 40k links 0.05 s (variant), 0.08 s (`Maybe`).
+
+HTML/PDF of the Bible not rebuilt (Docker; at the release). No push.
+
 ## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
 
 **Second review (2026-12-03):** M1, M2, oldest, equivalence closed by Fable; #1253 completed for kept values the scope

@@ -67,26 +67,48 @@ the session's memory; older rulings live in the commits and tickets named.
   1 being the stress setting of the differential (the corpora form packets in 3 programs at 8, in 38 at 1). The close's second keep walk is skipped when no group or Future
   was drained (same set).
 
-## A scalar `reduce` owns its accumulator in a region of its own (#1249, 2026-12-03; design Fable's review, implemented by me)
+## A fresh value is moved whole or read in place (#1251, 2026-12-03; rule by Fable, implemented by me)
 
-- `owning_result` (`lowering/body/collections.rs`) gives a scalar `reduce` (not a #243 builder) its own cleanup.
-  The start and every step's value are handed to it (`hand_to_tracked`: transfers from the open regions above it,
-  a cursor's or batch's step region, then the adopt, which takes the place of a track the block ends with). The
-  region closes keeping the result (`exit_scopes`, as `block_keeping`), and the scope around tracks the result,
-  so it stays fresh: a direct argument, `spawn` and a send adopt it as in 0.7.1.
-- The first patch handed each step's value to the scope around the `reduce`. Fable rejected it: the result was then
-  owned, not fresh, so a task spawned with it read destroyed resources, and the start was still not owned.
-- What it fixes, besides the quadratic walk (owned links stop every walk): premature destroys of an accumulator
-  passed to a call or read by a step's defer, of cursor- or batch-made items the chain keeps, and the start passed
-  to a call (use after destroy).
-- D1 (timing, Fable recommends it, owner to confirm): what the steps drop dies when the `reduce` ends, not with the
-  scope around. The alternative, a `region.merge` op, needs an SPB bump.
-- Not done: `map`, `filter` and builder `reduce` (#1251). The same wrapper makes their elements free, and a call on
-  an element of a temporary result then adopts and destroys it (`map().filter(r.number())`, `map()[0].number()`).
-  0.7.1 has this defect for array literals. Options are on #1251: own a temporary before reading its parts, never
-  adopt a borrowed part at the call site, or transfer to a task's INPUTS at the spawn.
-- No verifier rule changed. Pruning the runtime walk (by serial, or at members of other open regions) is not
-  exact, so the walk is unchanged. Chains built by recursion: #1250.
+- A fresh value (a call's result, a literal, a functional operation's result) has one of two fates, decided by the
+  syntax where it is used. **Moved whole** (argument or receiver of a call, `spawn`/`send` argument, constructor
+  field, literal element, `let`, return): the taker owns it, unchanged. **Read in place**: an owner adopts it first,
+  so its parts are lent and no callee adopts them.
+- Read in place, by form (`lowering/body`): the source of a functional operation, by the operation's own region
+  (`functional` → `owning_result`, opened when the result is non-plain or the source is a non-plain temporary array
+  or dictionary; closed through `exit_scopes` keeping the result, which leaves fresh); the source of a `for`, by the
+  scope around the loop (`source`); a fresh cursor item, by its step's region (`cursor_loop`, `emit_untracked` +
+  adopt; kept items move out through `hand_to`); the base of an index and of a builtin with a non-plain result, by
+  the reading scope (`index`, `calls::builtin`). Only syntactic temporaries are adopted (`is_temporary`: calls,
+  literals, functional operations, variants, awaits, block-like expressions), so indexing a binding costs nothing.
+- A cursor or batching source of a functional operation stays with the scope around it (#483), not the operation's
+  region: the conformance case L07 traversal.early-exits fixes that order (`mapped3 -src`).
+- D2 (owner's ruling 2026-12-03): the unkept items of a temporary source die when the operation ends; an outer
+  borrow never becomes ownership, only a temporary source is adopted.
+- One rule for fresh direct arguments (owner's ruling 2026-12-03, Bible §11.5): a `map`/`filter`/`reduce` result
+  passed straight to an action is that action's, destroyed when it returns. t/lang/defer-direct.ok checks 1–6
+  changed to it (42cfe496d); §11.5 EN/RU states the rule (4858b5390).
+- Before: the source and result of map/filter/builder reduce were owned by the scope around (so a task spawned
+  with the result read destroyed resources), and a literal's or map result's items were adopted and destroyed by
+  the first call they were lent to. No runtime change, no new op, no verifier rule changed.
+
+## Each `reduce` step owns the accumulator it is given (#1249, 2026-12-03; design Fable, owner's ruling on D1)
+
+- A scalar `reduce` (not a #243 builder) whose accumulator may hold a resource: the reduce's region (`owning_result`)
+  owns the start; each step opens a cleanup of its own, `region.transfer` takes the incoming accumulator into it
+  (whole when it is a packet, #1250), the body's block closes into it, `take_from_traversals` transfers what a
+  cursor's or batch's step region owns of the value (stopping at the step-owned packet), the step closes keeping
+  the value (after the step's defers) and the reduce's region adopts it whole. Never a track into the reduce's region:
+  it would hold the first links one by one and take packets apart at every step (twin
+  `a_step_owned_reduce_by_transfer_and_adopt_is_linear`). Over a temporary source (#1251) the accumulator has a
+  region apart from the one that owns the source. The result leaves fresh (direct argument, `spawn`, `send`).
+- D1 (owner's ruling 2026-12-03, per Bible 11.11: each step is an iteration): a replaced accumulator neither kept
+  nor passed on dies at the end of its step. This differs from 0.7.1, where it lived until the scope around ended
+  unless a call adopted it. The first merged version (option (a): until the reduce ends) broke 11-rotation.
+- Fixed besides the quadratic walk: premature destroys of an accumulator passed to a call or read by a step's
+  defer, of cursor- or batch-made items the chain keeps, and the start passed to a call (use after destroy).
+- History: the first patch handed each step's value to the scope around (Fable rejected: the result was not fresh);
+  the second kept every step's value in the reduce's region (D1 (a), merged in b4622cabd, superseded here).
+- No verifier rule changed. Chains built by recursion: #1250 (packets).
 
 ## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
 
