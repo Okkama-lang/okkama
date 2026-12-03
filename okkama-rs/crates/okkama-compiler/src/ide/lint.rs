@@ -246,7 +246,7 @@ impl Linter<'_, '_> {
             || !body.returns_value
             || crate::syntax::prune::is_fake_object_name(&info.name)
             || registry.modules[info.module].hidden.contains(&info.name)
-            || (action.name == "string" && action.result == Some(Ty::Str))
+            || action.converts_to_text()
             || info.does.iter().any(|(role, _)| {
                 registry.roles[role.0].methods.iter().any(|asked| asked.name == action.name && asked.params.is_empty())
             })
