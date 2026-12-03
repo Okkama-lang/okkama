@@ -14,6 +14,19 @@ examples/bible 248/248; 13 ownership t files (218 checks) on 4 configs and under
 push release/072 + wave/072-1, Miri and Packages (with gate) dispatched on the same SHA, PR to main without merge,
 smoke of the Packages artifacts (macOS arm64, Linux x86_64). No manual full Fuzz; no merge/tag/publication.
 
+## #1252 regression (0.7.2): a Future a group holds stays with its group on the root path — fix/1252-own-frame (2026-12-03)
+
+CI on candidate 428676a2a failed `future_outcomes ... accepted_connection_survives_peer_start_and_dispatch`. A running
+task rehomed to the root at its group's close took everything it reached of the closing block to the root, including
+a Future it had registered in its own group; that group no longer settled it at the task's body end, so its value
+lived to program end. Fix (ff1cf19c7, branch fix/1252-own-frame from 428676a2a, worktree okkama-work/p-0720-1252b,
+targets t-0720-1252b, t-0720-1252b-test): the root path and the handover cascade skip Futures a group holds; the group
+path (#914) is unchanged. t/lang/lent-to-children.ok check 5 (the peer shape; fails on the #1252 binary), mutants
+grouped-futures-taken (check 5) and all-futures-kept (check 6) caught. Under Full: future_outcomes 50/50,
+lowering_ownership 30/30, tweed_ownership 44/44; t/lang+base+op 63 files/900 checks on 4 configs green on release and
+Full release; debug Full: only reduce-chains gc-stress over the 60 s limit, the same on the pre-fix trial binary
+(97 vs 98 s, passes at --timeout 300). Fable's probes k1/k2/k3/c2 identical to #1252. Not pushed.
+
 ## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
 
 Worktree okkama-work/p-0720-1251, branch fix/1249-1251-wave from release/072 aa710fb47 (#1250 packets, #1253).
