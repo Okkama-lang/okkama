@@ -2,6 +2,12 @@
 
 ## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
 
+**Second review (2026-12-03):** M1, M2, oldest, equivalence closed by Fable; #1253 completed for kept values the scope
+only tracks (`protect_kept`, 76e0cccfe; d3 probe; t file 11 checks; twins incl. 730c4cc2c). 18 runtime mutants caught.
+Re-run on the final tree: Full suites, t/ 60 files × 4 configs on the release, non-release release and debug
+binaries, L07 67/67, differential (1280 programs, 4 configs, thresholds 8 and 1): off == on everywhere; only the
+#1253 test differs from base, by design.
+
 **Rework after Fable's review (2026-12-03):** #1253 (0.7.1 defect: a close freed kept values before older destroys;
 fixed, 80a0736ea, t/lang/kept-while-destroying.ok 9 checks failing on 0.7.1), M1 (kept through a dissolve) and M2
 (smaller-side scans) fixed, the region's cached oldest refreshed, the split rule retired (moot after #1253);
