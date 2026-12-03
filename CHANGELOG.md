@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
+  no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
+  their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a
+  `Result` alias or lowercase constants cannot break them; a raw name such as `r#box` is accepted by `extension!`.
+  Exported symbols, signatures and ABI 1 are unchanged.
+
 ### Changed
 
 - **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and

@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1256 SDK macro hygiene: fixed locally, not pushed (2026-12-04)
+
+Worktree okkama-work/p-1256, branch fix/1256-native-names from feature/1238-ext-sdk d208221d1; targets
+okkama-work/t-1256. ABI milestone 36, outside 0.7.3. The `#[native]` shim imports only `super::*`; every SDK item is
+named by its full path (`::okkama_ext::__private::{guard, execute, job, Call, Read, State, Job}`, `::okkama_ext::okk_*`,
+`::core`/`::std` for Ok/Some/Result/Box/drop/String/Vec/concat!/assert!/panic!), locals and parameters are
+`__okk_*`, the job type `__OkkWork`; `#[state]`'s Read/Write impls likewise; `extension!` strips `r#` from export
+macro names. Test okkama-ext/tests/native_names.rs (sync, blocking and release natives named execute, guard, job,
+status, view, drop_state, sync, prepare, run, complete, cleanup, drop, read, write, take, `r#box`; states Job, Call,
+Work; `std::io::{Read, Write}`, a `Result` alias and constants c/a/out/result in scope) — 357 errors on the old
+macro. Green: okkama-ext lib 7, macros 4, header, okkama-cli --test extensions; external cdylib (add, BigInt
+0/±2^63/±2^127, execute, async job, guard) on released v0.7.2 macOS arm64.
+
 ## #1238 Rust extension SDK: split out, verified locally, not pushed (2026-12-03)
 
 Worktree okkama-work/p-1238, branch feature/1238-ext-sdk from main 52bf2cf52 (v0.7.1); targets okkama-work/t-1238

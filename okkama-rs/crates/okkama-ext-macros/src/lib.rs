@@ -81,20 +81,22 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     if f.sig.asyncness.is_some() || f.sig.unsafety.is_some() || f.sig.abi.is_some() || !f.sig.generics.params.is_empty() || f.sig.variadic.is_some() {
         return Err(error(&f.sig, "native requires a safe, non-generic ordinary Rust function"));
     }
+    // #1256: the shim names the SDK by full paths and its own locals `__okk_*`, so no name of the user's (a
+    // function, a type, an import, a constant) can clash with generated code.
     let name = &f.sig.ident;
     let shim = format_ident!("__okk_{}", name);
     let export = format_ident!("__okk_export_{}", name);
     let result: Type = match &f.sig.output { ReturnType::Default => syn::parse_quote!(()), ReturnType::Type(_, t) => *t.clone() };
     let mut stored_result = quote!(#result);
-    let mut store_result = quote!(result);
+    let mut store_result = quote!(__okk_result);
     if let Type::Reference(reference) = &result {
         if reference.mutability.is_some() { return Err(error(&result, "native results cannot be mutable references")); }
         match &*reference.elem {
-            Type::Path(p) if p.path.is_ident("str") => stored_result = quote!(String),
-            Type::Slice(s) if matches!(&*s.elem, Type::Path(p) if p.path.is_ident("u8")) => stored_result = quote!(Vec<u8>),
+            Type::Path(p) if p.path.is_ident("str") => stored_result = quote!(::std::string::String),
+            Type::Slice(s) if matches!(&*s.elem, Type::Path(p) if p.path.is_ident("u8")) => stored_result = quote!(::std::vec::Vec<u8>),
             _ => return Err(error(&result, "state results must own their data")),
         }
-        store_result = quote!(result.to_owned());
+        store_result = quote!(__okk_result.to_owned());
     }
     let mut reads = Vec::new(); let mut calls = Vec::new(); let mut names = Vec::new(); let mut types = Vec::new(); let mut signatures = Vec::new();
     for (index, arg) in f.sig.inputs.iter().enumerate() {
@@ -102,8 +104,8 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         let syn::Pat::Ident(pat) = &*arg.pat else { return Err(error(arg, "native parameters need names")); };
         if pat.subpat.is_some() || pat.by_ref.is_some() { return Err(error(arg, "native parameters need plain names")); }
         names.push(pat.ident.to_string().trim_start_matches("r#").to_owned());
-        let var = format_ident!("arg_{index}");
-        let slot = quote!(unsafe { *a.add(#index) });
+        let var = format_ident!("__okk_arg_{index}");
+        let slot = quote!(unsafe { *__okk_a.add(#index) });
         let ty = &arg.ty;
         signatures.push(signature(ty)?);
         match &**ty {
@@ -114,22 +116,22 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                 }
                 if matches!(&**element, Type::Path(p) if p.path.is_ident("str")) {
                     if blocking {
-                        reads.push(quote!(let #var = c.text(#slot)?.to_owned();));
-                        types.push(quote!(String)); calls.push(quote!(&#var));
-                    } else { reads.push(quote!(let #var = c.text(#slot)?;)); calls.push(quote!(#var)); }
+                        reads.push(quote!(let #var = __okk_c.text(#slot)?.to_owned();));
+                        types.push(quote!(::std::string::String)); calls.push(quote!(&#var));
+                    } else { reads.push(quote!(let #var = __okk_c.text(#slot)?;)); calls.push(quote!(#var)); }
                 } else if matches!(&**element, Type::Slice(_)) {
                     if blocking {
-                        reads.push(quote!(let #var = c.bytes(#slot)?.to_vec();));
-                        types.push(quote!(Vec<u8>)); calls.push(quote!(&#var));
-                    } else { reads.push(quote!(let #var = c.bytes(#slot)?;)); calls.push(quote!(#var)); }
+                        reads.push(quote!(let #var = __okk_c.bytes(#slot)?.to_vec();));
+                        types.push(quote!(::std::vec::Vec<u8>)); calls.push(quote!(&#var));
+                    } else { reads.push(quote!(let #var = __okk_c.bytes(#slot)?;)); calls.push(quote!(#var)); }
                 } else {
                     if blocking { return Err(error(ty, "blocking state inputs must be Shared<T>, not references")); }
                     if r.mutability.is_some() {
-                        reads.push(quote!(let mut #var = c.borrow_mut::<#element>(#slot)?;)); calls.push(quote!(&mut *#var));
-                    } else { reads.push(quote!(let #var = c.borrow::<#element>(#slot)?;)); calls.push(quote!(&*#var)); }
+                        reads.push(quote!(let mut #var = __okk_c.borrow_mut::<#element>(#slot)?;)); calls.push(quote!(&mut *#var));
+                    } else { reads.push(quote!(let #var = __okk_c.borrow::<#element>(#slot)?;)); calls.push(quote!(&*#var)); }
                 }
             }
-            _ => { reads.push(quote!(const _: () = <#ty as Read>::BY_VALUE; let #var: #ty = c.read(#slot)?;)); calls.push(quote!(#var)); types.push(quote!(#ty)); }
+            _ => { reads.push(quote!(const _: () = <#ty as ::okkama_ext::__private::Read>::BY_VALUE; let #var: #ty = __okk_c.read(#slot)?;)); calls.push(quote!(#var)); types.push(quote!(#ty)); }
         }
     }
     let release_type = if release {
@@ -139,7 +141,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         match &*first.ty {
             Type::Reference(r) => {
                 let ty = &r.elem;
-                reads.insert(0, quote!(const _: () = assert!(!<#ty as State>::SHARED,
+                reads.insert(0, quote!(const _: () = ::core::assert!(!<#ty as ::okkama_ext::__private::State>::SHARED,
                     "shared release requires Shared<T>" );));
                 quote!(#ty)
             }
@@ -154,25 +156,25 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     } else { quote!() };
     let sync_body = if release {
         quote! {
-            let outcome = execute(|| {
+            let __okk_outcome = ::okkama_ext::__private::execute(|| {
                 #(#reads)*
-                let result = super::#name(#(#calls),*);
-                c.write(result)
+                let __okk_result = super::#name(#(#calls),*);
+                __okk_c.write(__okk_result)
             });
-            let released = c.release::<#release_type>(unsafe { *a });
-            let value = outcome??;
-            released?;
-            unsafe { *out = value; }
+            let __okk_released = __okk_c.release::<#release_type>(unsafe { *__okk_a });
+            let __okk_value = __okk_outcome??;
+            __okk_released?;
+            unsafe { *__okk_out = __okk_value; }
         }
     } else {
         quote! {
             #(#reads)*
-            let result = super::#name(#(#calls),*);
-            unsafe { *out = c.write(result)?; }
+            let __okk_result = super::#name(#(#calls),*);
+            unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
         }
     };
     let arity = names.len();
-    let vars: Vec<_> = (0..arity).map(|i| format_ident!("arg_{i}")).collect();
+    let vars: Vec<_> = (0..arity).map(|i| format_ident!("__okk_arg_{i}")).collect();
     let signature = format!("{}({}) -> {}", if blocking { "async " } else { "" }, signatures.join(", "), signature(&result)?);
     let mut states = Vec::new();
     for arg in &f.sig.inputs {
@@ -191,47 +193,50 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let suffix = format!("@0::{}/{arity}\0", name.to_string().trim_start_matches("r#"));
     let (body, callback) = if !blocking {
         (quote! {
-            pub unsafe extern "C" fn sync(raw: *mut okk_call, a: *const okk_slot, out: *mut okk_slot) -> u32 {
-                guard(|| {
-                    let c = unsafe { Call::new(raw) };
+            pub unsafe extern "C" fn sync(__okk_raw: *mut ::okkama_ext::okk_call, __okk_a: *const ::okkama_ext::okk_slot, __okk_out: *mut ::okkama_ext::okk_slot) -> u32 {
+                ::okkama_ext::__private::guard(|| {
+                    let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
                     #sync_body
-                    Ok(())
+                    ::core::result::Result::Ok(())
                 })
             }
         }, quote!(sync: Some(#shim::sync), r#async: ::std::ptr::null()))
     } else {
         (quote! {
-            type Work = Job<(#(#types,)*), #stored_result>;
-            unsafe extern "C" fn prepare(raw: *mut okk_call, a: *const okk_slot, out: *mut *mut ::std::ffi::c_void) -> u32 {
-                unsafe { *out = ::std::ptr::null_mut(); }
-                guard(|| {
-                    let c = unsafe { Call::new(raw) };
+            type __OkkWork = ::okkama_ext::__private::Job<(#(#types,)*), #stored_result>;
+            unsafe extern "C" fn prepare(__okk_raw: *mut ::okkama_ext::okk_call, __okk_a: *const ::okkama_ext::okk_slot, __okk_out: *mut *mut ::std::ffi::c_void) -> u32 {
+                unsafe { *__okk_out = ::std::ptr::null_mut(); }
+                ::okkama_ext::__private::guard(|| {
+                    let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
                     #(#reads)*
-                    unsafe { *out = job::<_, #stored_result>((#(#vars,)*)); }
-                    Ok(())
+                    unsafe { *__okk_out = ::okkama_ext::__private::job::<_, #stored_result>((#(#vars,)*)); }
+                    ::core::result::Result::Ok(())
                 })
             }
-            unsafe extern "C" fn run(ptr: *mut ::std::ffi::c_void, _: *const okk_cancel) {
-                let work = unsafe { &mut *ptr.cast::<Work>() };
-                work.result = Some(execute(|| {
-                    let (#(#vars,)*) = work.args.take().expect("execute once");
-                    let result = super::#name(#(#calls),*);
+            unsafe extern "C" fn run(__okk_ptr: *mut ::std::ffi::c_void, _: *const ::okkama_ext::okk_cancel) {
+                let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
+                __okk_work.result = ::core::option::Option::Some(::okkama_ext::__private::execute(|| {
+                    let (#(#vars,)*) = __okk_work.args.take().expect("execute once");
+                    let __okk_result = super::#name(#(#calls),*);
                     #store_result
                 }));
             }
-            unsafe extern "C" fn complete(raw: *mut okk_call, ptr: *mut ::std::ffi::c_void, out: *mut okk_slot) -> u32 {
-                guard(|| {
-                    let c = unsafe { Call::new(raw) };
-                    let work = unsafe { &mut *ptr.cast::<Work>() };
-                    let result = work.result.take().ok_or(OKK_PANIC)??;
-                    unsafe { *out = c.write(result)?; }
-                    Ok(())
+            unsafe extern "C" fn complete(__okk_raw: *mut ::okkama_ext::okk_call, __okk_ptr: *mut ::std::ffi::c_void, __okk_out: *mut ::okkama_ext::okk_slot) -> u32 {
+                ::okkama_ext::__private::guard(|| {
+                    let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
+                    let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
+                    let __okk_result = __okk_work.result.take().ok_or(::okkama_ext::OKK_PANIC)??;
+                    unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
+                    ::core::result::Result::Ok(())
                 })
             }
-            unsafe extern "C" fn cleanup(ptr: *mut ::std::ffi::c_void) {
-                guard(|| { unsafe { drop(Box::from_raw(ptr.cast::<Work>())); } Ok(()) });
+            unsafe extern "C" fn cleanup(__okk_ptr: *mut ::std::ffi::c_void) {
+                ::okkama_ext::__private::guard(|| {
+                    ::core::mem::drop(unsafe { ::std::boxed::Box::from_raw(__okk_ptr.cast::<__OkkWork>()) });
+                    ::core::result::Result::Ok(())
+                });
             }
-            pub static ASYNC: okk_async = okk_async { prepare, execute: run, complete, drop: cleanup };
+            pub static ASYNC: ::okkama_ext::okk_async = ::okkama_ext::okk_async { prepare, execute: run, complete, drop: cleanup };
         }, quote!(sync: None, r#async: &#shim::ASYNC))
     };
     Ok(quote! {
@@ -239,9 +244,10 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         #[doc(hidden)]
         #[allow(non_snake_case, unused_imports, unused_variables)]
         mod #shim {
+            // #1256: only the user's names are imported; every SDK helper is named by its full path, so an exported
+            // function or a type of the user's (`execute`, `guard`, `job`, `Call`, `std::io::Read`, a `Result` alias)
+            // cannot clash with one.
             use super::*;
-            use ::okkama_ext::*;
-            use ::okkama_ext::__private::*;
             fn __okk_is_state<T: ::okkama_ext::__private::State>() {}
             #(#state_checks)*
             #body
@@ -250,7 +256,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         macro_rules! #export {
             ($module:literal) => {
                 ::okkama_ext::okk_export {
-                    symbol: concat!($module, #suffix).as_ptr().cast(),
+                    symbol: ::core::concat!($module, #suffix).as_ptr().cast(),
                     signature: #sig.as_ptr().cast(), params: #params.as_ptr().cast(), #callback
                 }
             };
@@ -270,7 +276,7 @@ fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
         else { return Err(error(attr, "expected #[state] or #[state(shared)]")); };
     let name = &s.ident;
     let by_value = if shared {
-        quote!(const BY_VALUE: () = panic!("by-value shared state is unsupported; use #[native(release)] with Shared<T>" );)
+        quote!(const BY_VALUE: () = ::core::panic!("by-value shared state is unsupported; use #[native(release)] with Shared<T>" );)
     } else { quote!() };
     let check = if shared { quote! { unsafe impl ::okkama_ext::__private::SharedState for #name {} } } else { quote!() };
     Ok(quote! {
@@ -279,10 +285,10 @@ fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
         impl #name { #[doc(hidden)] const __OKK_SHARED: bool = #shared; }
         impl ::okkama_ext::__private::Read for #name {
             #by_value
-            fn read(c: &::okkama_ext::__private::Call, s: ::okkama_ext::okk_slot) -> Result<Self, u32> { c.take(s) }
+            fn read(__okk_c: &::okkama_ext::__private::Call, __okk_s: ::okkama_ext::okk_slot) -> ::core::result::Result<Self, u32> { __okk_c.take(__okk_s) }
         }
         impl ::okkama_ext::__private::Write for #name {
-            fn write(self, c: &::okkama_ext::__private::Call) -> Result<::okkama_ext::okk_slot, u32> { c.state(self) }
+            fn write(self, __okk_c: &::okkama_ext::__private::Call) -> ::core::result::Result<::okkama_ext::okk_slot, u32> { __okk_c.state(self) }
         }
     })
 }
@@ -308,7 +314,8 @@ pub fn extension(input: TokenStream) -> TokenStream {
     if !module.value().split('/').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
         return error(module, "invalid extension module path").into_compile_error().into();
     }
-    let exports: Vec<_> = functions.iter().map(|f| format_ident!("__okk_export_{f}")).collect();
+    // A raw name (`r#box`) is formatted without its `r#`, as `#[native]` names the macro.
+    let exports: Vec<_> = functions.iter().map(|f| format_ident!("__okk_export_{}", f)).collect();
     let count = exports.len(); let state_count = states.len();
     let mut descriptors = Vec::new(); let mut implementations = Vec::new();
     for (i, state) in states.iter().enumerate() {
@@ -329,7 +336,7 @@ pub fn extension(input: TokenStream) -> TokenStream {
         pub static okkama_extension: ::okkama_ext::okk_extension = ::okkama_ext::okk_extension {
             abi: ::okkama_ext::OKKAMA_EXT_ABI,
             size: ::std::mem::size_of::<::okkama_ext::okk_extension>() as u32,
-            name: concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
+            name: ::core::concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
             states: __OKK_STATES.as_ptr(), state_count: #state_count as u32,
         };
     }.into()
@@ -365,11 +372,12 @@ mod release_tests {
     #[test]
     fn abi_shared_by_value_expands_to_compile_time_rejection() {
         let state = expand_state(quote!(shared), syn::parse_quote!(struct Image;)).unwrap().to_string();
-        assert!(state.contains("const BY_VALUE : () = panic !"));
+        assert!(state.contains("const BY_VALUE : () = :: core :: panic !"));
         assert!(state.contains("use #[native(release)] with Shared<T>"));
         for attr in [quote!(), quote!(blocking)] {
             let function = expand_native(attr, syn::parse_quote!(fn close(value: Image) {})).unwrap().to_string();
-            assert!(function.contains("const _ : () = < Image as Read > :: BY_VALUE"));
+            // #1256: the trait is named by its full path.
+            assert!(function.contains("const _ : () = < Image as :: okkama_ext :: __private :: Read > :: BY_VALUE"));
         }
         let plain = expand_state(quote!(), syn::parse_quote!(struct Counter;)).unwrap().to_string();
         assert!(!plain.contains("panic !"));

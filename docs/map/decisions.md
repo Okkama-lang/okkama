@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SDK macros: hygiene by full paths and reserved prefixes (#1256, 2026-12-04; owner's ticket, fix by me)
+
+- Generated code never glob-imports the SDK: it names every helper by its full path and keeps `use super::*` only
+  so that the user's types in a signature resolve. Its own locals, parameters and items start with `__okk_`/
+  `__OKK_`/`__Okk` (documented as reserved). Mixed-site spans were tried and do not help: a user's constant named
+  like a local still turns the `let` into a pattern, since item lookup stays call-site.
+
 ## Rust extension SDK: a public ABI crate of its own (#1238, 2026-12-03; Fable's recommendation, checked against the code by me)
 
 - **What external code needs.** An extension uses only `okkama-runtime-abi/src/ext.rs` (the C ABI 1 structs,
