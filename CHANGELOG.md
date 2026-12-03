@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **A chain of resource holders built by `reduce` takes linear time (#1249).** `(0..n).reduce(Held.none_left) -> rest,
+  i { Held.held(Res(i), rest); }` took quadratic time (5 000 links 0.99 s, 20 000 links 15.8 s; an object with a
+  `Maybe` link 11.4 s for 5 000): each step's value was only tracked by the scope of the `reduce`, so the chain stayed
+  free, and every step's region close (and a constructor's adopt of the link) walked all of it. A `reduce` rebinds
+  its accumulator, so each step now hands its value to the scope of the `reduce` as a rebind does (#1243): the old
+  links are owned there and every walk stops at them (a cursor step's own region transfers to it first, as for a
+  rebind). 40 000 links take 0.06 s. What is destroyed, when and in which order is unchanged (t/lang/reduce-chains.ok
+  pins it). `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`). Chains built by recursion
+  are still quadratic (#1250).
+
 ## [0.7.1] — 2026-12-03
 
 0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum

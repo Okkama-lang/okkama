@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A `reduce` step hands its value to the scope of the `reduce` (#1249, 2026-12-03; fix by me for the coordinator)
+
+- A scalar `reduce` (not a #243 builder) rebinds its accumulator each step, so the step's value goes to the scope of
+  the `reduce` by `hand_to`, as a rebind's does (#1243): transfers from the open regions above that scope (a cursor
+  step's), then `region.adopt` there (`lowering/body/collections.rs`, `FunctionalOp::Reduce`). Before, it was only
+  tracked there and the chain stayed free; each step's close-keep walk (via the step region) and a constructor's
+  adopt of the previous link went through all of it: quadratic (#1249). Owned links stop every walk.
+- Ownership changes only for free identities, which become owned by a region that already tracked them and closes
+  at the same moment; destroy order (serials) and timing are unchanged (t/lang/reduce-chains.ok, base and fix
+  identical). No verifier rule changed. SPB: 1106 corpus programs identical, 14 differ in 4 functions, each only by
+  the added adopt (and one transfer from a cursor's step region in `HttpServerState.remove`).
+- The runtime walk is not changed: pruning a via walk by serial or at members of other open regions is not exact
+  (`obj.init` late edges; tracked-but-free identities shared between regions). Chains built by recursion stay
+  quadratic (#1250): a returned value comes back free by design; that needs a design (return transfer or an identity
+  summary).
+
 ## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
 
 - A cleanup has a `CleanupId` (`lowering/body/scopes.rs`), unique in the body; the root's is `CleanupId::ROOT`. A

@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1249 (0.7.2): chains of resource holders built by `reduce` — fixed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1249, branch fix/1249-quadratic-adopt from v0.7.1 (52bf2cf52); targets
+okkama-work/t-0720-1249 (release cfg; `base/okkama` = 52bf2cf52) and t-0720-1249-test (no release cfg, Full verify).
+A scalar `reduce` step hands its value to the scope of the `reduce` (decisions.md). Before/after (macOS arm64, release
+cfg, wall): variant chain 5k/10k/20k/40k 0.99/3.89/15.8/>30 s → 0.04/0.04/0.05/0.06 s; `Maybe`-object chain 11.4/>30/
+>30/>30 s → 0.04/0.05/0.06/0.09 s; reversed fields 4.2/17.2/>30/>30 → 0.04–0.06 s; a rebound keeper and a chain
+without resources linear before and after (0.04–0.08 s). Walk steps (`SPARROW_CORE_STATS`, new counter) for 500/2000
+links: 756k/12.0M before, linear after. Micro A/B base vs fix (5 alternating pairs, local): 8 http cells −1.5…+1.6 %,
+keep_8000 491/489 ms, reduce/map/filter/destroy/defer/successor/recursion cells within their spreads (bench/micro SPB
+identical). Tests: lowering_ownership `a_reduce_hands_each_steps_value_to_its_scope`, tweed_ownership
+`a_chain_built_by_reduce_walks_each_link_a_bounded_number_of_times`, t/lang/reduce-chains.ok (16 checks), each
+mutation-checked. Open: recursion-built chains (#1250). No push.
+
 ## Release 0.7.0: published (2026-12-02)
 
 **v0.7.0 = merge 32047a14b** (PR #1240 from release/070b, candidate a5ce92b58, tree identical). The tag was moved
