@@ -305,6 +305,9 @@ for selected callers instead of embedding ready static ordinary entries;
 [ABI/lifetime proof and #542 measurement checklist](../okkama-rs/crates/sparrow-core/docs/ready-callees.md)),
 `SPARROW_CORE_PACKETS=0` (no kept packets, #1250: a region close keeps its
 graph one identity at a time again; the oracle of the packet differential),
+`SPARROW_CORE_PACKET_MIN=N` (kept identities from which a close forms a packet,
+default 8; 1 forms one at nearly every close keeping one value: the stress
+setting of that differential),
 `SPARROW_CORE_PROFILE_COMPILE=1` (a line per compiled function on
 stderr — instructions, registers, suspensions, CLIF blocks and instructions,
 safepoints, code and frame bytes, microseconds per compile stage — and

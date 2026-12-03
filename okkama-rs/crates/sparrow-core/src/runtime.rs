@@ -473,6 +473,8 @@ impl Runtime {
                 is_async: f.is_async,
             })
         }).collect::<Result<Box<[_]>, Error>>()?;
+        // #1250: a malformed packet threshold stops the program before it runs, as other count switches do.
+        crate::env_switch::count("SPARROW_CORE_PACKET_MIN", crate::failures::PACKET_MIN_MAX).map_err(Error)?;
         let resources = crate::failures::Resources::new(&loaded.program);
         heap.set_identity_words(resources.inline.iter().map(Option::is_some).collect());
         heap.set_shareable(shareable_objects(&loaded.program, &held_objects(&loaded.program), &loaded.layouts()));

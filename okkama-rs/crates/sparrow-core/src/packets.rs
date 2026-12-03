@@ -79,7 +79,8 @@ impl WalkInfo {
     }
 }
 
-/// Kept identities below which a close does not form a packet: a small graph is cheaper to walk again.
+/// Kept identities below which a close does not form a packet: a small graph is cheaper to walk again
+/// (`SPARROW_CORE_PACKET_MIN` overrides it).
 pub(super) const PACKET_MIN: usize = 8;
 
 /// The `SPARROW_CORE_STATS` lines of packets.
@@ -210,7 +211,7 @@ impl Runtime {
                 members.push(entry);
             }
         }
-        if members.is_empty() || (tokens.is_empty() && members.len() < PACKET_MIN) {
+        if members.is_empty() || (tokens.is_empty() && members.len() < self.resources.packet_min) {
             return;
         }
         // The root is new, or it is a kept packet's root and the new members are what its frontier led to.

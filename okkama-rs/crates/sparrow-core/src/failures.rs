@@ -134,6 +134,9 @@ pub struct Resources {
     pub(crate) packets: HashMap<Word, packets::Packet>,
     /// Closes form packets (`SPARROW_CORE_PACKETS`, on unless set to off).
     packets_on: bool,
+    /// Kept identities from which a close forms a packet (`SPARROW_CORE_PACKET_MIN`, default 8; 1 makes nearly every
+    /// close that keeps one value form one: the stress setting of the packet differential).
+    packet_min: usize,
     /// Regions in their destroy loop, and the members a dissolve pushed into one of them meanwhile: the loop takes
     /// those after its own entries.
     closing: Vec<Word>,
@@ -229,6 +232,7 @@ impl Resources {
             packable: program.objects.iter().map(|object| !object.builtin
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
             packets_on: crate::env_switch::enabled_or("SPARROW_CORE_PACKETS", true),
+            packet_min: crate::env_switch::count("SPARROW_CORE_PACKET_MIN", PACKET_MIN_MAX).ok().flatten().unwrap_or(packets::PACKET_MIN).max(1),
             trace: std::env::var_os("SPARROW_TRACE_DESTROY")
                 .and_then(|path| std::fs::OpenOptions::new().create(true).append(true).open(path).ok()),
             ..Self::default()
@@ -2263,7 +2267,7 @@ impl Runtime {
             && !drained
             && !stopped
             && primary.is_none()
-            && (!info.packets.is_empty() || kept.len() >= packets::PACKET_MIN)
+            && (!info.packets.is_empty() || kept.len() >= self.resources.packet_min)
         {
             self.form_packet(*root, &kept, &info.stops);
         }
@@ -3181,6 +3185,9 @@ mod async_destroy_tests;
 #[path = "packets.rs"]
 mod packets;
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT};
+
+/// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
+pub const PACKET_MIN_MAX: usize = 1 << 20;
 
 #[cfg(test)]
 #[path = "packet_tests.rs"]
