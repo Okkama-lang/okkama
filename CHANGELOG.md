@@ -72,6 +72,9 @@ traversal.early-exits records the new order. Nothing that a program still uses i
   survives a close (a group child, a running task) now also pins what other owners keep of what it borrows; when such
   an owner ends while the child can still run, the value goes to the child's group, or to the root for a spawned task,
   and is destroyed when that ends. A child that has already ended keeps nothing (t/lang/lent-to-children.ok).
+  - A task (a `Future`) lent to a child is kept for it the same way, whether an outer scope or a group owns it: its
+    result was destroyed before the child read it. A task a child registers in its own group still ends with that
+    group, when the child's body ends.
 - **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
   keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
   the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
