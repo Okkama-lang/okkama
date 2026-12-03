@@ -6,6 +6,8 @@ Merged: aa710fb47 (#1250 packets, #1253), d4b9886b4 (#1254), then the wave fix/1
 change 30565c55e under D2, diff checked against the ruling by the coordinator). In progress: #1252 (lent values to
 spawn/group children; D3 keeps §20.9) on fix/1252-lent-pins from d4b9886b4. Not pushed; no merge to main, tag or
 publication without the owner's permission.
+Checks on 2ec4feaaa: tweed_ownership under Full 42/42; 12 ownership t files (205 checks) green on 4 configs, under
+Full and at SPARROW_CORE_PACKET_MIN=1; L07 run cases 67/67 with and without Full; examples/bible 248/248.
 
 ## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
 
