@@ -109,8 +109,18 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   lease's constructor and named only by an `Atomic`, which borrows, so their owner had closed before anything
   started in them: each write, with the head and body bytes it sends, and each head read went to the root and stayed
   there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
-  PUTs peak at about 280 MiB, as 4 do. HTTP/2 still keeps a Future per request (#1291). `OKKAMA_DEV=runtime`
+  PUTs peak at about 280 MiB, as 4 do; HTTP/2 is the next entry (#1291). `OKKAMA_DEV=runtime`
   counts the Futures left to the root by function (`future detached to the root: <function>`).
+- **An HTTP/2 client request no longer keeps its body until the program ends (#1291).** Over HTTP/2 each request
+  left its stream's task to the root, which keeps it until the program ends (Bible 20.9), and the task named the
+  request: 4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now ends with the response that keeps it: the
+  read that delivers the end of the body, the exchange when the answer is a head alone, and an exchange that fails or
+  times out before its response wait for a stream that is over, so nothing is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a
+  stream that ends after its response or never, cannot wait, but its task no longer names the request (32 unread
+  responses: 539 → 262 MiB). Known residue, kept until the program ends as on 0.7.2: one small task per abandoned
+  HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about 400 KB per connection (client and server
+  sides together); the full fix awaits a decision (#1291). `OKKAMA_DEV=runtime` reports `root reaches bytes at
+  shutdown`, the byte arrays the root's Futures keep alive.
 
 ## [0.7.2] — 2026-12-03
 

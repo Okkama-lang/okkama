@@ -30,6 +30,30 @@ the session's memory; older rulings live in the commits and tickets named.
 - **#1288: documentation and diagnostic only.** Accepting `spawn local.action(…)` (the receiver borrowed for the
   task) is a language change and the owner's decision; not implemented. The diagnostic keeps its first clause and
   adds the bound form; language guide 3.10, style guide 7.2 and Bible 20.4 (example 20-started) show it.
+## An HTTP/2 stream's holding ends with its response; the request does not ride along (#1291, 2026-12-04; Fable's ruling)
+
+- The client's `Http2StreamHolding` (the task that owns a stream's entry) is kept by the response body
+  (`Http2SessionBody`, `Http2SessionReading`), not by `Http2SessionExchange.run`'s scope. Where an async edge exists and
+  the stream is already released, the exchange waits for the holding: the read that delivers the end
+  (`Http2SessionReading.bytes`), the head-only prime in `Http2SessionExchange.run` and `Http2ExchangeCleanup.close`
+  (an exchange that fails or times out before its response; Fable's should-fix) `await holding.settled()`, so a
+  finished member closes in place and nothing goes to the root. The entry's writer stops before taking the body when
+  the entry was closed while its head went out (`stopped`): the writer runs on to its next await (Bible 20.5), and
+  the emptied request would otherwise throw `Http2SessionClosed` instead of settling quietly (Fable's must-fix). Not when unreleased (the end would wait for an upload).
+- A response left unread, or a stream that ends after the response or never, cannot wait (a synchronous destroy closes
+  it), so its holding may still go to the root (Bible 20.9). It keeps no body: the holding and the entry hold the
+  request in an `Atomic`, emptied by `release()` (which `close(failure)` calls) and by the entry's `close()`.
+- Not taken: the root releasing finished unowned Futures (Fable: inconsistent with Bible 20.9: the root also keeps what
+  the work borrowed, destroys it at the end, and reports an unawaited failure there). Full fix awaits the owner:
+  (A) session- and server-owned workers fed by a Channel, one stream or connection per iteration, pool sizes from the
+  existing limits; (B) a FutureGroup that lets a child go when it finishes (Swift's discarding task group).
+- Residue (#1291), each kept until the program ends and long-standing (the same on v0.7.2, measured live heap under
+  GC stress, client and server in one process): one small Future per abandoned HTTP/2 response, about 5 KB per
+  HTTP/2 request (the server's stream task; 10 KB on 0.7.2), about 390 KB (HTTP/1.1) and 405 KB (HTTP/2) per
+  connection (client transports, server peers).
+- Devtrace: `root reaches bytes at shutdown` (`Heap::reached_bytes`, packed byte arrays reachable from the root's
+  entries, frames included) is the assertion that a detached Future keeps no body.
+
 ## Per-exchange groups belong to the exchange; the root's rule stands (#1271, 2026-12-04; mine, by Bible 20.9)
 
 - A FutureGroup that must settle its members is bound by the scope that awaits them (or a field of an object that

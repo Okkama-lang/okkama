@@ -2042,6 +2042,11 @@ impl Runtime {
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx) -> Option<Word> {
         let root = self.resources.root.take()?;
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
+        // #1291: the byte arrays what the root keeps reaches (a request body a detached Future names).
+        okkama_devtrace::count!("runtime", "root reaches bytes at shutdown", {
+            let entries: Vec<Word> = (0..self.region_len(root)).map(|index| self.region_get(root, index)).collect();
+            self.heap.reached_bytes(&entries)
+        });
         self.roots.push((root, Repr::Ref));
         self.resources.root_closing = true;
         let failure = self.region_close(ctx, root, &[], None);
