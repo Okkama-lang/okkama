@@ -10,7 +10,11 @@ caught. Scan with the release build (t/ with OKKAMA_IMPORT_DIRS=t/support): std 
 83 in 51 (all examples/bible), t/ 28 in 18; every finding checked against the text (body is the field alone, span on
 the name): 0 mismatches. Unflagged textual getters are hidden objects (541 in std), role answers (117) and
 `string()` (34 in std). Style guide: only its Avoid examples are reported (1.2, 1.3, 1.5, 2.2); language.md has 3
-good examples reported (Money.amount, Pair.key, Tag.label). Docs: style.md 1.2 (lint, review) and 12, Book 28.3 EN/RU,
+good examples reported (Money.amount, Pair.key, Tag.label); rewritten after Fable's review (M2: Money tells another
+Money `raised`/`ranking`, since neither a hidden action nor a field of another Money can be read; Pair answers
+`entry()`; Tag gives `string()`), docs/agents/check.py 33/33, no `accessor` in language.md. Fable accepted the rule
+and both exclusions; the `string()` test is one predicate, `registry::converts_to_text`, shared with
+`check::call::textual`. Open for the owner (Fable's M1): exit status 1 with no way to accept a §11.4 accessor. Docs: style.md 1.2 (lint, review) and 12, Book 28.3 EN/RU,
 workflow.md 3, LINT_HELP, vscode-okkama README; CHANGELOG [Unreleased]. The #1195 `accessor` box is ticked by the
 coordinator, not by me.
 

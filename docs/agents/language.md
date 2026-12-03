@@ -446,14 +446,16 @@ import "compare" take Comparing, Order;
 object Money does Adding<Money, Money>, Comparing<Money> {
     has cents is int;
     Money(:cents);
-    plus(other is Money) is Money { Money(cents: cents + other.amount()); }
-    order(other is Money) is Order { cents.order(other.amount()); }
-    amount() is int { cents; }
+    plus(other is Money) is Money { other.raised(cents); }
+    order(other is Money) is Order { other.ranking(cents); }
+    raised(by is int) is Money { Money(cents: cents + by); }
+    ranking(of is int) is Order { of.order(cents); }
+    string() is string { cents.string(); }
 }
 
 main() is int {
     let sum = Money(cents: 250) + Money(cents: 100);
-    Stdout().writeln(sum.amount().string(), " ", (Money(cents: 1) < sum).string());
+    Stdout().writeln(sum.string(), " ", (Money(cents: 1) < sum).string());
     0;
 }
 ```
@@ -786,7 +788,7 @@ object Pair<K, V> {
     has key is K;
     has value is V;
     Pair(:key, :value);
-    key() is K { key; }
+    entry() is %K:V { [key: value]; }
 }
 
 object Least<T: Comparing<T>> {
@@ -804,7 +806,7 @@ object Least<T: Comparing<T>> {
 main() is int {
     let empty is @int = [];
     let typed is Pair<string, @int> = Pair(key: "none", value: empty);
-    Stdout().writeln(typed.key(), " ", Least(3, 9, 1).value().string(), " ", Least("pear", "fig").value());
+    Stdout().writeln(typed.entry().keys()[0], " ", Least(3, 9, 1).value().string(), " ", Least("pear", "fig").value());
     0;
 }
 ```
@@ -1370,13 +1372,13 @@ import "io/stdout" take Stdout;
 object Tag {
     has name is string;
     Tag(:name);
-    label() is string { name; }
+    string() is string { name; }
     destroy { Stdout().writeln("  destroy " + name); }
 }
 
 object Desk {
     Desk();
-    look(tag is Tag) is int { tag.label().length(); }
+    look(tag is Tag) is int { tag.string().length(); }
     make(name is string) is Tag { Tag(name: name); }
 }
 
@@ -1386,7 +1388,7 @@ main() is int {
     {
         let a = Tag(name: "a");
         let alias = a;
-        defer out.writeln("  defer sees " + alias.label());
+        defer out.writeln("  defer sees " + alias.string());
         out.writeln("block");
     }
     let kept = Tag(name: "kept");
