@@ -1302,35 +1302,103 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if let Some(builder) = self.linear_accumulator(functional, expr, span)? {
                     return self.linear_reduce(functional, source, builder, span);
                 }
-                let Some(start) = self.value(initial)? else {
-                    return Ok(Out::Diverged);
-                };
-                let start = self.take(start, initial.span);
-                // The accumulator is a binding of the reduce, rebound each
-                // step (#1249): its scope owns the start and every step's
-                // value, as a rebind's scope does (#1243). Only tracked,
-                // the start was adopted and destroyed by a call it was
-                // passed to, and a chain built link by link stayed free,
-                // so every step's walks went through all of it.
-                self.hand_to_tracked(home, &start, span);
-                let accumulator = start.ty.clone();
-                let (out, state) =
-                    self.traverse(source, vec![start], body, span, |lowerer, items, state| {
-                        let mut values = vec![state[0].clone()];
-                        values.extend(items);
-                        let Some(value) = lowerer.functional_body(bindings, values, body)? else {
-                            return Ok(None);
-                        };
-                        let value = lowerer.normalize(&value, &accumulator, span);
-                        lowerer.hand_to_tracked(home, &value, span);
-                        Ok(Some(vec![value.value]))
-                    })?;
-                Ok(match out {
-                    Out::Diverged => Out::Diverged,
-                    _ => Out::Value(state[0].clone()),
+                let result = self.expr_type(expr)?;
+                if !self.ctx.ownership || self.ctx.is_plain(&result) {
+                    let Some(start) = self.value(initial)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    let start = self.take(start, initial.span);
+                    let accumulator = start.ty.clone();
+                    let (out, state) =
+                        self.traverse(source, vec![start], body, span, |lowerer, items, state| {
+                            let mut values = vec![state[0].clone()];
+                            values.extend(items);
+                            let Some(value) = lowerer.functional_body(bindings, values, body)? else {
+                                return Ok(None);
+                            };
+                            let value = lowerer.normalize(&value, &accumulator, span);
+                            Ok(Some(vec![value.value]))
+                        })?;
+                    return Ok(match out {
+                        Out::Diverged => Out::Diverged,
+                        _ => Out::Value(state[0].clone()),
+                    });
+                }
+                // The accumulator's region is not the one that owns a temporary source (#1251, Fable).
+                let separate = self.temporary_source(&functional.source)?;
+                self.owning_result(separate, span, |lowerer, own| {
+                    lowerer.step_owned_reduce(functional, source, own, span)
                 })
             }
         }
+    }
+
+    /// A `reduce` whose accumulator may hold a resource, owned step by step (#1249, Bible 11.11: each step is an
+    /// iteration). The reduce's region `own` owns the start; each step opens a cleanup of its own, takes the
+    /// incoming accumulator into it (`region.transfer`, whole when it is a packet, #1250), runs the body, takes in
+    /// what the body kept of a cursor's or batch's step region, and closes keeping the new value, so what the value
+    /// no longer reaches (a replaced accumulator, a dropped item) dies at the end of its step, after the step's
+    /// defers; `own` then adopts the value whole. Never a track into `own`: it would hold the first links one by one
+    /// and take packets apart at every step (`a_step_owned_reduce_by_transfer_and_adopt_is_linear`).
+    fn step_owned_reduce(
+        &mut self,
+        functional: &'r thir::Functional,
+        source: Source,
+        own: CleanupId,
+        span: Span,
+    ) -> Result<Out> {
+        let initial = functional.initial.as_ref().expect("reduce has an initial value");
+        let (bindings, body) = (&functional.bindings, &functional.body);
+        let Some(start) = self.value(initial)? else {
+            return Ok(Out::Diverged);
+        };
+        let start = self.take(start, initial.span);
+        // The start is owned before any step can lend it to a call (#1249).
+        self.hand_to_tracked(own, &start, span);
+        let accumulator = start.ty.clone();
+        let (out, state) = self.traverse(source, vec![start], body, span, |lowerer, items, state| {
+            lowerer.push_scope();
+            let step = lowerer.top_cleanup();
+            lowerer.open_cleanup(span);
+            if let (Some(from), Some(to)) = (lowerer.region_at(own), lowerer.region_at(step)) {
+                lowerer.b.emit_void(InstKind::RegionTransfer { from, to, value: state[0].value }, span);
+            }
+            let stepped = (|| {
+                let mut values = vec![state[0].clone()];
+                values.extend(items);
+                let Some(value) = lowerer.functional_body(bindings, values, body)? else {
+                    return Ok(None);
+                };
+                let value = lowerer.normalize(&value, &accumulator, span);
+                lowerer.take_from_traversals(own, step, &value, span);
+                let depth = lowerer.position(step);
+                if !lowerer.exit_scopes(depth, Some(&value), span)? {
+                    return Ok(None);
+                }
+                Ok(Some(value))
+            })();
+            let closed = match &stepped {
+                Ok(_) => lowerer.close_cleanup(span),
+                Err(_) => {
+                    lowerer.cleanups.pop();
+                    Ok(())
+                }
+            };
+            lowerer.scopes.pop();
+            let stepped = stepped?;
+            closed?;
+            let Some(value) = stepped else {
+                return Ok(None);
+            };
+            if let Some(region) = lowerer.region_at(own) {
+                lowerer.adopt(region, &value, span);
+            }
+            Ok(Some(vec![value.value]))
+        })?;
+        Ok(match out {
+            Out::Diverged => Out::Diverged,
+            _ => Out::Value(state[0].clone()),
+        })
     }
 
     /// A functional operation's own region (#1249, #1251), when `open`: it

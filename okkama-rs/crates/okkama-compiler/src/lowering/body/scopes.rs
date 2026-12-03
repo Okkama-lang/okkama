@@ -291,6 +291,30 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.adopt(home, value, span);
     }
 
+    /// A `reduce` step's value takes in what the open regions between the
+    /// reduce's cleanup `own` and the step's cleanup `step` own of it (a
+    /// cursor's or batch's step region, #1249): each transfers to the step,
+    /// whose close keeps the value. The walk stops at what the step owns
+    /// already (the accumulator it took in), so it costs the new part only.
+    pub(super) fn take_from_traversals(&mut self, own: CleanupId, step: CleanupId, value: &Typed, span: Span) {
+        if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
+            return;
+        }
+        let Some(to) = self.region_at(step) else {
+            return;
+        };
+        let (low, high) = (self.position(own) + 1, self.position(step));
+        let between: Vec<ValueId> = self.cleanups[low..high]
+            .iter()
+            .rev()
+            .filter(|cleanup| !cleanup.left)
+            .filter_map(|cleanup| cleanup.region)
+            .collect();
+        for from in between {
+            self.b.emit_void(InstKind::RegionTransfer { from, to, value: value.value }, span);
+        }
+    }
+
     /// [`Self::hand_to`] for a value that may just have been tracked in the
     /// same region (a `reduce`'s start or step value, #1249): with nothing to
     /// transfer, the adopt takes the place of a track the current block ends
