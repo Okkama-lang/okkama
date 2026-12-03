@@ -19,6 +19,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   runtime's own: the pattern-length limit, the parser and the NFA compiler with its state limit moved unchanged from
   Sparrow's provider into `okkama_runtime_core::regex_dialect`, which Sparrow and the compiler share (a recorded
   differential test pins status, offset, kind, limit and the compiled program over every pattern of the regex tests).
+- **`okkama lint` reports accessors (#1195).** The new finding `accessor` marks a public action of a public object,
+  without parameters, whose body is only one of the object's fields (`cents() is int { cents; }`, also `self.cents`
+  and `return cents;`), on the action's name, pointing to the style guide's 1.2 (tell, don't ask). Not reported:
+  hidden and async actions, successors, constructors, caps, `main`, tests, a role's fake, an action that answers a
+  role the object does (the role asks the question), and `string() is string`, the text conversion the language
+  calls. It is the first finding of the new severity `note` (owner's ruling): `okkama lint` prints
+  `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
+  status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
 
 ## [0.7.2] — 2026-12-03
 

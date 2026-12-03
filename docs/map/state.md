@@ -14,6 +14,25 @@ the corpora (by design, exit 0): std/regex/pattern.ok:571 (its test builds `Rege
 examples/bible/06-patterns.ok:29 (shows the catch). Fable accepted 504a0f56e and 8bceb0b2f (no must-fix); follow-up commit: check's warnings sorted by
 (file, position), and a default value written in another file is scanned as that file's (claimed, so the call's body
 does not rescan it) and checked only when that file is checked. Waiting: Wave CI, merge into release/073.
+## #1195 lint `accessor` (2026-12-03): committed on feature/1195-accessor-lint, not merged or pushed
+
+Worktree okkama-work/p-0730-1195 from release/073 (ce097aac4); targets t-0730-1195 (dev) and t-0730-1195-rel.
+`ide/lint.rs` `Linter::accessor`; rule and exclusions in decisions.md. Tests: ide `lint_reports_accessors`,
+`lint_accepts_actions_that_are_not_accessors` (the examples must compile), cli `lint_reports_an_accessor_on_its_name`
+and the help page; 12 mutants (each exclusion, the field check, the coercion, the one-statement shape, the warn)
+caught. Scan with the release build (t/ with OKKAMA_IMPORT_DIRS=t/support): std 778 findings in 189 files, examples
+83 in 51 (all examples/bible), t/ 28 in 18; every finding checked against the text (body is the field alone, span on
+the name): 0 mismatches. Unflagged textual getters are hidden objects (541 in std), role answers (117) and
+`string()` (34 in std). Style guide: only its Avoid examples are reported (1.2, 1.3, 1.5, 2.2); language.md has 3
+good examples reported (Money.amount, Pair.key, Tag.label); rewritten after Fable's review (M2: Money tells another
+Money `raised`/`ranking`, since neither a hidden action nor a field of another Money can be read; Pair answers
+`entry()`; Tag gives `string()`), docs/agents/check.py 33/33, no `accessor` in language.md. Fable accepted the rule
+and both exclusions; the `string()` test is one predicate, `registry::converts_to_text`, shared with
+`check::call::textual`. M1 (owner, 2026-12-04, option a): `accessor` is a `note` (Information in the LSP, exit
+status 0 when only notes are found); tests cli accessor (both exit directions), lsp_shows_an_accessor_note_as_information,
+ide severities, wasm severity word; 4 mutants (exit rule twice, LSP mapping, note vs warning) caught. Docs: style.md 1.2 (lint, review) and 12, Book 28.3 EN/RU,
+workflow.md 3, LINT_HELP, vscode-okkama README; CHANGELOG [Unreleased]. The #1195 `accessor` box is ticked by the
+coordinator, not by me.
 
 ## 0.7.2 released; 0.7.3 opened (2026-12-03)
 

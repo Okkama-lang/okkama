@@ -148,6 +148,24 @@ pub struct MethodInfo<'a> {
     pub decl: Option<&'a ast::ActionDecl>,
 }
 
+/// `string() is string`, synchronous and without parameters: the text conversion the language calls when a value
+/// reaches a `...string` tail (`check::call::textual`); lint's `accessor` does not report it (#1195).
+pub fn converts_to_text(
+    name: &str,
+    params: &[(String, Ty)],
+    result: &Option<Ty>,
+    is_async: bool,
+) -> bool {
+    name == "string" && params.is_empty() && !is_async && *result == Some(Ty::Str)
+}
+
+impl MethodInfo<'_> {
+    /// See [`converts_to_text`].
+    pub fn converts_to_text(&self) -> bool {
+        converts_to_text(&self.name, &self.params, &self.result, self.is_async)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CapInfo<'a> {
     pub name: String,
@@ -180,6 +198,13 @@ pub struct RoleMethod {
     pub result: Option<Ty>,
     pub variadic: bool,
     pub is_async: bool,
+}
+
+impl RoleMethod {
+    /// See [`converts_to_text`].
+    pub fn converts_to_text(&self) -> bool {
+        converts_to_text(&self.name, &self.params, &self.result, self.is_async)
+    }
 }
 
 #[derive(Debug)]

@@ -908,6 +908,7 @@ fn lsp_diagnostic(
         severity: Some(match severity {
             ide::Severity::Error => DiagnosticSeverity::ERROR,
             ide::Severity::Warning => DiagnosticSeverity::WARNING,
+            ide::Severity::Note => DiagnosticSeverity::INFORMATION,
         }),
         source: Some("okkama".to_string()),
         message,

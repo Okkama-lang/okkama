@@ -243,19 +243,16 @@ impl Checker<'_, '_> {
     /// when it reaches a `...string` tail (§18.4): scalars, and objects and
     /// roles whose `string()` answers a string.
     pub(super) fn textual(&self, ty: &Ty) -> bool {
-        let answers = |params: &[(String, Ty)], result: &Option<Ty>, is_async: bool| {
-            params.is_empty() && !is_async && *result == Some(Ty::Str)
-        };
         match ty.taken() {
             Ty::Str | Ty::Error | Ty::Never | Ty::Any => false,
             Ty::Object(object, _) => self.reg.objects[object.0]
                 .methods
                 .iter()
-                .any(|method| method.name == "string" && !method.hidden && answers(&method.params, &method.result, method.is_async)),
+                .any(|method| !method.hidden && method.converts_to_text()),
             Ty::Role(role, _) => self.reg.roles[role.0]
                 .methods
                 .iter()
-                .any(|method| method.name == "string" && answers(&method.params, &method.result, method.is_async)),
+                .any(|method| method.converts_to_text()),
             Ty::Param(param) => match self.reg.params[param.0].bound.clone() {
                 Some(bound @ Ty::Role(..)) => self.textual(&bound),
                 _ => false,

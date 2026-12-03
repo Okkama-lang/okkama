@@ -4754,6 +4754,11 @@ what was meant:
 | `non-exhaustive-match` | a `match` over a payload-free enum misses cases |
 | `hidden-error` | a public action throws a hidden error enum |
 | `missing-docs` | a public declaration has no documentation |
+| `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
+
+A finding is a warning, except `accessor`, which is a note: a review aid that
+lint prints and the editor shows as information, but that never makes lint's
+exit status 1. Errors and warnings do.
 
 ### 28.4 `okkama man`
 
