@@ -8,13 +8,15 @@ import "io/stream" take WritingText;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
 import "json" take JsonField;
+import "http/version" take HttpVersion;
+import "http/server" take HttpServerBodyTimedOut;
+import "http/internal/failure_response" take Http1FailureStatus, Http2FailureStatus;
 
 import "testing/time" take ManualClock;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "logging/write" take DiscardingLogs;
 import "http/exchange" take ExchangeDetails;
-import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
@@ -65,15 +67,43 @@ object RequestLog {
         }
     }
 
-    // An unhandled error, with its cause and the client address; a line the
-    // destination refuses is dropped, and the error goes on as it was (#1212).
+    // An unhandled error, with the status the server answers it with, its
+    // cause and the client address; a line the destination refuses is
+    // dropped, and the error goes on as it was (#1212).
     error(logger is Logger, cause is Error) is void {
         if logger.enabled(LogLevel.error) {
             try {
-                logger.error(self.line("500", "", ""), cause, JsonField("address", self.address()));
+                logger.error(
+                    self.line(self.status(cause), "", ""),
+                    cause,
+                    JsonField("address", self.address())
+                );
             }
             catch _refused is Error {}
         }
+    }
+
+    // The status the server answers cause with when it leaves handling: the
+    // servers' own tables (http/internal/failure_response) by the request's
+    // version (#1270). An escaped Exception is 500, as the server does not
+    // know web exceptions. Cancelled is 500 here, although the server writes
+    // 503 when its handling deadline cancelled the handler and nothing when
+    // the client went away: this layer cannot tell the two apart.
+    status(cause is Error) is string {
+        if request::Head::version == HttpVersion.http_2 {
+            return Http2FailureStatus(cause).code().string();
+        }
+        let code = try {
+            throw cause;
+        }
+        catch e is HttpServerBodyTimedOut {
+            // HttpServer.run() answers it before its table; a test pins both.
+            408;
+        }
+        catch e is Error {
+            Http1FailureStatus(e, 1).code();
+        };
+        code.string();
     }
 
     hidden address() is string {

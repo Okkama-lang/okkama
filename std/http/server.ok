@@ -49,7 +49,7 @@ import "http/target" take RequestTargetKind;
 import "http/websocket_server" take WebSocketAccepting;
 import "http/connection" take HttpAcquisitionCleanup, HttpTcpDisposal;
 import "http/internal/websocket_output" take WebSocketOutputSettlement;
-import "http/internal/failure_response" take FailureResponse;
+import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "net/tcp" take TcpListener, TcpConnection, TcpListening, TcpConnecting;
 import "net/tls" take TlsServerPolicy, TlsServerHandshake, TlsConnection, TlsIdentity, TlsFailure,
     TlsPhase;
@@ -609,44 +609,12 @@ hidden object HttpServerPeer {
             throw;
         }
         catch e is HttpServerBodyTimedOut {
+            // Outside the shared table, which cannot name this module's
+            // error; web/internal/request_log repeats the arm (#1270).
             await self.failure_response(stream, 408);
         }
-        catch e is TimedOut {
-            await self.failure_response(stream, if phase.value() == 0 {
-                408;
-            }
-            else {
-                503;
-            });
-        }
-        catch e is InvalidHttpMessage {
-            await self.failure_response(stream, if phase.value() < 2 {
-                400;
-            }
-            else {
-                500;
-            });
-        }
-        catch Http1LimitExceeded.kind(kind) {
-            await self.failure_response(stream, if phase.value() >= 2 {
-                500;
-            }
-            else {
-                if kind == "body_bytes" {
-                    413;
-                }
-                else {
-                    431;
-                }
-            });
-        }
         catch e is Error {
-            await self.failure_response(stream, if phase.value() == 0 {
-                400;
-            }
-            else {
-                500;
-            });
+            await self.failure_response(stream, Http1FailureStatus(e, phase.value()).code());
         }
         await self.finished(stream);
         true;

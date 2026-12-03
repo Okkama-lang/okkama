@@ -259,8 +259,14 @@ For request logging, pass the application's `Logger` as
 `WebApplication(routes: routes, logger: log)`. It logs every completed request,
 including 404s and fallbacks, at info: `GET /notes?limit=5 200 0.412 ms`.
 The client address is the `address` field; elapsed time uses the application's
-`clock`. An `Exception` keeps its status at info; another error is logged as
-500 at error with its cause attached, then propagates. Without `logger:`, the
+`clock`. An `Exception` the routes answer keeps its status at info. An error
+that leaves the routes, an `Exception` that escapes them included, is logged
+at error with its cause attached and the status the server answers it with,
+then propagates: 500, or 503 for a `TimedOut`, and over HTTP/1.1 the
+server's own statuses for a broken or too large request (400, 408, 413,
+431). A handler that was cancelled is logged as 500, although the server
+answers 503 when its own deadline cancelled it and nothing when the client
+went away: the log cannot tell the two apart. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.

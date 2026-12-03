@@ -3230,7 +3230,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
-      "title": "std http/internal/failure_response public contract (FailureResponse)",
+      "title": "std http/internal/failure_response public contract (FailureResponse, Http1FailureStatus, Http2FailureStatus)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/failure_response.ok"

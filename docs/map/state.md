@@ -8,6 +8,17 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1270: request log status = wire status — fix/1270-log-status, local (2026-12-04); merge waits for the owner
+
+Worktree okkama-work/p-0730-1270 from fix/1269-test-client-500 (ec73110d5); binary: the #1269 Docker volume (same
+Rust tree). Not pushed or merged. Tables `Http1FailureStatus`/`Http2FailureStatus` in http/internal/failure_response
+(used by HttpServer.run(), http2_server, RequestLog, AccessLog); decisions.md has the ruling. Tests: failure_response
+2/2 (table by phase), web/app 12/12 (new: a real HTTP/1.1 and an HTTPS HTTP/2 server, seven error kinds each, the
+log's status token == the wire status, error level, cause; the 409 test now 500 at error), web/around 5/5 (AccessLog
+writes 503 for TimedOut), request_log 3/3, testing 7/7, http/server 12/12, http2_server 7/7. Mutants 9/9 caught
+(run's 408, the log's 408, HTTP/2 table ignored by log or server, the log's literal 500, AccessLog's 500, two table
+arms, the old Exception arm). Bible 24.7 EN/RU, build.py, `--check` 252 rc 0. Inventory title updated.
+
 ## #1269: WebTestClient answers a failure as HttpServer — fix/1269-test-client-500, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1269 from release/073 ea8bf5be1; Linux gate-profile okkama in Docker volume

@@ -30,6 +30,7 @@ import "http/internal/http2_fields" take ParsedHttp2Request, Http2ResponseFields
 import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
 import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2GoAway,
     Http2GoAwayFrame;
+import "http/internal/failure_response" take Http2FailureStatus;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView, Http2Frame,
     Http2FrameHeader;
 import "http/internal/hpack_tables" take HpackField;
@@ -851,18 +852,10 @@ hidden object Http2ServerStream {
                 catch e is Http2Fault {
                     throw;
                 }
-                catch e is TimedOut {
-                    ResponseHandling(
-                        Response(
-                            status: Status.service_unavailable,
-                            version: HttpVersion.http_2
-                        )
-                    );
-                }
                 catch e is Error {
                     ResponseHandling(
                         Response(
-                            status: Status.internal_server_error,
+                            status: StatusCode(Http2FailureStatus(e).code()).status(),
                             version: HttpVersion.http_2
                         )
                     );
