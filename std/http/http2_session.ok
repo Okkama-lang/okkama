@@ -24,9 +24,11 @@ import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
 import "http/internal/http2_controls" take Http2Reset, Http2ResetFrame, Http2GoAway;
 import "http/internal/http2_life" take Http2StreamLife, Http2StreamState, Http2ClientStreamIds;
 import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "http/body" take ByteBody;
 import "http/internal/hpack" take HpackBudget;
 import "http/internal/hpack_tables" take HpackField;
-import "io/stream" take AsyncReading, AsyncWriting, Closing, InvalidReadLimit;
+import "io/stream" take AsyncReading, AsyncWriting, Closing, InvalidReadLimit, ByteSource;
 import "io/decorators" take InvalidReading;
 import "strings/parse" take Number;
 import "compare" take Order;
@@ -586,7 +588,9 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
 hidden object Http2StreamHolding {
     has owner is Http2SessionState;
     has stream is int;
-    has request is Request;
+    // The request until the stream is released or closed: a holding the root
+    // keeps (a response left unread) keeps no body (#1291).
+    has request is Atomic<@Request>;
     has known, declared is @int;
     has ready, released, preserved is Event;
     has origin is Atomic<@Http2StreamEntry>;
@@ -601,7 +605,7 @@ hidden object Http2StreamHolding {
     ) {
         self.owner = owner;
         self.stream = stream;
-        self.request = request;
+        self.request = Atomic([request]);
         self.known = known;
         self.declared = declared;
         ready = Event();
@@ -638,20 +642,31 @@ hidden object Http2StreamHolding {
         group.start(self.run());
     }
 
+    // The stream is over: the holding lets go of the request (#1291).
     release() is void {
         released.set();
+        request.replace([]);
+    }
+
+    released() is bool {
+        released.ready();
+    }
+
+    // The stream's entry, made from the request (no frame of run names it).
+    made() is Http2StreamEntry {
+        Http2StreamEntry(
+            owner: owner,
+            stream: stream,
+            request: request.value()[0],
+            known: known,
+            declared: declared
+        );
     }
 
     async run() is bool {
         let signal = Http2HoldingSignal(ready);
         defer signal.close();
-        let entry = Http2StreamEntry(
-            owner: owner,
-            stream: stream,
-            request: request,
-            known: known,
-            declared: declared
-        );
+        let entry = self.made();
         let cleanup = Http2HoldingCleanup(entry);
         defer await cleanup.close();
         origin.replace([entry]);
@@ -678,7 +693,7 @@ hidden object Http2StreamHolding {
         }
         ready.set();
         if !self.preserving() {
-            released.set();
+            self.release();
             group.cancel();
         }
     }
@@ -772,7 +787,7 @@ hidden object Http2SessionExchange {
         await entry.ready().wait();
         entry.check();
         let head = entry.head();
-        let opening = Http2SessionBody(entry);
+        let opening = Http2SessionBody(entry: entry, holding: holder);
         let response = head.response(opening);
         let result = Http2Exchange(
             request: request,
@@ -788,6 +803,11 @@ hidden object Http2SessionExchange {
             confirm prime.size() == 0
                 else throw InvalidState.because("unexpected payload at header-only response");
         }
+        // A stream already over (a head-only answer) ends here, with its
+        // holding, not later in the root (#1291).
+        if holder.released() {
+            await holder.settled();
+        }
         published.set();
         result;
     }
@@ -796,7 +816,9 @@ hidden object Http2SessionExchange {
 hidden object Http2StreamEntry does Closing {
     has owner is Http2SessionState;
     has stream is int;
-    has request is Request;
+    // The request while it is sent; emptied at close (#1291).
+    has request is Atomic<@Request>;
+    has method is Method;
     has known, declared is @int;
     has body is Http2BodyBuffer;
     has life is Atomic<Http2StreamLife>;
@@ -817,7 +839,8 @@ hidden object Http2StreamEntry does Closing {
     ) {
         self.owner = owner;
         self.stream = stream;
-        self.request = request;
+        self.request = Atomic([request]);
+        method = request::Head::method;
         self.known = known;
         self.declared = declared;
         let incoming = Http2BodyBuffer(
@@ -988,14 +1011,14 @@ hidden object Http2StreamEntry does Closing {
             life.replace(life.value().remote_headers(false));
             return;
         }
-        confirm !(request::Head::method == Method.connect && class == StatusClass.successful)
+        confirm !(method == Method.connect && class == StatusClass.successful)
             else throw Http2Fault.detailed(
                 Http2FaultScope.stream,
                 1,
                 stream,
                 "CONNECT requires tunnel owner"
             );
-        let empty = request::Head::method == Method.head
+        let empty = method == Method.head
             || status == Status.no_content
             || status == Status.not_modified;
         body.configure(known, empty);
@@ -1023,7 +1046,7 @@ hidden object Http2StreamEntry does Closing {
         try {
             let zero = known.size() == 1 && known[0].sign() == 0;
             let starting = Http2RequestHeaderStart(entry: self, ending: zero);
-            let fields = Http2RequestFields(request: request, stream: stream).fields();
+            let fields = Http2RequestFields(request: self.sent(), stream: stream).fields();
             owner.check_fields(fields, stream);
             let head = owner.output()
                 .headers(stream, fields, owner.budget(), 16384, zero, starting);
@@ -1043,7 +1066,7 @@ hidden object Http2StreamEntry does Closing {
             let producer = Http2RequestBodySending(
                 entry: self,
                 sender: owner.sender(),
-                opening: request.body(),
+                opening: self.sent().body(),
                 declared: declared,
                 known: known,
                 maximum: owner.body_limit()
@@ -1070,6 +1093,13 @@ hidden object Http2StreamEntry does Closing {
         }
     }
 
+    // The request being sent; Http2SessionClosed once the entry has closed.
+    sent() is Request {
+        let current = request.value();
+        confirm current.size() == 1 else throw Http2SessionClosed.closed;
+        current[0];
+    }
+
     async settled() is bool {
         if sending.active() > 0 {
             await sending.wait();
@@ -1083,6 +1113,7 @@ hidden object Http2StreamEntry does Closing {
 
     close() is void {
         self.cancel_writing();
+        request.replace([]);
         body.close();
         if consumption.ready() {
             owner.remove(stream);
@@ -1186,10 +1217,12 @@ hidden object Http2RequestBodySending {
 
 hidden object Http2SessionBody does BodyOpening {
     has entry is Http2StreamEntry;
+    has holding is Http2StreamHolding;
     has opened is Atomic<bool>;
 
-    Http2SessionBody(entry is Http2StreamEntry) {
+    Http2SessionBody(entry is Http2StreamEntry, holding is Http2StreamHolding) {
         self.entry = entry;
+        self.holding = holding;
         opened = Atomic(false);
         entry.claim();
     }
@@ -1211,7 +1244,7 @@ hidden object Http2SessionBody does BodyOpening {
 
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
-        Http2SessionReading(entry);
+        Http2SessionReading(entry: entry, holding: holding);
     }
 
     destroy {
@@ -1223,9 +1256,11 @@ hidden object Http2SessionBody does BodyOpening {
 
 hidden object Http2SessionReading does BodyReading {
     has entry is Http2StreamEntry;
+    has holding is Http2StreamHolding;
 
-    Http2SessionReading(entry is Http2StreamEntry) {
+    Http2SessionReading(entry is Http2StreamEntry, holding is Http2StreamHolding) {
         self.entry = entry;
+        self.holding = holding;
     }
 
     closed() is bool {
@@ -1242,7 +1277,14 @@ hidden object Http2SessionReading does BodyReading {
 
     async bytes(limit is int) is @byte {
         let pending = entry.buffer().bytes(limit);
-        await pending;
+        let bytes = await pending;
+        // The end of a stream that is over: its holding ends before the reader
+        // sees it, not later in the root (#1291). An upload still going is not
+        // waited for.
+        if bytes.size() == 0 && holding.released() {
+            await holding.settled();
+        }
+        bytes;
     }
 
     destroy {
@@ -1302,3 +1344,235 @@ enum Http2SessionClosed is Error = (closed);
 // The stream was not processed: the connection was going away GOAWAY before
 // it; it is safe to send again.
 enum Http2Unprocessed is Error = (stream(stream is int));
+
+// A peer for the stream tests (#1291): it answers stream 1 with the frames it
+// was given once the request has ended (END_STREAM seen in what the client
+// wrote), then waits until the session closes it.
+hidden object Http2AnsweringPeer does AsyncReading, AsyncWriting, Closing {
+    has seen is Atomic<@byte>;
+    has skipping is Atomic<int>;
+    has ended, stopped is Event;
+    has answer is Atomic<@@byte>;
+
+    Http2AnsweringPeer(answer is @byte) {
+        seen = Atomic([]);
+        skipping = Atomic(0);
+        ended = Event();
+        stopped = Event();
+        self.answer = Atomic([answer]);
+    }
+
+    async bytes(limit is int) is @byte {
+        await ended.wait();
+        let left = answer.value();
+        if left.size() == 0 {
+            await stopped.wait();
+            return [];
+        }
+        let rest = left[0];
+        let size = if rest.size() < limit {
+            rest.size();
+        }
+        else {
+            limit;
+        };
+        let remaining is @@byte = if size == rest.size() {
+            [];
+        }
+        else {
+            [rest.slice(size, rest.size())];
+        };
+        answer.replace(remaining);
+        rest.slice(0, size);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    // Keeps only what it has not yet passed over: the frame header ahead, or
+    // how much of the current payload is still to come.
+    async write(bytes is @byte) is AsyncWriting {
+        let all = seen.value() + bytes;
+        let offset = Atomic(skipping.value());
+        loop {
+            let at = offset.value();
+            last if at > all.size() || all.size() - at < 9;
+            let length = (all[at].int() << 16) | (all[at + 1].int() << 8) | all[at + 2].int();
+            let kind = all[at + 3].int();
+            let flags = all[at + 4].int();
+            if (kind == 0 || kind == 1) && (flags & 1) == 1 && all[at + 8].int() == 1 {
+                ended.set();
+            }
+            offset.replace(at + 9 + length);
+        }
+        if offset.value() >= all.size() {
+            skipping.replace(offset.value() - all.size());
+            seen.replace([]);
+        }
+        else {
+            skipping.replace(0);
+            // A copy of the few bytes of a header: a slice would keep all.
+            let rest is @byte = (offset.value()..all.size()).map() -> index {
+                all[index];
+            };
+            seen.replace(rest);
+        }
+        self;
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+}
+
+// One PUT on a session over the peer: its status and, when read, its body.
+hidden object Http2PeerRequest {
+    has session is Http2Session;
+    has body is @byte;
+
+    Http2PeerRequest(session is Http2Session, body is @byte) {
+        self.session = session;
+        self.body = body;
+    }
+
+    async exchange() is Http2Exchange {
+        let request = Request(url: "http://a.test/x", method: Method.put, body: ByteBody(body));
+        await session.exchange(request);
+    }
+
+    // The response read to its end; the exchange ends with this action.
+    async text() is string {
+        let exchange = await self.exchange();
+        let reading = exchange.response().body().reading();
+        let first = await reading.bytes(64);
+        confirm (await reading.bytes(64)).size() == 0;
+        StatusCode(exchange.response()::Head::status).number().string() + " " +
+            first.size().string();
+    }
+
+    // The status only; the body is left unread, and the exchange ends as soon
+    // as its head has come.
+    async status() is string {
+        let exchange = await session.exchange(
+            Request(url: "http://a.test/x", method: Method.put, body: ByteBody(body))
+        );
+        StatusCode(exchange.response()::Head::status).number().string();
+    }
+}
+
+hidden object Http2PeerFrames {
+    Http2PeerFrames();
+
+    // `:status: 200` (HPACK static entry 8), END_HEADERS, and END_STREAM when
+    // there is no body.
+    head(ending is bool) is @byte {
+        let flags = if ending {
+            5;
+        }
+        else {
+            4;
+        };
+        Http2Frame(header: Http2FrameHeader(1.byte(), flags.byte(), 1, 1), payload: [136.byte()])
+            .bytes();
+    }
+
+    // Two bytes of DATA that end the stream.
+    data() is @byte {
+        Http2Frame(
+            header: Http2FrameHeader(0.byte(), 1.byte(), 1, 2),
+            payload: [111.byte(), 107.byte()]
+        )
+            .bytes();
+    }
+}
+
+hidden object Http2PeerSession {
+    has peer is Http2AnsweringPeer;
+
+    Http2PeerSession(peer is Http2AnsweringPeer) {
+        self.peer = peer;
+    }
+
+    session() is Http2Session {
+        Http2Session(
+            input: peer,
+            output: peer,
+            owner: peer,
+            local: Http2Settings(),
+            peer: Http2PeerSettings(),
+            limits: HttpLimits()
+        );
+    }
+}
+
+// A stream read to its end, or answered by its head alone, has ended when its
+// exchange returns: nothing of it is left to the root, where it would stay
+// until the program ends (the cli test runs these under OKKAMA_DEV=runtime).
+async test "a stream read to its end leaves nothing behind (#1291)" {
+    let frames = Http2PeerFrames();
+    let session = Http2PeerSession(Http2AnsweringPeer(frames.head(false) + frames.data()))
+        .session();
+    defer await session.settled();
+    defer session.close();
+    test.is(
+        await Http2PeerRequest(session: session, body: [1.byte(), 2.byte(), 3.byte()]).text(),
+        "200 2"
+    );
+}
+
+async test "a header-only stream leaves nothing behind (#1291)" {
+    let session = Http2PeerSession(Http2AnsweringPeer(Http2PeerFrames().head(true))).session();
+    defer await session.settled();
+    defer session.close();
+    test.is(
+        await Http2PeerRequest(session: session, body: [1.byte(), 2.byte(), 3.byte()]).status(),
+        "200"
+    );
+}
+
+// A response left unread cannot wait for its stream: its holding goes to the
+// root, but without the request (the cli test measures what the root keeps).
+// The stream ends after the response, or never: then the session's close
+// releases it.
+async test "an abandoned response keeps no request body (#1291)" {
+    let bytes = (0..60000).map() -> i {
+        byte(i % 251);
+    };
+    let frames = Http2PeerFrames();
+    for [frames.head(false) + frames.data(), frames.head(false)] -> answer {
+        for 0..4 -> round {
+            let session = Http2PeerSession(Http2AnsweringPeer(answer)).session();
+            defer await session.settled();
+            defer session.close();
+            let body = bytes.replaced(0, round.byte());
+            test.is(await Http2PeerRequest(session: session, body: body).status(), "200");
+        }
+    }
+}
+
+// A connection that ends after the request, before any answer: the exchange
+// fails, and the session's close releases the stream; its holding keeps no
+// request either.
+async test "a stream its connection drops keeps no request body (#1291)" {
+    let bytes = (0..60000).map() -> i {
+        byte(i % 251);
+    };
+    for 0..4 -> round {
+        let session = Http2PeerSession(Http2AnsweringPeer([])).session();
+        defer await session.settled();
+        defer session.close();
+        let body = bytes.replaced(0, round.byte());
+        test.ok(try {
+            await Http2PeerRequest(session: session, body: body).status();
+            false;
+        }
+        catch e is Http2SessionClosed {
+            true;
+        });
+    }
+}

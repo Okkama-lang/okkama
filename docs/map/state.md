@@ -8,6 +8,23 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1291: an HTTP/2 client request no longer keeps its body — fix/1291-h2-root-leak, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1291 from release/073 9cb7f4233; Docker volume okkama-gate-target-p-0730-1291 (a
+v0.7.2 build for comparison was made and removed). Not pushed or merged. Fable's ruling
+(decisions.md): the response body keeps the stream's holding, the EOF read and the head-only prime await it once
+released, holding and entry keep the request in an Atomic emptied at release/close. Client h2c 4 MiB PUTs N=4/16/32:
+251/355/528 → 241/252/248 MiB; unread responses N=8/32: 298/539 → 260/262 MiB. Tests: http2_session (in-memory peer
+answering after the request ends: read to end, head-only, abandoned ×8 across both answers, dropped connection ×4);
+cli `an_http2_stream_that_ends_leaves_nothing_to_the_root`, `an_abandoned_http2_response_keeps_no_request_body`
+(devtrace `root reaches bytes at shutdown`, new). Mutants caught: EOF settle, release not emptying, entry close not
+emptying, body not keeping the holding; the prime settle survives (the FIFO scheduler finishes the holding first; kept
+for determinism per the ruling). Module tests http2_session, http2_server, http2_tls, http2_settings, client, server,
+client_protocols, web/testing green; http2_session/client/server/http2_server with OKKAMA_VERIFY_OWNERSHIP=1.
+Residue (owner's decision, #1291; long-standing: v0.7.2 built from its tag shows the same per connection,
+~390/405 KB h1/h2 both sides, and 10 → 5 KB per h2 request): abandoned responses, server streams, connections. #1293 filed
+(HTTP/2 PUT ~14× slower than HTTP/1.1; unchanged by this fix: 32 × 4 MiB 21.7 s).
+
 ## #1280 + #1288: `run -t` order, spawn's bound form — fix/1280-1288-cli-docs, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1280 from release/073 f0072ecaf; target okkama-work/t-0730-1280 (dev). Not pushed or

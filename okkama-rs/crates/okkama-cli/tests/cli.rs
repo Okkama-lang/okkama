@@ -2702,6 +2702,33 @@ fn an_http1_exchange_leaves_nothing_to_the_root() {
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }
 
+/// #1291: an HTTP/2 stream read to its end, or answered by its head alone, has ended when its exchange returns
+/// (the read that sees the end and the head-only prime wait for the stream's holding): nothing goes to the root.
+#[test]
+fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
+    let module = std_dir().join("http/http2_session.ok");
+    let summary = runtime_counters(
+        &["run", "-t", "--filter", "leaves nothing behind", module.to_str().unwrap()],
+        "http2-ended",
+    );
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
+/// #1291: a response left unread cannot wait for its stream, so its holding goes to the root (Bible 20.9), but the
+/// holding and its entry let go of the request when the stream is released or closed: the root keeps none of the
+/// twelve 60000-byte request bodies (responses left unread, streams that end later or never, a dropped connection).
+#[test]
+fn an_abandoned_http2_response_keeps_no_request_body() {
+    let module = std_dir().join("http/http2_session.ok");
+    let summary = runtime_counters(
+        &["run", "-t", "--filter", "keeps no request body", module.to_str().unwrap()],
+        "http2-abandoned",
+    );
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count("root reaches bytes at shutdown").is_some_and(|bytes| bytes < 60000), "{summary}");
+}
+
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap
 /// values), floats (bit-cast in the frame), a loop and a failure caught across an await keep their values, also
 /// when the collector runs at every chance.
