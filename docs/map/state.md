@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## 0.7.3 candidate (release/073, 2026-12-04)
+
+#1221 (2936bf587, Fable accepted, Wave 47181642849 green) and #1195 (e2332e6c4; owner's ruling: a `note` severity,
+lint's exit status unchanged for notes; Fable accepted twice) merged; version 0.7.3 (70b1b3582), CHANGELOG [0.7.3];
+the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.py --check` rc 0, examples/bible
+248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
+smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
+
 ## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
 
 Worktree okkama-work/p-0730-1221 from release/073 ce097aac4; targets okkama-work/t-0730-1221. Not pushed or merged.
