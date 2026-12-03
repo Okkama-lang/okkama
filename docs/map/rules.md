@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (124)
+## Tags in one layer (125)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -32,6 +32,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - D04 — front: `analysis/thir.rs`
 - D2 — lower: `lowering/body/collections.rs`
 - D22 — other: `catalogue.rs`
+- D3 — ownership-runtime: `lent.rs`
 - DOT_DOT — front: `syntax/token.rs`
 - DOT_DOT_EQUAL — front: `syntax/token.rs`
 - DOUBLE_COLON — front: `syntax/token.rs`

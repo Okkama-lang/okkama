@@ -107,6 +107,11 @@ pub struct Resources {
     /// Future's cache region, the scope that took the value), with repeats; and the reverse index.
     pins: HashMap<Word, Vec<Word>>,
     pinned_by: HashMap<Word, Vec<Word>>,
+    /// #1252: per Future that survived a close, the region holding its pins on what it borrows (released when the
+    /// Future completes or closes); per such region, the Future's keeper (its group's packet, or the root): a pinned
+    /// identity whose owner closes goes to the keeper.
+    pub(crate) lent_holders: HashMap<Word, Word>,
+    lent_keepers: HashMap<Word, (Word, Word)>,
     /// Pins a taking await or a returning scope left for the next region that takes this exact value.
     pending_pins: Option<(Word, Vec<Word>)>,
     /// #329: a static resource's async destroy still running, per awaiting frame (a frame suspends at one
@@ -294,6 +299,7 @@ impl Resources {
             self.positions.remove(object);
             // A token dies only with all its members (`packet_ephemerons`).
             self.packets.remove(object);
+            self.lent_holders.remove(object);
         }
     }
 }
@@ -913,6 +919,9 @@ impl Runtime {
         if self.resources.pinned_by.is_empty() {
             return Vec::new();
         }
+        if !self.resources.lent_keepers.is_empty() {
+            self.resources.lent_keepers.remove(&holder);
+        }
         let Some(identities) = self.resources.pinned_by.get(&holder).cloned() else { return Vec::new() };
         for &identity in &identities {
             self.unpin(identity, holder);
@@ -958,13 +967,27 @@ impl Runtime {
     }
 
     /// The owner of pinned `identity` closes: ownership passes to a holder of a pin, which then no longer pins it.
-    /// None when nothing pins it.
-    fn hand_to_pin_holder(&mut self, identity: Word) -> Option<Word> {
+    /// None when nothing pins it. #1252: a lent pin (held by a surviving Future's cache) passes the identity to that
+    /// Future's keeper instead, with what it reaches of the closing region `from`, and pins the next stops.
+    fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>) -> Option<Word> {
         if self.heap.header_of(identity) & heap::PINNED == 0 {
             return None;
         }
         let holder = *self.resources.pins.get(&identity)?.first()?;
         self.unpin(identity, holder);
+        if let Some(&(keeper, future)) = self.resources.lent_keepers.get(&holder) {
+            okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
+            match from {
+                Some(region) if self.owner_of(identity) == Some(Owner::Region(region)) => {
+                    self.lend(&[identity], region, keeper, holder, future);
+                }
+                _ => {
+                    self.set_owner(identity, Owner::Region(keeper));
+                    self.region_push(keeper, identity);
+                }
+            }
+            return Some(keeper);
+        }
         okkama_devtrace::count!("runtime", "pinned identity handed to its holder");
         self.set_owner(identity, Owner::Region(holder));
         self.region_push(holder, identity);
@@ -976,6 +999,8 @@ impl Runtime {
     pub(crate) fn pin_roots(&self) -> Vec<Word> {
         let mut roots: Vec<Word> = self.resources.pins.keys().copied().collect();
         roots.extend(self.resources.pinned_by.keys().copied());
+        roots.extend(self.resources.lent_keepers.iter().flat_map(|(&holder, &(keeper, future))| [holder, keeper, future]));
+        roots.extend(self.resources.lent_holders.iter().flat_map(|(&future, &holder)| [future, holder]));
         if let Some((value, identities)) = &self.resources.pending_pins {
             roots.push(*value);
             roots.extend(identities);
@@ -1238,6 +1263,8 @@ impl Runtime {
                     events += 1;
                     if measure && let Some(info) = whole.as_deref_mut() {
                         info.plain = false;
+                        // #1252: what this Future owns itself (its inputs, its cache) is not lent to another.
+                        info.frames.push(object);
                     }
                     let Some(owner) = self.owner_of(object) else { continue };
                     if owner == Owner::Free || Some(owner) == via.map(Owner::Region) {
@@ -1627,7 +1654,7 @@ impl Runtime {
         if owner != Owner::Free && owner != Owner::Region(region) {
             return None;
         }
-        if self.hand_to_pin_holder(object).is_some() {
+        if self.hand_to_pin_holder(object, Some(region)).is_some() {
             return None;
         }
         self.set_owner(object, Owner::Dead);
@@ -2014,7 +2041,7 @@ impl Runtime {
         if self.owner_of(object) != Some(Owner::Static) {
             return primary;
         }
-        if self.hand_to_pin_holder(object).is_some() {
+        if self.hand_to_pin_holder(object, None).is_some() {
             return primary;
         }
         self.set_owner(object, Owner::Dead);
@@ -2033,7 +2060,7 @@ impl Runtime {
     /// async destroy still to be awaited, with the failure so far, `None` that nothing is left to await.
     pub(crate) fn resource_settle_start(&mut self, ctx: *mut Ctx, object: Word, primary: Option<Word>)
         -> Result<(usize, Option<Word>), Option<Word>> {
-        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object).is_some() {
+        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object, None).is_some() {
             return Err(primary);
         }
         self.set_owner(object, Owner::Dead);
@@ -2190,6 +2217,11 @@ impl Runtime {
             if !group
                 && let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first())
             {
+                // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
+                if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
+                    self.lend_survivor(object, region, home);
+                    continue;
+                }
                 okkama_devtrace::count!("runtime", "walk from: region close child");
                 for child in self.resource_graph(&[object], Some(region)) {
                     self.set_owner(child, Owner::Region(home));
@@ -2201,15 +2233,21 @@ impl Runtime {
             if !group && !self.resources.root_closing && frame
                 && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
             {
-                // §2.4: a running Future outlives its owner, detached to the root with what it keeps.
-                self.detach_to_root(object);
+                // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
+                // of this region, and pins on what other owners keep (#1252).
+                okkama_devtrace::count!("runtime", "future detached to the root");
+                let root = self.root_region();
+                self.lend_survivor(object, region, root);
                 continue;
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.
-            if self.hand_to_pin_holder(object).is_some() {
+            if self.hand_to_pin_holder(object, Some(region)).is_some() {
                 continue;
             }
             self.set_owner(object, Owner::Dead);
+            if frame && !self.resources.lent_holders.is_empty() {
+                self.release_lent(object);
+            }
             // A channel's last capability closes its unread messages with it (#587).
             let regions = match if frame { None } else { self.channel_released(object) } {
                 Some(packet) => [Some(packet), None],
@@ -3260,6 +3298,10 @@ mod async_destroy_tests;
 
 #[path = "packets.rs"]
 mod packets;
+
+#[path = "lent.rs"]
+mod lent;
+pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).

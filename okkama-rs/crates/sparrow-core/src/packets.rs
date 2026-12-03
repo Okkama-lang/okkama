@@ -85,6 +85,8 @@ pub(super) struct WalkInfo {
     /// #1254: packets taken whole whose frontier the walk skipped (`frontier_quiet`); a packet formed from the walk
     /// carries their frontiers over.
     pub(super) skipped: Vec<Word>,
+    /// #1252: the Futures the walk passed through (their retained inputs).
+    pub(super) frames: Vec<Word>,
     /// No Future, builder, growing buffer, in-place payload or unbound reference field on the way.
     pub(super) plain: bool,
 }

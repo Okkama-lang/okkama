@@ -1,10 +1,10 @@
 # State (update at the end of every task)
 
-## release/072 (0.7.2, stabilization #1224): #1250/#1253, #1254 and the #1249/#1251 wave merged locally (2026-12-03)
+## release/072 (0.7.2, stabilization #1224): #1250/#1253, #1254, the #1249/#1251 wave and #1252 merged locally (2026-12-03)
 
 Merged: aa710fb47 (#1250 packets, #1253), d4b9886b4 (#1254), then the wave fix/1249-1251-wave (072d1090a; L07
-change 30565c55e under D2, diff checked against the ruling by the coordinator). In progress: #1252 (lent values to
-spawn/group children; D3 keeps §20.9) on fix/1252-lent-pins from d4b9886b4. Not pushed; no merge to main, tag or
+change 30565c55e under D2, diff checked against the ruling by the coordinator). Then #1252 (lent values to
+spawn/group children; D3 keeps §20.9; Fable accepted after one rework, k3 forms added in bdc57e058). Not pushed; no merge to main, tag or
 publication without the owner's permission.
 Checks on 2ec4feaaa: tweed_ownership under Full 42/42; 12 ownership t files (205 checks) green on 4 configs, under
 Full and at SPARROW_CORE_PACKET_MIN=1; L07 run cases 67/67 with and without Full; examples/bible 248/248.
@@ -47,6 +47,28 @@ Fable's review: M1 fixed (eed6fd781: a temporary cursor/batch source belongs to 
 HTML/PDF of the Bible not rebuilt (Docker; at the release). No push.
 
 ## #1254 (0.7.2): a large packet frontier is skipped — merged into release/072 as d4b9886b4 (2026-12-03)
+
+## #1252 (0.7.2): a value lent to a child task is kept while the child can read it — merged into release/072 (2026-12-03)
+
+**Rework after Fable's review:** M1 (not pinning what other Futures the walk passes own: k1 `nested` as on base), M2
+(closed-Future release twin), pinning-steps bound test, packet-dissolve note; 9bfb7acf2. 11 mutants caught; 61 t files ×
+4 configs on release, non-release and debug (rebuilt after the last edit) green; probes c2/k1/k2 differ from base only
+where a lent value now outlives its owner. Trial merge redone (1d5823a52 on trial/1252-on-072): only state.md
+conflicted; 63 t files × 4 configs under Full, tweed_ownership 44, lib failures 61 green.
+
+Worktree okkama-work/p-0720-1252, branch fix/1252-lent-pins from d4b9886b4 (release/072 with #1254); targets
+t-0720-1252 (release cfg; `base/okkama` = d4b9886b4) and t-0720-1252-test (Full, debug). Design in decisions.md
+(D3 keeps Bible §20.9; lent pins, `lent.rs`). t/lang/lent-to-children.ok 10 checks (8 fail on d4b9886b4), 61 t files
+× 4 configs on three binaries green, Full suites green, pins test, 9 mutants caught. Micro A/B: lang median +0.0 %
+(−8.2…+7.2; event-many-waiters +7.2 % first, +1.5/+2.0 % on repeat), http +0.2 %, keep_8000 ±0. Differential (Docker, base d4b9886b4,
+1281 programs × 4 configs, thresholds 8 and 1): packets off == on everywhere; against base only t/lang/lent-to-children.ok
+differs (the fix); L07 67/67 on base, release, threshold 1, GC stress and Full. Trial merge into release/072 (982bd8b0f, worktree
+p-0720-1252-trial, branch trial/1252-on-072, not for merging): conflicts only in CHANGELOG.md (adjacent entries) and
+tweed_ownership.rs (tests appended at the same place; resolved by taking release/072's file and appending #1252's
+test); failures.rs merged cleanly. On the trial: 63 t files × 4 configs under Full on release and non-release binaries,
+tweed_ownership 43, lowering_ownership 30, lib failures 60, all green. No push.
+
+## #1254 (0.7.2): a large packet frontier is skipped — committed locally, not merged (2026-12-03)
 
 Worktree okkama-work/p-0720-1254, branch fix/1254-frontier from aa710fb47 (release/072 with #1250/#1253); targets
 t-0720-1254 (release cfg; `base/okkama` = aa710fb47) and t-0720-1254-test (Full, debug). Design in decisions.md

@@ -24,6 +24,7 @@ const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\nty
     function f4 \"Releaser.destroy\" {\n registers [t5, t3, t2, t3]\n params [r0]\n result void\n\
      0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
      4: region.leave r1, r2\n 5: ret _\n}\n\
+    function f5 \"lent\" async {\n registers [t1, t0]\n params [r0]\n result t0\n 0: const r1, int 0\n 1: ret r1\n}\n\
     entry f0\n";
 
 /// One runtime and the values a test made in it, by index.
@@ -110,6 +111,19 @@ impl Side {
             }
             held
         }).collect()
+    }
+
+    /// #817: the root closer, as at shutdown.
+    fn close_root(&mut self) {
+        let mut ctx = Ctx {
+            status: OK,
+            stack_limit: 0,
+            failure: UNBOUND,
+            runtime: &mut *self.runtime,
+            entry_frame: crate::runtime::frame_pointer!(),
+            scratch: UNBOUND,
+        };
+        assert!(self.runtime.close_root(&mut ctx).is_none() && ctx.status == OK);
     }
 
     fn destroys(&self) -> String {
@@ -999,4 +1013,30 @@ fn a_frontier_entry_freed_while_its_packet_forms_is_walked() {
     twin.track(scope, head);
     twin.close(scope, &[]);
     assert_eq!(twin.on.destroys().lines().count(), 1 + 6 + 1, "the releaser, the links' resources, the freed one");
+}
+
+/// #1252: a running Future its scope's close leaves to the root borrows a resource another region owns: it pins it
+/// (a lent pin, its keeper the root). The root closes the Future at shutdown (it does not run any more there): its pins
+/// go with it, so the lending region then destroys its resource itself. Without that the pin would hand the resource
+/// to the closed root, and nothing would destroy it.
+#[test]
+fn a_lent_future_the_root_closes_releases_its_pins() {
+    let mut twin = Twin::new();
+    let lender = twin.region();
+    let lent = twin.res();
+    twin.adopt(lender, lent);
+    let future = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[lent]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    let scope = twin.region();
+    twin.adopt(scope, future);
+    twin.close(scope, &[]);
+    assert!(twin.on.runtime.resources.lent_holders.contains_key(&twin.on.objects[future]), "the Future survived, lending");
+    assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "the borrowed resource is pinned");
+    twin.both(|side| side.close_root());
+    assert!(twin.on.runtime.resources.lent_holders.is_empty(), "closed: its pins went");
+    twin.close(lender, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the lender destroys its resource");
 }
