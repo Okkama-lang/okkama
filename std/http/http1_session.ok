@@ -729,8 +729,9 @@ async test "unstarted exchange cancellation leaves its explicit session owner av
     test.ok(!session.closed());
 }
 
-// A connection for the release test (#1271): it answers one response, and each
-// write waits a moment, then gives back a writer that reports its release.
+// A connection for the release test (#1271): it answers one response; each read
+// and each write waits a moment, so both are running when their groups get
+// them, and a write gives back a writer that reports its release.
 hidden object Http1ReleaseTransport does AsyncReading, AsyncWriting, Closing {
     has answer is Atomic<@byte>;
     has released, stopped is Event;
@@ -742,6 +743,7 @@ hidden object Http1ReleaseTransport does AsyncReading, AsyncWriting, Closing {
     }
 
     async bytes(limit is int) is @byte {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
         let rest = answer.value();
         let size = if rest.size() < limit {
             rest.size();

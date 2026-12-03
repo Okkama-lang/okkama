@@ -22,6 +22,10 @@ http1_continue, server, proxy, redirect, retry, websocket_client, client_request
 http1_message_writing, web/testing green; http1_session/client/http1_continue and the repro with
 OKKAMA_VERIFY_OWNERSHIP=1. Finding #1291 (Hotfixes TBD): HTTP/2 client still leaves `Http2StreamHolding.run` to the
 root per request (4 MiB × 4/16/32: 245/367/526 MiB); server per stream and per connection.
+Fable accepted a41f8a2a3 (no must-fix). Should-fix tests: cli `an_http1_exchange_leaves_nothing_to_the_root` (runs
+http1_session.ok under OKKAMA_DEV=runtime, no "future detached to the root"; its transport now waits in reads and
+writes, so both groups get running Futures) and `devtrace_counts_futures_left_to_the_root` (an orphan group: counter by
+function and `root entries at shutdown`, 1 each). Mutants: writes group orphaned, heads group orphaned: both caught.
 
 ## #1268: a Surrounding learns the matched route's template — fix/1268-web-route, local (2026-12-04)
 

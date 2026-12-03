@@ -2618,6 +2618,50 @@ fn devtrace_counts_ownership_by_site_and_function() {
     assert!(count("ir after passes: ownership ops in Maker.make").is_some_and(|n| n > 0), "{summary}");
 }
 
+/// Runs `args` under `OKKAMA_DEV=runtime` and gives the summary's counters (#1271).
+fn runtime_counters(args: &[&str], name: &str) -> String {
+    let out = std::env::temp_dir().join(format!("okkama-dev-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = okkama().args(args).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    summary
+}
+
+/// #1271: a Future started in a group whose owner has closed outlives it and goes to the root, which keeps it until
+/// the program ends; devtrace counts it by function and the root's entries at shutdown. `Slow` has a destroy: a
+/// program without resources tracks no ownership.
+#[test]
+fn devtrace_counts_futures_left_to_the_root() {
+    let source = TempFile::new(
+        "root-detach.ok",
+        b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/scope\" take FutureGroup;\n\
+        import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\n\
+        object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(seconds: rat(1, 1000))); 1; }\n\
+            destroy { }\n}\n\
+        object Starter {\n    has groups is Atomic<@FutureGroup<int>>;\n\
+            Starter() { let group is FutureGroup<int> = FutureGroup(); groups = Atomic([group]); }\n\
+            group() is FutureGroup<int> { groups.value()[0]; }\n}\n\
+        async main() is int { let starter = Starter(); let pending = Slow().later(); starter.group().start(pending); \
+        (await pending) - 1; }\n",
+    );
+    let summary = runtime_counters(&["run", source.path()], "detach");
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert_eq!(count("future detached to the root: Slow.later"), Some(1), "{summary}");
+    assert_eq!(count("root entries at shutdown"), Some(1), "{summary}");
+}
+
+/// #1271: an HTTP/1.1 exchange owns what it starts (the request's write, the response head's read): its tests leave
+/// nothing to the root, which would keep each request's bytes until the program ends.
+#[test]
+fn an_http1_exchange_leaves_nothing_to_the_root() {
+    let module = std_dir().join("http/http1_session.ok");
+    let summary = runtime_counters(&["run", "-t", module.to_str().unwrap()], "http1");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap
 /// values), floats (bit-cast in the frame), a loop and a failure caught across an await keep their values, also
 /// when the collector runs at every chance.
