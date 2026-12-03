@@ -6,6 +6,7 @@
 //! перепривязываемыми переменными. Тело функционального блока встраивается в
 //! функцию, а не становится замыканием: `return` из него выходит из действия.
 
+use super::scopes::CleanupId;
 use super::{Arm, BodyLowerer, LoopFrame, Out, Typed, unsupported};
 use crate::analysis::thir::{
     self, ArrayPart, CastPart, CastTarget, ExprKind, FunctionalOp, LocalId,
@@ -1249,33 +1250,88 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if let Some(builder) = self.linear_accumulator(functional, expr, span)? {
                     return self.linear_reduce(functional, source, builder, span);
                 }
-                let Some(start) = self.value(initial)? else {
-                    return Ok(Out::Diverged);
-                };
-                let start = self.take(start, initial.span);
-                let accumulator = start.ty.clone();
-                // The accumulator is rebound each step: its new value belongs
-                // to the scope of the `reduce`, as a rebind's does (#1243,
-                // #1249). Only tracked there, a chain built link by link
-                // stayed free, and every step's walks went through all of it.
-                let home = self.home_cleanup();
-                let (out, state) =
-                    self.traverse(source, vec![start], body, span, |lowerer, items, state| {
-                        let mut values = vec![state[0].clone()];
-                        values.extend(items);
-                        let Some(value) = lowerer.functional_body(bindings, values, body)? else {
-                            return Ok(None);
-                        };
-                        let value = lowerer.normalize(&value, &accumulator, span);
-                        lowerer.hand_to(home, &value, span);
-                        Ok(Some(vec![value.value]))
-                    })?;
-                Ok(match out {
-                    Out::Diverged => Out::Diverged,
-                    _ => Out::Value(state[0].clone()),
+                let result = self.expr_type(expr)?;
+                self.owning_result(&result, span, |lowerer, home| {
+                    let Some(start) = lowerer.value(initial)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    let start = lowerer.take(start, initial.span);
+                    // The accumulator is a binding of the reduce, rebound each
+                    // step (#1249): its scope owns the start and every step's
+                    // value, as a rebind's scope does (#1243). Only tracked,
+                    // the start was adopted and destroyed by a call it was
+                    // passed to, and a chain built link by link stayed free,
+                    // so every step's walks went through all of it.
+                    lowerer.hand_to_tracked(home, &start, span);
+                    let accumulator = start.ty.clone();
+                    let (out, state) =
+                        lowerer.traverse(source, vec![start], body, span, |lowerer, items, state| {
+                            let mut values = vec![state[0].clone()];
+                            values.extend(items);
+                            let Some(value) = lowerer.functional_body(bindings, values, body)? else {
+                                return Ok(None);
+                            };
+                            let value = lowerer.normalize(&value, &accumulator, span);
+                            lowerer.hand_to_tracked(home, &value, span);
+                            Ok(Some(vec![value.value]))
+                        })?;
+                    Ok(match out {
+                        Out::Diverged => Out::Diverged,
+                        _ => Out::Value(state[0].clone()),
+                    })
                 })
             }
         }
+    }
+
+    /// A scalar `reduce` owns its accumulator in a region of its own and
+    /// closes it keeping the result, as a block does (#1249): the result
+    /// leaves fresh, as before, so a call, a spawned task or a send that takes
+    /// it adopts it, while every step's walk stops at what earlier steps
+    /// handed to that region; what the steps dropped dies when the `reduce`
+    /// ends. `build` gets the cleanup that owns. A plain result needs no
+    /// region.
+    fn owning_result(
+        &mut self,
+        result: &Type,
+        span: Span,
+        build: impl FnOnce(&mut Self, CleanupId) -> Result<Out>,
+    ) -> Result<Out> {
+        if !self.ctx.ownership || self.ctx.is_plain(result) {
+            let home = self.home_cleanup();
+            return build(self, home);
+        }
+        self.push_scope();
+        let own = self.top_cleanup();
+        self.open_cleanup(span);
+        let built = build(self, own).and_then(|out| {
+            if self.b.is_open() {
+                let payload = match &out {
+                    Out::Value(value) => Some(value.clone()),
+                    _ => None,
+                };
+                let depth = self.position(own);
+                if !self.exit_scopes(depth, payload.as_ref(), span)? {
+                    return Ok(Out::Diverged);
+                }
+            }
+            Ok(out)
+        });
+        let closed = match &built {
+            Ok(_) => self.close_cleanup(span),
+            Err(_) => {
+                self.cleanups.pop();
+                Ok(())
+            }
+        };
+        self.scopes.pop();
+        let out = built?;
+        closed?;
+        // The result left the region fresh: the scope around tracks it, as a block's value.
+        if let Out::Value(value) = &out {
+            self.track(value, span);
+        }
+        Ok(out)
     }
 
     /// The builder type of a `reduce` whose array or map accumulator is used

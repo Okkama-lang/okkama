@@ -1,17 +1,24 @@
 module t v1.0.0;
 
 // t/lang: chains of resource holders built one link at a time (#1249). A
-// reduce rebinds its accumulator each step, so the new value belongs to the
-// scope of the reduce, as a rebind's does (#1243): links of a recursive
-// variant, of an object with a Maybe, links that keep borrowed resources, a
-// dropped accumulator, a scratch resource per step, a chain over a list a
-// call made, returned, stored, built in a nested block, broken by a throw,
-// built in an async action, Futures as the accumulator, and a keeper rebound
-// in a loop. Every resource is destroyed once, after its last use, in reverse
-// creation order; the logs fix the order.
+// reduce owns its accumulator in a region of its own, the start and every
+// step's value as a rebind's scope does (#1243), and closes it keeping the
+// result, as a block does: the result leaves fresh, and what the steps dropped
+// dies when the reduce ends. Links of a recursive variant, of an object with
+// a Maybe, links that keep borrowed resources, a dropped accumulator, a
+// scratch resource per step, a chain over a list a call made, returned,
+// stored, built in a nested block, broken by a throw, built in an async
+// action, Futures as the accumulator, a keeper rebound in a loop. Fixed by
+// #1249: the accumulator or the start passed to a call, read by a step's
+// defer, and items a cursor or a batch made, were destroyed while the chain
+// still held them. Unchanged: a result passed straight to a call or to a
+// spawned task, an early return, a cancelled task. Every resource is
+// destroyed once, after its last use; the logs fix the order.
 import "tap" take Tap;
 import "async/atomic" take Atomic;
 import "collections/list" take List, EmptyList;
+import "collections/iteration" take Iterating, Cursor, Batching;
+import "async/event" take Event;
 
 enum Bad is Error = (boom(n is int));
 
@@ -30,6 +37,95 @@ object Res {
 
     destroy {
         log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+// A cursor that makes a fresh resource and hands it out as its item.
+object Step does Cursor<Res> {
+    has at is int;
+    has upto is int;
+    has here is Res;
+    has log is Atomic<string>;
+
+    Step(at is int, upto is int, log is Atomic<string>) {
+        self.at = at;
+        self.upto = upto;
+        self.log = log;
+        self.here = Res(at, log);
+    }
+
+    available() is bool {
+        at <= upto;
+    }
+
+    item() is Res {
+        here;
+    }
+
+    successor() is Cursor<Res> {
+        Step(at + 1, upto, log);
+    }
+}
+
+object Steps does Iterating<Res> {
+    has upto is int;
+    has log is Atomic<string>;
+
+    Steps(upto is int, log is Atomic<string>) {
+        self.upto = upto;
+        self.log = log;
+    }
+
+    cursor() is Cursor<Res> {
+        Step(1, upto, log);
+    }
+}
+
+// A batching source of fresh resources, two at a time.
+object Feed does Batching<Res> {
+    has left is Atomic<int>;
+    has log is Atomic<string>;
+
+    Feed(left is Atomic<int>, log is Atomic<string>) {
+        self.left = left;
+        self.log = log;
+    }
+
+    batch() is @Res {
+        if left.value() == 0 {
+            return [];
+        }
+        let from = left.value();
+        left.replace(from - 2);
+        [Res(from, log), Res(from - 1, log)];
+    }
+}
+
+object Worker {
+    has log is Atomic<string>;
+    has done is Event;
+
+    Worker(log is Atomic<string>, done is Event) {
+        self.log = log;
+        self.done = done;
+    }
+
+    async work(h is Held, gate is Event) is int {
+        await gate.wait();
+        log.replace(log.value() + "w" + Walk().sum(h).string() + " ");
+        done.set();
+        0;
+    }
+
+    // Steps await a gate; the third never opens.
+    async build(gates is @Event) is int {
+        let chain = (0..gates.size()).reduce(Held.none_left) -> rest, i {
+            let r = Res(i + 1, log);
+            await gates.item(i).wait();
+            log.replace(log.value() + "s" + (i + 1).string() + " ");
+            Held.held(r, rest);
+        };
+        Walk().sum(chain);
     }
 }
 
@@ -350,6 +446,161 @@ object Probe {
         log.value();
     }
 
+    peek(h is Held) is int {
+        match h {
+            case Held.held(r, _rest) {
+                r.number();
+            }
+            case Held.none_left {
+                0;
+            }
+        };
+    }
+
+    see(r is Res) is int {
+        r.number();
+    }
+
+    // The accumulator passed to a call in each step: the call borrows it.
+    passed() is string {
+        {
+            let chain = (1..=3).reduce(Held.none_left) -> rest, i {
+                self.peek(rest);
+                self.mark("s" + i.string());
+                Held.held(Res(i, log), rest);
+            };
+            self.mark("t" + Walk().sum(chain).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // The start passed to a call in each step and kept to the end.
+    initial() is string {
+        {
+            let kept = (1..=2).reduce(Res(20, log)) -> acc, i {
+                self.see(acc);
+                self.mark("k" + i.string());
+                acc;
+            };
+            self.mark("f" + kept.number().string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // A step's defer reads the accumulator after the step's value is made.
+    deferred() is string {
+        {
+            let chain = (1..=3).reduce(Held.none_left) -> rest, i {
+                defer self.mark("k" + Walk().sum(rest).string());
+                Held.held(Res(i, log), rest);
+            };
+            self.mark("t" + Walk().sum(chain).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // The chain keeps the items a cursor made; one it drops dies with its step, as the cursor does.
+    cursors() is string {
+        {
+            let chain = Steps(4, log).reduce(Held.none_left) -> rest, r {
+                self.mark("s" + r.number().string());
+                if r.number() == 2 {
+                    rest;
+                }
+                else {
+                    Held.held(r, rest);
+                }
+            };
+            self.mark("t" + Walk().sum(chain).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // The chain keeps the items a batching source made.
+    batches() is string {
+        {
+            let chain = Feed(Atomic(4), log).reduce(Held.none_left) -> rest, r {
+                self.mark("s" + r.number().string());
+                Held.held(r, rest);
+            };
+            self.mark("t" + Walk().sum(chain).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // A result passed straight to a call is a fresh argument: the call adopts it.
+    direct() is string {
+        self.mark("t" + Walk().sum((1..=3).reduce(Held.none_left) -> rest, i {
+            Held.held(Res(i, log), rest);
+        }).string());
+        self.mark("after");
+        log.value();
+    }
+
+    // A result passed to a spawned task belongs to the task, which outlives this scope.
+    kick(gate is Event, done is Event) is int {
+        spawn Worker(log, done).work(
+            (1..=3).reduce(Held.none_left) -> rest, i {
+                Held.held(Res(i, log), rest);
+            },
+            gate
+        );
+        self.mark("kicked");
+        0;
+    }
+
+    async spawned() is string {
+        let gate = Event();
+        let done = Event();
+        self.kick(gate, done);
+        self.mark("back");
+        gate.set();
+        await done.wait();
+        self.mark("end");
+        log.value();
+    }
+
+    // A return from a step: the chain so far goes to the caller.
+    early() is Held {
+        let chain = (1..=4).reduce(Held.none_left) -> rest, i {
+            if i == 3 {
+                return rest;
+            }
+            Held.held(Res(i, log), rest);
+        };
+        chain;
+    }
+
+    returnedEarly() is string {
+        {
+            let chain = self.early();
+            self.mark("t" + Walk().sum(chain).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+
+    // A task cancelled while a step waits: every link made so far is destroyed once.
+    async cancelled() is string {
+        let gates = [Event(true), Event(true), Event(), Event(true)];
+        let task = spawn Worker(log, Event()).build(gates);
+        task.cancel();
+        let outcome = try {
+            await task;
+            "ran";
+        }
+        catch e is Cancelled {
+            "cancelled";
+        };
+        self.mark(outcome);
+        log.value();
+    }
+
     // A keeper rebound in a loop holds the same chain (#1243).
     kept() is string {
         {
@@ -400,7 +651,7 @@ object Many {
 }
 
 async main() is int {
-    let t = Tap(16);
+    let t = Tap(25);
     t = t.is(Probe(Atomic("")).chain(), "t6 c3 c2 c1 | ", "a recursive variant built by reduce");
     t = t.is(Probe(Atomic("")).nodes(), "t6 c3 c2 c1 | ", "an object with a Maybe built by reduce");
     t = t.is(
@@ -410,8 +661,8 @@ async main() is int {
     );
     t = t.is(
         Probe(Atomic("")).dropped(),
-        "t7 c4 c3 c2 c1 | ",
-        "dropped links live until the reduce's scope ends"
+        "c2 c1 t7 c4 c3 | ",
+        "dropped links die when the reduce ends"
     );
     t = t.is(Probe(Atomic("")).borrowed(), "t6 i c3 c2 c1 | ", "links keep borrowed resources");
     t = t.is(Probe(Atomic("")).started(), "t12 c2 c1 i c9 | ", "the start is an outer let");
@@ -426,6 +677,39 @@ async main() is int {
         "Futures as the accumulator"
     );
     t = t.is(Probe(Atomic("")).kept(), "t6 c3 c2 c1 | ", "a keeper rebound in a loop");
+    t = t.is(
+        Probe(Atomic("")).passed(),
+        "s1 s2 s3 t6 c3 c2 c1 | ",
+        "the accumulator passed to a call"
+    );
+    t = t.is(Probe(Atomic("")).initial(), "k1 k2 f20 c20 | ", "the start passed to a call");
+    t = t.is(
+        Probe(Atomic("")).deferred(),
+        "k0 k1 k3 t6 c3 c2 c1 | ",
+        "a step's defer reads the accumulator"
+    );
+    t = t.is(
+        Probe(Atomic("")).cursors(),
+        "s1 s2 c2 s3 s4 c5 t8 c4 c3 c1 | ",
+        "items a cursor made"
+    );
+    t = t.is(Probe(Atomic("")).batches(), "s4 s3 s2 s1 t10 c1 c2 c3 c4 | ", "items a batch made");
+    t = t.is(
+        Probe(Atomic("")).direct(),
+        "c3 c2 c1 t6 after ",
+        "a result passed straight to a call"
+    );
+    t = t.is(
+        await Probe(Atomic("")).spawned(),
+        "kicked back w6 c3 c2 c1 end ",
+        "a result passed to a spawned task"
+    );
+    t = t.is(Probe(Atomic("")).returnedEarly(), "t3 c2 c1 | ", "a return from a step");
+    t = t.is(
+        await Probe(Atomic("")).cancelled(),
+        "s1 s2 c3 c2 c1 cancelled ",
+        "a task cancelled in a step"
+    );
     t = t.is(
         Many(Atomic(0)).links(3000),
         "3000 0 3000",

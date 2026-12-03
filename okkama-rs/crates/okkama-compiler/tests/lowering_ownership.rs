@@ -368,33 +368,53 @@ fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
     assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
 }
 
-/// A `reduce` rebinds its accumulator each step (#1249): the step's value is handed to the scope of the `reduce`
-/// as a rebind's is (#1243), adopted by that scope's region before the loop goes round with it. Only tracked
-/// there, a chain built link by link stayed free and every step's walks went through all of it. A plain
-/// accumulator needs no region.
+/// A `reduce` owns its accumulator in a region of its own (#1249): the start and each step's value are adopted
+/// there before the loop goes round with them (a step's value in place of the track its block ends with), and the
+/// region closes keeping the result, which the scope around only tracks, so it leaves fresh. Only tracked by the
+/// scope around, a chain built link by link stayed free and every step's walks went through all of it, and a call
+/// the start was passed to adopted and destroyed it. A plain accumulator needs no region.
 #[test]
-fn a_reduce_hands_each_steps_value_to_its_scope() {
+fn a_reduce_owns_its_accumulator_in_a_region_of_its_own() {
     let built = module(&format!(
         "{RES} enum Held = (none_left, held(r is Res, rest is Held)); \
          object Maker {{ Maker(); \
          chain(count is int) is int {{ let c = (0..count).reduce(Held.none_left) -> rest, i {{ Held.held(Res(n: i + 1), rest); }}; 0; }} \
+         start(count is int) is int {{ let r = (0..count).reduce(Res(n: 9)) -> acc, i {{ acc; }}; 0; }} \
          plain(count is int) is int {{ (0..count).reduce(0) -> sum, i {{ sum + i; }}; }} }} \
-         main() is int {{ let m = Maker(); m.chain(2) + m.plain(2); }}"
+         main() is int {{ let m = Maker(); m.chain(2) + m.start(2) + m.plain(2); }}"
     ));
     let text = built.to_string();
-    // The value a block passes back to the loop's header is adopted in that block.
-    let adopted_and_carried = |body: &ir::Function| {
-        body.blocks
+    for symbol in ["Maker.chain", "Maker.start"] {
+        let body = function(&built, symbol);
+        let root = body.blocks[0]
+            .insts
             .iter()
-            .filter(|block| {
-                let TermKind::Br(target) = &block.term.kind else { return false };
-                target.args.iter().any(|arg| {
-                    block.insts.iter().any(|inst| matches!(inst.kind, InstKind::RegionAdopt { value, .. } if value == *arg))
-                })
-            })
-            .count()
-    };
-    assert_eq!(adopted_and_carried(function(&built, "Maker.chain")), 1, "{text}");
+            .find_map(|inst| matches!(inst.kind, InstKind::RegionEnter).then_some(inst.result).flatten())
+            .expect("a root region");
+        // The regions that adopt a value the loop carries: the start, then each step's value.
+        let mut owners = Vec::new();
+        for block in &body.blocks {
+            let TermKind::Br(target) = &block.term.kind else { continue };
+            for inst in &block.insts {
+                match inst.kind {
+                    InstKind::RegionAdopt { region, value } if target.args.contains(&value) => owners.push(region),
+                    InstKind::RegionTrack { value, .. } if target.args.contains(&value) => {
+                        panic!("{symbol}: a carried value is tracked, not only adopted: {text}")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(owners.len(), 2, "{symbol}: the start and each step's value are adopted: {text}");
+        assert_eq!(owners[0], owners[1], "{symbol}: {text}");
+        let own = owners[0];
+        assert_ne!(own, root, "{symbol}: the reduce's region is its own: {text}");
+        assert_eq!(
+            count(body, |kind| matches!(kind, InstKind::RegionLeave { region, keep: Some(_) } if *region == own)),
+            1,
+            "{symbol}: the reduce's region closes keeping the result: {text}"
+        );
+    }
     let plain = function(&built, "Maker.plain");
     assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
 }

@@ -137,6 +137,10 @@ struct Walked {
 /// to walk again than to remember.
 const SUMMARY_STEPS: usize = 64;
 
+/// The `SPARROW_CORE_STATS` line that counts the resource walks' steps (#1249): a test reads it to see a walk that
+/// grows with what a value already reaches.
+pub const WALK_STEPS_STAT: &str = "resource walk steps";
+
 /// Entries of a region beyond its inline slots.
 #[derive(Debug, Default)]
 pub struct RegionValue {
@@ -1161,9 +1165,9 @@ impl Runtime {
         self.resources.scratch = (pending, seen, open);
         okkama_devtrace::count!("runtime", "resource graph walks");
         okkama_devtrace::count!("runtime", "resource graph steps", steps);
-        // #1249: release builds too, so a test can see a walk that grows with what a value already reaches.
+        // #1249: release builds too (`WALK_STEPS_STAT`).
         if let Some(stats) = &mut self.stats {
-            *stats.entry("resource walk steps".to_string()).or_default() += steps as u64;
+            *stats.entry(WALK_STEPS_STAT.to_string()).or_default() += steps as u64;
         }
         found.sort_unstable_by_key(|&o| self.serial_of(o));
         found

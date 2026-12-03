@@ -243,7 +243,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// on the stack above cleanup `id` now (#1245: by identity, not depth);
     /// ones an exit has already left while it runs a defer (`left`) are closed
     /// and take no part.
-    fn transfer_out(&mut self, id: CleanupId, home: ValueId, value: &Typed, span: Span) {
+    fn transfer_out(&mut self, id: CleanupId, home: ValueId, value: &Typed, span: Span) -> bool {
         let mut nested: Vec<ValueId> = Vec::new();
         for cleanup in &self.cleanups[self.position(id) + 1..] {
             if cleanup.left {
@@ -262,9 +262,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             chain.push((from, to));
             to = from;
         }
+        let transfers = !chain.is_empty();
         for (from, to) in chain.into_iter().rev() {
             self.b.emit_void(InstKind::RegionTransfer { from, to, value: value.value }, span);
         }
+        transfers
     }
 
     /// Hand what `value` reaches to scope `scope` (#266): a value pushed onto
@@ -286,6 +288,24 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         };
         self.note_owned(&value.ty);
         self.transfer_out(id, home, value, span);
+        self.adopt(home, value, span);
+    }
+
+    /// [`Self::hand_to`] for a value that may just have been tracked in the
+    /// same region (a `reduce`'s start or step value, #1249): with nothing to
+    /// transfer, the adopt takes the place of a track the current block ends
+    /// with, since an adopt takes all a track would follow.
+    pub(super) fn hand_to_tracked(&mut self, id: CleanupId, value: &Typed, span: Span) {
+        if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
+            return;
+        }
+        let Some(home) = self.region_at(id) else {
+            return;
+        };
+        self.note_owned(&value.ty);
+        if !self.transfer_out(id, home, value, span) && self.b.adopt_just_tracked(home, value.value) {
+            return;
+        }
         self.adopt(home, value, span);
     }
 

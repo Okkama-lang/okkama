@@ -1317,15 +1317,16 @@ fn walk_steps(name: &str, program: &str, links: usize, expected: &str) -> u64 {
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected.replace("LINKS", &links.to_string()), "{stderr}");
     stderr
         .lines()
-        .find_map(|line| line.trim().strip_suffix("resource walk steps"))
+        .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::WALK_STEPS_STAT))
         .and_then(|count| count.trim().parse().ok())
         .unwrap_or_else(|| panic!("no walk steps: {stderr}"))
 }
 
 /// #1249: a chain of resource holders built one link at a time by `reduce` (a recursive variant, an object with a
-/// `Maybe`) costs the resource walks a bounded number of steps per link. The step's new value belongs to the scope
-/// of the `reduce`, as a rebind's does (#1243); only tracked there, the chain stayed free and every step walked all
-/// of it (5 000 links 0.9 s, 40 000 links 60 s). Each resource is destroyed once, after the chain's last use.
+/// `Maybe`) costs the resource walks a bounded number of steps per link. The `reduce` owns its accumulator in a
+/// region of its own, as a rebind's scope does (#1243); only tracked by the scope around, the chain stayed free and
+/// every step walked all of it (5 000 links 0.9 s, 40 000 links 60 s). Each resource is destroyed once, after the
+/// chain's last use.
 #[test]
 fn a_chain_built_by_reduce_walks_each_link_a_bounded_number_of_times() {
     let header = r#"module app v1.0.0;
@@ -1386,8 +1387,8 @@ main() is int {
     for (name, program, expected) in [("chain-variant", &variant, "LINKS 0 LINKS\n"), ("chain-maybe", &maybe, "0 LINKS\n")] {
         let short = walk_steps(name, program, 500, expected);
         let long = walk_steps(name, program, 2000, expected);
-        // Linear: four times the links, about four times the steps (quadratic would be sixteen). The fix takes 20
-        // (variant) and 37 (Maybe) steps a link; the quadratic walk took 6 000 a link at 2 000 links.
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). The fix takes 31
+        // (variant) and 51 (Maybe) steps a link; the quadratic walk took 6 000 a link at 2 000 links.
         assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
         assert!(long <= 2000 * 100, "{name}: {long} walk steps for 2000 links");
     }
