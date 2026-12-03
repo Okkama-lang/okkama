@@ -723,6 +723,11 @@ main() is int {
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps
   cross.
+- The other spawn target is a typed bound action value (3.9). An object made
+  earlier and shared, such as a batch processor whose loop starts later, is
+  spawned that way: `spawn batch.run()` is refused, so bind the action first,
+  `let run is async () is void = batch.run; let exporting = spawn run();`
+  (second example below).
 - `future.cancel()` unwinds the task like a failure; its awaits throw the
   built-in `Cancelled`. Cancelling a task also cancels the future it awaits.
 - `for await source -> item { … }` walks anything with
@@ -764,6 +769,46 @@ baking rye
 ordered
 baking wheat
 rye bread, wheat bread
+```
+
+```okkama,run
+module exporter;
+
+import "io/stdout" take Stdout;
+
+object Batch {
+    has name is string;
+    Batch(:name);
+    async run() is void {
+        Stdout().writeln(name + ": exporting");
+    }
+    described() is string {
+        "batch " + name;
+    }
+}
+
+object Tracer {
+    has batch is Batch;
+    Tracer(:batch);
+    described() is string {
+        "tracer over " + batch.described();
+    }
+}
+
+async main() is int {
+    let batch = Batch(name: "spans");
+    let tracer = Tracer(batch: batch);
+    // `spawn batch.run()` is refused: bind the action, then spawn the call.
+    let run is async () is void = batch.run;
+    let exporting = spawn run();
+    Stdout().writeln(tracer.described());
+    await exporting;
+    0;
+}
+```
+```output
+spans: exporting
+tracer over batch spans
 ```
 
 ### 3.11 Generics

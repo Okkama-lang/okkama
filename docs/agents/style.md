@@ -2076,7 +2076,12 @@ of them: `AllFutures` (all, in input order), `Raced` and `FirstSuccessful`,
 children (`async/collect`, `async/scope`). Never `spawn` and forget: the
 compiler accepts it, and a forgotten task's result is never checked. A
 future that is not spawned and never awaited does not even start: calls
-of async actions are lazy.
+of async actions are lazy. A long-lived object that owns a background loop
+(an exporter, a pool, a scheduler) is made first, shared, and started later;
+`spawn` takes `Receiver(…).action(…)` or a typed bound action value, so
+start the loop through a bound action and keep its future to await or
+cancel at shutdown: `let run is async () is void = batch.run;
+let exporting = spawn run();` (language guide 3.10).
 
 **Avoid**
 

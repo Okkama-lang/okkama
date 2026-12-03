@@ -8,6 +8,18 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1280 + #1288: `run -t` order, spawn's bound form — fix/1280-1288-cli-docs, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1280 from release/073 f0072ecaf; target okkama-work/t-0730-1280 (dev). Not pushed or
+merged; one commit per ticket. #1280: `run -t` refuses any argument after its files with a usage error naming the
+order (`main.rs::after_test_files`), help says options go before FILE; agents language.md §8 and workflow.md fixed.
+Test cli `a_test_run_refuses_arguments_after_its_files` (both orders, `--`, missing .ok, plain word, no -t, help);
+mutant (refusal off) caught. #1288: the spawn diagnostic adds "bind it first: `let run is async () is void =
+batch.run; spawn run();`"; analysis test `spawn_of_an_existing_objects_action_shows_the_bound_form` (refused and
+accepted, async and worker), mutant (old text) caught; language.md 3.10 (+ okkama,run example), style 7.2, Bible
+20.4 EN/RU + example 20-started (docs/OkkamaBible/examples and examples/bible), md rebuilt (HTML/PDF at release).
+Accepting `spawn local.action()` itself awaits the owner (#1288).
+
 ## #1268: a Surrounding learns the matched route's template — fix/1268-web-route, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1268 from release/073 ea8bf5be1; target okkama-work/t-0730-1268 (release). Not pushed or

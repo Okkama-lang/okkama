@@ -706,6 +706,29 @@ fn a_future_dropped_by_a_statement_is_an_error() {
     assert_eq!(found, ["Successor action result must be used"]);
 }
 
+/// #1288: `spawn` takes a fresh receiver's action or a typed bound action value. Refusing an existing object's
+/// action, the diagnostic shows the bound form, and that form is accepted for the same object.
+#[test]
+fn spawn_of_an_existing_objects_action_shows_the_bound_form() {
+    let objects = "object Batch { Batch(); async run() is void { } } object Sink { Sink(); count() is int { 1; } }";
+    let refused = "spawn requires a direct object action or a typed bound action value; to spawn an action of an \
+                   existing object, bind it first: `let run is async () is void = batch.run; spawn run();`";
+    for body in [
+        "let batch = Batch(); let task = spawn batch.run(); await task; 0;",
+        "let sink = Sink(); let task = spawn sink.count(); await task;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert_eq!(found, [refused], "{body}");
+    }
+    for body in [
+        "let batch = Batch(); let run is async () is void = batch.run; let task = spawn run(); await task; 0;",
+        "let sink = Sink(); let count is () is int = sink.count; let task = spawn count(); await task;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.
