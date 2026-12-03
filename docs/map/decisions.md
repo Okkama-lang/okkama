@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Cancellation for blocking Rust natives (#1257, 2026-12-04; owner: compatible change only; contract by Fable)
+
+- SDK-only: an optional trailing `cancel: &Cancel` on `#[native(blocking)]`, `requested()` reads `okk_cancel`; not in
+  the Okkama signature; plain blocking functions, `okk_async`, export names and arity unchanged; works on released
+  hosts. Contract text (docs/extensions.md): cancellation is a request, outcome indeterminate, host discards the
+  result, helper threads joined before execute returns, make remote state definite.
+- Refused for ABI 1 (Fable): resolving the Future without waiting for execute (breaks drop-not-concurrent), a
+  waitable cancel (callback/fd) — that needs ABI 2.
+
 ## SDK macros: hygiene by full paths and reserved prefixes (#1256, 2026-12-04; owner's ticket, fix by me)
 
 - Generated code never glob-imports the SDK: it names every helper by its full path and keeps `use super::*` only

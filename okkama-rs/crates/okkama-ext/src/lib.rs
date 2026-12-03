@@ -12,6 +12,7 @@
 //! Panics become `OKK_PANIC`; void drop callbacks contain panics but cannot report
 //! a status. Compile extensions with unwinding enabled (`panic = "abort"` aborts).
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
+//! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
 
 pub use okkama_ext_macros::{extension, native, state};
 pub use okkama_ext_abi::*;
@@ -33,6 +34,28 @@ impl<T> Clone for Shared<T> { fn clone(&self) -> Self { Self { inner: self.inner
 impl<T> std::ops::Deref for Shared<T> {
     type Target = T;
     fn deref(&self) -> &T { &self.inner }
+}
+
+/// The host's cancellation request for one `#[native(blocking)]` call (#1257). Take it as the function's last
+/// parameter, `cancel: &Cancel`; it is not part of the Okkama signature. `requested()` turns true when the task is
+/// cancelled, a `Within`/`Before` limit cancels it, the run times out or is interrupted, or the runtime tears down,
+/// and never turns false again. It is a request: the host waits for the function to return either way and then
+/// discards its result, so the operation's outcome is unknown to the caller. Stop waiting, make remote state
+/// definite if you can (cancel the statement, close the connection) and return. The borrow lasts for the call:
+/// threads that poll it (it is `Sync`) must be joined before the function returns.
+pub struct Cancel { raw: *const okk_cancel }
+// The host's flag is read with atomics from any thread while execute runs (okkama_ext.h).
+unsafe impl Sync for Cancel {}
+impl Cancel {
+    /// Whether the host has asked this call to stop.
+    pub fn requested(&self) -> bool {
+        !self.raw.is_null() && unsafe { ((*self.raw).cancelled)(self.raw) } != 0
+    }
+}
+impl std::fmt::Debug for Cancel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cancel").field("requested", &self.requested()).finish()
+    }
 }
 
 #[doc(hidden)]

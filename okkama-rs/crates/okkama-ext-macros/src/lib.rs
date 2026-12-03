@@ -67,6 +67,15 @@ fn state_types<'a>(ty: &'a Type, out: &mut Vec<&'a Type>) {
     }
 }
 
+/// #1257: `&Cancel` (by its last path segment, as the SDK's other types): the host's cancellation request for a
+/// blocking call. The shim lends it for the call and leaves it out of the Okkama signature.
+fn is_cancel(arg: &syn::FnArg) -> bool {
+    let syn::FnArg::Typed(arg) = arg else { return false };
+    let Type::Reference(r) = &*arg.ty else { return false };
+    r.mutability.is_none() && matches!(&*r.elem, Type::Path(p) if p.qself.is_none()
+        && p.path.segments.last().is_some_and(|s| s.ident == "Cancel" && s.arguments.is_empty()))
+}
+
 #[proc_macro_attribute]
 pub fn native(attr: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
@@ -98,8 +107,15 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         }
         store_result = quote!(::std::borrow::ToOwned::to_owned(__okk_result));
     }
+    // Only a blocking function has a cancellation flag; there a `&Cancel` was never a valid state input, while a sync
+    // function keeps reading a state named Cancel by reference.
+    let cancel = blocking && f.sig.inputs.last().is_some_and(is_cancel);
+    let inputs: Vec<_> = f.sig.inputs.iter().take(f.sig.inputs.len() - usize::from(cancel)).collect();
+    if let Some(arg) = inputs.iter().find(|arg| blocking && is_cancel(arg)) {
+        return Err(error(arg, "`cancel: &Cancel` must be the last parameter"));
+    }
     let mut reads = Vec::new(); let mut calls = Vec::new(); let mut names = Vec::new(); let mut types = Vec::new(); let mut signatures = Vec::new();
-    for (index, arg) in f.sig.inputs.iter().enumerate() {
+    for (index, arg) in inputs.iter().copied().enumerate() {
         let syn::FnArg::Typed(arg) = arg else { return Err(error(arg, "native functions cannot have a receiver")); };
         let syn::Pat::Ident(pat) = &*arg.pat else { return Err(error(arg, "native parameters need names")); };
         if pat.subpat.is_some() || pat.by_ref.is_some() { return Err(error(arg, "native parameters need plain names")); }
@@ -134,6 +150,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
             _ => { reads.push(quote!(const _: () = <#ty as ::okkama_ext::__private::Read>::BY_VALUE; let #var: #ty = __okk_c.read(#slot)?;)); calls.push(quote!(#var)); types.push(quote!(#ty)); }
         }
     }
+    if cancel { calls.push(quote!(&__okk_cancel)); }
     let release_type = if release {
         let Some(syn::FnArg::Typed(first)) = f.sig.inputs.first() else {
             return Err(error(&f.sig, "#[native(release)] requires a state as its first parameter"));
@@ -177,7 +194,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let vars: Vec<_> = (0..arity).map(|i| format_ident!("__okk_arg_{i}")).collect();
     let signature = format!("{}({}) -> {}", if blocking { "async " } else { "" }, signatures.join(", "), signature(&result)?);
     let mut states = Vec::new();
-    for arg in &f.sig.inputs {
+    for arg in &inputs {
         if let syn::FnArg::Typed(arg) = arg {
             state_types(&arg.ty, &mut states);
         }
@@ -191,6 +208,9 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let sig = syn::LitByteStr::new(format!("{signature}\0").as_bytes(), name.span());
     let params = syn::LitByteStr::new(format!("{}\0", names.join(", ")).as_bytes(), name.span());
     let suffix = format!("@0::{}/{arity}\0", name.to_string().trim_start_matches("r#"));
+    let lend_cancel = if cancel {
+        quote!(let __okk_cancel = unsafe { ::okkama_ext::__private::cancel(__okk_cancel_raw) };)
+    } else { quote!() };
     let (body, callback) = if !blocking {
         (quote! {
             pub unsafe extern "C" fn sync(__okk_raw: *mut ::okkama_ext::okk_call, __okk_a: *const ::okkama_ext::okk_slot, __okk_out: *mut ::okkama_ext::okk_slot) -> u32 {
@@ -213,8 +233,9 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                     ::core::result::Result::Ok(())
                 })
             }
-            unsafe extern "C" fn run(__okk_ptr: *mut ::std::ffi::c_void, _: *const ::okkama_ext::okk_cancel) {
+            unsafe extern "C" fn run(__okk_ptr: *mut ::std::ffi::c_void, __okk_cancel_raw: *const ::okkama_ext::okk_cancel) {
                 let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
+                #lend_cancel
                 __okk_work.result = ::core::option::Option::Some(::okkama_ext::__private::execute(|| {
                     let (#(#vars,)*) = __okk_work.args.take().expect("execute once");
                     let __okk_result = super::#name(#(#calls),*);
@@ -363,6 +384,36 @@ mod tests {
             assert!(expand_native(quote!(blocking), syn::parse_str(function).unwrap()).is_err());
         }
         assert!(expand_native(quote!(), syn::parse_str("unsafe fn f() {}").unwrap()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+    /// #1257: a trailing `&Cancel` of a blocking function is lent by the shim and stays out of the Okkama signature.
+    #[test]
+    fn a_trailing_cancel_is_not_an_okkama_parameter() {
+        let shim = expand_native(quote!(blocking), syn::parse_quote!(fn wait(millis: i64, label: &str, cancel: &Cancel) -> i64 { 0 }))
+            .unwrap().to_string();
+        assert!(shim.contains("b\"async (int, string) -> int\\0\""), "{shim}");
+        assert!(shim.contains("b\"millis, label\\0\""), "{shim}");
+        assert!(shim.contains("\"@0::wait/2\\0\""), "{shim}");
+        assert!(shim.contains("let __okk_cancel = unsafe { :: okkama_ext :: __private :: cancel (__okk_cancel_raw) }"), "{shim}");
+        assert!(shim.contains("super :: wait (__okk_arg_0 , & __okk_arg_1 , & __okk_cancel)"), "{shim}");
+        let qualified = expand_native(quote!(blocking), syn::parse_quote!(fn wait(cancel: &okkama_ext::Cancel) {})).unwrap().to_string();
+        assert!(qualified.contains("b\"async () -> void\\0\""), "{qualified}");
+        // Without one the shim is as before: the flag is not read.
+        let plain = expand_native(quote!(blocking), syn::parse_quote!(fn wait(millis: i64) -> i64 { 0 })).unwrap().to_string();
+        assert!(!plain.contains("__okk_cancel ="), "{plain}");
+    }
+    #[test]
+    fn cancel_is_only_a_blocking_functions_last_parameter() {
+        let early = expand_native(quote!(blocking), syn::parse_quote!(fn wait(cancel: &Cancel, millis: i64) {})).unwrap_err();
+        assert_eq!(early.to_string(), "`cancel: &Cancel` must be the last parameter");
+        // A sync function has no flag: `&Cancel` stays what it was, a state read by reference.
+        let sync = expand_native(quote!(), syn::parse_quote!(fn read(state: &Cancel) -> i64 { 0 })).unwrap().to_string();
+        assert!(sync.contains("__okk_is_state :: < Cancel >") && sync.contains("b\"(Cancel) -> int\\0\""), "{sync}");
+        assert!(expand_native(quote!(blocking), syn::parse_quote!(fn wait(cancel: &mut Cancel) {})).is_err());
     }
 }
 

@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **Rust SDK: blocking functions can see cancellation (#1257).** A `#[native(blocking)]` function may take
+  `cancel: &Cancel` as its last parameter; `cancel.requested()` reads the host's `okk_cancel` flag, which turns true
+  when the task is cancelled (a `Within`/`Before` limit too), the run times out or is interrupted, or the runtime
+  tears down. The parameter is not part of the Okkama signature, and ABI 1 already passed the flag, so released
+  hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
+  of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
+  a request, the outcome is unknown, the host discards the result.
+
 ### Fixed
 
 - **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`

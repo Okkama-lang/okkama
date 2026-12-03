@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1257 SDK: blocking functions see cancellation — done locally, not pushed (2026-12-04)
+
+Worktree okkama-work/p-1257, branch fix/1257-blocking-cancel from fix/1256-native-names 736ff1754; targets
+okkama-work/t-1257. Per Fable's contract review (no ABI or host change): `okkama_ext::Cancel` (`requested()` over
+the `okk_cancel` the host passes to execute; null reads false; Sync, not Clone, lent for the call), taken as an
+optional trailing `cancel: &Cancel` of a `#[native(blocking)]` function and kept out of the signature, parameter
+names and arity; a sync function's `&Cancel` stays a state reference; a non-trailing one is refused. Tests:
+okkama-ext/tests/blocking_cancel.rs (flag turns true, also from a scoped thread; unset stays false; signature
+`async (int) -> int`, `/1`; mutation: the shim passing null instead of the flag fails it), macros cancel_tests.
+Released v0.7.2 (macOS arm64, no cage for timing): `Within` 100 ms over a 3 s call: cooperative ~150 ms whole run,
+plain ~3050 ms (unchanged). Also qualified `Some`/`None` in the export macro (#1256 leftover). docs/extensions.md
+has the contract.
+
 ## #1256 SDK macro hygiene: fixed locally, not pushed (2026-12-04)
 
 Worktree okkama-work/p-1256, branch fix/1256-native-names from feature/1238-ext-sdk d208221d1; targets

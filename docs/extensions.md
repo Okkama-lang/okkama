@@ -79,6 +79,20 @@ the job; it cannot forcibly stop arbitrary native code. Copy a state reference
 in prepare (an Arc in Rust), because the program can release the host state while
 a job is executing. Shared-state payload destruction occurs after the last Arc.
 
+**Cancellation is a request** (#1257). The host sets `okk_cancel` when the task
+is cancelled (also by a `Within`/`Before` limit), when the run times out or is
+interrupted, and at teardown; it never clears it. `cancelled()` may be called
+from any thread, but only until `execute` returns: join helper threads that poll
+it before returning. The host waits for `execute` either way, then discards
+whatever it produced (`complete` is skipped even if `execute` had finished) and
+drops the job. So the outcome of a cancelled or timed-out call is unknown to the
+program: the operation may have completed, partly completed or not started, and
+callers must treat its side effects as unknown. An extension that sees the flag
+should stop waiting, make remote state definite if it can (cancel the statement
+on the server, close the connection) and never reuse a connection left in the
+middle of a protocol exchange. An `execute` that ignores the flag still delays
+the cancelled Future until it returns.
+
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
 headroom (`OKKAMA_EXT_STACK`). `OKKAMA_DEV=runtime` reports sync calls over 1 ms.
 Independent runtimes can use the same library on different threads: protect
@@ -382,8 +396,25 @@ functions remain ordinary Rust functions, under any name (`execute`, `job` and
 begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it. Use unwinding builds: `panic = "abort"`
 ends the process. `#[native(blocking)]` copies borrowed inputs into the job and
 publishes its result on the VM thread. It accepts `Shared<T>` for states, with
-`T: Send + Sync`. It does not expose the C cancellation flag to the Rust function;
-a blocking function must return for cancellation to settle.
+`T: Send + Sync`. To see cancellation, take `cancel: &Cancel` as the last
+parameter and check `cancel.requested()` (see *Cancellation is a request* above):
+
+```rust
+// `start`, `poll` and `kill` stand for the driver's own calls.
+#[native(blocking)]
+fn query(sql: &str, cancel: &Cancel) -> Result<i64, Failure> {
+    let pending = start(sql);
+    loop {
+        if let Some(rows) = pending.poll(Duration::from_millis(10)) { return Ok(rows); }
+        if cancel.requested() { pending.kill(); return Err(Failure::new("cancelled", "query cancelled")); }
+    }
+}
+```
+
+`Cancel` is not part of the Okkama signature (`native async query(sql is string)
+is int;`) and needs no newer host: ABI 1 always passed the flag. It is lent for
+the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
+function cannot see cancellation and must return for it to settle.
 
 `#[state]` uses Box storage and supports `&T`, `&mut T`, and a by-value argument
 that releases and moves the payload. `#[state(shared)]` uses Arc storage. Release
