@@ -1,6 +1,50 @@
 # State (update at the end of every task)
 
-## #1254 (0.7.2): a large packet frontier is skipped — committed locally, not merged (2026-12-03)
+## release/072 (0.7.2, stabilization #1224): #1250/#1253, #1254 and the #1249/#1251 wave merged locally (2026-12-03)
+
+Merged: aa710fb47 (#1250 packets, #1253), d4b9886b4 (#1254), then the wave fix/1249-1251-wave (072d1090a; L07
+change 30565c55e under D2, diff checked against the ruling by the coordinator). In progress: #1252 (lent values to
+spawn/group children; D3 keeps §20.9) on fix/1252-lent-pins from d4b9886b4. Not pushed; no merge to main, tag or
+publication without the owner's permission.
+
+## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
+
+Worktree okkama-work/p-0720-1251, branch fix/1249-1251-wave from release/072 aa710fb47 (#1250 packets, #1253).
+Targets: okkama-work/t-0720-1251 (release cfg; `base-aa7/okkama` = aa710fb47) and t-0720-1251-test (Full).
+Commits:
+- b7204fb34 — #1251 cherry-picked;
+- 67d42da82 — step-owned reduce;
+- 42cfe496d — defer-direct 1–6, owner's ruling;
+- 4858b5390 — Bible §11.5 EN/RU;
+- the records.
+
+Owner's rulings 2026-12-03 (D1 per Bible 11.11, D2, §11.5 one rule for fresh direct arguments) are in
+decisions.md.
+
+Checks:
+- 17 ownership t files (281 checks) green on 4 configs, under Full and at SPARROW_CORE_PACKET_MIN=1.
+- lowering_ownership, statics, tweed_ownership and sparrow_variants green under Full.
+- L07 75/75 (with Full).
+- examples/bible/check.py 248/248; docs/OkkamaBible/build.py --check 252 checked. 11-rotation matches again.
+- Fable's probes a1–a8 and c3 green under Full.
+
+SPB against aa710fb47: 1034 identical, 90 differ, 71 fail on both. 99 std functions differ, only in region
+operations:
+- an adopt of a read-in-place temporary (~58);
+- a cursor item adopted by its step (11);
+- a functional operation's own region (~29);
+- HttpServerState.remove: step region and transfer.
+
+Micro A/B (75 cells, 5 alternating pairs): median +0.1 %, none beyond its spread. http1-body-writing-output was
++2.5 % on its rerun (spread 3 %). Chains: 17 walk steps a link; 40k links 0.05 s (variant), 0.08 s (`Maybe`).
+
+Fable's review: M1 fixed (eed6fd781: a temporary cursor/batch source belongs to the operation), defer-direct 7–9
+(60b4a0154), L07 traversal.early-exits map/find rows (30565c55e, D2; diff checked against the ruling), test c
+(`latest`, `twice`) and the temporary-list rows added.
+
+HTML/PDF of the Bible not rebuilt (Docker; at the release). No push.
+
+## #1254 (0.7.2): a large packet frontier is skipped — merged into release/072 as d4b9886b4 (2026-12-03)
 
 Worktree okkama-work/p-0720-1254, branch fix/1254-frontier from aa710fb47 (release/072 with #1250/#1253); targets
 t-0720-1254 (release cfg; `base/okkama` = aa710fb47) and t-0720-1254-test (Full, debug). Design in decisions.md

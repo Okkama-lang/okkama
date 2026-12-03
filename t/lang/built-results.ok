@@ -1,0 +1,310 @@
+module t v1.0.0;
+
+// t/lang: what map, filter and a growing reduce (#243) build is a fresh value,
+// as an array literal is (#1251, Bible 11.5, ch. 20): each owns what it builds
+// in a region of its own and closes it keeping the result. A fresh value moved
+// whole goes to its taker: passed straight to a call, the call adopts it and
+// destroys it when it returns; passed to a spawned task, it belongs to the
+// task and outlives the scope that made it; sent into a channel, it goes with
+// the message; bound by a let, it lives with the let. Before #1251 the scope
+// around owned the array, so a spawned task read destroyed resources.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/channel" take Channel, Sending, Receiving;
+import "collections/list" take List, EmptyList;
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Worker {
+    has log is Atomic<string>;
+    has done is Event;
+
+    Worker(log is Atomic<string>, done is Event) {
+        self.log = log;
+        self.done = done;
+    }
+
+    async many(items is @Res, gate is Event) is int {
+        await gate.wait();
+        let total = items.reduce(0) -> sum, r {
+            sum + r.number();
+        };
+        log.replace(log.value() + "m" + total.string() + " ");
+        done.set();
+        0;
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    total(items is @Res) is int {
+        items.reduce(0) -> sum, r {
+            sum + r.number();
+        };
+    }
+
+    made(how is string) is @Res {
+        if how == "literal" {
+            return [Res(1, log), Res(2, log), Res(3, log)];
+        }
+        if how == "map" {
+            return (1..=3).map() -> i {
+                Res(i, log);
+            };
+        }
+        if how == "filter" {
+            return [1, 2, 3].map() -> i {
+                Res(i, log);
+            }.filter() -> r {
+                r.number() > 0;
+            };
+        }
+        (1..=3).reduce([]) -> acc, i {
+            acc + [Res(i, log)];
+        };
+    }
+
+    // Straight to a call: the call adopts the fresh array and destroys it when it returns, before the mark that
+    // follows it in the same scope.
+    direct(how is string) is string {
+        let sum = if how == "literal" {
+            let got = self.total([Res(1, log), Res(2, log), Res(3, log)]);
+            self.mark("a");
+            got;
+        }
+        else if how == "map" {
+            let got = self.total((1..=3).map() -> i {
+                Res(i, log);
+            });
+            self.mark("a");
+            got;
+        }
+        else if how == "filter" {
+            let got = self.total((1..=4).map() -> i {
+                Res(i, log);
+            }.filter() -> r {
+                r.number() < 4;
+            });
+            self.mark("a");
+            got;
+        }
+        else {
+            let got = self.total((1..=3).reduce([]) -> acc, i {
+                acc + [Res(i, log)];
+            });
+            self.mark("a");
+            got;
+        };
+        self.mark("t" + sum.string());
+        log.value();
+    }
+
+    kick(how is string, gate is Event, done is Event) is int {
+        if how == "literal" {
+            spawn Worker(log, done).many([Res(1, log), Res(2, log), Res(3, log)], gate);
+        }
+        else if how == "map" {
+            spawn Worker(log, done).many(
+                (1..=3).map() -> i {
+                    Res(i, log);
+                },
+                gate
+            );
+        }
+        else if how == "filter" {
+            spawn Worker(log, done).many(
+                [1, 2, 3].filter() -> i {
+                    i > 0;
+                }.map() -> i {
+                    Res(i, log);
+                }.filter() -> r {
+                    r.number() > 0;
+                },
+                gate
+            );
+        }
+        else {
+            spawn Worker(log, done).many(
+                (1..=3).reduce([]) -> acc, i {
+                    acc + [Res(i, log)];
+                },
+                gate
+            );
+        }
+        self.mark("kicked");
+        0;
+    }
+
+    // To a spawned task: the task owns the array, and the scope that made it ends first.
+    async spawned(how is string) is string {
+        let gate = Event();
+        let done = Event();
+        self.kick(how, gate, done);
+        self.mark("back");
+        gate.set();
+        await done.wait();
+        self.mark("end");
+        log.value();
+    }
+
+    async send(how is string, output is Sending<@Res>) is int {
+        if how == "map" {
+            await output.send((1..=3).map() -> i {
+                Res(i, log);
+            });
+        }
+        else if how == "filter" {
+            await output.send((1..=4).map() -> i {
+                Res(i, log);
+            }.filter() -> r {
+                r.number() < 4;
+            });
+        }
+        else {
+            await output.send((1..=3).reduce([]) -> acc, i {
+                acc + [Res(i, log)];
+            });
+        }
+        self.mark("sent");
+        0;
+    }
+
+    async receive(input is Receiving<@Res>) is int {
+        let items = await input.item();
+        self.mark("r" + self.total(items).string());
+        0;
+    }
+
+    // Into a channel: the message carries it until the receiver takes it.
+    async sent(how is string) is string {
+        {
+            let channel is Channel<@Res> = Channel(1);
+            await self.send(how, channel.sending());
+            self.mark("back");
+            await self.receive(channel.receiving());
+            self.mark("got");
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    listed() is List<Res> {
+        let empty is List<Res> = EmptyList();
+        empty.prefix(Res(1, log)).prefix(Res(2, log)).prefix(Res(3, log));
+    }
+
+    // A filter over a temporary list (a cursor source) straight to a call: the item it drops dies when the filter
+    // ends, the call owns the rest.
+    listDirect() is string {
+        let got = self.total(self.listed().filter() -> r {
+            r.number() > 1;
+        });
+        self.mark("t" + got.string());
+        self.mark("after");
+        log.value();
+    }
+
+    listKick(gate is Event, done is Event) is int {
+        spawn Worker(log, done).many(
+            self.listed().filter() -> r {
+                r.number() > 1;
+            },
+            gate
+        );
+        self.mark("kicked");
+        0;
+    }
+
+    // The same to a spawned task, which outlives the scope that made the list.
+    async listSpawned() is string {
+        let gate = Event();
+        let done = Event();
+        self.listKick(gate, done);
+        self.mark("back");
+        gate.set();
+        await done.wait();
+        self.mark("end");
+        log.value();
+    }
+
+    // Bound by a let, it lives until the let's scope ends.
+    bound(how is string) is string {
+        {
+            let items = self.made(how);
+            self.mark("t" + self.total(items).string());
+        }
+        self.mark("|");
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(17);
+    t = t.is(
+        Probe(Atomic("")).listDirect(),
+        "c1 c3 c2 t5 after ",
+        "a filter of a temporary list straight to a call"
+    );
+    t = t.is(
+        await Probe(Atomic("")).listSpawned(),
+        "c1 kicked back m5 c3 c2 end ",
+        "a filter of a temporary list to a spawned task"
+    );
+    for ["literal", "map", "filter", "reduce"] -> how {
+        t = t.is(
+            Probe(Atomic("")).direct(how),
+            if how == "filter" {
+                "c4 c3 c2 c1 a t6 ";
+            }
+            else {
+                "c3 c2 c1 a t6 ";
+            },
+            how + " straight to a call"
+        );
+        t = t.is(
+            await Probe(Atomic("")).spawned(how),
+            "kicked back m6 c3 c2 c1 end ",
+            how + " to a spawned task"
+        );
+        t = t.is(Probe(Atomic("")).bound(how), "t6 c3 c2 c1 | ", how + " bound by a let");
+    }
+    for ["map", "filter", "reduce"] -> how {
+        t = t.is(
+            await Probe(Atomic("")).sent(how),
+            if how == "filter" {
+                "c4 sent back r6 c3 c2 c1 got end ";
+            }
+            else {
+                "sent back r6 c3 c2 c1 got end ";
+            },
+            how + " into a channel"
+        );
+    }
+    t.done();
+}

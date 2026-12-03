@@ -8,21 +8,47 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
-- **`reduce` owns its accumulator (#1249).** A scalar `reduce` now owns its start and each step's value in a region
-  of its own, as a rebind's scope owns its value (#1243), and closes it keeping the result, as a block does: the
-  result still leaves fresh, so a call, a spawned task or a send that takes it adopts it as before.
+- **Each `reduce` step owns its accumulator (#1249).** A `reduce` whose accumulator may hold a resource owns the
+  start in a region of its own; each step takes the accumulator it is given into a region of its own and closes it
+  keeping its new value, which the reduce then owns (Bible 11.11: each step is an iteration). The result leaves
+  fresh, so a call, a spawned task or a send that takes it owns it, as before.
   - Building a chain of resource holders link by link, `(0..n).reduce(Held.none_left) -> rest, i {
     Held.held(Res(i), rest); }`, was quadratic: 5 000 links 0.99 s, 20 000 links 15.8 s; an object with a `Maybe` link
     11.4 s for 5 000. The chain stayed free, so every step's region close and a constructor's adopt of the previous
-    link walked all of it. Now 40 000 links take 0.04–0.08 s.
+    link walked all of it. Now 40 000 links take 0.05–0.08 s (17 walk steps a link, with kept packets, #1250).
   - Resources destroyed while the accumulator still held them: an accumulator passed to a call in a step (the call
     adopted it); one read by a step's `defer`; items a cursor or a batching source made, which the chain keeps.
   - A start value passed to a call in a step was destroyed by that call and then used (`reduce(Res(20)) -> acc, i {
     self.see(acc); acc; }`).
-  - Timing: what the steps drop (a replaced accumulator, a discarded link) is now destroyed when the `reduce` ends,
-    not when the scope around it ends; a cursor's item a step drops still dies with its step.
+  - Timing, a difference from 0.7.1 (owner's ruling, Bible 11.11): a replaced accumulator neither kept nor passed on
+    is destroyed at the end of its step; in 0.7.1 it lived until the scope around the `reduce` ended. A fold that
+    rotates a log closes each old segment as soon as its successor exists (examples/bible/11-rotation). A cursor
+    item the chain keeps and later drops dies at the end of the step that drops it.
   - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
-  - Still open: an array from `map`, `filter` or a growing `reduce` passed to a spawned task (#1251).
+- **A fresh value is moved whole or read in place (#1251).** Where a fresh value (a call's result, a literal, what
+  a functional operation built) is used decides who owns it. Moved whole (an argument or receiver of a call, a
+  `spawn` or `send` argument, a constructor field, a literal element, a `let`, a return), its taker owns it. Read
+  in place, an owner adopts it first, so its parts are only lent and no call can adopt and destroy them:
+  - `map`, `filter`, a growing `reduce` and the other functional operations own what they build, and a temporary
+    array or dictionary they read, in a region of their own, closed keeping the result: the result is fresh. An
+    array from `map` passed to a spawned task was owned by the scope that made it and destroyed before the task
+    read it (`kicked c3 c2 c1 back m6`). Passed straight to a call, the call owns it and destroys it when it returns
+    (owner's ruling, Bible §11.5: one rule for fresh direct arguments; in 0.7.1 it lived until the scope ended).
+  - The source of a `for` that is a temporary array or dictionary is owned by the scope around the loop, as a
+    cursor source is (#483); before, `for [Res(1), Res(2)] -> r { … }` destroyed each item at the first call it was
+    lent to, and never destroyed the rest.
+  - A fresh cursor item is owned by its step: a call the step lends it to no longer destroys it; one the step
+    keeps moves on with its value.
+  - The base of an index (`tmp[i]`) and of a builtin that lends a part (`first()`, `values()`, a slice) is owned by
+    the scope that reads it: `map(…)[0].number()` and `[Res(1), Res(2)].filter() -> r { r.number() < 3; }` destroyed
+    the items they read at once.
+  - Timing (owner's ruling): the items a functional operation does not keep from a temporary source die when the
+    operation ends: `map(…).reduce(0) -> s, r { s + r.number(); }` destroys the map's items before the sum is used.
+    That holds for a temporary list or other cursor or batching source too: `self.listed().filter(…)` passed to a
+    spawned task was destroyed before the task read it. An outer borrow never becomes owned; a bound source and
+    the source of a `for` stay with their owner (#483). Conformance case L07 traversal.early-exits changes with it
+    (`-src` before `mapped3` and `found1`), per D2.
+  - A throw in a cursor step of a `reduce` destroys the step's links before the cursor's item: `c2 c1 c3`.
 - **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
   keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
   the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
