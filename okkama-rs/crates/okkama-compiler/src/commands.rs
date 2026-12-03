@@ -208,7 +208,9 @@ pub fn check<L: ModuleLoader>(sources: &[SourceFile], tests: bool, loader: &mut 
             }
         }
     }
-    // Errors fail the check and are all it prints; without them, the warnings.
+    // Errors fail the check and are all it prints; without them, the warnings, by place (file, then position):
+    // the test profile's and check's own (#1221) come after the analysis's.
+    warnings.sort_by(|a, b| (a.file.as_str(), a.span.map(|span| span.start)).cmp(&(b.file.as_str(), b.span.map(|span| span.start))));
     Report::listed(if errors.is_empty() { warnings } else { errors })
 }
 

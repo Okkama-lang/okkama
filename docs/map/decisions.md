@@ -22,7 +22,9 @@ the session's memory; older rulings live in the commits and tickets named.
 - **Where (Fable).** `commands::check_profile` → `lowering::check_linked_inspected` → `commands::regex::literal_patterns`
   after a clean analysis and lowering check, over the THIR of the checked files (never the lowered IR: a defer
   body is lowered twice); closures included; a default value expanded at several calls warns once (`seen`); the
-  production/test merge dedups by text. CLI and okkama-wasm reach it through `commands::check`.
+  production/test merge dedups by text. CLI and okkama-wasm reach it through `commands::check`. Follow-up
+  (Fable's review): a default value written in another file (THIR has it at the call, span of its declaration) is
+  scanned as that file's and checked only when that file is checked; check's warnings are listed by (file, position).
 - **Span (Fable).** The runtime's scalar offset is mapped back by the lexer's own scanner (`lexer::string_scalars`
   records where each decoded scalar is spelled; an escape at its backslash); the end → the closing delimiter; a
   limit, or `endl`, → the whole literal. A literal is direct when its source text is exactly one string token

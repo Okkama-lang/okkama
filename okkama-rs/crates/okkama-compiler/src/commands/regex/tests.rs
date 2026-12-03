@@ -47,6 +47,8 @@ object Other {
 struct Std {
     beside: bool,
     test_mode: bool,
+    /// The text of a module `lib` (`lib.ok`) the program may import.
+    lib: Option<String>,
 }
 
 const STD_FILE: &str = "std/regex/pattern.ok";
@@ -60,11 +62,17 @@ impl Std {
 
 impl ModuleLoader for Std {
     fn load(&mut self, path: &str, _importer: &str) -> Result<Option<LoadedModule>, String> {
+        if let (Some(lib), "lib") = (&self.lib, path) {
+            return crate::commands::module("lib.ok".into(), "lib.ok".into(), lib.clone(), self.test_mode).map(Some);
+        }
         let Some(file) = self.found(path) else { return Ok(None) };
         crate::commands::module(file.into(), file.into(), STD_PATTERN.into(), self.test_mode).map(Some)
     }
 
     fn resolve(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
+        if self.lib.is_some() && path == "lib" {
+            return Ok(Some("lib.ok".into()));
+        }
         Ok(self.found(path).map(String::from))
     }
 
@@ -86,7 +94,7 @@ fn program(declarations: &str, body: &str) -> String {
 
 fn checked_with(text: &str, beside: bool) -> Report {
     let source = SourceFile::new("app.ok", text).unwrap();
-    check(&[source], false, &mut |test_mode| Std { beside, test_mode })
+    check(&[source], false, &mut |test_mode| Std { beside, test_mode, lib: None })
 }
 
 fn checked(text: &str) -> Report {
@@ -306,4 +314,90 @@ main() is int {
     assert_eq!(report.findings.len(), 1, "{}", report.text);
     let at = text.find("\"a(b\"").unwrap() as u32;
     assert_eq!(report.findings[0].span, Some(Span::new(at + 4, at + 5)), "{}", report.text);
+}
+
+/// Warnings are listed by place: a default value's (analysed at the calls after it) comes before a later literal.
+#[test]
+fn warnings_are_listed_by_place() {
+    let text = "module app v1.0.0;
+
+import \"regex/pattern\" take Regex;
+
+// Probes.
+object Probe {
+    has unused is int;
+
+    // Made.
+    Probe() {
+        unused = 0;
+    }
+
+    // Asks.
+    ask(pattern is Regex = Regex(\"a(b\")) is bool {
+        pattern.found(\"x\");
+    }
+}
+
+main() is int {
+    Regex(\"m(\").found(\"x\");
+    Probe().ask();
+    Regex(\"n)\").found(\"x\");
+    0;
+}
+";
+    let report = checked(text);
+    let starts: Vec<u32> = report.findings.iter().map(|found| found.span.unwrap().start).collect();
+    let expected: Vec<u32> = ["\"a(b\"", "\"m(\"", "\"n)\""].iter().map(|literal| text.find(literal).unwrap() as u32).collect();
+    assert_eq!(starts.len(), 3, "{}", report.text);
+    assert_eq!(starts[0], expected[0] + 4, "{}", report.text);
+    assert_eq!(starts[1], expected[1] + 3, "{}", report.text);
+    assert_eq!(starts[2], expected[2] + 2, "{}", report.text);
+    let lines: Vec<&str> = report.text.lines().map(|line| line.split(':').nth(1).unwrap()).collect();
+    assert_eq!(lines, ["15", "21", "23"], "{}", report.text);
+}
+
+/// The module `lib`: a parameter whose default is an invalid literal pattern, and a call that leaves it out.
+const LIB: &str = "module lib v1.0.0;
+
+import \"regex/pattern\" take Regex;
+
+// Probes.
+object Probe {
+    has unused is int;
+
+    // Made.
+    Probe() {
+        unused = 0;
+    }
+
+    // Asks.
+    ask(pattern is Regex = Regex(\"a(b\")) is bool {
+        pattern.found(\"x\");
+    }
+}
+
+main() is int {
+    Probe().ask();
+    0;
+}
+";
+
+/// A default value written in another file is not checked from a call here, even when this file holds the same
+/// literal at the very bytes the default's span names; it is checked when its own file is checked.
+#[test]
+fn a_default_value_is_checked_in_its_own_file_only() {
+    let at = LIB.find("\"a(b\"").unwrap();
+    let head = "module app v1.0.0;\n\nimport \"lib\" take Probe;\n\n";
+    let body = "main() is int {\n    let text = ";
+    let pad = at - head.len() - body.len();
+    assert!(pad >= 3, "room for a comment");
+    let app = format!("{head}//{}\n{body}\"a(b\";\n    Probe().ask();\n    text.length();\n}}\n", "x".repeat(pad - 3));
+    assert_eq!(app.find("\"a(b\""), Some(at), "the same bytes in both files");
+    let lib = || Some(LIB.to_string());
+    let source = SourceFile::new("app.ok", app.clone()).unwrap();
+    let report = check(&[source], false, &mut |test_mode| Std { beside: false, test_mode, lib: lib() });
+    assert_eq!(report.text, "", "{app}");
+    let source = SourceFile::new("lib.ok", LIB).unwrap();
+    let report = check(&[source], false, &mut |test_mode| Std { beside: false, test_mode, lib: None });
+    assert_eq!(report.text, "lib.ok:15:38: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n");
 }

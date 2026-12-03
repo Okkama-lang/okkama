@@ -11,7 +11,9 @@ okkama-wasm `check_warns_about_an_invalid_regex_literal`, okkama-cli `--test cli
 `cargo check -p okkama-wasm --target wasm32-unknown-unknown` clean. Mutants: 15 caught (see the commits); the two arity
 guards (`let [argument]`, the one-`string`-parameter shape) survive alone and are caught together. New warnings in
 the corpora (by design, exit 0): std/regex/pattern.ok:571 (its test builds `Regex("a(b")`) and
-examples/bible/06-patterns.ok:29 (shows the catch). Waiting: Wave CI, merge into release/073.
+examples/bible/06-patterns.ok:29 (shows the catch). Fable accepted 504a0f56e and 8bceb0b2f (no must-fix); follow-up commit: check's warnings sorted by
+(file, position), and a default value written in another file is scanned as that file's (claimed, so the call's body
+does not rescan it) and checked only when that file is checked. Waiting: Wave CI, merge into release/073.
 
 ## 0.7.2 released; 0.7.3 opened (2026-12-03)
 

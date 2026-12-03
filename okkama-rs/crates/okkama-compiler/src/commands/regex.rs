@@ -10,7 +10,9 @@
 //! at run time as before.
 //!
 //! The walk reads the analysed tree (THIR) of the checked files only, never the lowered IR, where a `defer` body
-//! is lowered twice. The warning points at the scalar the runtime's offset names, mapped back to the source by the
+//! is lowered twice. A literal is checked only in a checked file: a default value that a call leaves out is
+//! analysed at the call, but it is written in the file that declares the parameter, so it is checked when that
+//! file is checked (at a call there) and never from a call in another file. The warning points at the scalar the runtime's offset names, mapped back to the source by the
 //! lexer's own decoding (`lexer::string_scalars`); an offset at the end points at the closing quote, and a limit at
 //! the whole literal.
 
@@ -47,11 +49,13 @@ pub(crate) fn literal_patterns(
 ) -> Vec<SemanticError> {
     let mut scan = Scan {
         analysis,
+        first_root,
         source_of,
         loader,
         sources: HashMap::new(),
         standard: HashMap::new(),
         seen: HashSet::new(),
+        claimed: HashSet::new(),
         found: Vec::new(),
     };
     for body in analysis.bodies.iter().filter(|body| body.module >= first_root) {
@@ -62,6 +66,8 @@ pub(crate) fn literal_patterns(
 
 struct Scan<'s, 'a> {
     analysis: &'s Analysis<'a>,
+    /// Modules from here on are the checked files.
+    first_root: usize,
     source_of: &'s dyn Fn(usize) -> Option<SourceFile>,
     loader: &'s mut dyn ModuleLoader,
     sources: HashMap<usize, Option<SourceFile>>,
@@ -69,19 +75,76 @@ struct Scan<'s, 'a> {
     standard: HashMap<usize, bool>,
     /// A literal reached twice (a default value at two calls) warns once.
     seen: HashSet<(usize, Span)>,
+    /// Expressions (by address) already scanned as part of a default value written in another file.
+    claimed: HashSet<usize>,
     found: Vec<SemanticError>,
+}
+
+fn address(expr: &thir::Expr) -> usize {
+    expr as *const thir::Expr as usize
 }
 
 impl Scan<'_, '_> {
     /// Every expression of `block`, the bodies of its closures included.
     fn block(&mut self, block: &thir::Block, module: usize) {
-        crate::ide::lint::walk_block(block, &mut |expr| match &expr.kind {
+        crate::ide::lint::walk_block(block, &mut |expr| self.visit(expr, module));
+    }
+
+    /// One expression written in `module`'s file. The arguments a call takes from default values written in
+    /// another file are scanned as that file's, and claimed, so the walk of this body passes over them.
+    fn visit(&mut self, expr: &thir::Expr, module: usize) {
+        if self.claimed.contains(&address(expr)) {
+            return;
+        }
+        match &expr.kind {
             ExprKind::Closure { body, .. } => self.block(&body.block, body.module),
-            ExprKind::Call { callee: Callee::Ctor { object, ctor, .. }, args } => {
-                self.constructed(module, *object, *ctor, args)
+            ExprKind::Call { callee, args } => {
+                for (argument, written) in self.defaults_from_elsewhere(module, callee, args) {
+                    crate::ide::lint::walk_expr(argument, &mut |inner| {
+                        self.visit(inner, written);
+                        self.claimed.insert(address(inner));
+                    });
+                }
+                if let Callee::Ctor { object, ctor, .. } = callee {
+                    self.constructed(module, *object, *ctor, args);
+                }
             }
             _ => {}
-        });
+        }
+    }
+
+    /// The arguments of a call in `module` that are default values of the callee's parameters written in another
+    /// module's file, with that module: analysis puts a left-out parameter's default at the call (its expression
+    /// keeps the span of the declaration).
+    fn defaults_from_elsewhere<'e>(
+        &self,
+        module: usize,
+        callee: &Callee,
+        args: &'e [thir::Expr],
+    ) -> Vec<(&'e thir::Expr, usize)> {
+        let registry = &self.analysis.registry;
+        let (object, defaults): (ObjectId, Vec<Option<Span>>) = match callee {
+            Callee::Ctor { object, ctor, .. } => match registry.objects[object.0].ctors.get(*ctor).map(|found| &found.shape) {
+                Some(CtorShape::Full { defaults, .. }) => {
+                    (*object, defaults.iter().map(|default| default.map(|expr| expr.span)).collect())
+                }
+                _ => return Vec::new(),
+            },
+            Callee::Method { object, method, .. } => match registry.objects[object.0].methods.get(*method).and_then(|found| found.decl) {
+                Some(decl) => (*object, decl.params.iter().map(|param| param.default.as_ref().map(|expr| expr.span)).collect()),
+                None => return Vec::new(),
+            },
+            _ => return Vec::new(),
+        };
+        let written = registry.objects[object.0].module;
+        if written == module {
+            return Vec::new();
+        }
+        args.iter()
+            .zip(defaults)
+            .filter(|(argument, default)| *default == Some(argument.span))
+            .map(|(argument, _)| (argument, written))
+            .collect()
     }
 
     fn source(&mut self, module: usize) -> Option<&SourceFile> {
@@ -120,6 +183,10 @@ impl Scan<'_, '_> {
     }
 
     fn constructed(&mut self, module: usize, object: ObjectId, ctor: usize, args: &[thir::Expr]) {
+        // Only a literal written in a checked file.
+        if module < self.first_root {
+            return;
+        }
         let [argument] = args else { return };
         let ExprKind::Constant(Constant::Str(pattern)) = &argument.kind else { return };
         if !self.standard_constructor(object, ctor) {

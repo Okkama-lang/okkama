@@ -479,7 +479,7 @@ fn walk_source(source: &thir::Source, visit: &mut dyn FnMut(&thir::Expr)) {
     }
 }
 
-fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
+pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
     visit(expr);
     match &expr.kind {
         ExprKind::VariantNew { values, .. } => {
