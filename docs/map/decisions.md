@@ -30,6 +30,17 @@ the session's memory; older rulings live in the commits and tickets named.
   future_outcome_accepted_connection_survives_peer_start_and_dispatch) lost it to the root, so its resource lived until
   the program ended instead of dying with the task's body. Futures no group holds (a bound array of tasks lent to a
   child) still go with the child. Found by CI on 428676a2a; fix on fix/1252-own-frame.
+- Fable's review of that fix: skipping alone reopened a use-after-destroy (probe m1 `outer group`: a task in an outer
+  scope's group, lent to a spawned child; the group ended in another frame's close before the child read the result).
+  Rule: it is about who closes the group. The skipped Future is pinned with the survivor's holder. When its owner
+  closes, `hand_to_pin_holder` honours the pin (the Future, and what it reaches, goes to the survivor's keeper) unless
+  the frame running that close is the survivor itself (`running.last()`): a task closing a scope of its own drops its
+  own lent pins there. Fable proposed recording `this` in `rt_region_settle` only; the peer's `connections` closes by
+  a synchronous `region.leave` in the task's body, so the innermost frame on the machine stack is used for every
+  close (settle, leave, a sync callee's, the inputs' release). Checks: lent-to-children "a task in an outer scope's
+  group" (fails on ff1cf19c7) and "… of the same scope"; peer (check 5) still settles A at the task's end. Not covered
+  (as on d4b9886b4 and #1252): a grouped Future another region owns, which the walk passes through without finding
+  (no stop: the walk records identities, not Futures); its group's close still destroys it before the child reads.
 - The pins also go when the Future is closed without completing (the groups loop sets it dead: a group drained, the
   root closer at shutdown); otherwise a pin would hand its identity to a keeper that has closed, and nothing would
   destroy it (twin `a_lent_future_the_root_closes_releases_its_pins`).

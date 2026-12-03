@@ -8,7 +8,9 @@ module t v1.0.0;
 // inputs die with them); a group child bound in an inner block; a group child lent a
 // parameter; what a lent holder holds that its owner owns too; a lent chain
 // that borrows the outer scope's resources; repeated children; a child that
-// has already finished (its owner destroys the value as before). Before #1252
+// has already finished (its owner destroys the value as before); a task registered in a group, of an outer scope or
+// of the same one, and lent to a spawned child; a task registering a Future it was given in a group of its own (that
+// group's close, in the task's own body, settles it). Before #1252
 // the owner destroyed the value while the child could still read it.
 import "tap" take Tap;
 import "async/atomic" take Atomic;
@@ -356,6 +358,46 @@ object Make {
     }
 }
 
+// A task registered in a group and lent to a spawned child that reads its result after the group has ended: a group
+// of an outer scope (it ends in another frame's close) and one of the same scope (it ends with the scope that kicked
+// both off). The result lives while the child can read it.
+object Reader {
+    has log is Atomic<string>;
+
+    Reader(:log);
+
+    async read(made is Future<Res>, ready is Event, gate is Event, done is Event) is int {
+        let got = [await made];
+        log.replace(log.value() + "got ");
+        ready.set();
+        await gate.wait();
+        log.replace(log.value() + "read" + got[0].number().string() + " ");
+        done.set();
+        0;
+    }
+}
+
+object Kick {
+    has log is Atomic<string>;
+
+    Kick(:log);
+
+    outer(group is FutureGroup<Res>, ready is Event, gate is Event, done is Event) is void {
+        let made = Make().res(21, log);
+        group.start(made);
+        spawn Reader(log: log).read(made, ready, gate, done);
+        log.replace(log.value() + "kicked ");
+    }
+
+    same(ready is Event, gate is Event, done is Event) is void {
+        let group is FutureGroup<Res> = FutureGroup();
+        let made = Make().res(22, log);
+        group.start(made);
+        spawn Reader(log: log).read(made, ready, gate, done);
+        log.replace(log.value() + "kicked ");
+    }
+}
+
 object Run {
     Run();
 
@@ -450,6 +492,40 @@ object Run {
         log.value();
     }
 
+    async outerGroup() is string {
+        let log = Atomic("");
+        let kick = Kick(log: log);
+        let ready = Event();
+        let gate = Event();
+        let done = Event();
+        {
+            let group is FutureGroup<Res> = FutureGroup();
+            kick.outer(group, ready, gate, done);
+            await ready.wait();
+            log.replace(log.value() + "group-end ");
+        }
+        log.replace(log.value() + "after ");
+        gate.set();
+        await done.wait();
+        log.replace(log.value() + "end ");
+        log.value();
+    }
+
+    async sameScope() is string {
+        let log = Atomic("");
+        let kick = Kick(log: log);
+        let ready = Event();
+        let gate = Event();
+        let done = Event();
+        kick.same(ready, gate, done);
+        await ready.wait();
+        log.replace(log.value() + "after ");
+        gate.set();
+        await done.wait();
+        log.replace(log.value() + "end ");
+        log.value();
+    }
+
     // The group lives in a block: the lent value dies when that block ends, after the child read it.
     async grouped(name is string) is string {
         let log = Atomic("");
@@ -493,7 +569,7 @@ object Run {
 }
 
 async main() is int {
-    let t = Tap(14);
+    let t = Tap(16);
     let run = Run();
     t = t.is(await run.spawned("let"), "left back w1 read ", "spawn of a binding");
     t = t.is(await run.spawned("part"), "left back w2 read ", "spawn of a part");
@@ -511,6 +587,16 @@ async main() is int {
         await run.peer(),
         "got block-end after read1 c1 end ",
         "a task that registers a Future it was given in its own group"
+    );
+    t = t.is(
+        await run.outerGroup(),
+        "got kicked group-end after read21 end ",
+        "a task in an outer scope's group, lent to a spawned child"
+    );
+    t = t.is(
+        await run.sameScope(),
+        "got kicked after read22 end ",
+        "a task in a group of the same scope, lent to a spawned child"
     );
     t = t.is(
         await run.contained("listed"),

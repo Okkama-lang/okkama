@@ -26,6 +26,15 @@ grouped-futures-taken (check 5) and all-futures-kept (check 6) caught. Under Ful
 lowering_ownership 30/30, tweed_ownership 44/44; t/lang+base+op 63 files/900 checks on 4 configs green on release and
 Full release; debug Full: only reduce-chains gc-stress over the 60 s limit, the same on the pre-fix trial binary
 (97 vs 98 s, passes at --timeout 300). Fable's probes k1/k2/k3/c2 identical to #1252. Not pushed.
+Fable's review (must-fix): skipping alone reopened a use-after-destroy (probe m1 `outer group`). Second commit: the
+skipped Future is pinned with the survivor's holder; `hand_to_pin_holder` drops a lent pin when the frame running the
+close (`running.last()`, which covers the synchronous `region.leave` the peer's group closes by) is the survivor
+itself, and honours it otherwise. lent-to-children 16 checks: 6 "outer scope's group" (fails on ff1cf19c7), 7 "same
+scope". Mutants: rev ff1cf19c7, skip-not-pinned (check 6), own-close-honoured, grouped-futures-taken (check 5) caught;
+all-futures-kept now equivalent (pinned and handed over, as moved). Same runs green (future_outcomes 50, lowering 30,
+tweed 44 under Full; t 63 files/902 checks; debug: the same reduce-chains timeout). Open, as on d4b9886b4: probe m2
+(scratchpad m2/m2.ok), a grouped Future owned by an outer scope (or taken by its group first) and lent to a spawned
+child is still destroyed by its group's close before the child reads (the walk passes Futures, never stops at them).
 
 ## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
 

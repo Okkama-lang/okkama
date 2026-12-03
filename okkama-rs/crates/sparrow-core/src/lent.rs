@@ -48,15 +48,22 @@ impl Runtime {
     /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
     /// regions own where the walk stops; not what `future` owns itself (its inputs, its cache): that ends with it.
     /// Another Future the walk finds that a group holds stays with its group unless `futures` (a group child's survival,
-    /// #914, which took them before too): a task given a Future it registers in a group of its own must not lose it to
-    /// the root, where that group's close would no longer settle it (peer `waiting`, `future_outcomes`). A Future no
-    /// group holds (a bound array of tasks lent to a child) goes with the child, as any lent value does.
+    /// #914, which took them before too), pinned with `holder`: a task given a Future it registers in a group of its
+    /// own must not lose it to the root, where that group's close would no longer settle it (peer `waiting`,
+    /// `future_outcomes`; its own close drops the pin), while a group another frame closes (an outer scope's) hands
+    /// it to the keeper as any pinned value. A Future no group holds (a bound array of tasks lent to a child) goes
+    /// with the child, as any lent value does.
     pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word, futures: bool) {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
         let found = self.walk(roots, Some(region), None, Some(&mut info));
         for child in found {
             if !futures && child != future && self.held_by_a_group(child) {
+                // It stays with its group, pinned: a group another frame closes hands it to the keeper (the child
+                // still reads it); the task's own close drops the pin (`hand_to_pin_holder`).
+                if !self.resources.pins.get(&child).is_some_and(|holders| holders.contains(&holder)) {
+                    self.pin(child, holder);
+                }
                 continue;
             }
             self.set_owner(child, Owner::Region(keeper));

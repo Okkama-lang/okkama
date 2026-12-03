@@ -968,13 +968,24 @@ impl Runtime {
 
     /// The owner of pinned `identity` closes: ownership passes to a holder of a pin, which then no longer pins it.
     /// None when nothing pins it. #1252: a lent pin (held by a surviving Future's cache) passes the identity to that
-    /// Future's keeper instead, with what it reaches of the closing region `from`, and pins the next stops.
+    /// Future's keeper instead, with what it reaches of the closing region `from`, and pins the next stops. A lent pin
+    /// of the very task that runs this region close (the innermost frame on the machine stack: its body's
+    /// `region.leave` or `region.settle`, a sync callee's, its inputs' release) is dropped, not honoured: a task
+    /// closing a scope of its own keeps nothing alive for itself there (peer `waiting`, closed with its own group).
     fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>) -> Option<Word> {
         if self.heap.header_of(identity) & heap::PINNED == 0 {
             return None;
         }
-        let holder = *self.resources.pins.get(&identity)?.first()?;
+        let mut holder = *self.resources.pins.get(&identity)?.first()?;
         self.unpin(identity, holder);
+        while from.is_some()
+            && let Some(&(_, future)) = self.resources.lent_keepers.get(&holder)
+            && self.running.last() == Some(&future)
+        {
+            okkama_devtrace::count!("runtime", "lent pin dropped: the task closes its own scope");
+            holder = *self.resources.pins.get(&identity)?.first()?;
+            self.unpin(identity, holder);
+        }
         if let Some(&(keeper, future)) = self.resources.lent_keepers.get(&holder) {
             okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
             match from {
