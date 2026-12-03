@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.3] — 2026-12-04
+
+0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling. `okkama check` now catches
+an invalid literal Regex pattern before the program runs, with the runtime's own validator and words, and
+`okkama lint` notes an action that only hands out a field. Both are advisory: `check` stays exit 0 for such a pattern,
+and a lint note never fails `okkama lint`. Nothing changes in the language, the std API, build or run.
+
 ### Added
 
 - **`okkama check` validates literal Regex patterns (#1221).** A string literal passed straight to the standard
@@ -9897,7 +9904,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
