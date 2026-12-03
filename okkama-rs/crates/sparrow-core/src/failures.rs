@@ -1105,6 +1105,8 @@ impl Runtime {
         open.clear();
         pending.extend(roots.iter().map(|&w| (w, Repr::Ref)));
         let mut found = Vec::new();
+        // #1250: what the packet paths ask of each step, decided once.
+        let measure = whole.as_ref().is_some_and(|info| info.measure);
         // `events` counts what keeps a container from a summary: a free or
         // `via` identity, and anything met twice (its first meeting may have
         // been one).
@@ -1144,7 +1146,7 @@ impl Runtime {
                     };
                     if owner != Owner::Free && Some(owner) != via.map(Owner::Region) {
                         // A packet formed from this walk starts its next walks here (its frontier).
-                        if owner != Owner::Dead && let Some(info) = whole.as_deref_mut().filter(|info| info.measure) {
+                        if measure && owner != Owner::Dead && let Some(info) = whole.as_deref_mut() {
                             info.stops.push((word, repr));
                         }
                         continue;
@@ -1176,7 +1178,7 @@ impl Runtime {
                     for (index, &field) in layout.iter().enumerate().rev() {
                         let word = self.heap.field(object, index);
                         // A reference set after construction is a late edge: no packet over it (P1).
-                        if word == UNBOUND && field == Repr::Ref && let Some(info) = whole.as_deref_mut() {
+                        if measure && word == UNBOUND && field == Repr::Ref && let Some(info) = whole.as_deref_mut() {
                             info.plain = false;
                         }
                         pending.push((word, field));
@@ -1189,7 +1191,7 @@ impl Runtime {
             }
             if header & heap::SUMMARY != 0 && self.summary_holds(object, via, &mut oldest) {
                 // What a summarized container reaches is no newer than its summary.
-                if let Some(info) = whole.as_deref_mut().filter(|info| info.measure) {
+                if measure && let Some(info) = whole.as_deref_mut() {
                     info.stops.push((word, repr));
                 }
                 continue;
@@ -1205,7 +1207,7 @@ impl Runtime {
                     // The outcome has a private owner. Only retained inputs
                     // follow the Future through lexical ownership transfers.
                     events += 1;
-                    if let Some(info) = whole.as_deref_mut() {
+                    if measure && let Some(info) = whole.as_deref_mut() {
                         info.plain = false;
                     }
                     let Some(owner) = self.owner_of(object) else { continue };
@@ -1234,7 +1236,7 @@ impl Runtime {
                     let elements = self.heap.elements(object);
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
-                        if let Some(info) = whole.as_deref_mut() {
+                        if measure && let Some(info) = whole.as_deref_mut() {
                             info.plain = false;
                         }
                         pending.extend(elements.iter().rev().map(|&e| (e, repr)));
@@ -1260,7 +1262,7 @@ impl Runtime {
                     } else {
                         // Other payloads (region entries, waiters) change in
                         // place: never summarized.
-                        if let Some(info) = whole.as_deref_mut() {
+                        if measure && let Some(info) = whole.as_deref_mut() {
                             info.plain = false;
                         }
                         continue;
