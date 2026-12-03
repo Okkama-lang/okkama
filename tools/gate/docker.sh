@@ -7,7 +7,7 @@
 #     tools/gate/docker.sh [--quick]
 #
 # Volumes keep the cargo registry and build outputs between runs
-# (okkama-cargo-registry, okkama-gate-target, okkama-gate-adapter); each source
+# (okkama-cargo-registry, okkama-gate-target, okkama-gate-adapter, okkama-gate-icu); each source
 # gets the time its content was first seen by a gate (stamp_sources.py, #333),
 # so a tree edited before another was gated is not mistaken for built, and
 # every gate seals the record when it ends, so that a build no gate recorded
@@ -23,6 +23,13 @@ COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
 docker build -q --build-arg RUST_VERSION="$(cat "$ROOT/tools/release-toolchain.txt")" \
     -t okkama-dev "$ROOT/tools/docker" >/dev/null
 mkdir -p "$ROOT/conformance/reports/runs"
+# The pinned ICU 76.1 for std locale/collation lives in the okkama-gate-icu volume, built once for this platform
+# (the gate container itself is offline): tools/build-icu-collation.sh checks the source tarball's SHA-256.
+if ! docker run --rm -v okkama-gate-icu:/icu okkama-dev test -d /icu/icu-76.1/lib; then
+    docker run --rm --network bridge -e OKKAMA_ICU_PREFIX=/icu/icu-76.1 -e OKKAMA_BUILD_JOBS="${OKKAMA_GATE_CPUS:-6}" \
+        -v okkama-gate-icu:/icu -v "$ROOT/tools/build-icu-collation.sh":/build-icu-collation.sh:ro \
+        okkama-dev sh /build-icu-collation.sh
+fi
 exec docker run --rm \
     --network "${OKKAMA_GATE_NETWORK:-none}" \
     --cpus "${OKKAMA_GATE_CPUS:-6}" --memory "${OKKAMA_GATE_MEMORY:-7g}" --pids-limit 4096 \
@@ -34,10 +41,11 @@ exec docker run --rm \
     -v okkama-cargo-registry:/usr/local/cargo/registry \
     -v okkama-gate-target:/work/okkama-rs/target \
     -v okkama-gate-adapter:/work/conformance/adapters/rust/.target \
+    -v okkama-gate-icu:/work/.runtime \
     okkama-dev bash -c '
         # The conformance adapter uses $HOME/.cargo and $HOME/.rustup.
         ln -sfn /usr/local/cargo "$HOME/.cargo"; ln -sfn /usr/local/rustup "$HOME/.rustup"
-        rsync -a --delete --exclude /okkama-rs/target --exclude /conformance/adapters/rust/.target \
+        rsync -a --delete --exclude /okkama-rs/target --exclude /conformance/adapters/rust/.target --exclude /.runtime \
             --exclude /conformance/reports/runs --exclude .git /src/ /work/
         # The build volumes are shared by every gate run: give each source the
         # time its content was first seen, so cargo rebuilds what changed (#333).

@@ -241,6 +241,17 @@ jobs:
       - name: Build
         working-directory: okkama-rs
         run: cargo build --release --locked -p okkama-cli
+      # The pinned ICU 76.1 that std locale/collation runs on (tools/build-icu-collation.sh: the source tarball is
+      # checked against its SHA-256); okkama finds it in .runtime/icu-76.1 next to std.
+      - name: Pinned ICU cache
+        id: icu
+        uses: actions/cache@v4
+        with:
+          path: .runtime/icu-76.1
+          key: icu-76.1-${{ runner.os }}-${{ hashFiles('tools/build-icu-collation.sh') }}
+      - name: Pinned ICU
+        if: steps.icu.outputs.cache-hit != 'true'
+        run: tools/build-icu-collation.sh
       - name: std tests
         run: python3 tools/gate/std-tests.py
       # Every std file is in the shape `okkama fmt` gives it (#1006).
