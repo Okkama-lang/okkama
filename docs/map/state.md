@@ -2,6 +2,12 @@
 
 ## #1252 (0.7.2): a value lent to a child task is kept while the child can read it — committed locally (2026-12-03)
 
+**Rework after Fable's review:** M1 (not pinning what other Futures the walk passes own: k1 `nested` as on base), M2
+(closed-Future release twin), pinning-steps bound test, packet-dissolve note; 9bfb7acf2. 11 mutants caught; 61 t files ×
+4 configs on release, non-release and debug (rebuilt after the last edit) green; probes c2/k1/k2 differ from base only
+where a lent value now outlives its owner. Trial merge redone (1d5823a52 on trial/1252-on-072): only state.md
+conflicted; 63 t files × 4 configs under Full, tweed_ownership 44, lib failures 61 green.
+
 Worktree okkama-work/p-0720-1252, branch fix/1252-lent-pins from d4b9886b4 (release/072 with #1254); targets
 t-0720-1252 (release cfg; `base/okkama` = d4b9886b4) and t-0720-1252-test (Full, debug). Design in decisions.md
 (D3 keeps Bible §20.9; lent pins, `lent.rs`). t/lang/lent-to-children.ok 10 checks (8 fail on d4b9886b4), 61 t files
