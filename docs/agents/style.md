@@ -3014,8 +3014,10 @@ Run them after every change (`okkama agents workflow`):
     hidden and async actions, caps, a role's fake, an action that answers
     a role the object does (the role asks the question: a composite's
     leaf, a decorator chain's base, a fixed clock), and `string()`, the
-    text form (1.3). Where an accessor is the right answer (11.4), the
-    finding stays: it marks the decision for the reviewer.
+    text form (1.3). It is a `note`, not a warning: lint prints it, the
+    editor shows it as information, and it never makes lint's exit
+    status 1, so an accessor that is the right answer (11.4) can stay;
+    the note marks the decision for the reviewer.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
   arguments for shorthand constructors, no mixed calls, no `Cell` in fields

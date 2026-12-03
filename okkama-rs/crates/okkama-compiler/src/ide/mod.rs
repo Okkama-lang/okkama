@@ -70,6 +70,20 @@ pub struct Location {
 pub enum Severity {
     Error,
     Warning,
+    /// A review aid (#1195, owner's ruling on M1: `accessor`): printed by `okkama lint`, Information in the editor,
+    /// and never a reason for a non-zero exit status, so a deliberate exception (style guide 11.4) can stay.
+    Note,
+}
+
+impl Severity {
+    /// The word `okkama lint` prints (`warning[unused-let]`) and the playground's `severity`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Note => "note",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

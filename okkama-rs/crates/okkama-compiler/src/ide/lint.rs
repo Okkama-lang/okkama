@@ -12,7 +12,7 @@
 //! | `non-exhaustive-match` | `match` по enum без payload без `else` пропускает варианты (для payload-enum это ошибка анализа) |
 //! | `doc-note` | комментарий, который не документирует ни одно объявление, или обзор модуля по обе стороны импортов |
 //! | `missing-docs` | отсутствует документация публичного объявления; ошибка только в завершённых волнах std |
-//! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195) |
+//! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195); note: код выхода не меняет |
 //!
 //! Правила намеренно консервативны: ложное предупреждение хуже пропущенного.
 
@@ -69,10 +69,26 @@ struct Linter<'r, 'a> {
 
 impl Linter<'_, '_> {
     fn warn(&mut self, span: Span, code: &str, message: String, unnecessary: bool) {
+        self.push(Severity::Warning, span, code, message, unnecessary);
+    }
+
+    /// A review aid (`Severity::Note`): shown, never a failure.
+    fn note(&mut self, span: Span, code: &str, message: String) {
+        self.push(Severity::Note, span, code, message, false);
+    }
+
+    fn push(
+        &mut self,
+        severity: Severity,
+        span: Span,
+        code: &str,
+        message: String,
+        unnecessary: bool,
+    ) {
         self.out.push(Diagnostic {
             path: self.source.name().to_string(),
             range: self.lines.range(span),
-            severity: Severity::Warning,
+            severity,
             message,
             code: Some(code.to_string()),
             unnecessary,
@@ -270,7 +286,7 @@ impl Linter<'_, '_> {
         let Some(field) = info.fields.get(*field) else {
             return;
         };
-        self.warn(
+        self.note(
             decl.name.span,
             "accessor",
             format!(
@@ -278,7 +294,6 @@ impl Linter<'_, '_> {
                  instead (tell, don't ask: style guide 1.2)",
                 action.name, info.name, field.name, info.name
             ),
-            false,
         );
     }
 

@@ -14,7 +14,9 @@ good examples reported (Money.amount, Pair.key, Tag.label); rewritten after Fabl
 Money `raised`/`ranking`, since neither a hidden action nor a field of another Money can be read; Pair answers
 `entry()`; Tag gives `string()`), docs/agents/check.py 33/33, no `accessor` in language.md. Fable accepted the rule
 and both exclusions; the `string()` test is one predicate, `registry::converts_to_text`, shared with
-`check::call::textual`. Open for the owner (Fable's M1): exit status 1 with no way to accept a §11.4 accessor. Docs: style.md 1.2 (lint, review) and 12, Book 28.3 EN/RU,
+`check::call::textual`. M1 (owner, 2026-12-04, option a): `accessor` is a `note` (Information in the LSP, exit
+status 0 when only notes are found); tests cli accessor (both exit directions), lsp_shows_an_accessor_note_as_information,
+ide severities, wasm severity word; 4 mutants (exit rule twice, LSP mapping, note vs warning) caught. Docs: style.md 1.2 (lint, review) and 12, Book 28.3 EN/RU,
 workflow.md 3, LINT_HELP, vscode-okkama README; CHANGELOG [Unreleased]. The #1195 `accessor` box is ticked by the
 coordinator, not by me.
 

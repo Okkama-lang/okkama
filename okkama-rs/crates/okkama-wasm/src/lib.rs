@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use okkama_compiler::commands::{self, Finding, Report};
 use okkama_compiler::ide::{
-    self, Completion, CompletionKind, Inspection, LineIndex, Position, Severity, Stamp, StdCompletion, StdKind, StdTree,
+    self, Completion, CompletionKind, Inspection, LineIndex, Position, Stamp, StdCompletion, StdKind, StdTree,
 };
 use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader};
 use okkama_compiler::source::SourceFile;
@@ -403,7 +403,7 @@ impl Workspace {
                 let range = found.span.zip(text).map(|(span, text)| range(LineIndex::new(text).range(span)));
                 json!({
                     "file": found.file,
-                    "severity": match found.severity { Severity::Error => "error", Severity::Warning => "warning" },
+                    "severity": found.severity.as_str(),
                     "kind": found.kind,
                     "message": found.message,
                     "text": found.text,
@@ -921,6 +921,8 @@ mod tests {
         assert_eq!(response["code"], 1);
         let found = &response["diagnostics"][0];
         assert_eq!(found["file"], "main.ok");
+        // The CLI's word (`Severity::as_str`, #1195); lint's notes never reach a playground command's report.
+        assert_eq!(found["severity"], "error", "{response}");
         assert_eq!(found["range"]["start"]["line"], 3, "{response}");
         assert!(response["stderr"].as_str().unwrap().starts_with("main.ok:4:"), "{response}");
     }

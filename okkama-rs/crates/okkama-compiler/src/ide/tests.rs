@@ -526,12 +526,19 @@ fn accessors(text: &str, test_mode: bool) -> Vec<(u32, u32, u32, String)> {
         .iter()
         .filter(|found| found.code.as_deref() == Some("accessor"))
         .map(|found| {
-            assert_eq!(found.severity, Severity::Warning);
+            assert_eq!(found.severity, Severity::Note);
             assert!(!found.unnecessary);
             assert_eq!(found.range.start.line, found.range.end.line);
             (found.range.start.line, found.range.start.character, found.range.end.character, found.message.clone())
         })
         .collect()
+}
+
+/// #1195: the words `okkama lint` prints and the playground's `severity`; a note is the third.
+#[test]
+fn severities_have_their_words() {
+    let words = [Severity::Error, Severity::Warning, Severity::Note].map(Severity::as_str);
+    assert_eq!(words, ["error", "warning", "note"]);
 }
 
 /// #1195 (style guide 1.2): a public action of a public object whose body only returns one of its fields, written

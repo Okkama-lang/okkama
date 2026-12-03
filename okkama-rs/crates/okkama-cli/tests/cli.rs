@@ -1980,6 +1980,36 @@ impl DocLsp {
     }
 }
 
+/// #1195: the language server shows an `accessor` note as Information, with its code; a warning stays a Warning.
+#[test]
+fn lsp_shows_an_accessor_note_as_information() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-accessor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let text = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        let spare = 1;\n        cents;\n    }\n\n    // The cents again.\n    amount() is int {\n        cents;\n    }\n}\n";
+    std::fs::write(dir.join("wallet.ok"), text).unwrap();
+    let uri = format!("file://{}", dir.join("wallet.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "version": 1, "text": text}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let published = seen
+        .iter()
+        .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri.as_str())
+        .expect("the file's diagnostics");
+    let found: Vec<(u64, String, u64)> = published["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["range"]["start"]["line"].as_u64().unwrap(), d["code"].as_str().unwrap_or("").to_string(), d["severity"].as_u64().unwrap()))
+        .collect();
+    // LSP severities: 2 Warning, 3 Information.
+    assert_eq!(found, [(11, "unused-let".to_string(), 2), (16, "accessor".to_string(), 3)], "{published}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1017: checking a file that imports an open one does not replace the open
 /// file's own diagnostics (its `missing-docs` warnings) with what the
 /// importer's check sees of it, whichever of them is checked last.
@@ -2173,22 +2203,32 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert!(!stdout(&output).contains("error:"));
 }
 
-/// #1195: an action that only returns a field is an `accessor` finding on its name, and lint's status is 1; the
-/// same object with the action its callers need instead is lint-clean.
+/// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
+/// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
+/// callers need instead is lint-clean.
 #[test]
 fn lint_reports_an_accessor_on_its_name() {
     let source = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        self.cents;\n    }\n}\n";
     let file = TempFile::new("accessor.ok", source.as_bytes());
     let output = run(&["lint", file.path()]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stdout(&output),
         format!(
-            "{}:11:5: warning[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
+            "{}:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
              action its callers need instead (tell, don't ask: style guide 1.2)\n",
             file.path()
         )
     );
+    for (name, broken, line) in [
+        ("accessor-warning.ok", source.replace("        self.cents;", "        let spare = 1;\n        self.cents;"), "12:13: warning[unused-let]"),
+        ("accessor-error.ok", source.replace("        self.cents;", "        self.cents + \"x\";"), "12:9: error"),
+    ] {
+        let file = TempFile::new(name, broken.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {}", stdout(&output));
+        assert!(stdout(&output).contains(&format!("{}:{line}", file.path())), "{name}: {}", stdout(&output));
+    }
     let told = source.replace("// The cents.\n    cents() is int {\n        self.cents;", "// Whether the wallet covers a price.\n    covers(price is int) is bool {\n        cents >= price;");
     let file = TempFile::new("told.ok", told.as_bytes());
     let output = run(&["lint", file.path()]);

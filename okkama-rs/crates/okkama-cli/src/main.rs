@@ -895,13 +895,15 @@ USAGE:
 Checks each FILE like `okkama check` (imports included; files with tests in
 test mode) and adds the lint rules: unused-import, unused-let,
 unused-hidden, unreachable, snake-case, hidden-error, non-exhaustive-match,
-missing-docs, unresolved-doc-link and accessor (a public action without
-parameters whose body only returns one of its object's fields; not one that
-answers a role the object does, nor `string()`).
+missing-docs and unresolved-doc-link, and the note accessor (a public
+action without parameters whose body only returns one of its object's
+fields; not one that answers a role the object does, nor `string()`).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
-`file:line:column: severity[rule]: message`; exit status 1 if anything was
-reported. A `let` whose name starts with `_` is never reported as unused.
+`file:line:column: severity[rule]: message`, severity `error`, `warning` or
+`note`; exit status 1 if an error or a warning was reported (a note is a
+review aid and never fails the run). A `let` whose name starts with `_` is
+never reported as unused.
 ";
 
 fn lint_command(args: &[String]) -> Outcome {
@@ -946,10 +948,7 @@ fn lint_command(args: &[String]) -> Outcome {
             } else {
                 found.path.clone()
             };
-            let severity = match found.severity {
-                okkama_compiler::ide::Severity::Error => "error",
-                okkama_compiler::ide::Severity::Warning => "warning",
-            };
+            let severity = found.severity.as_str();
             let rule = found
                 .code
                 .as_ref()
@@ -960,7 +959,8 @@ fn lint_command(args: &[String]) -> Outcome {
                 found.range.start.character + 1,
                 found.message
             ));
-            if code == 0 {
+            // A note is a review aid (#1195): shown, never a failure.
+            if code == 0 && found.severity != okkama_compiler::ide::Severity::Note {
                 code = 1;
             }
         }

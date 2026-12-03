@@ -13,7 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   and `return cents;`), on the action's name, pointing to the style guide's 1.2 (tell, don't ask). Not reported:
   hidden and async actions, successors, constructors, caps, `main`, tests, a role's fake, an action that answers a
   role the object does (the role asks the question), and `string() is string`, the text conversion the language
-  calls. The editor shows it through the language server, like every lint finding.
+  calls. It is the first finding of the new severity `note` (owner's ruling): `okkama lint` prints
+  `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
+  status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
 
 ## [0.7.2] — 2026-12-03
 

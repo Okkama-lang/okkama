@@ -6,7 +6,7 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## Lint `accessor`: the plain getter of style guide 1.2 (#1195, 2026-12-03; rule set by the coordinator's brief, details by me)
 
-- One finding, `accessor`, warning, on the action's name: a public action (not `hidden`, not async, no parameters,
+- One finding, `accessor`, a note (see the last item), on the action's name: a public action (not `hidden`, not async, no parameters,
   with a result) of a public object (not `hidden object`, not a role's fake `Role$fake`) whose body is exactly one
   statement, `field;` or `return field;`, reading a field of the receiver, through any coercion (a role, `any`).
   Message: "action `a` of `O` only returns its field `f`; give `O` the action its callers need instead (tell,
@@ -24,9 +24,13 @@ the session's memory; older rulings live in the commits and tickets named.
   language calls for `...string` (the same predicate as `check::call::textual`; style 1.3 asks for it).
 - Generic objects (`Box<T>.get`), documented actions, bool fields and §11.4 cases (a name/value pair's `value()`,
   an identifier) are reported: the rule is a review aid, there is no suppression mechanism and none was invented;
-  the finding marks the decision. Lint's exit status stays 1 for any finding; no CI step runs `okkama lint` over
-  std, examples, t/ or the guides (checked: wave.yml, gate, examples/check.py, examples/bible/check.py,
-  docs/agents/check.py), so no required check turns red.
+  the finding marks the decision. No CI step runs `okkama lint` over std, examples, t/ or the guides (checked:
+  wave.yml, gate, examples/check.py, examples/bible/check.py, docs/agents/check.py).
+- Fable's review (2026-12-03) accepted the rule and both exclusions (an object cannot drop an action its role
+  requires; `string()` is the language's own protocol, one predicate `registry::converts_to_text` shared with
+  `check::call::textual`). M1, owner's ruling 2026-12-04, option (a): a third severity `Severity::Note`. A note is
+  printed by `okkama lint` (`note[accessor]`), shown as Information by the language server, and never sets lint's
+  exit status; errors and warnings keep exit status 1. `Severity::as_str` is the one word list (CLI, playground).
 
 ## A value lent to a child is pinned while the child can run (#1252, 2026-12-03; owner's D3 keeps Bible §20.9, design by Fable, built by me)
 

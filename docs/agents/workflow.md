@@ -20,9 +20,10 @@ and prints a unified diff of what `-w` would change (exit status 1 if anything w
 ## 3. `okkama lint FILE.ok`
 
 The checks of `check` plus lint rules: unused imports, lets and hidden members, unreachable code, snake_case
-names, non-exhaustive `match`, missing doc comments on public declarations, unresolved doc links, accessors (a
-public action without parameters whose body only returns a field, style guide 1.2). Output is
-`file:line:column: severity[rule]: message`; exit status 1 if anything was reported. A `let` whose name starts with
+names, non-exhaustive `match`, missing doc comments on public declarations, unresolved doc links; and, as a note,
+accessors (a public action without parameters whose body only returns a field, style guide 1.2). Output is
+`file:line:column: severity[rule]: message` (severity `error`, `warning` or `note`); exit status 1 if an error or a
+warning was reported. A note is a review aid and never fails the run. A `let` whose name starts with
 `_` is never reported as unused.
 
 ## 4. `okkama run -t FILE.ok`
