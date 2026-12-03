@@ -108,3 +108,57 @@ fn defaults_naming_type_parameters_lower_per_specialization() {
         assert!(text.contains(expected), "{expected} in\n{text}");
     }
 }
+
+/// Modules from memory by import path.
+struct Modules(Vec<(&'static str, &'static str)>);
+
+impl okkama_compiler::lowering::ModuleLoader for Modules {
+    fn load(&mut self, path: &str, _importer: &str) -> Result<Option<okkama_compiler::lowering::LoadedModule>, String> {
+        let Some((_, text)) = self.0.iter().find(|(name, _)| *name == path) else {
+            return Ok(None);
+        };
+        let source = SourceFile::new(format!("/lib/{path}.ok"), text.to_string()).expect("small source");
+        let program = syntax::parse(&source, &ParseOptions::default()).map_err(|error| format!("{error:?}"))?;
+        Ok(Some(okkama_compiler::lowering::LoadedModule {
+            id: source.name().to_string(),
+            source,
+            program: prune::strip_test_items(program),
+        }))
+    }
+}
+
+/// An anonymous action in a default names generic types of the declaring module that the caller does not import
+/// (#1294): `Slot<T>.empty`, `let s is Slot<T>`, `let b is Blank<T> = Blank()`, and `Slot<int>`/`Blank<int>`. Its
+/// body resolves them in the declaring module; before, in the caller's, ending in an unreachable expression.
+#[test]
+fn a_default_closure_resolves_types_in_its_declaring_module() {
+    let shelf = "module shelf v1.0.0; enum Slot<T> = (empty, full(item is T)); \
+        object Blank<T> { Blank() {} slot() is Slot<T> { Slot<T>.empty; } } \
+        object Shelf<T> { has items is @T; Shelf(:items); \
+        made(make is () is Slot<T> = () is Slot<T> { Slot<T>.empty; }) is Slot<T> { make(); } \
+        declared(make is () is Slot<T> = () is Slot<T> { let s is Slot<T> = Slot<T>.empty; s; }) is Slot<T> { make(); } \
+        built(make is () is Slot<T> = () is Slot<T> { let b is Blank<T> = Blank(); b.slot(); }) is Slot<T> { make(); } \
+        concrete(make is () is int = () is int { let b is Blank<int> = Blank(); let s is Slot<int> = Slot<int>.empty; \
+        if b.slot() == s { 1; } else { 0; } }) is int { make(); } }";
+    let text = "module app v1.0.0; import \"shelf\" take Shelf; \
+        main() is int { let words is Shelf<string> = Shelf(items: [\"a\"]); let numbers is Shelf<int> = Shelf(items: [1]); \
+        let a = words.made(); let b = numbers.declared(); let c = words.built(); numbers.concrete(); }";
+    let source = SourceFile::new("main.ok", text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let module = okkama_compiler::lowering::lower_linked(
+        &prune::strip_test_items(program),
+        source.name(),
+        &mut Modules(vec![("shelf", shelf)]),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    ir::verify(&module).expect("valid IR");
+    let text = module.to_string();
+    for expected in [
+        "func @shelf::Shelf<string>.made(",
+        "func @shelf::Shelf<int>.declared(",
+        "func @shelf::Shelf<string>.built(",
+        "func @shelf::Shelf<int>.concrete(",
+    ] {
+        assert!(text.contains(expected), "{expected} in\n{text}");
+    }
+}

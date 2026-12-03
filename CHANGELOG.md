@@ -110,8 +110,12 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
   reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
   declaring module, and that check saw none of the object's type parameters. It now sees them, standing for the
-  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included;
-  a default that fits no type argument is still reported once, at its declaration. Book 11.4 and Bible 13.2 say so.
+  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included,
+  and an anonymous action's types resolve in the declaring module even where the caller did not import them (before,
+  `internal compiler error: unreachable expression reached lowering`, also for `Slot<int>`). A default that fits no
+  type argument is still reported once, at its declaration; one that fits there but not at a call (a synchronous
+  action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
+  instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
 
 ## [0.7.2] — 2026-12-03
 

@@ -174,6 +174,11 @@ pub(super) fn check_bodies(reg: &mut Registry<'_>) -> Vec<Body> {
             }
     }
     reg.check_key_arguments();
+    // Defaults that failed only at a call (#1294): said when nothing else is.
+    let failures = std::mem::take(&mut reg.default_failures);
+    if reg.errors.is_empty() {
+        reg.errors.extend(failures);
+    }
     bodies
 }
 

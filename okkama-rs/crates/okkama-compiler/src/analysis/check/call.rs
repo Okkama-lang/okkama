@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use super::stmt::strip_grouping;
 use super::{Checker, Kind, Outer};
+use crate::analysis::SemanticError;
 use crate::analysis::registry::{CtorShape, TypeRef};
 use crate::analysis::thir::{BodyOwner, Callee, CastTarget, Expr, ExprKind};
 use crate::analysis::ty::{ActionTy, ObjectId, ParamId, RoleId, Ty};
@@ -185,7 +186,7 @@ impl Checker<'_, '_> {
     /// declared expression, checked here — so it is evaluated at each such
     /// call — but in the declaring module, with no local of the caller and
     /// no `self` visible. Errors in it are reported once, at the declaration.
-    pub(super) fn param_default(&mut self, default: DefaultRef, ty: &Ty, span: Span) -> Expr {
+    pub(super) fn param_default(&mut self, mut default: DefaultRef, ty: &Ty, span: Span) -> Expr {
         let info = &self.reg.objects[default.object.0];
         let module = info.module;
         let expr = if default.ctor {
@@ -209,7 +210,7 @@ impl Checker<'_, '_> {
         // this call's type arguments (#1294).
         let scope = self.reg.object_scope(default.object);
         let saved_generics = std::mem::replace(&mut self.generics, scope);
-        let saved_bound = std::mem::replace(&mut self.bound, default.env);
+        let saved_bound = std::mem::replace(&mut self.bound, std::mem::take(&mut default.env));
         let saved_kind = std::mem::replace(&mut self.kind, Kind::Default);
         self.module = module;
         self.reg.set_module(module);
@@ -226,8 +227,37 @@ impl Checker<'_, '_> {
         self.barrier = saved_barrier;
         self.module = saved_module;
         self.reg.set_module(saved_module);
-        self.reg.errors.truncate(reported);
+        let failed = self.reg.errors.drain(reported..).next();
+        // A default that checks where it is declared may still fail at a
+        // call (its value needs what the caller lacks: an async action to own
+        // an async destroy). Such a call is an error, said at the call, so no
+        // error type reaches lowering; it waits until the bodies are checked
+        // and is said only if nothing else was, since the declaration or the
+        // call's types report their own errors (#1294).
+        if let Some(failed) = failed {
+            let name = self.param_name(&default);
+            self.reg.default_failures.push(SemanticError::invalid(
+                self.module,
+                span,
+                format!("The default value of parameter \"{name}\" cannot be used in this call: {}", failed.message),
+            ));
+            return Self::poisoned(span);
+        }
         value
+    }
+
+    /// The name of the parameter a default belongs to.
+    fn param_name(&self, default: &DefaultRef) -> String {
+        let info = &self.reg.objects[default.object.0];
+        let params = if default.ctor {
+            match &info.ctors[default.member].shape {
+                CtorShape::Full { params, .. } => params.as_slice(),
+                CtorShape::Shorthand { .. } => &[],
+            }
+        } else {
+            info.methods[default.member].params.as_slice()
+        };
+        params.get(default.param).map_or_else(String::new, |(name, _)| name.clone())
     }
 
     /// Специфичность аргумента для параметра: точный тип > роль > `any`.
@@ -2107,7 +2137,11 @@ impl Checker<'_, '_> {
             // type parameters as the default does (#1294).
             inner.generics = generics;
             inner.bound = bound;
+            // `new` moved the registry to the object's module, or to the
+            // entry module for a default re-checked at a call: the body's
+            // names are this module's (#1294).
             inner.module = module;
+            inner.reg.set_module(module);
             inner.self_ty = self_ty;
             inner.outer = Some(outer);
             let mut locals = Vec::new();

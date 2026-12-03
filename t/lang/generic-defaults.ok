@@ -6,9 +6,11 @@ module t v1.0.0;
 // that call's type argument: two specializations in one program, actions and
 // constructors, positional and named, an explicit argument and the default,
 // a user enum's case, a closure, a generic object built in the default, a call
-// from generic code (the type argument is itself a parameter) and nested
-// specializations.
+// from generic code (the type argument is itself a parameter), nested
+// specializations, and anonymous actions in another module's defaults that
+// name its generic types, which this module does not import.
 import "tap" take Tap;
+import "shelf" take Shelf;
 
 enum Bound<T> = (unbounded, included(key is T), excluded(key is T));
 
@@ -121,7 +123,7 @@ object Outer<U> {
 }
 
 main() is int {
-    let t = Tap(27);
+    let t = Tap(32);
     let words is Show<string> = Show(Maybe.some("x"));
     let numbers is Show<int> = Show();
     t = t.ok(words.pick(), "an action's default over Maybe<T>, T = string");
@@ -171,5 +173,12 @@ main() is int {
     let boxes is Show<Box<int>> = Show(Maybe.some(Box(value: 3)));
     t = t.ok(boxes.pick() && !boxes.empty(), "T = a generic object");
     t = t.ok(!boxes.tested(), "the closure default, T = Box<int>");
+    let words_shelf is Shelf<string> = Shelf(items: ["a", "b"]);
+    let numbers_shelf is Shelf<int> = Shelf(items: [1]);
+    t = t.ok(words_shelf.made(), "another module's default: Slot<T>.empty in an anonymous action");
+    t = t.ok(numbers_shelf.declared(), "another module's default: a typed let of Slot<T>");
+    t = t.ok(words_shelf.built(), "another module's default: Blank<T> built in an anonymous action");
+    t = t.is(numbers_shelf.concrete(), 2, "another module's default: Blank<int> and Slot<int>");
+    t = t.ok(words_shelf.built() && numbers_shelf.built(), "both specializations");
     t.done();
 }

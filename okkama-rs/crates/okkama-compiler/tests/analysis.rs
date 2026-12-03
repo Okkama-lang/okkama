@@ -1748,6 +1748,31 @@ fn an_ill_typed_generic_default_is_reported_at_its_declaration() {
     );
 }
 
+/// A default that checks where it is declared but fails at a call is that call's error, said once at the call
+/// (#1294), not an error type for lowering: `Res(n: 1)` may stand in a default of an object with an async destroy,
+/// but a synchronous action of it cannot own one. An explicit argument reports its own error; a call whose type is
+/// already wrong (`Keyed<@int>`) adds nothing.
+#[test]
+fn a_default_that_fails_only_at_a_call_is_reported_there() {
+    let declarations = "object Res { has n is int; Res(n is int) { self.n = n; } async destroy { } } \
+        object Show { has n is int = 0; Show() { } pick(r is Res = Res(n: 1)) is int { 1; } async destroy { } \
+        helper() is int { self.pick(); } }";
+    let in_async = declarations.replace("helper() is int", "async helper() is int");
+    let errors = errors(&format!("module app v1.0.0; {declarations} async main() is int {{ let s = Show(); s.helper(); 0; }}"));
+    let found: Vec<(usize, &str)> = errors.iter().map(|error| (error.span.start as usize, error.message.as_str())).collect();
+    let call = format!("module app v1.0.0; {declarations}").find("self.pick()").expect("the call");
+    assert_eq!(
+        found,
+        [(call, "The default value of parameter \"r\" cannot be used in this call: Res has an async destroy; own it in an async action")]
+    );
+    assert!(messages(&format!("{in_async} async main() is int {{ let s = Show(); await s.helper(); s.pick(); 0; }}")).is_empty());
+    assert_eq!(
+        messages("object Keyed<K> { Keyed() {} count(index is %K:int = [:]) is int { index.size(); } } \
+            main() is int { let rows is Keyed<@int> = Keyed(); rows.count(); }"),
+        ["Generic parameter \"K\" for object \"Keyed\" is a map key: Map key type @int is not a scalar key type"]
+    );
+}
+
 #[test]
 fn break_and_continue_point_to_last_and_next() {
     let found = messages("main() is int { loop { break; } 0; }");

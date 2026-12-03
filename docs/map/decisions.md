@@ -16,6 +16,14 @@ the session's memory; older rulings live in the commits and tickets named.
   Anonymous actions inherit both. In generic code the arguments are the caller's own parameters, which lowering's
   body env substitutes as for any other type. The declaration check (`check_param_defaults`) is unchanged: an
   ill-typed default is reported once, there.
+- **An anonymous action's body resolves in its module (Fable's review).** `Checker::new` moves the registry to the
+  object's module or, with no object (a default re-checked at a call), to the entry module; `closure` now sets the
+  registry back to the checker's module, so a default's closure names the declaring module's types across modules.
+- **A call-only failure is said at the call (Fable's should-fix).** The call-site re-check's errors are dropped, as
+  before, but the first one becomes `The default value of parameter "x" cannot be used in this call: …` in
+  `Registry::default_failures`, emitted after the bodies (and key arguments) only when no other error exists: no
+  cascade from a declaration error or a wrong type argument, and never an error type in lowering. Live case: a
+  synchronous action of an object with an async destroy leaving out `r is Res = Res(n: 1)`.
 
 ## `Expect: 100-continue`: no upload after the wait in 0.7.3 (#1292, 2026-12-04; coordinator, contract stands)
 

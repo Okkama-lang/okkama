@@ -20,6 +20,12 @@ lowering_generics `defaults_naming_type_parameters_lower_per_specialization`; t/
 sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; check, fmt,
 LSP stdio smoke clean. Mutants caught: scope left empty (ICE back), no substitution, closure without the scope.
 Book 11.4 EN/RU, Bible 13.2 EN/RU (md rebuilt; HTML/PDF at release), CHANGELOG [0.7.3] Fixed.
+Fable's review (second commit): closure registry module (must-fix), call-site diagnostic deferred to the end of the
+bodies (should-fix), Bible 17 "default type arguments" (nit). New tests: lowering_generics
+`a_default_closure_resolves_types_in_its_declaring_module` (two modules), analysis
+`a_default_that_fails_only_at_a_call_is_reported_there`; t/support/shelf.ok + 5 checks in generic-defaults.ok (32);
+Fable's probes v1–v7, y, a3, k1–k3, r1 pass under Full (k1/k2 their own key error). Mutants caught: registry module
+not set, failure not recorded, failure said despite other errors.
 
 ## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
 
