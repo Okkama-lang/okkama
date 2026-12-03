@@ -121,6 +121,16 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about 400 KB per connection (client and server
   sides together); the full fix awaits a decision (#1291). `OKKAMA_DEV=runtime` reports `root reaches bytes at
   shutdown`, the byte arrays the root's Futures keep alive.
+- **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
+  or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
+  reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
+  declaring module, and that check saw none of the object's type parameters. It now sees them, standing for the
+  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included,
+  and an anonymous action's types resolve in the declaring module even where the caller did not import them (before,
+  `internal compiler error: unreachable expression reached lowering`, also for `Slot<int>`). A default that fits no
+  type argument is still reported once, at its declaration; one that fits there but not at a call (a synchronous
+  action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
+  instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
 
 ## [0.7.2] — 2026-12-03
 

@@ -18,6 +18,24 @@ syntax/format/tests.rs (block, compact, else, nested, comments, only a remainder
 Release build: `fmt --check` std 505/505 clean; examples 79 clean, 264 diff; t/ 32 clean, 34 diff; no formatter
 errors. `fmt` output over all 914 files is byte-identical to release/073 97b182b72 (no corpus file uses `case _ {`);
 the issue's repro: base rc 1 (token error), fixed rc 0.
+## #1294: a default naming a generic object's type parameter — fix/1294-generic-default, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1294 from release/073 97b182b72; target okkama-work/t-0730-1294 (dev). Not pushed or
+merged. Cause: `param_default` re-checked a default at the call with `generics` emptied, so `Maybe<T>` became an
+error type whose errors were dropped (reported at the declaration only) → `internal compiler error: type <error>
+reached lowering`. Fix in analysis/check (call.rs `param_default`/`DefaultRef::env`/closure, mod.rs `bound` +
+`resolve_type`, stmt/variants/expr use it); decisions.md has the shape. Tests: analysis
+`defaults_name_the_declaring_objects_type_parameters`, `an_ill_typed_generic_default_is_reported_at_its_declaration`,
+lowering_generics `defaults_naming_type_parameters_lower_per_specialization`; t/lang/generic-defaults.ok 27 checks on
+sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; check, fmt,
+LSP stdio smoke clean. Mutants caught: scope left empty (ICE back), no substitution, closure without the scope.
+Book 11.4 EN/RU, Bible 13.2 EN/RU (md rebuilt; HTML/PDF at release), CHANGELOG [0.7.3] Fixed.
+Fable's review (second commit): closure registry module (must-fix), call-site diagnostic deferred to the end of the
+bodies (should-fix), Bible 17 "default type arguments" (nit). New tests: lowering_generics
+`a_default_closure_resolves_types_in_its_declaring_module` (two modules), analysis
+`a_default_that_fails_only_at_a_call_is_reported_there`; t/support/shelf.ok + 5 checks in generic-defaults.ok (32);
+Fable's probes v1–v7, y, a3, k1–k3, r1 pass under Full (k1/k2 their own key error). Mutants caught: registry module
+not set, failure not recorded, failure said despite other errors.
 
 ## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
 

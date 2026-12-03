@@ -90,6 +90,10 @@ pub(super) struct Checker<'r, 'a> {
     pub object: Option<ObjectId>,
     /// Видимые параметры типа (generic-объявление).
     pub generics: Vec<(String, ParamId)>,
+    /// What visible type parameters stand for: a parameter's default value,
+    /// checked at a call of a generic object's member, names the object's
+    /// parameters and gets the call's type arguments (#1294). Empty elsewhere.
+    pub bound: Vec<(ParamId, Ty)>,
     /// Тип `self` (объект с параметрами как аргументами).
     pub self_ty: Option<Ty>,
     /// Объявленный результат тела; `None` — `void`.
@@ -170,6 +174,11 @@ pub(super) fn check_bodies(reg: &mut Registry<'_>) -> Vec<Body> {
             }
     }
     reg.check_key_arguments();
+    // Defaults that failed only at a call (#1294): said when nothing else is.
+    let failures = std::mem::take(&mut reg.default_failures);
+    if reg.errors.is_empty() {
+        reg.errors.extend(failures);
+    }
     bodies
 }
 
@@ -474,6 +483,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             kind,
             object,
             generics,
+            bound: Vec::new(),
             self_ty,
             result,
             is_async: false,
@@ -494,6 +504,13 @@ impl<'r, 'a> Checker<'r, 'a> {
             once_locals: Vec::new(),
             body_scope: None,
         }
+    }
+
+    /// A type written in the body, with the visible type parameters and what
+    /// they stand for (#1294).
+    pub(super) fn resolve_type(&mut self, ty: &ast::TypeExpr) -> Ty {
+        let generics = self.generics.clone();
+        self.reg.resolve(ty, &generics).subst(&self.bound)
     }
 
     pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, block: Block, span: Span) -> Body {

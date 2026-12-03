@@ -41,8 +41,7 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
     ) -> Option<(EnumId, Option<Vec<Ty>>)> {
         if let ast::ExprKind::TypeValue(ty) = &strip_grouping(receiver).kind {
-            let generics = self.generics.clone();
-            return match self.reg.resolve(ty, &generics) {
+            return match self.resolve_type(ty) {
                 Ty::Variant(id, args) => Some((id, Some(args))),
                 _ => None,
             };
@@ -484,8 +483,7 @@ impl Checker<'_, '_> {
                 format!("{}({})", self.pattern_text(callee), args.join(", "))
             }
             ast::ExprKind::TypeValue(ty) => {
-                let generics = self.generics.clone();
-                let resolved = self.reg.resolve(ty, &generics);
+                let resolved = self.resolve_type(ty);
                 self.type_name(&resolved)
             }
             _ => "…".to_string(),

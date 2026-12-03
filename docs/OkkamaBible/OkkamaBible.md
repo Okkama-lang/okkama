@@ -10327,7 +10327,9 @@ int 7 / string x / something else
 - **Where a default is computed.** The default is evaluated at each call,
   in the *declaring* module. It sees module names, not the caller's locals
   and not `self`. Moving a call to another module never changes what a
-  default means.
+  default means. In a generic object it may name the object's type
+  parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
+  `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
   left to right, in the caller's scope.
 
@@ -14472,7 +14474,8 @@ What bounds cannot do is as deliberate as what they can:
   conversion. Generic arithmetic is written with the operator roles of
   Section 14.7, `Adding<T, R>` and its siblings, which an object implements per
   operand type.
-- **No bounds on role parameters** yet, no defaults, no variance annotations.
+- **No bounds on role parameters** yet, no default type arguments, no variance
+  annotations.
 
 ## 17.5 Parameters used as map keys
 
@@ -14768,8 +14771,8 @@ that disagree.
 - **No variance.** `Box<Square>` is not a `Box<Shape>`. Declare the target
   type at construction instead.
 - **One bound, on objects only.** No multiple bounds, no bounds on role
-  parameters, no category bounds such as `T: number`, no default arguments,
-  no higher-kinded parameters.
+  parameters, no category bounds such as `T: number`, no default type
+  arguments (`<T = int>`), no higher-kinded parameters.
 - **No call-site specialization.** `Box<int>(…)` is not valid source; the
   specialization comes from the arguments or from a declared target.
 - **Polymorphic recursion requiring unbounded specializations is rejected.**

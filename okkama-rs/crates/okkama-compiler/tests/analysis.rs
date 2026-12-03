@@ -1686,6 +1686,93 @@ fn trailing_parameters_take_default_values() {
     assert_eq!(messages("role Named { name(prefix is string = \"x\") is string; } main() is int { 0; }"), ["Role actions cannot declare default values"]);
 }
 
+/// A default value may name the type parameters of the generic object declaring it (#1294). Checked at a call, they
+/// stand for that call's type arguments, so the caller's THIR has neither an error type nor a parameter of the
+/// declaring object: actions and constructors, a user enum's case, a generic object built in the default, a closure,
+/// two specializations and a call from generic code (`Show<Maybe<U>>`).
+#[test]
+fn defaults_name_the_declaring_objects_type_parameters() {
+    let declarations = "enum Bound<T> = (unbounded, included(key is T)); \
+        object Box<T> { has v is T; Box(:v); get() is T { v; } } \
+        object Show<T> { has b is Bound<T>; Show(b is Bound<T> = Bound<T>.unbounded) { self.b = b; } \
+        pick(c is Maybe<T> = Maybe<T>.none) is bool { c == Maybe<T>.none; } \
+        boxed(c is Maybe<T> = Box(v: Maybe<T>.none).get()) is bool { c == Maybe<T>.none; } \
+        tested(f is (Maybe<T>) is bool = (m is Maybe<T>) is bool { let absent is Maybe<T> = Maybe<T>.none; m == absent; }) \
+        is bool { f(Maybe<T>.none); } } \
+        object Outer<U> { has inner is Show<Maybe<U>>; Outer() { inner = Show(); } nested() is bool { inner.pick(); } }";
+    let entry = "main() is int { let s is Show<string> = Show(); let n is Show<int> = Show(b: Bound.included(1)); \
+        let o is Outer<int> = Outer(); \
+        let all = s.pick() && n.pick(c: Maybe.some(2)) && s.boxed() && n.boxed() && s.tested() && n.tested() && o.nested(); 0; }";
+    let text = format!("module app v1.0.0; {declarations} {entry}");
+    let source = SourceFile::new("test.ok", &text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let analysis = analysis::analyze(vec![SourceModule {
+        path: "app".to_string(),
+        program: &program,
+        imports: Vec::new(),
+    }])
+    .expect("valid program");
+    let unresolved = |ty: &okkama_compiler::analysis::ty::Ty| ty.is_error() || format!("{ty:?}").contains("Param(");
+    for body in &analysis.bodies {
+        let errors = analysis::thir::first_expr(&body.block, &|expr| expr.ty.as_ref().is_some_and(|ty| ty.is_error()));
+        assert_eq!(errors, None, "an expression of error type in {:?}", body.owner);
+    }
+    let main = analysis
+        .bodies
+        .iter()
+        .find(|body| body.owner == analysis::thir::BodyOwner::Entry)
+        .expect("entry body");
+    // An anonymous action's body is its own; the closure default's is checked with the caller's.
+    fn open_in(block: &analysis::thir::Block, unresolved: &dyn Fn(&okkama_compiler::analysis::ty::Ty) -> bool) -> Option<okkama_compiler::source::Span> {
+        analysis::thir::first_expr(block, &|expr| {
+            expr.ty.as_ref().is_some_and(unresolved)
+                || matches!(&expr.kind, ExprKind::Closure { body, .. } if open_in(&body.block, unresolved).is_some())
+        })
+    }
+    assert_eq!(open_in(&main.block, &unresolved), None, "a default at a call of main keeps a type parameter");
+    assert!(messages(&format!("{declarations} {entry}")).is_empty());
+}
+
+/// A default that does not fit its parameter for every type argument is reported once, at its declaration (#1294),
+/// even where one specialization would fit (`Maybe<int>` for `Show<int>`), never at the call nor as an internal error.
+#[test]
+fn an_ill_typed_generic_default_is_reported_at_its_declaration() {
+    assert_eq!(
+        messages(
+            "object Show<T> { Show(); pick(c is Maybe<T> = Maybe<int>.none) is bool { true; } \
+             other(c is Maybe<T> = Maybe<U>.none) is bool { true; } } \
+             main() is int { let s is Show<int> = Show(); let a = s.pick(); let b = s.other(); \
+             let w is Show<string> = Show(); let c = w.pick(); 0; }"
+        ),
+        ["Default value must be Maybe<T>, got Maybe<int>", "Type \"U\" is not declared"]
+    );
+}
+
+/// A default that checks where it is declared but fails at a call is that call's error, said once at the call
+/// (#1294), not an error type for lowering: `Res(n: 1)` may stand in a default of an object with an async destroy,
+/// but a synchronous action of it cannot own one. An explicit argument reports its own error; a call whose type is
+/// already wrong (`Keyed<@int>`) adds nothing.
+#[test]
+fn a_default_that_fails_only_at_a_call_is_reported_there() {
+    let declarations = "object Res { has n is int; Res(n is int) { self.n = n; } async destroy { } } \
+        object Show { has n is int = 0; Show() { } pick(r is Res = Res(n: 1)) is int { 1; } async destroy { } \
+        helper() is int { self.pick(); } }";
+    let in_async = declarations.replace("helper() is int", "async helper() is int");
+    let errors = errors(&format!("module app v1.0.0; {declarations} async main() is int {{ let s = Show(); s.helper(); 0; }}"));
+    let found: Vec<(usize, &str)> = errors.iter().map(|error| (error.span.start as usize, error.message.as_str())).collect();
+    let call = format!("module app v1.0.0; {declarations}").find("self.pick()").expect("the call");
+    assert_eq!(
+        found,
+        [(call, "The default value of parameter \"r\" cannot be used in this call: Res has an async destroy; own it in an async action")]
+    );
+    assert!(messages(&format!("{in_async} async main() is int {{ let s = Show(); await s.helper(); s.pick(); 0; }}")).is_empty());
+    assert_eq!(
+        messages("object Keyed<K> { Keyed() {} count(index is %K:int = [:]) is int { index.size(); } } \
+            main() is int { let rows is Keyed<@int> = Keyed(); rows.count(); }"),
+        ["Generic parameter \"K\" for object \"Keyed\" is a map key: Map key type @int is not a scalar key type"]
+    );
+}
+
 #[test]
 fn break_and_continue_point_to_last_and_next() {
     let found = messages("main() is int { loop { break; } 0; }");

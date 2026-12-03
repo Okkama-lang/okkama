@@ -359,6 +359,9 @@ pub struct Registry<'a> {
     pub worker_actions: bool,
     pub errors: Vec<SemanticError>,
     pub warnings: Vec<SemanticError>,
+    /// Calls whose default value checks where it is declared but not at the
+    /// call (#1294): reported after the bodies, when nothing else is.
+    pub default_failures: Vec<SemanticError>,
     /// Модуль, в чьём файле сейчас сообщаются ошибки.
     current: usize,
     /// Применённые типы с ограничениями — проверяются после `does`.
@@ -437,6 +440,7 @@ impl<'a> Registry<'a> {
             test_mode,
             tests: Vec::new(),
             errors: Vec::new(),
+            default_failures: Vec::new(),
             warnings: Vec::new(),
             current: 0,
             pending_bounds: Vec::new(),
