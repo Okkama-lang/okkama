@@ -6,6 +6,25 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **`reduce` owns its accumulator (#1249).** A scalar `reduce` now owns its start and each step's value in a region
+  of its own, as a rebind's scope owns its value (#1243), and closes it keeping the result, as a block does: the
+  result still leaves fresh, so a call, a spawned task or a send that takes it adopts it as before.
+  - Building a chain of resource holders link by link, `(0..n).reduce(Held.none_left) -> rest, i {
+    Held.held(Res(i), rest); }`, was quadratic: 5 000 links 0.99 s, 20 000 links 15.8 s; an object with a `Maybe` link
+    11.4 s for 5 000. The chain stayed free, so every step's region close and a constructor's adopt of the previous
+    link walked all of it. Now 40 000 links take 0.04–0.08 s.
+  - Resources destroyed while the accumulator still held them: an accumulator passed to a call in a step (the call
+    adopted it); one read by a step's `defer`; items a cursor or a batching source made, which the chain keeps.
+  - A start value passed to a call in a step was destroyed by that call and then used (`reduce(Res(20)) -> acc, i {
+    self.see(acc); acc; }`).
+  - Timing: what the steps drop (a replaced accumulator, a discarded link) is now destroyed when the `reduce` ends,
+    not when the scope around it ends; a cursor's item a step drops still dies with its step.
+  - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
+  - Still open: chains built by recursion stay quadratic (#1250); an array from `map`, `filter` or a growing `reduce`
+    passed to a spawned task (#1251).
+
 ## [0.7.1] — 2026-12-03
 
 0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum

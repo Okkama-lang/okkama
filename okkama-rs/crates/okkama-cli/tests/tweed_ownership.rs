@@ -1299,3 +1299,97 @@ fn a_loop_in_a_defer_closes_the_same_on_both_paths() {
     "#));
     support::assert_value(&module, "7349867349861");
 }
+
+/// The resource walk steps of `program` with `LINKS` replaced by `links`, run through the CLI with
+/// `SPARROW_CORE_STATS`; its standard output must be `expected` with `LINKS` replaced too.
+fn walk_steps(name: &str, program: &str, links: usize, expected: &str) -> u64 {
+    let dir = std::env::temp_dir().join(format!("tweed-{name}-{links}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program.replace("LINKS", &links.to_string())).unwrap();
+    let output = tree::okkama()
+        .args(["run", file.to_str().unwrap()])
+        .env("SPARROW_CORE_STATS", "1")
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected.replace("LINKS", &links.to_string()), "{stderr}");
+    stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::WALK_STEPS_STAT))
+        .and_then(|count| count.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no walk steps: {stderr}"))
+}
+
+/// #1249: a chain of resource holders built one link at a time by `reduce` (a recursive variant, an object with a
+/// `Maybe`) costs the resource walks a bounded number of steps per link. The `reduce` owns its accumulator in a
+/// region of its own, as a rebind's scope does (#1243); only tracked by the scope around, the chain stayed free and
+/// every step walked all of it (5 000 links 0.9 s, 40 000 links 60 s). Each resource is destroyed once, after the
+/// chain's last use.
+#[test]
+fn a_chain_built_by_reduce_walks_each_link_a_bounded_number_of_times() {
+    let header = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has closed is Atomic<int>;
+    Res(:closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+"#;
+    let variant = format!("{header}{}", r#"
+enum Held = (none_left, held(r is Res, rest is Held));
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let chain = (0..LINKS).reduce(Held.none_left) -> rest, i { Held.held(Res(closed: closed), rest); };
+        Count().links(chain).string() + " " + closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#);
+    let maybe = format!("{header}{}", r#"
+object Node {
+    has r is Res;
+    has tail is Maybe<Node>;
+    Node(:r, :tail);
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let head is Maybe<Node> = (0..LINKS).reduce(Maybe<Node>.none) -> rest, i {
+            Maybe.some(Node(r: Res(closed: closed), tail: rest));
+        };
+        closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#);
+    for (name, program, expected) in [("chain-variant", &variant, "LINKS 0 LINKS\n"), ("chain-maybe", &maybe, "0 LINKS\n")] {
+        let short = walk_steps(name, program, 500, expected);
+        let long = walk_steps(name, program, 2000, expected);
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). The fix takes 31
+        // (variant) and 51 (Maybe) steps a link; the quadratic walk took 6 000 a link at 2 000 links.
+        assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
+        assert!(long <= 2000 * 100, "{name}: {long} walk steps for 2000 links");
+    }
+}

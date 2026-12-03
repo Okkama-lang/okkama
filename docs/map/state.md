@@ -1,5 +1,42 @@
 # State (update at the end of every task)
 
+## #1249 (0.7.2): a scalar `reduce` owns its accumulator — reworked after Fable's review, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1249, branch fix/1249-quadratic-adopt from v0.7.1 (52bf2cf52); targets
+okkama-work/t-0720-1249 (release cfg; `base/okkama` = 52bf2cf52) and t-0720-1249-test (no release cfg, Full).
+The first patch (e2d426c83) gave each step's value to the scope around. Fable rejected it: the result was no longer
+fresh (a spawned task read destroyed resources), and the start was not owned. The rework is the design in
+decisions.md: the reduce gets its own region, and the result leaves fresh. Fable's probes a1–a7: spawn, direct
+arguments, sends and groups behave as on 0.7.1. Fixed: premature destroys of an accumulator passed to a call or
+read by a step's defer, of cursor- or batch-made items, and the start's use after destroy. D1 timing: what the steps
+drop dies when the reduce ends.
+
+Before/after (macOS, release cfg, wall, 5k/10k/20k/40k):
+- variant chain 0.99/3.89/15.8/>30 s → 0.04/0.04/0.05/0.07 s;
+- `Maybe` chain 11.4/>30/>30/>30 s → 0.04/0.05/0.07/0.11 s;
+- reversed fields 4.2/17.2/>30/>30 s → 0.04/0.05/0.06/0.10 s.
+
+Walk steps: 31 per link (variant), 51 (`Maybe`); 1500 and 6000 per link before, at 500/2000 links.
+
+Micro A/B (5 alternating pairs, local; bench/micro SPB identical): http cells −3.2…+1.0 %, keep_8000 488/488 ms,
+lang cells within their spreads (map-reduce +4.4 % at spread 8 %).
+
+SPB against 52bf2cf52: 1106 identical, 15 differ (4 functions: HttpServerState.remove, Store.new, Pool.named,
+Runs.folded, plus the t file), 71 fail on both.
+
+Tests:
+- lowering_ownership `a_reduce_owns_its_accumulator_in_a_region_of_its_own`;
+- tweed_ownership walk steps;
+- t/lang/reduce-chains.ok (25 checks; 6 fail on 0.7.1).
+
+Five mutants, each caught: step `adopt_into` (cursor/batch), no start adopt, no own region (direct/spawn/D1), no
+step hand-over (walk test and 4 checks), no track collapse.
+
+**#1251 not done:** the same wrapper for map/filter/builder reduce makes their elements free, and a call on an
+element of a temporary result destroys it (`map().filter(r.number())`, `map()[0].number()`; 0.7.1 has this for
+literals). Options are on the issue (comment 7365127866). Test program: scratchpad p1249/built-results-1251.ok.
+Open: #1250 (recursion). No push.
+
 ## Release 0.7.0: published (2026-12-02)
 
 **v0.7.0 = merge 32047a14b** (PR #1240 from release/070b, candidate a5ce92b58, tree identical). The tag was moved

@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A scalar `reduce` owns its accumulator in a region of its own (#1249, 2026-12-03; design Fable's review, implemented by me)
+
+- `owning_result` (`lowering/body/collections.rs`) gives a scalar `reduce` (not a #243 builder) its own cleanup.
+  The start and every step's value are handed to it (`hand_to_tracked`: transfers from the open regions above it,
+  a cursor's or batch's step region, then the adopt, which takes the place of a track the block ends with). The
+  region closes keeping the result (`exit_scopes`, as `block_keeping`), and the scope around tracks the result,
+  so it stays fresh: a direct argument, `spawn` and a send adopt it as in 0.7.1.
+- The first patch handed each step's value to the scope around the `reduce`. Fable rejected it: the result was then
+  owned, not fresh, so a task spawned with it read destroyed resources, and the start was still not owned.
+- What it fixes, besides the quadratic walk (owned links stop every walk): premature destroys of an accumulator
+  passed to a call or read by a step's defer, of cursor- or batch-made items the chain keeps, and the start passed
+  to a call (use after destroy).
+- D1 (timing, Fable recommends it, owner to confirm): what the steps drop dies when the `reduce` ends, not with the
+  scope around. The alternative, a `region.merge` op, needs an SPB bump.
+- Not done: `map`, `filter` and builder `reduce` (#1251). The same wrapper makes their elements free, and a call on
+  an element of a temporary result then adopts and destroys it (`map().filter(r.number())`, `map()[0].number()`).
+  0.7.1 has this defect for array literals. Options are on #1251: own a temporary before reading its parts, never
+  adopt a borrowed part at the call site, or transfer to a task's INPUTS at the spawn.
+- No verifier rule changed. Pruning the runtime walk (by serial, or at members of other open regions) is not
+  exact, so the walk is unchanged. Chains built by recursion: #1250.
+
 ## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
 
 - A cleanup has a `CleanupId` (`lowering/body/scopes.rs`), unique in the body; the root's is `CleanupId::ROOT`. A

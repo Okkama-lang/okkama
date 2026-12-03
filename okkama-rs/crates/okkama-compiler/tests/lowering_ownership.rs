@@ -368,6 +368,57 @@ fn a_rebind_hands_what_nested_scopes_own_to_the_bindings_scope() {
     assert_eq!(count(flat, |kind| matches!(kind, InstKind::RegionTransfer { .. })), 0, "{text}");
 }
 
+/// A `reduce` owns its accumulator in a region of its own (#1249): the start and each step's value are adopted
+/// there before the loop goes round with them (a step's value in place of the track its block ends with), and the
+/// region closes keeping the result, which the scope around only tracks, so it leaves fresh. Only tracked by the
+/// scope around, a chain built link by link stayed free and every step's walks went through all of it, and a call
+/// the start was passed to adopted and destroyed it. A plain accumulator needs no region.
+#[test]
+fn a_reduce_owns_its_accumulator_in_a_region_of_its_own() {
+    let built = module(&format!(
+        "{RES} enum Held = (none_left, held(r is Res, rest is Held)); \
+         object Maker {{ Maker(); \
+         chain(count is int) is int {{ let c = (0..count).reduce(Held.none_left) -> rest, i {{ Held.held(Res(n: i + 1), rest); }}; 0; }} \
+         start(count is int) is int {{ let r = (0..count).reduce(Res(n: 9)) -> acc, i {{ acc; }}; 0; }} \
+         plain(count is int) is int {{ (0..count).reduce(0) -> sum, i {{ sum + i; }}; }} }} \
+         main() is int {{ let m = Maker(); m.chain(2) + m.start(2) + m.plain(2); }}"
+    ));
+    let text = built.to_string();
+    for symbol in ["Maker.chain", "Maker.start"] {
+        let body = function(&built, symbol);
+        let root = body.blocks[0]
+            .insts
+            .iter()
+            .find_map(|inst| matches!(inst.kind, InstKind::RegionEnter).then_some(inst.result).flatten())
+            .expect("a root region");
+        // The regions that adopt a value the loop carries: the start, then each step's value.
+        let mut owners = Vec::new();
+        for block in &body.blocks {
+            let TermKind::Br(target) = &block.term.kind else { continue };
+            for inst in &block.insts {
+                match inst.kind {
+                    InstKind::RegionAdopt { region, value } if target.args.contains(&value) => owners.push(region),
+                    InstKind::RegionTrack { value, .. } if target.args.contains(&value) => {
+                        panic!("{symbol}: a carried value is tracked, not only adopted: {text}")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(owners.len(), 2, "{symbol}: the start and each step's value are adopted: {text}");
+        assert_eq!(owners[0], owners[1], "{symbol}: {text}");
+        let own = owners[0];
+        assert_ne!(own, root, "{symbol}: the reduce's region is its own: {text}");
+        assert_eq!(
+            count(body, |kind| matches!(kind, InstKind::RegionLeave { region, keep: Some(_) } if *region == own)),
+            1,
+            "{symbol}: the reduce's region closes keeping the result: {text}"
+        );
+    }
+    let plain = function(&built, "Maker.plain");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
+}
+
 const DEFER_KEEPER: &str = "object Keeper { has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper { ^kept = kept + [r]; } \
      size() is int { kept.size(); } } enum Stop is Error = (now);";
 
