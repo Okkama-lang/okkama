@@ -12,6 +12,8 @@ okkama-ext/tests/blocking_cancel.rs (flag turns true, also from a scoped thread;
 Released v0.7.2 (macOS arm64, no cage for timing): `Within` 100 ms over a 3 s call: cooperative ~150 ms whole run,
 plain ~3050 ms (unchanged). Also qualified `Some`/`None` in the export macro (#1256 leftover). docs/extensions.md
 has the contract.
+Fable's review (no must-fix): fix/1256 follow-up merged in (keeps 4efdb6822); the doc example says the host
+discards a result returned after cancellation.
 
 ## #1256 SDK macro hygiene: fixed locally, not pushed (2026-12-04)
 

@@ -411,8 +411,10 @@ fn query(sql: &str, cancel: &Cancel) -> Result<i64, Failure> {
 }
 ```
 
-`Cancel` is not part of the Okkama signature (`native async query(sql is string)
-is int;`) and needs no newer host: ABI 1 always passed the flag. It is lent for
+Once cancellation is requested the host discards whatever the function returns,
+this `Failure` too: returning it only ends the call early. `Cancel` is not part
+of the Okkama signature (`native async query(sql is string) is int;`) and needs
+no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
