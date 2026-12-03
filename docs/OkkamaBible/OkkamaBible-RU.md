@@ -4184,7 +4184,9 @@ found the answer: no phone
 - **Индексы и ключи — с запасным значением.** `names[5] else "past the end"` и
   `stock["kiwi"] else 0` читают элемент или запись, которых может не быть. Без
   `else` промах — ошибка времени выполнения: запасное значение — часть
-  выражения, а не запоздалая мысль. Словарь отвечает на `has(key)`, не доставая
+  выражения, а не запоздалая мысль. Оно подчиняется правилам §7.5: оно ленивое,
+  а когда промах — ошибка вызывающего, оно бросает:
+  `stock[name] else throw Missing.item(name)`. Словарь отвечает на `has(key)`, не доставая
   значения, поэтому действие, которое хочет вернуть отсутствие, отделено от
   `Maybe` одним `if` (действие `Directory.phone` выше).
 - **Действия, которые так и говорят.** Любое действие может объявить
@@ -26608,7 +26610,8 @@ error name.»); формы «поймать всё» нет, `finally` не по
 ## A.4 Выражения
 
 ```text
-expression = binary [ "else" ( "throw" expression | expression ) ] ;   (* fallback, loosest *)
+expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
+fallback   = "throw" expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
@@ -26616,7 +26619,7 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" expression ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression ;
 ```

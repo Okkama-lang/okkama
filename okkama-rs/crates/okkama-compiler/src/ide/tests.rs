@@ -239,6 +239,34 @@ fn a_clean_program_has_no_diagnostics_and_an_outline() {
     assert_eq!(members, ["total", "Wallet", "add"]);
 }
 
+/// #1267: an index or a key fallback that throws inspects like any expression: no diagnostics, the local has the
+/// element's type, and the names inside the thrown value resolve.
+#[test]
+fn an_index_fallback_that_throws_inspects() {
+    let text = r#"module app v1.0.0;
+
+// A lookup that found nothing.
+enum Missing is Error = (
+    // The key that was not there.
+    key(name is string)
+);
+
+main() is int {
+    let prices = ["apple": 3];
+    let wanted = "apple";
+    let price = prices[wanted] else throw Missing.key(wanted);
+    price;
+}
+"#;
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    let price = at(&inspection, text, "price;", 0, 1);
+    assert!(price.hover.contains("let price is int"), "{}", price.hover);
+    let wanted = at(&inspection, text, "wanted);", 0, 1);
+    assert!(wanted.hover.contains("let wanted is string"), "{}", wanted.hover);
+}
+
 #[test]
 fn locals_hover_with_their_type_and_lead_to_their_binding() {
     let inspection = inspect(MAIN);

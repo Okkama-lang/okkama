@@ -11,7 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling. `okkama check` now catches
 an invalid literal Regex pattern before the program runs, with the runtime's own validator and words, and
 `okkama lint` notes an action that only hands out a field. Both are advisory: `check` stays exit 0 for such a pattern,
-and a lint note never fails `okkama lint`. Nothing changes in the language, the std API, build or run.
+and a lint note never fails `okkama lint`. Nothing changes in the language, the std API, build or run; one parser
+fix makes a form the language guide documents compile (#1267).
 
 ### Added
 
@@ -34,6 +35,16 @@ and a lint note never fails `okkama lint`. Nothing changes in the language, the 
   calls. It is the first finding of the new severity `note` (owner's ruling): `okkama lint` prints
   `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
   status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
+
+### Fixed
+
+- **An index or a key fallback may `throw` (#1267).** `m[k] else throw E.missing(k)` and
+  `xs[i] else throw E.position(i)` were a syntax error ("Expect \";\" after let declaration"), though the language
+  guide (section 5, Absence) and the Bible (7.5) give the fallback after a `Maybe`, an index or a key the same three
+  right sides. The index postfix parsed its `else` with a plain expression; it now shares the general fallback's
+  right side (a value, `panic "…"` or `throw value`, also used by a compact match case). The fallback stays lazy:
+  the error and its arguments are built only when the element or the key is missing; the expression has the
+  element's type, and a value of another type is still an error.
 
 ## [0.7.2] — 2026-12-03
 

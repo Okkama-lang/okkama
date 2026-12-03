@@ -1135,10 +1135,13 @@ cash.add_bonus(bonus: 10);
 xs[2];
 prices["apple"];
 prices["missing"] else "fallback";
+prices[name] else throw Missing.item(name);
 ```
 
 The `else` fallback expression is evaluated only when the index/key is
-missing. Without it, a missing index/key is a runtime error.
+missing. Without it, a missing index/key is a runtime error. Like the fallback
+of a `Maybe`, it may be `throw error` or `panic "…"` (#1267): the error is built
+only on the missing path.
 
 ### 11.6 `if` and `match` as expressions
 

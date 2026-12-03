@@ -4516,11 +4516,13 @@ found the answer: no phone</code></pre>
 <code>names[5] else "past the end"</code> и
 <code>stock["kiwi"] else 0</code> читают элемент или запись, которых
 может не быть. Без <code>else</code> промах — ошибка времени выполнения:
-запасное значение — часть выражения, а не запоздалая мысль. Словарь
-отвечает на <code>has(key)</code>, не доставая значения, поэтому
-действие, которое хочет вернуть отсутствие, отделено от
-<code>Maybe</code> одним <code>if</code> (действие
-<code>Directory.phone</code> выше).</li>
+запасное значение — часть выражения, а не запоздалая мысль. Оно
+подчиняется правилам §7.5: оно ленивое, а когда промах — ошибка
+вызывающего, оно бросает:
+<code>stock[name] else throw Missing.item(name)</code>. Словарь отвечает
+на <code>has(key)</code>, не доставая значения, поэтому действие,
+которое хочет вернуть отсутствие, отделено от <code>Maybe</code> одним
+<code>if</code> (действие <code>Directory.phone</code> выше).</li>
 <li><strong>Действия, которые так и говорят.</strong> Любое действие
 может объявить <code>is Maybe&lt;T&gt;</code>; стандартная библиотека
 делает это у каждого читателя необязательных данных.
@@ -27300,7 +27302,8 @@ catch_clause = &quot;catch&quot; BINDING &quot;is&quot; type { &quot;,&quot; typ
 "is" after catch error name.»); формы «поймать всё» нет,
 <code>finally</code> не поддерживается.</p>
 <h2 id="a4-выражения"><span class="num">A.4</span> Выражения</h2>
-<pre class="text"><code>expression = binary [ &quot;else&quot; ( &quot;throw&quot; expression | expression ) ] ;   (* fallback, loosest *)
+<pre class="text"><code>expression = binary [ &quot;else&quot; fallback ] ;                              (* fallback, loosest *)
+fallback   = &quot;throw&quot; expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( &quot;!&quot; | &quot;-&quot; | &quot;~&quot; ) unary
            | &quot;await&quot; unary
@@ -27308,7 +27311,7 @@ unary      = ( &quot;!&quot; | &quot;-&quot; | &quot;~&quot; ) unary
            | &quot;panic&quot; expression
            | postfix ;
 postfix    = primary { &quot;::&quot; name | &quot;.&quot; name | call [ functional ]
-                     | &quot;[&quot; expression &quot;]&quot; [ &quot;else&quot; expression ] | &quot;...&quot; } ;
+                     | &quot;[&quot; expression &quot;]&quot; [ &quot;else&quot; fallback ] | &quot;...&quot; } ;
 call       = &quot;(&quot; [ argument { &quot;,&quot; argument } [ &quot;,&quot; ] ] &quot;)&quot; ;
 argument   = [ name &quot;:&quot; ] expression ;</code></pre>
 <p class="lead-in">Приоритеты от самого слабого к самому сильному. Все бинарные уровни

@@ -65,6 +65,24 @@ main() is int {
     );
 }
 
+/// #1267: the thrown and the panicking fallback of an index or a key print back as written.
+#[test]
+fn an_index_fallback_that_throws_keeps_its_form() {
+    let text = "module app v1.0.0;\nmain() is int {\nlet c = m[k]   else  throw  E.missing(k);\nlet d = (xs[5] else throw E.at(5)) + f(m[a] else throw E.missing(a), 2);\nlet p = xs[0] else panic \"gone\";\n0;\n}\n";
+    assert_eq!(
+        fmt(text),
+        "module app v1.0.0;
+
+main() is int {
+    let c = m[k] else throw E.missing(k);
+    let d = (xs[5] else throw E.at(5)) + f(m[a] else throw E.missing(a), 2);
+    let p = xs[0] else panic \"gone\";
+    0;
+}
+"
+    );
+}
+
 #[test]
 fn else_and_catch_start_their_own_line() {
     let text = "module app v1.0.0;\nmain() is int{if a{x();}else if b{y();}else{z();}let v=try{f();}catch e is Error{0;};return v;}\n";
