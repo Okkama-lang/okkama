@@ -23002,9 +23002,10 @@ that leaves the routes, an `Exception` that escapes them included, is logged
 at error with its cause attached and the status the server answers it with,
 then propagates: 500, or 503 for a `TimedOut`, and over HTTP/1.1 the
 server's own statuses for a broken or too large request (400, 408, 413,
-431). A handler that was cancelled is logged as 500, although the server
-answers 503 when its own deadline cancelled it and nothing when the client
-went away: the log cannot tell the two apart. Without `logger:`, the
+431). Two outcomes only the server knows are logged as 500: a handler that
+was cancelled, which the server answers 503 when its own deadline cancelled
+it and not at all when the client went away, and over HTTP/2 a stream
+fault, for which the server resets the stream without any status. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.

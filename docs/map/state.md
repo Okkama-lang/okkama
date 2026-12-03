@@ -18,6 +18,9 @@ log's status token == the wire status, error level, cause; the 409 test now 500 
 writes 503 for TimedOut), request_log 3/3, testing 7/7, http/server 12/12, http2_server 7/7. Mutants 9/9 caught
 (run's 408, the log's 408, HTTP/2 table ignored by log or server, the log's literal 500, AccessLog's 500, two table
 arms, the old Exception arm). Bible 24.7 EN/RU, build.py, `--check` 252 rc 0. Inventory title updated.
+Fable accepted 220c909a6; should-fixes in the next commit: a network-free test of `RequestLog.status` (seven kinds ×
+HTTP/1.0, 1.1, 2; mutants on the 408 arm, the phase literal and the version switch caught), the HTTP/2 stream fault
+documented with the cancelled handler, issue #1281 (the server should report what it wrote; owner's decision).
 
 ## #1269: WebTestClient answers a failure as HttpServer — fix/1269-test-client-500, local (2026-12-04)
 

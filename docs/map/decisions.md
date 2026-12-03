@@ -16,7 +16,9 @@ the session's memory; older rulings live in the commits and tickets named.
   not added); `error()` and `AccessLog` use it. The `catch Exception.status` arm in `WebApplication.handling` is gone:
   an escaped Exception logs 500 at error, itself as cause. Levels are not keyed on the status class.
 - A cancelled handler logs 500 with cause Cancelled; the wire has 503 (handling deadline) or nothing (client gone);
-  indistinguishable at this layer — documented, a real fix needs the server to report what it wrote (owner).
+  indistinguishable at this layer — documented, a real fix needs the server to report what it wrote (owner, #1281).
+  Over HTTP/2 a stream fault (rethrown, stream reset, no status) also logs 500; documented alike. Fable accepted
+  220c909a6 with the version taken from the request.
 - Changes visible log output (status token, one level) and Bible 24: not merged until the owner agrees.
 
 ## WebTestClient answers a failure as the HTTP/1 server does (#1269, 2026-12-04; ruling by Fable, owner put it in 0.7.3)

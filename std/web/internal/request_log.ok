@@ -26,6 +26,10 @@ import "logging/write" take LogWriting;
 import "logging/record" take LogRecord;
 import "logging/name" take LogName;
 import "async/atomic" take Atomic;
+import "web/exception" take Exception;
+import "async/timeout" take TimedOut;
+import "http/message" take InvalidHttpMessage;
+import "http/http1_head" take Http1LimitExceeded;
 
 // Shared request log delivery for the application and AccessLog.
 object RequestLog {
@@ -86,9 +90,11 @@ object RequestLog {
     // The status the server answers cause with when it leaves handling: the
     // servers' own tables (http/internal/failure_response) by the request's
     // version (#1270). An escaped Exception is 500, as the server does not
-    // know web exceptions. Cancelled is 500 here, although the server writes
-    // 503 when its handling deadline cancelled the handler and nothing when
-    // the client went away: this layer cannot tell the two apart.
+    // know web exceptions. Two outcomes the server alone knows are 500 here
+    // (#1281): Cancelled, which the server answers 503 when its handling
+    // deadline cancelled the handler and not at all when the client went
+    // away; and over HTTP/2 a stream fault, which the server rethrows and
+    // resets the stream for, with no status.
     status(cause is Error) is string {
         if request::Head::version == HttpVersion.http_2 {
             return Http2FailureStatus(cause).code().string();
@@ -228,6 +234,39 @@ test "a line the destination or the output refuses is dropped (#1212)" {
     log.error(logger, RequestLogFailure.broken);
     log.write(RefusingText(), "200");
     test.is(refusing.tried(), 2);
+}
+
+test "a failure's status is the server's by the request's version (#1270)" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+    );
+    let failures is @Error = [
+        Exception.status(409, "late"),
+        TimedOut.elapsed,
+        InvalidHttpMessage.because("bad chunk"),
+        HttpServerBodyTimedOut.elapsed,
+        Http1LimitExceeded.kind("body_bytes"),
+        Http1LimitExceeded.kind("header_bytes"),
+        RequestLogFailure.broken
+    ];
+    let http1 = ["500", "503", "400", "408", "413", "431", "500"];
+    let http2 = ["500", "503", "500", "500", "500", "500", "500"];
+    for [HttpVersion.http_1_0, HttpVersion.http_1_1, HttpVersion.http_2] -> version {
+        let log = RequestLog(
+            request: Request(url: "http://localhost/notes", version: version),
+            context: HttpRequestContext(
+                details: ExchangeDetails(endpoints: ends, version: version),
+                cancellation: Cancellation().cancelling()
+            ),
+            clock: SystemClock(),
+            start: SystemClock().monotonic_instant()
+        );
+        let expected = if version == HttpVersion.http_2: http2 else: http1;
+        for 0..failures.size() -> index {
+            test.is(log.status(failures[index]), expected[index]);
+        }
+    }
 }
 
 hidden enum RequestLogFailure is Error = (broken);
