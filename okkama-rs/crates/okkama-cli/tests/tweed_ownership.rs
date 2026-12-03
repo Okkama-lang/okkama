@@ -1503,3 +1503,47 @@ async main() is int {
         assert!(long <= 2000 * 64, "{name}: {long} walk steps for 2000 links");
     }
 }
+
+/// #1250: a call's result a caller makes a static resource (`resource.pin`, done in machine code) may come back as a
+/// member of a kept packet (here, with `SPARROW_CORE_PACKET_MIN=1`, a packet of the result alone). Machine code then
+/// reads an owner word with the packet tag: it leaves the pin to the runtime, which dissolves the packet and pins
+/// the resource, so it is destroyed at the end of its scope, as without packets.
+#[test]
+fn a_static_resource_that_comes_back_in_a_packet_is_still_pinned() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+object Handle {
+    has name is string;
+    Handle(:name) { Stdout().writeln("open " + name); }
+    label() is string { name; }
+    destroy { Stdout().writeln("close " + name); }
+}
+object Opener {
+    Opener();
+    kept(name is string) is Handle {
+        let temp = Handle(name: name + ".tmp");
+        Handle(name: name);
+    }
+}
+main() is int {
+    let kept = Opener().kept("report");
+    Stdout().writeln("caller holds " + kept.label());
+    Stdout().writeln("end of main");
+    0;
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-static-packet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    for (switch, value) in [("SPARROW_CORE_PACKET_MIN", "1"), ("SPARROW_CORE_PACKETS", "0")] {
+        let output = tree::okkama().args(["run", file.to_str().unwrap()]).env(switch, value).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "open report.tmp\nopen report\nclose report.tmp\ncaller holds report\nend of main\nclose report\n",
+            "{switch}={value}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
