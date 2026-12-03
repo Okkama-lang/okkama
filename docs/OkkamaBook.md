@@ -4754,6 +4754,7 @@ what was meant:
 | `non-exhaustive-match` | a `match` over a payload-free enum misses cases |
 | `hidden-error` | a public action throws a hidden error enum |
 | `missing-docs` | a public declaration has no documentation |
+| `accessor` | a public action without parameters only returns a field of its object (style guide 1.2) |
 
 ### 28.4 `okkama man`
 

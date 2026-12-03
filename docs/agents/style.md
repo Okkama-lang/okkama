@@ -11,7 +11,8 @@ good one (**Prefer**). Each rule is marked by who enforces it:
 - **compiler**: `okkama check` rejects the bad form. The `okkama,fail`
   block shows the exact diagnostic. You cannot break these rules.
 - **lint**: `okkama lint` reports it (section 12 lists what lint checks
-  today; no style rule below is a lint finding yet).
+  today; of the rules below, only the plain accessor of 1.2 is a lint
+  finding yet).
 - **review**: judgement. Nothing stops the bad form; this guide and the
   reviewer do.
 
@@ -78,13 +79,15 @@ main() is int {
 example.ok:10:23: semantic error: Field "cents" of object "Price" is private; call an action instead
 ```
 
-### 1.2 Tell, don't ask: no getters of internals (review)
+### 1.2 Tell, don't ask: no getters of internals (lint, review)
 
 **Why.** A getter turns the object into a record and moves its logic into
 every caller; the next caller repeats it, or gets it wrong. An action whose
 body only returns a field (`cents() is int { cents; }`) is an accessor.
 Before writing one, ask what the caller wants to do with the value, and give
-the object that action instead.
+the object that action instead. `okkama lint` reports that plain form as
+`accessor`; a getter that dresses the field up a little is the reviewer's
+to catch.
 
 **Avoid**
 
@@ -3005,6 +3008,14 @@ Run them after every change (`okkama agents workflow`):
   - `hidden-error`: a public action throws a `hidden` error enum, which
     callers cannot catch by type.
   - `non-exhaustive-match`, `doc-note`, `unresolved-doc-link`.
+  - `accessor`: a public action of a public object, without parameters,
+    whose body is only one of the object's fields (`cents;`,
+    `self.cents;` or `return cents;`), as it is (1.2). Not reported:
+    hidden and async actions, caps, a role's fake, an action that answers
+    a role the object does (the role asks the question: a composite's
+    leaf, a decorator chain's base, a fixed clock), and `string()`, the
+    text form (1.3). Where an accessor is the right answer (11.4), the
+    finding stays: it marks the decision for the reviewer.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
   arguments for shorthand constructors, no mixed calls, no `Cell` in fields

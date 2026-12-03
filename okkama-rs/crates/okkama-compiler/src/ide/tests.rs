@@ -514,6 +514,159 @@ main() is int {
     assert!(diagnostics[0].message.contains("does not handle captured"));
 }
 
+/// `accessor` findings of `text` (in test mode when asked): line, column of the start, end column, message.
+fn accessors(text: &str, test_mode: bool) -> Vec<(u32, u32, u32, String)> {
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("shop/money".to_string(), LIBRARY.to_string())]));
+    let inspection = lowering::inspect(&source, &mut loader, test_mode);
+    let errors: Vec<_> = inspection.diagnostics.iter().filter(|found| found.severity == Severity::Error).collect();
+    assert!(errors.is_empty(), "the example must compile: {errors:?}");
+    inspection
+        .diagnostics
+        .iter()
+        .filter(|found| found.code.as_deref() == Some("accessor"))
+        .map(|found| {
+            assert_eq!(found.severity, Severity::Warning);
+            assert!(!found.unnecessary);
+            assert_eq!(found.range.start.line, found.range.end.line);
+            (found.range.start.line, found.range.start.character, found.range.end.character, found.message.clone())
+        })
+        .collect()
+}
+
+/// #1195 (style guide 1.2): a public action of a public object whose body only returns one of its fields, written
+/// bare or through `self`, with `return` or without, documented or not, in a generic object, or returned as a role.
+/// One finding per action, on its name.
+#[test]
+fn lint_reports_accessors() {
+    let text = r#"module app v1.0.0;
+import "shop/money" take Money;
+
+role Priced {
+    cost() is int;
+}
+
+object Line does Priced {
+    has price, count is int;
+    has name is string;
+    has money is Money;
+    Line(:price, :count, :name, :money);
+    price() is int { price; }
+    count() is int { self.count; }
+    // The line's name.
+    name() is string { return name; }
+    money() is Money {
+        money;
+    }
+    cost() is int { price * count; }
+}
+
+object Holder<T> {
+    has item is T;
+    Holder(:item);
+    item() is T { item; }
+}
+
+object Shelf {
+    has line is Line;
+    Shelf(:line);
+    priced() is Priced { line; }
+}
+
+main() is int {
+    let line = Line(price: 2, count: 3, name: "tea", money: Money(5));
+    line.price() + line.count() + line.cost() + Holder(item: 1).item() + Shelf(line: line).priced().cost()
+        + line.name().length();
+}
+"#;
+    let found = accessors(text, false);
+    let places: Vec<_> = found.iter().map(|(line, start, end, _)| (*line, *start, *end)).collect();
+    assert_eq!(places, [(12, 4, 9), (13, 4, 9), (15, 4, 8), (16, 4, 9), (25, 4, 8), (31, 4, 10)], "{found:?}");
+    assert_eq!(
+        found[0].3,
+        "action `price` of `Line` only returns its field `price`; give `Line` the action its callers need instead \
+         (tell, don't ask: style guide 1.2)"
+    );
+    assert!(found[1].3.contains("`count` of `Line` only returns its field `count`"), "{found:?}");
+    assert!(found[4].3.contains("`item` of `Holder` only returns its field `item`"), "{found:?}");
+    assert!(found[5].3.contains("`priced` of `Shelf` only returns its field `line`"), "{found:?}");
+}
+
+/// #1195: what `accessor` leaves alone. A computed answer, a call on a field, a parameter or a local, an action
+/// with parameters, a hidden action, an action of a hidden object, an async action, a successor, a void action,
+/// a `once let`, constructors, a cap, `main`, tests, a role's fake (test code), and an action that answers a
+/// role the object does (a composite's leaf, a decorator chain's base, a fixed clock: the role asks), and
+/// `string() is string`, the language's text conversion.
+#[test]
+fn lint_accepts_actions_that_are_not_accessors() {
+    let text = r#"module app v1.0.0;
+
+role Counter {
+    count() is int;
+    fake {
+        has kept is int = 3;
+        count() is int { kept; }
+        stored() is int { kept; }
+    }
+}
+
+role Labelled {
+    label() is string;
+}
+
+object Tab does Labelled {
+    has total is int;
+    has label is string;
+    Tab(:total, :label);
+    doubled() is int { total * 2; }
+    text() is string { label.string(); }
+    size() is int { label.length(); }
+    label() is string { label; }
+    string() is string { label; }
+    echo(total is int) is int { total; }
+    stored(unit is int) is int { total; }
+    hidden kept() is int { total; }
+    async later() is int { total; }
+    ordered(price is int) is ^Tab { ^total = total + price; }
+    noted() is void { total; }
+    cached() is int {
+        once let value = total;
+        value;
+    }
+    first() is int {
+        let local = self.kept();
+        local;
+    }
+    logged() is int {
+        self.kept();
+        total;
+    }
+    cap Card {
+        total is int { total; }
+    }
+    test "tab" {
+        test.is(Tab(total: 1, label: "a").doubled() + Counter.fake().count(), 5);
+    }
+}
+
+hidden object Secret {
+    has code is int;
+    Secret(:code);
+    code() is int { code; }
+}
+
+main() is int {
+    let tab = Tab(total: 1, label: "a").ordered(2);
+    let card is Tab::Card = tab::Card;
+    tab.doubled() + tab.text().length() + tab.size() + tab.label().length() + tab.string().length() + tab.echo(1) + tab.stored(1) + tab.cached() + tab.first()
+        + tab.logged() + card::total + Secret(code: 1).code();
+}
+"#;
+    for test_mode in [false, true] {
+        assert_eq!(accessors(text, test_mode), [], "test mode {test_mode}");
+    }
+}
+
 /// Дополнения в позиции после `marker` в `edited` по проверке `MAIN`.
 fn complete_after(edited: &str, marker: &str) -> Vec<String> {
     let inspection = inspect(MAIN);

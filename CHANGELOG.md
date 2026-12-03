@@ -6,6 +6,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **`okkama lint` reports accessors (#1195).** The new finding `accessor` marks a public action of a public object,
+  without parameters, whose body is only one of the object's fields (`cents() is int { cents; }`, also `self.cents`
+  and `return cents;`), on the action's name, pointing to the style guide's 1.2 (tell, don't ask). Not reported:
+  hidden and async actions, successors, constructors, caps, `main`, tests, a role's fake, an action that answers a
+  role the object does (the role asks the question), and `string() is string`, the text conversion the language
+  calls. The editor shows it through the language server, like every lint finding.
+
 ## [0.7.2] — 2026-12-03
 
 0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It

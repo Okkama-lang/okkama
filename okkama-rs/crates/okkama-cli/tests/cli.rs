@@ -2173,6 +2173,28 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert!(!stdout(&output).contains("error:"));
 }
 
+/// #1195: an action that only returns a field is an `accessor` finding on its name, and lint's status is 1; the
+/// same object with the action its callers need instead is lint-clean.
+#[test]
+fn lint_reports_an_accessor_on_its_name() {
+    let source = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        self.cents;\n    }\n}\n";
+    let file = TempFile::new("accessor.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:11:5: warning[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
+             action its callers need instead (tell, don't ask: style guide 1.2)\n",
+            file.path()
+        )
+    );
+    let told = source.replace("// The cents.\n    cents() is int {\n        self.cents;", "// Whether the wallet covers a price.\n    covers(price is int) is bool {\n        cents >= price;");
+    let file = TempFile::new("told.ok", told.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{}", stderr(&output));
+}
+
 fn man(args: &[&str]) -> Output {
     okkama()
         .arg("man")
@@ -2985,7 +3007,7 @@ fn help_pages_are_complete_and_check_refuses_format() {
         assert!(ir.contains(pass), "{pass}: {ir}");
     }
     let lint = stdout(&run(&["help", "lint"]));
-    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link"] {
+    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link", "accessor"] {
         assert!(lint.contains(rule), "{rule}: {lint}");
     }
     let source = TempFile::new("check-format.ok", HELLO.as_bytes());

@@ -895,7 +895,9 @@ USAGE:
 Checks each FILE like `okkama check` (imports included; files with tests in
 test mode) and adds the lint rules: unused-import, unused-let,
 unused-hidden, unreachable, snake-case, hidden-error, non-exhaustive-match,
-missing-docs and unresolved-doc-link.
+missing-docs, unresolved-doc-link and accessor (a public action without
+parameters whose body only returns one of its object's fields; not one that
+answers a role the object does, nor `string()`).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
 `file:line:column: severity[rule]: message`; exit status 1 if anything was
