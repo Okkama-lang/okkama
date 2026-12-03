@@ -22,7 +22,7 @@ pub const LENT_STEPS_STAT: &str = "lent pin steps";
 impl Runtime {
     /// #1252: `future`, which `region`'s close leaves running (to the root) or held by a group (`keeper` is the group's
     /// packet), takes what it reaches of `region` to `keeper` and pins what other owners keep of what it reaches.
-    pub(super) fn lend_survivor(&mut self, future: Word, region: Word, keeper: Word) {
+    pub(super) fn lend_survivor(&mut self, future: Word, region: Word, keeper: Word, grouped: bool) {
         let holder = match self.resources.lent_holders.get(&future) {
             Some(&holder) => holder,
             None => {
@@ -32,7 +32,7 @@ impl Runtime {
             }
         };
         self.resources.lent_keepers.insert(holder, (keeper, future));
-        self.lend(&[future], region, keeper, holder, future);
+        self.lend(&[future], region, keeper, holder, future, grouped);
     }
 
     /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
@@ -47,11 +47,18 @@ impl Runtime {
 
     /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
     /// regions own where the walk stops; not what `future` owns itself (its inputs, its cache): that ends with it.
-    pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word) {
+    /// Another Future the walk finds that a group holds stays with its group unless `futures` (a group child's survival,
+    /// #914, which took them before too): a task given a Future it registers in a group of its own must not lose it to
+    /// the root, where that group's close would no longer settle it (peer `waiting`, `future_outcomes`). A Future no
+    /// group holds (a bound array of tasks lent to a child) goes with the child, as any lent value does.
+    pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word, futures: bool) {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
         let found = self.walk(roots, Some(region), None, Some(&mut info));
         for child in found {
+            if !futures && child != future && self.held_by_a_group(child) {
+                continue;
+            }
             self.set_owner(child, Owner::Region(keeper));
             self.region_push(keeper, child);
             self.dev_owned(child, keeper);
@@ -81,6 +88,12 @@ impl Runtime {
             }
         }
         self.pin_stops(&stops, keeper, holder, &own);
+    }
+
+    /// A Future registered in a group (the group takes it when its lexical owner closes, #914).
+    fn held_by_a_group(&self, object: Word) -> bool {
+        heap::kind(self.heap.header_of(object)) == heap::FRAME
+            && self.resources.identities.get(&object).is_some_and(|identity| !identity.groups.is_empty())
     }
 
     /// Pin with `holder` every identity in `stops` that a region other than `keeper` owns (a static resource too),

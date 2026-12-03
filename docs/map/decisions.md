@@ -24,6 +24,12 @@ the session's memory; older rulings live in the commits and tickets named.
   what any other Future the walk passes through owns (`WalkInfo::frames`): a task given another task's Future must
   not keep that task's fresh input past its end (probe k1 `nested`, t/lang/lent-to-children.ok "a task given another
   task's Future").
+- A Future the survivor's walk reaches that a group holds stays with its group on the root path and in the handover
+  cascade (#914 took everything only for a group child's survival, and still does): a task that registers a Future it
+  was given in a group of its own (HttpServerPeer `waiting`, `future_outcomes`
+  future_outcome_accepted_connection_survives_peer_start_and_dispatch) lost it to the root, so its resource lived until
+  the program ended instead of dying with the task's body. Futures no group holds (a bound array of tasks lent to a
+  child) still go with the child. Found by CI on 428676a2a; fix on fix/1252-own-frame.
 - The pins also go when the Future is closed without completing (the groups loop sets it dead: a group drained, the
   root closer at shutdown); otherwise a pin would hand its identity to a keeper that has closed, and nothing would
   destroy it (twin `a_lent_future_the_root_closes_releases_its_pins`).

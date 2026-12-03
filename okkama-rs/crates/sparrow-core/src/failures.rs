@@ -979,7 +979,7 @@ impl Runtime {
             okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
             match from {
                 Some(region) if self.owner_of(identity) == Some(Owner::Region(region)) => {
-                    self.lend(&[identity], region, keeper, holder, future);
+                    self.lend(&[identity], region, keeper, holder, future, false);
                 }
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
@@ -2219,7 +2219,7 @@ impl Runtime {
             {
                 // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
                 if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
-                    self.lend_survivor(object, region, home);
+                    self.lend_survivor(object, region, home, true);
                     continue;
                 }
                 okkama_devtrace::count!("runtime", "walk from: region close child");
@@ -2237,7 +2237,7 @@ impl Runtime {
                 // of this region, and pins on what other owners keep (#1252).
                 okkama_devtrace::count!("runtime", "future detached to the root");
                 let root = self.root_region();
-                self.lend_survivor(object, region, root);
+                self.lend_survivor(object, region, root, false);
                 continue;
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.

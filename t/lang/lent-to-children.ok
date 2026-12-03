@@ -318,6 +318,44 @@ object Probe {
     }
 }
 
+// A peer holds a Future of the resource it will serve; its task (a group child) registers that Future in a group of
+// its own, awaits it and reads the resource after its owner's block has ended: the resource dies when the task's body
+// ends (its group closes), not when the program does (future_outcomes, peer acquisition and dispatch).
+object Peer {
+    has waiting is Future<Res>;
+    has group is FutureGroup<bool>;
+    has ready, dispatch, done is Event;
+    has log is Atomic<string>;
+
+    Peer(:waiting, :ready, :dispatch, :done, :log) {
+        group = FutureGroup();
+    }
+
+    start() is void {
+        group.start(self.run());
+    }
+
+    async run() is bool {
+        defer done.set();
+        let connections is FutureGroup<Res> = FutureGroup();
+        connections.start(waiting);
+        let available = [await waiting];
+        log.replace(log.value() + "got ");
+        ready.set();
+        await dispatch.wait();
+        log.replace(log.value() + "read" + available[0].number().string() + " ");
+        true;
+    }
+}
+
+object Make {
+    Make();
+
+    async res(n is int, log is Atomic<string>) is Res {
+        Res(n, log);
+    }
+}
+
 object Run {
     Run();
 
@@ -388,6 +426,30 @@ object Run {
         log.value();
     }
 
+    async peer() is string {
+        let log = Atomic("");
+        let ready = Event();
+        let dispatch = Event();
+        let done = Event();
+        {
+            let peer = Peer(
+                waiting: Make().res(1, log),
+                ready: ready,
+                dispatch: dispatch,
+                done: done,
+                log: log
+            );
+            peer.start();
+            await ready.wait();
+            log.replace(log.value() + "block-end ");
+        }
+        log.replace(log.value() + "after ");
+        dispatch.set();
+        await done.wait();
+        log.replace(log.value() + "end ");
+        log.value();
+    }
+
     // The group lives in a block: the lent value dies when that block ends, after the child read it.
     async grouped(name is string) is string {
         let log = Atomic("");
@@ -431,7 +493,7 @@ object Run {
 }
 
 async main() is int {
-    let t = Tap(13);
+    let t = Tap(14);
     let run = Run();
     t = t.is(await run.spawned("let"), "left back w1 read ", "spawn of a binding");
     t = t.is(await run.spawned("part"), "left back w2 read ", "spawn of a part");
@@ -444,6 +506,11 @@ async main() is int {
         await run.nested(),
         "kicked back mid i1 c1 o1 O end ",
         "a task given another task's Future"
+    );
+    t = t.is(
+        await run.peer(),
+        "got block-end after read1 c1 end ",
+        "a task that registers a Future it was given in its own group"
     );
     t = t.is(
         await run.contained("listed"),
