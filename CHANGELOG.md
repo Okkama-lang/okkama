@@ -51,6 +51,11 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **`okkama fmt` keeps a `case _ { … }` remainder (#1296).** A `match` whose remainder arm was written
+  `case _ { … }` (a block body) passed `okkama check`, but `okkama fmt` printed it as `else { … }`, its own
+  token check refused the result, and `fmt --check` failed with "formatting would change tokens … Case became
+  Else". The parser now records how the remainder was spelled (`case _` or `else`), and the formatter prints it
+  that way, as it already did for the compact `case _: value;`. The token check is unchanged.
 - **`Expect: 100-continue` documented as it behaves (#1292, documentation).** The module header of
   `http/http1_continue` (and so `okkama man` and the Bible's std index) and the comment on `Http1Session`'s
   constructor with `continue_wait` said the body goes after the wait. It does not, as the session's contract and the
