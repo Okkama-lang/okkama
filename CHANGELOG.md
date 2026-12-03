@@ -51,6 +51,12 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **`Expect: 100-continue` documented as it behaves (#1292, documentation).** The module header of
+  `http/http1_continue` (and so `okkama man` and the Bible's std index) and the comment on `Http1Session`'s
+  constructor with `continue_wait` said the body goes after the wait. It does not, as the session's contract and the
+  Book say: with no interim or final response within `continue_wait`, `exchange` throws `TimedOut`, closes the
+  connection and never sends the body. The comments now say so; behaviour is unchanged. Sending the body once the
+  wait is over (RFC 9110 §10.1.1 allows it) is a proposal for the owner.
 - **An index or a key fallback may `throw` (#1267).** `m[k] else throw E.missing(k)` and
   `xs[i] else throw E.position(i)` were a syntax error ("Expect \";\" after let declaration"), though the language
   guide (section 5, Absence) and the Bible (7.5) give the fallback after a `Maybe`, an index or a key the same three

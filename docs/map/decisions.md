@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `Expect: 100-continue`: no upload after the wait in 0.7.3 (#1292, 2026-12-04; coordinator, contract stands)
+
+- **The contract wins over the comment.** okkama-docs `docs/std/http1-continue.md` ("Timeout raises TimedOut, closes
+  transport… There is no automatic upload-on-timeout") and the Book describe the code; the module header that said
+  "the body after a 100 or after a short wait" was wrong. 0.7.3 fixes the comments only (option B).
+- **Upload after the wait is the owner's call.** RFC 9110 §10.1.1 lets a client send the content without a 100 (curl,
+  Go do after a timeout); it is a behaviour change of public std. Option A is prepared on fix/continue-wait
+  592bc66c7; option C (a switch) would change the API. Not to be merged without the owner.
+
 ## `run -t` refuses arguments after its files; spawn's diagnostic shows the bound form (#1280, #1288, 2026-12-04; coordinator's brief)
 
 - **#1280: an error, not a warning.** Tests read no program arguments (`sparrow_core::run_test_report_limited` takes

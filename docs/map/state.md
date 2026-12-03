@@ -8,6 +8,18 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
+
+Worktree okkama-work/p-0730-cont-b from release/073 9cb7f4233; not pushed or merged. Fable's probe: no 100 within
+`continue_wait` → `exchange` throws TimedOut, closes the session, never sends the body; the module header said the
+body goes after the wait, the okkama-docs contract (docs/std/http1-continue.md) and the Book say TimedOut. Ruling
+(decisions.md): 0.7.3 ships the documentation fix (http1_continue header and `reading` comment, the `continue_wait`
+constructor comment in http1_session, Bible std-index json + md; HTML/PDF at release); CHANGELOG [0.7.3] Fixed.
+Option A (send the body after the wait, as curl/Go do) is ready on fix/continue-wait 592bc66c7 (worktree
+okkama-work/p-0730-cont, Docker volume okkama-gate-target-p-0730-cont kept for a rerun): `Http1ContinueState.answered`
+replaces `reading`, session tests (no 100, 100, 417, deadline), client loopback test, 4 mutants caught, devtrace
+clean, micro http1-request-progress moved to `answered`; it waits for the owner and needs the contract and the Book.
+
 ## #1280 + #1288: `run -t` order, spawn's bound form — fix/1280-1288-cli-docs, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1280 from release/073 f0072ecaf; target okkama-work/t-0730-1280 (dev). Not pushed or
