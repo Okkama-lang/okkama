@@ -387,18 +387,19 @@ fn a_region_holding_a_member_that_reaches_others_tracks_by_walking() {
     twin.close(scope, &[]);
 }
 
-/// A destroy that falls between a kept packet's members: the packet dissolves before the sort, so each member is
-/// set free at its own place among the destroys.
+/// #1253: a destroy that runs while a close keeps a packet reaches one of its members (newer than the destroyed
+/// resource) through a late edge and hands it to a region of its own. The close keeps that member until its
+/// destroys have run, so the destroy's region cannot take it: only the resource made between the halves dies (0.7.1
+/// set kept identities free before older destroys and lost the member).
 #[test]
-fn a_destroy_among_a_kept_packets_members_splits_it() {
+fn a_destroy_cannot_take_a_member_of_a_packet_its_close_keeps() {
     let mut twin = Twin::new();
     let scope = twin.region();
     let low = twin.returned_chain(5, None);
     let doomed = twin.res();
     let head = twin.returned_chain(5, Some(low));
     assert!(twin.token_of(head).is_some());
-    // The doomed resource's destroy reaches a newer member through a late edge: that member is free by then (it
-    // went free before the older doomed one died), so the destroy's own region takes and destroys it.
+    // The doomed resource's destroy reaches a newer member through a late edge and adopts it into its own region.
     let newer = head - 1;
     twin.both(|side| {
         let (doomed, newer) = (side.objects[doomed], side.objects[newer]);
@@ -407,7 +408,11 @@ fn a_destroy_among_a_kept_packets_members_splits_it() {
     twin.adopt(scope, head);
     twin.adopt(scope, doomed);
     twin.close(scope, &[head]);
-    assert_eq!(twin.on.destroys().lines().count(), 2, "the resource made between the halves, and what it took");
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the resource made between the halves; the member stays kept");
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 10, "the kept chain dies later, whole");
 }
 
 /// A pin on a member (a message another owner keeps) takes it out of its packet: the packet dissolves first.

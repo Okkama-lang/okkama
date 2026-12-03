@@ -188,7 +188,8 @@ pub(crate) enum Closed {
 /// One close action selected without calling out or mutating the heap.
 /// Returning ends the entry borrow before summary invalidation or destruction.
 enum CloseAction {
-    Freed(u64),
+    /// A kept entry the closing region owns (an identity or a packet's token): set free after the destroys (#1253).
+    Kept(Word),
     Destroy(Word, u64),
 }
 
@@ -1568,17 +1569,14 @@ impl Runtime {
         None
     }
 
-    /// Select one entry using the same ownership, keep and pin rules for every close path. A kept packet (#1250)
-    /// owned by `region` is set free whole at its token, which stands for its oldest member; its members listed
-    /// one by one are kept with it.
+    /// Select one entry using the same ownership, keep and pin rules for every close path. A kept entry `region`
+    /// owns stays its own until the destroys have run (#1253: a destroy that passes a kept value to a call would
+    /// let the callee adopt and destroy it while it is being returned); `release_kept` sets it free. A kept packet
+    /// (#1250) is released whole at its token; its members listed one by one are kept with it.
     fn region_action(&mut self, region: Word, object: Word, kept: &HashSet<Word>) -> Option<CloseAction> {
         let Some(raw) = self.raw_owner(object) else {
-            if kept.contains(&object)
-                && let Some(packet) = self.resources.packets.get_mut(&object)
-                && packet.owner == Owner::Region(region)
-            {
-                packet.owner = Owner::Free;
-                return Some(CloseAction::Freed(packet.lo));
+            if kept.contains(&object) && self.packet(object).is_some_and(|packet| packet.owner == Owner::Region(region)) {
+                return Some(CloseAction::Kept(object));
             }
             return None;
         };
@@ -1588,11 +1586,7 @@ impl Runtime {
             owner => (owner, kept.contains(&object)),
         };
         if kept {
-            if owner == Owner::Region(region) {
-                self.set_owner(object, Owner::Free);
-                return Some(CloseAction::Freed(self.serial_of(object)));
-            }
-            return None;
+            return (owner == Owner::Region(region)).then_some(CloseAction::Kept(object));
         }
         if owner != Owner::Free && owner != Owner::Region(region) {
             return None;
@@ -2203,7 +2197,7 @@ impl Runtime {
             kept.extend(self.resource_graph(keep, Some(region)));
         }
         if !self.resources.packets.is_empty() {
-            self.settle_packets(region, &mut kept);
+            self.settle_packets(region, &kept);
         }
         self.region_sort(region);
         // The region and the primary failure stay alive while destroys run.
@@ -2215,6 +2209,7 @@ impl Runtime {
             self.resources.closing.push(region);
         }
         let mut stopped = false;
+        let mut released = Vec::new();
         let mut index = self.region_len(region);
         loop {
             let action = match self.region_next_action(region, &mut index, &kept) {
@@ -2230,8 +2225,8 @@ impl Runtime {
                 },
             };
             let (object, serial) = match action {
-                CloseAction::Freed(serial) => {
-                    self.freed(serial);
+                CloseAction::Kept(object) => {
+                    released.push(object);
                     continue;
                 }
                 CloseAction::Destroy(object, serial) => (object, serial),
@@ -2259,6 +2254,8 @@ impl Runtime {
         if watched {
             self.end_closing(region);
         }
+        // #1253: what the close keeps goes free only now, after every destroy ran.
+        self.release_kept(region, &released);
         self.roots.pop();
         self.region_clear(region);
         if let [root] = keep
@@ -2279,10 +2276,9 @@ impl Runtime {
     }
 
     /// #1250: before a close sorts `region`, a packet it lists and does not keep, free or its own, dissolves into
-    /// it, so it destroys the members it tracked one by one, as without packets. A kept packet it owns dissolves
-    /// too when an entry that dies falls between its members' serials: each member then goes free at its own place
-    /// among the destroys.
-    fn settle_packets(&mut self, region: Word, kept: &mut HashSet<Word>) {
+    /// it, so it destroys the members it tracked one by one, as without packets. A kept packet stays whole: what a
+    /// close keeps goes free only after its destroys (#1253), so no member's place among them matters.
+    fn settle_packets(&mut self, region: Word, kept: &HashSet<Word>) {
         let entries = |runtime: &Self| -> Vec<Word> {
             (0..runtime.region_len(region)).map(|index| runtime.region_get(region, index)).collect()
         };
@@ -2294,24 +2290,21 @@ impl Runtime {
                 self.dissolve(token);
             }
         }
-        let entries = entries(self);
-        for &token in &entries {
-            let Some(packet) = self.packet(token).filter(|packet| packet.owner == Owner::Region(region)) else { continue };
-            let (lo, hi) = (packet.lo, packet.hi);
-            let dies = |runtime: &Self, entry: Word| {
-                let serial = runtime.serial_of(entry);
-                entry != token
-                    && serial > lo
-                    && serial < hi
-                    && !kept.contains(&entry)
-                    && !matches!(runtime.raw_owner(entry), Some(Owner::Packet(other)) if kept.contains(&other))
-                    && matches!(runtime.owner_of(entry), Some(owner) if owner == Owner::Free || owner == Owner::Region(region))
-            };
-            if entries.iter().any(|&entry| dies(self, entry)) {
-                okkama_devtrace::count!("runtime", "kept packet dissolved: a destroy falls among its members");
-                let members = self.dissolve(token);
-                kept.remove(&token);
-                kept.extend(members);
+    }
+
+    /// #1253: the kept entries `region` owned (identities and packets' tokens) go free once its destroys have run.
+    fn release_kept(&mut self, region: Word, released: &[Word]) {
+        for &object in released {
+            if let Some(packet) = self.resources.packets.get_mut(&object) {
+                if packet.owner == Owner::Region(region) {
+                    packet.owner = Owner::Free;
+                    let serial = packet.lo;
+                    self.freed(serial);
+                }
+            } else if self.owner_of(object) == Some(Owner::Region(region)) {
+                self.set_owner(object, Owner::Free);
+                let serial = self.serial_of(object);
+                self.freed(serial);
             }
         }
     }
