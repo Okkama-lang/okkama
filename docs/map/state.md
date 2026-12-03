@@ -31,6 +31,10 @@ operations:
 Micro A/B (75 cells, 5 alternating pairs): median +0.1 %, none beyond its spread. http1-body-writing-output was
 +2.5 % on its rerun (spread 3 %). Chains: 17 walk steps a link; 40k links 0.05 s (variant), 0.08 s (`Maybe`).
 
+Fable's review: M1 fixed (eed6fd781: a temporary cursor/batch source belongs to the operation), defer-direct 7–9
+(60b4a0154), L07 traversal.early-exits map/find rows (30565c55e, D2; diff checked against the ruling), test c
+(`latest`, `twice`) and the temporary-list rows added.
+
 HTML/PDF of the Bible not rebuilt (Docker; at the release). No push.
 
 ## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)

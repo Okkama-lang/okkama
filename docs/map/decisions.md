@@ -80,8 +80,13 @@ the session's memory; older rulings live in the commits and tickets named.
   adopt; kept items move out through `hand_to`); the base of an index and of a builtin with a non-plain result, by
   the reading scope (`index`, `calls::builtin`). Only syntactic temporaries are adopted (`is_temporary`: calls,
   literals, functional operations, variants, awaits, block-like expressions), so indexing a binding costs nothing.
-- A cursor or batching source of a functional operation stays with the scope around it (#483), not the operation's
-  region: the conformance case L07 traversal.early-exits fixes that order (`mapped3 -src`).
+- A temporary cursor or batching source (a fresh `Iterating`/`Batching` a functional operation reads in place) is
+  owned by the operation's region and dies when it ends (Fable's review M1, D2): #483 only required the source to
+  outlive the traversal. A bound source and a `for` source stay with the scope around. L07 traversal.early-exits
+  changes with it (30565c55e, under D2); defer-direct 7–9 (60b4a0154).
+- A throw in a cursor step of a `reduce`: the step's region unwinds before the cursor's (`c2 c1 c3`).
+- The accumulator's region is apart from a temporary source's (`latest`, `twice` in t/lang/reduce-chains.ok show
+  the shared region releasing a source element early).
 - D2 (owner's ruling 2026-12-03): the unkept items of a temporary source die when the operation ends; an outer
   borrow never becomes ownership, only a temporary source is adopted.
 - One rule for fresh direct arguments (owner's ruling 2026-12-03, Bible §11.5): a `map`/`filter`/`reduce` result

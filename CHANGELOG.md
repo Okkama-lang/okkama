@@ -44,7 +44,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
     the items they read at once.
   - Timing (owner's ruling): the items a functional operation does not keep from a temporary source die when the
     operation ends: `map(…).reduce(0) -> s, r { s + r.number(); }` destroys the map's items before the sum is used.
-    An outer borrow never becomes owned; a cursor or batching source stays with the scope around (#483).
+    That holds for a temporary list or other cursor or batching source too: `self.listed().filter(…)` passed to a
+    spawned task was destroyed before the task read it. An outer borrow never becomes owned; a bound source and
+    the source of a `for` stay with their owner (#483). Conformance case L07 traversal.early-exits changes with it
+    (`-src` before `mapped3` and `found1`), per D2.
+  - A throw in a cursor step of a `reduce` destroys the step's links before the cursor's item: `c2 c1 c3`.
 - **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
   keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
   the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
