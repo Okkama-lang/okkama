@@ -37,7 +37,7 @@ import "http/status" take Status, StatusCode;
 import "http/method" take Method, MethodName;
 import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase, ReplacedHeader,
     HeadersWithout;
-import "http/version" take HttpVersion, UnsupportedHttpVersion;
+import "http/version" take HttpVersion, UnsupportedHttpVersion, Http1VersionText;
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1LimitExceeded;
 import "http/http1_reading" take Http1RequestHeadReading, Http1HeadRead;
@@ -1969,5 +1969,83 @@ hidden object HttpServerFailingWork {
     async run() is bool {
         await origin;
         true;
+    }
+}
+
+// Records the version of every request it handles (#1270).
+hidden object VersionProbe does Handling {
+    has seen is Atomic<@string>;
+
+    VersionProbe(seen is Atomic<@string>) {
+        self.seen = seen;
+    }
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        let version = Http1VersionText(request::Head::version).string();
+        seen.replace(seen.value() + [version]);
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: version)))
+    }
+}
+
+// The request log picks its table by the request's version (#1270): an HTTP/1
+// server answers another version with 400 before handling, and an h2c upgrade
+// offer is handled as the HTTP/1.1 request it is.
+async test "an HTTP/1 server hands handling only HTTP/1 requests (#1270)" {
+    let empty is @string = [];
+    let seen = Atomic(empty);
+    defer seen.close();
+    let listener = await TcpListening(port: 0).listener();
+    let server = HttpServer(listener: listener, handling: VersionProbe(seen)).started();
+    let heads = [
+        "GET / HTTP/2.0\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET / HTTP/2\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET / HTTP/3\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET / HTTP/1.2\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET / http/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET / HTTP/1.10\r\nHost: 127.0.0.1\r\n\r\n",
+        "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade, HTTP2-Settings, close\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
+    ];
+    let answers = heads.map() -> head {
+        HttpRawExchange(port: server::Local::port, head: head);
+    };
+    let texts is @string = [];
+    let replies = Atomic(texts);
+    defer replies.close();
+    for answers -> answer {
+        replies.replace(replies.value() + [await answer.text()]);
+    }
+    for 0..7 -> index {
+        test.ok(replies.value()[index].starts_with("HTTP/1.1 400 "));
+    }
+    test.ok(replies.value()[7].starts_with("HTTP/1.1 200 OK\r\n"));
+    test.ok(replies.value()[7].ends_with("HTTP/1.1"));
+    test.is(seen.value().join(" "), "HTTP/1.1");
+    await server.drain(limit: Duration(seconds: 5.rat()));
+}
+
+// One request head written on a fresh connection, and all the server says
+// until it closes.
+hidden object HttpRawExchange {
+    has port is int;
+    has head is string;
+
+    HttpRawExchange(port is int, head is string) {
+        self.port = port;
+        self.head = head;
+    }
+
+    async text() is string {
+        let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: port).connection();
+        defer raw.close();
+        await raw.output().write(head);
+        let answer = Atomic("");
+        defer answer.close();
+        loop {
+            let chunk = await raw.input().bytes(4096);
+            last if chunk.size() == 0;
+            answer.replace(answer.value() + Utf8Decoded(chunk).string());
+        }
+        answer.value();
     }
 }

@@ -245,6 +245,8 @@ object WebApplication does Handling {
             Get(path: "/gone", endpoint: probe.gone),
             Get(path: "/failed", endpoint: probe.failed),
             Get(path: "/unavailable", endpoint: probe.unavailable),
+            Get(path: "/conflict", endpoint: probe.conflict),
+            Get(path: "/taken", endpoint: probe.taken),
         );
         let app = WebApplication(
             routes: routes,
@@ -259,14 +261,19 @@ object WebApplication does Handling {
         // Another error is logged here and answered with the server's 500 (#1269).
         test.is((await client.get("/failed?"))::Head::code, 500);
         test.is((await client.get("/unavailable"))::Head::code, 503);
-        test.is(kept.size(), 5);
+        // A 409 the table answers, thrown or replied, stays 409 at info (#1270).
+        test.is((await client.get("/conflict"))::Head::code, 409);
+        test.is((await client.get("/taken"))::Head::code, 409);
+        test.is(kept.size(), 7);
         let records = kept.records();
         test.is(records.item(0)::Entry::message, "POST /notes?limit=5&q=a%20b 201 0.412 ms");
         test.is(records.item(1)::Entry::message, "GET /missing 404 0.000 ms");
         test.is(records.item(2)::Entry::message, "GET /gone 410 1.005 ms");
         test.is(records.item(3)::Entry::message, "GET /failed? 500 12.345 ms");
         test.is(records.item(4)::Entry::message, "GET /unavailable 503 0.000 ms");
-        for 0..5 -> index {
+        test.is(records.item(5)::Entry::message, "GET /conflict 409 0.000 ms");
+        test.is(records.item(6)::Entry::message, "GET /taken 409 0.000 ms");
+        for 0..7 -> index {
             let record = records.item(index);
             test.is(record.context().fields().values().string(), "{\"address\":\"127.0.0.1\"}");
             test.is(record.context().name().string(), "test.web");
@@ -530,6 +537,14 @@ hidden object RequestLogProbe {
 
     async unavailable(request is WebRequest) is Responding {
         throw Exception.status(503, "unavailable");
+    }
+
+    async conflict(request is WebRequest) is Responding {
+        throw Exception.status(409, "conflict");
+    }
+
+    async taken(request is WebRequest) is Responding {
+        TextReply(text: "taken", status: Status.conflict);
     }
 }
 

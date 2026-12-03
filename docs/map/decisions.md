@@ -19,6 +19,11 @@ the session's memory; older rulings live in the commits and tickets named.
   indistinguishable at this layer — documented, a real fix needs the server to report what it wrote (owner, #1281).
   Over HTTP/2 a stream fault (rethrown, stream reset, no status) also logs 500; documented alike. Fable accepted
   220c909a6 with the version taken from the request.
+- Owner approved #1270 for 0.7.3 (2026-12-04): escaped Exception → 500 at error; response and record format
+  unchanged; a 409 the table answers stays 409 at info. Condition: the version is the connection's, not the
+  client's. Pinned by tests: ParsedHttp1Version / ParsedHttp1RequestHead refuse HTTP/2.0, HTTP/2, HTTP/3, HTTP/1.2,
+  http/1.1, HTTP/1.10 and the PRI preface; an HTTP/1 server answers them 400 before handling; an `Upgrade: h2c`
+  offer stays HTTP/1.1 (no h2c upgrade path exists).
 - Changes visible log output (status token, one level) and Bible 24: not merged until the owner agrees.
 
 ## WebTestClient answers a failure as the HTTP/1 server does (#1269, 2026-12-04; ruling by Fable, owner put it in 0.7.3)

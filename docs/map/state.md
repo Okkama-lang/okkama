@@ -21,6 +21,10 @@ arms, the old Exception arm). Bible 24.7 EN/RU, build.py, `--check` 252 rc 0. In
 Fable accepted 220c909a6; should-fixes in the next commit: a network-free test of `RequestLog.status` (seven kinds ×
 HTTP/1.0, 1.1, 2; mutants on the 408 arm, the phase literal and the version switch caught), the HTTP/2 stream fault
 documented with the cancelled handler, issue #1281 (the server should report what it wrote; owner's decision).
+Owner approved #1270 for 0.7.3 (version must be the connection's): pins added — version.ok, http1_head.ok and a
+loopback server test (seven non-1.x heads → 400, handler never called; h2c offer handled as HTTP/1.1), web/app's
+handled 409 rows (thrown and replied → 409 at info, no cause). Mutant: ParsedHttp1Version accepting HTTP/2.0 as
+HTTP/1.1 fails all three; as http_2 the head's own check still refuses it (version.ok fails).
 
 ## #1269: WebTestClient answers a failure as HttpServer — fix/1269-test-client-500, local (2026-12-04)
 
