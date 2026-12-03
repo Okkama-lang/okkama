@@ -481,7 +481,7 @@ impl Runtime {
     fn owner_of(&self, object: Word) -> Option<Owner> {
         okkama_devtrace::count!("cleanup-count", "owner_of");
         match self.raw_owner(object) {
-            Some(Owner::Packet(token)) => Some(self.resources.packets[&token].owner),
+            Some(Owner::Packet(token)) => Some(self.packet_owner(token)),
             owner => owner,
         }
     }
@@ -489,8 +489,8 @@ impl Runtime {
     /// Give `object` its own owner; a packet member's packet dissolves first (#1250, P4).
     fn set_owner(&mut self, object: Word, owner: Owner) {
         okkama_devtrace::count!("cleanup-count", "set_owner");
-        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(object) {
-            self.dissolve(token);
+        if !self.resources.packets.is_empty() {
+            self.leave_packet(object);
         }
         self.write_owner(object, owner);
     }
@@ -514,8 +514,8 @@ impl Runtime {
 
     fn set_rehomed(&mut self, object: Word) {
         // P1 (#1250): a rehomed identity is no packet member.
-        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(object) {
-            self.dissolve(token);
+        if !self.resources.packets.is_empty() {
+            self.leave_packet(object);
         }
         if self.inline_slot(object).is_some() {
             self.heap.set_header_bits(object, heap::REHOMED);
@@ -854,8 +854,8 @@ impl Runtime {
     /// #915: `holder` pins `identity`.
     fn pin(&mut self, identity: Word, holder: Word) {
         // P1 (#1250): a pinned identity is no packet member.
-        if !self.resources.packets.is_empty() && let Some(Owner::Packet(token)) = self.raw_owner(identity) {
-            self.dissolve(token);
+        if !self.resources.packets.is_empty() {
+            self.leave_packet(identity);
         }
         // The holder lists it, as a tracked entry: a region with entries is never skipped at its exit (machine code
         // leaves an empty region without calling the runtime), so its pins are always released.
@@ -1139,7 +1139,7 @@ impl Runtime {
                         continue;
                     };
                     let owner = match raw {
-                        Owner::Packet(token) => self.resources.packets[&token].owner,
+                        Owner::Packet(token) => self.packet_owner(token),
                         owner => owner,
                     };
                     if owner != Owner::Free && Some(owner) != via.map(Owner::Region) {
@@ -1578,7 +1578,7 @@ impl Runtime {
         };
         let (owner, kept) = match raw {
             Owner::Packet(token) if kept.contains(&token) => return None,
-            Owner::Packet(token) => (self.resources.packets[&token].owner, kept.contains(&object)),
+            Owner::Packet(token) => (self.packet_owner(token), kept.contains(&object)),
             owner => (owner, kept.contains(&object)),
         };
         if kept {
@@ -1662,7 +1662,8 @@ impl Runtime {
         match self.resources.identities.get(&object) {
             Some(identity) => identity.serial,
             // A packet's token stands for its oldest member in a region (#1250).
-            None => self.resources.packets.get(&object).map_or(0, |packet| packet.lo),
+            None if !self.resources.packets.is_empty() => self.token_serial(object),
+            None => 0,
         }
     }
 
@@ -2201,12 +2202,18 @@ impl Runtime {
         self.region_sort(region);
         // The region and the primary failure stay alive while destroys run.
         self.roots.push((region, Repr::Ref));
-        self.resources.closing.push(region);
+        // Only a region that lists a packet can receive a dissolve's members while its destroys run: none is listed
+        // when there are no packets now.
+        let watched = !self.resources.packets.is_empty();
+        if watched {
+            self.resources.closing.push(region);
+        }
         let mut stopped = false;
         let mut index = self.region_len(region);
         loop {
             let action = match self.region_next_action(region, &mut index, &kept) {
                 Some(action) => action,
+                None if !watched => break,
                 None => match self.take_late(region) {
                     // Members a dissolve pushed here while destroys ran (#1250).
                     Some(member) => match self.region_action(region, member, &kept) {
@@ -2227,7 +2234,9 @@ impl Runtime {
             match self.destroy_one(ctx, object, serial, primary, awaits) {
                 DestroyStep::Next(next) => primary = next,
                 DestroyStep::Async(next) => {
-                    self.end_closing(region);
+                    if watched {
+                        self.end_closing(region);
+                    }
                     self.roots.pop();
                     if info.measure {
                         self.resources.stops = info.stops;
@@ -2241,7 +2250,9 @@ impl Runtime {
                 }
             }
         }
-        self.end_closing(region);
+        if watched {
+            self.end_closing(region);
+        }
         self.roots.pop();
         self.region_clear(region);
         if let [root] = keep

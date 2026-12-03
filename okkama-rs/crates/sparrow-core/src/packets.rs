@@ -93,6 +93,29 @@ impl Runtime {
         }
     }
 
+    /// The owner of a member of the packet of `token` (out of line: no packet on the common paths).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn packet_owner(&self, token: Word) -> Owner {
+        self.resources.packets[&token].owner
+    }
+
+    /// `object` is to get an owner of its own: a packet it belongs to dissolves first (P4).
+    #[cold]
+    #[inline(never)]
+    pub(super) fn leave_packet(&mut self, object: Word) {
+        if let Some(Owner::Packet(token)) = self.raw_owner(object) {
+            self.dissolve(token);
+        }
+    }
+
+    /// The serial a region entry that is no identity stands for: a live token's oldest member, else 0.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn token_serial(&self, entry: Word) -> u64 {
+        self.resources.packets.get(&entry).map_or(0, |packet| packet.lo)
+    }
+
     /// The packet of `token`, if it is a live one.
     pub(super) fn packet(&self, token: Word) -> Option<&Packet> {
         self.resources.packets.get(&token)
