@@ -15,6 +15,18 @@ the session's memory; older rulings live in the commits and tickets named.
 - **#1288: documentation and diagnostic only.** Accepting `spawn local.action(…)` (the receiver borrowed for the
   task) is a language change and the owner's decision; not implemented. The diagnostic keeps its first clause and
   adds the bound form; language guide 3.10, style guide 7.2 and Bible 20.4 (example 20-started) show it.
+## Per-exchange groups belong to the exchange; the root's rule stands (#1271, 2026-12-04; mine, by Bible 20.9)
+
+- A FutureGroup that must settle its members is bound by the scope that awaits them (or a field of an object that
+  owns it), never only named by an `Atomic`: an Atomic borrows, so a group made as a constructor local is dead when
+  the constructor returns, and every start into it is an orphan (`GroupStart`): a running member goes to the root
+  and stays, with what it reaches, until the program ends. `Http1Session.exchange` now binds the lease's `writes`
+  and `reads` groups and passes them to `Http1SessionLease`; `release_startup` and the settlements are unchanged.
+- The runtime's rule is not changed: the root keeps a detached Future until shutdown (Bible 20.9, D3 of #1252).
+  Releasing a finished detached Future that owns nothing would also cover HTTP/2 (#1291), but it is a model change
+  for the owner; std waits for its children instead.
+- `OKKAMA_DEV=runtime` counts `future detached to the root: <function>` at both detach sites
+  (`Runtime::dev_detached`) and `root entries at shutdown`: zero per-request entries is the check for a request path.
 
 ## A Surrounding learns the matched route's template (#1268, 2026-12-04; scope by the owner, ruling by Fable)
 

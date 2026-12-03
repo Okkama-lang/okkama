@@ -74,8 +74,6 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   (3.10, with a runnable example), the style guide (7.2) and the Bible (20.4, example `20-started`, EN and RU) show
   the bound form. The language is unchanged: `spawn local.action(…)` is still refused.
 
-### Fixed
-
 - **`WebTestClient` answers an endpoint's error as `HttpServer` does (#1269).** An error that leaves the route table
   and is not an `Exception` (an escaped `Exception` too, which the server does not know) used to reach the test as
   the error; it now comes back as the server's response, 500 with `Connection: close` and no body, which both take
@@ -93,6 +91,15 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   escaped `Exception` is logged at error with itself as cause; format, levels otherwise and the `address` field
   are unchanged. A cancelled handler is still logged as 500 (documented): the server answers 503 when its deadline
   cancelled it and nothing when the client left, which the log cannot tell apart.
+- **An HTTP/1.1 client request no longer keeps its body until the program ends (#1271).** Every request an
+  `HttpClient` sent over HTTP/1.1 kept about its body's size in memory for the rest of the run (8 MiB × 32 PUTs
+  peaked at about 600 MiB), whether the client was kept, made fresh per request or the body streamed in pieces. The
+  session's two per-exchange groups, the request's write and the response head's read, were made inside the
+  lease's constructor and named only by an `Atomic`, which borrows, so their owner had closed before anything
+  started in them: each write, with the head and body bytes it sends, and each head read went to the root and stayed
+  there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
+  PUTs peak at about 280 MiB, as 4 do. HTTP/2 still keeps a Future per request (#1291). `OKKAMA_DEV=runtime`
+  counts the Futures left to the root by function (`future detached to the root: <function>`).
 
 ## [0.7.2] — 2026-12-03
 

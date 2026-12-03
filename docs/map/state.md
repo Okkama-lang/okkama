@@ -19,6 +19,24 @@ batch.run; spawn run();`"; analysis test `spawn_of_an_existing_objects_action_sh
 accepted, async and worker), mutant (old text) caught; language.md 3.10 (+ okkama,run example), style 7.2, Bible
 20.4 EN/RU + example 20-started (docs/OkkamaBible/examples and examples/bible), md rebuilt (HTML/PDF at release).
 Accepting `spawn local.action()` itself awaits the owner (#1288).
+## #1271: an HTTP/1.1 client request no longer keeps its body — fix/1271-client-body-memory, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1271 from release/073 f0072ecaf; Linux gate-profile okkama in Docker volume
+okkama-gate-target-p-0730-1271 (cloned from p-0730-1269's). Not pushed or merged. Cause: `Http1SessionLease` made its
+write and head-read FutureGroups as constructor locals kept only in Atomics, so both were orphans; each request's
+write (head + body bytes as its input) and head read went to the root until exit. Fix in std/http/http1_session.ok
+(the exchange binds both groups). Repro (Python sink, 8 MiB PUTs, Docker RSS): N=1/4/16/32 278/278/386/607 →
+279/273/277/277 MiB; fresh client per request 295→581 (4→32) before, 298→303 after; pieced body 304→582 before,
+303→309 after; 1 MiB × 32/256 pieced 227/607 → 219/223. Test http1_session "an exchange releases its request's write
+when it ends (#1271)" (fails with the old lease: mutant checked). Narrow: http1_session, client, connection,
+http1_continue, server, proxy, redirect, retry, websocket_client, client_request, transport_observation,
+http1_message_writing, web/testing green; http1_session/client/http1_continue and the repro with
+OKKAMA_VERIFY_OWNERSHIP=1. Finding #1291 (Hotfixes TBD): HTTP/2 client still leaves `Http2StreamHolding.run` to the
+root per request (4 MiB × 4/16/32: 245/367/526 MiB); server per stream and per connection.
+Fable accepted a41f8a2a3 (no must-fix). Should-fix tests: cli `an_http1_exchange_leaves_nothing_to_the_root` (runs
+http1_session.ok under OKKAMA_DEV=runtime, no "future detached to the root"; its transport now waits in reads and
+writes, so both groups get running Futures) and `devtrace_counts_futures_left_to_the_root` (an orphan group: counter by
+function and `root entries at shutdown`, 1 each). Mutants: writes group orphaned, heads group orphaned: both caught.
 
 ## #1268: a Surrounding learns the matched route's template — fix/1268-web-route, local (2026-12-04)
 
