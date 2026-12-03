@@ -51,6 +51,13 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **`okkama man net/failure` shows a pattern that compiles (#1298, documentation).** The module overview, and so
+  the SYNOPSIS of `okkama man net/failure`, gave `catch NetworkFailure.detailed(kind, operation, code, message)`:
+  four fields in the wrong order, copied from `DbFailure`, so copying it was "Wrong number of variant pattern
+  bindings". `NetworkFailure.detailed` has three, `(operation, kind, message)`, as the comment on the enum said.
+  The overview now gives a checked `okkama` fence, which `okkama run -t` (and the std gate) compiles, so it cannot
+  drift again. A scan of every `Enum.variant(…)` in std comments against its declaration found no other wrong
+  synopsis; `smtp_session`'s `SmtpFailure.rejected(hello)` now reads `rejected(SmtpStep.hello, …)`.
 - **`okkama fmt` keeps a `case _ { … }` remainder (#1296).** A `match` whose remainder arm was written
   `case _ { … }` (a block body) passed `okkama check`, but `okkama fmt` printed it as `else { … }`, its own
   token check refused the result, and `fmt --check` failed with "formatting would change tokens … Case became
