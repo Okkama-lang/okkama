@@ -426,7 +426,7 @@ fn snake(text: &str) -> String {
 // ---- обход THIR ----
 
 /// Каждое выражение блока (включая вложенные блоки, но не тела closures).
-fn walk_block(block: &thir::Block, visit: &mut dyn FnMut(&thir::Expr)) {
+pub(crate) fn walk_block(block: &thir::Block, visit: &mut dyn FnMut(&thir::Expr)) {
     for stmt in &block.stmts {
         walk_stmt(stmt, visit);
     }

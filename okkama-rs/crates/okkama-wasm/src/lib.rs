@@ -925,6 +925,26 @@ mod tests {
         assert!(response["stderr"].as_str().unwrap().starts_with("main.ok:4:"), "{response}");
     }
 
+    /// #1221: the playground's check validates a literal pattern of the bundled std's `Regex` as the CLI does: one
+    /// warning at the scalar, and the check passes.
+    #[test]
+    fn check_warns_about_an_invalid_regex_literal() {
+        let workspace = Workspace::default();
+        let source = "module play v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\d(\").found(\"1\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+        let response = workspace.check(&json!({"source": source, "path": "main.ok"}));
+        assert_eq!((response["ok"].clone(), response["code"].clone()), (json!(true), json!(0)), "{response}");
+        assert_eq!(
+            response["stderr"],
+            "main.ok:6:16: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n",
+            "{response}"
+        );
+        let found = &response["diagnostics"][0];
+        assert_eq!(found["severity"], "warning", "{response}");
+        let at = source.find("\"\\\\d(\"").unwrap() as u64;
+        assert_eq!((found["span"]["start"].as_u64(), found["span"]["end"].as_u64()), (Some(at + 5), Some(at + 6)), "{response}");
+        assert_eq!(response["diagnostics"].as_array().map(Vec::len), Some(1), "{response}");
+    }
+
     #[test]
     fn a_program_with_std_imports_checks_and_builds() {
         let workspace = Workspace::default();

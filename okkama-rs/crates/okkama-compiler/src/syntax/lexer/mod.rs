@@ -70,12 +70,55 @@ pub fn lex(text: &str) -> LexOutput {
         pos: 0,
         tokens: Vec::new(),
         diagnostics: Vec::new(),
+        starts: None,
     };
     lexer.run();
     LexOutput {
         tokens: lexer.tokens,
         diagnostics: lexer.diagnostics,
     }
+}
+
+/// A string literal's decoded scalars and where the source spells each one (#1221).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StringScalars {
+    /// The decoded value, as the literal's token carries it.
+    pub value: String,
+    /// Per scalar of `value`, the byte offset in the literal's text where its spelling starts (an escape starts at
+    /// its backslash); empty for `endl`, which has no spelling per scalar.
+    pub starts: Vec<u32>,
+    /// The literal's closing delimiter: `"` or the closing triple backtick; empty for `endl`.
+    pub close: Span,
+}
+
+/// The scalars of `literal`, the whole text of one string literal (`"…"`, a fenced raw string or `endl`), decoded
+/// by the lexer's own scanner, which records where each scalar is spelled: a position in the decoded value maps
+/// back to the source without a second unescape. `None` when `literal` is not exactly one valid string literal.
+pub fn string_scalars(literal: &str) -> Option<StringScalars> {
+    u32::try_from(literal.len()).ok()?;
+    let mut lexer = Lexer {
+        text: literal,
+        bytes: literal.as_bytes(),
+        start: 0,
+        pos: 0,
+        tokens: Vec::new(),
+        diagnostics: Vec::new(),
+        starts: Some(Vec::new()),
+    };
+    lexer.run();
+    let end = literal.len() as u32;
+    let [token, eof] = lexer.tokens.as_slice() else { return None };
+    if !lexer.diagnostics.is_empty() || eof.kind != TokenKind::Eof || token.span != Span::new(0, end) {
+        return None;
+    }
+    let Some(TokenValue::Str(StrLiteral { value, form })) = &token.value else { return None };
+    let starts = lexer.starts.unwrap_or_default();
+    let close = match form {
+        StringForm::Quoted => Span::new(end - 1, end),
+        StringForm::Fenced => Span::new(end - 3, end),
+        StringForm::Endl => return Some(StringScalars { value: value.clone(), starts: Vec::new(), close: Span::empty(end) }),
+    };
+    (starts.len() == value.chars().count()).then(|| StringScalars { value: value.clone(), starts, close })
 }
 
 struct Lexer<'a> {
@@ -87,6 +130,8 @@ struct Lexer<'a> {
     pos: usize,
     tokens: Vec<Token>,
     diagnostics: Vec<Diagnostic>,
+    /// Where each scalar of the last string literal is spelled, kept only for [`string_scalars`] (#1221).
+    starts: Option<Vec<u32>>,
 }
 
 impl Lexer<'_> {
@@ -158,6 +203,13 @@ impl Lexer<'_> {
 
     fn error(&mut self, message: impl Into<String>, span: Span) {
         self.diagnostics.push(Diagnostic::lexical(message, span));
+    }
+
+    /// A string literal's scalar was decoded from the spelling that starts at byte `at` ([`string_scalars`]).
+    fn spelled_at(&mut self, at: usize) {
+        if let Some(starts) = &mut self.starts {
+            starts.push(at as u32);
+        }
     }
 
     // ----- dispatch -------------------------------------------------------
@@ -526,6 +578,9 @@ impl Lexer<'_> {
     fn string(&mut self) {
         let mut value = String::new();
         let mut valid = true;
+        if let Some(starts) = &mut self.starts {
+            starts.clear();
+        }
         loop {
             if self.at_end() {
                 let span = self.span_from(self.start);
@@ -556,7 +611,10 @@ impl Lexer<'_> {
                             return;
                         }
                         Some('u') => match self.unicode_escape() {
-                            Ok(decoded) => value.push(decoded),
+                            Ok(decoded) => {
+                                value.push(decoded);
+                                self.spelled_at(escape_start);
+                            }
                             Err(problem) => {
                                 valid = false;
                                 let span = self.span_from(escape_start);
@@ -564,7 +622,10 @@ impl Lexer<'_> {
                             }
                         },
                         Some(escape) => match decode_escape(escape, '"') {
-                            Some(decoded) => value.push(decoded),
+                            Some(decoded) => {
+                                value.push(decoded);
+                                self.spelled_at(escape_start);
+                            }
                             None => {
                                 // Keep scanning to the closing quote so the
                                 // rest of the literal is not lexed as code.
@@ -582,8 +643,10 @@ impl Lexer<'_> {
                 }
                 // Quoted strings may span lines; newlines are kept verbatim.
                 _ => {
+                    let at = self.pos;
                     if let Some(ch) = self.advance_char() {
                         value.push(ch);
+                        self.spelled_at(at);
                     }
                 }
             }
@@ -693,6 +756,10 @@ impl Lexer<'_> {
                 self.pos = content_start + length + 3;
                 // Every character is kept, CR included (#310).
                 let value = content.to_string();
+                if let Some(starts) = &mut self.starts {
+                    starts.clear();
+                    starts.extend(content.char_indices().map(|(at, _)| (content_start + at) as u32));
+                }
                 self.add_value(
                     TokenKind::String,
                     TokenValue::Str(StrLiteral {

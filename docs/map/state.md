@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
+
+Worktree okkama-work/p-0730-1221 from release/073 ce097aac4; targets okkama-work/t-0730-1221. Not pushed or merged.
+Commits: 504a0f56e (the dialect's front half moves to `okkama_runtime_core::regex_dialect`, recorded differential
+test `sparrow-core/src/host/native_regex_dialect.txt`, 113 patterns × verbose on/off), then the check
+(`okkama-compiler/src/commands/regex.rs`, hook `lowering::check_linked_inspected`, `lexer::string_scalars`).
+Narrow tests green: sparrow-core `native_regex` 14, okkama-compiler `commands::regex` 9 + `string_scalars` 2,
+okkama-wasm `check_warns_about_an_invalid_regex_literal`, okkama-cli `--test cli check_warns_about_an_invalid_literal_regex_pattern`;
+`cargo check -p okkama-wasm --target wasm32-unknown-unknown` clean. Mutants: 15 caught (see the commits); the two arity
+guards (`let [argument]`, the one-`string`-parameter shape) survive alone and are caught together. New warnings in
+the corpora (by design, exit 0): std/regex/pattern.ok:571 (its test builds `Regex("a(b")`) and
+examples/bible/06-patterns.ok:29 (shows the catch). Waiting: Wave CI, merge into release/073.
+
 ## 0.7.2 released; 0.7.3 opened (2026-12-03)
 
 Owner's explicit permission («Тогда выпускай релиз», «Тег пушить можно»). PR #1255 merged = 95aceb8e3 (tree identical to

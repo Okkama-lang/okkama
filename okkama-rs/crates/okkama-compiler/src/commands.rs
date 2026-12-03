@@ -16,6 +16,7 @@ use crate::source::{SourceFile, Span};
 use crate::syntax::print::{Format, PrintOptions, print_program, tokens_json, tokens_text};
 use crate::syntax::{self, ParseMode, ParseOptions, ast, lexer, prune};
 
+pub mod regex;
 pub mod trace;
 
 /// One diagnostic as a command prints it, and where it points.
@@ -182,6 +183,7 @@ pub fn missing_docs(sources: &[SourceFile], loader: &mut dyn ModuleLoader) -> Re
 /// its warnings. Code that exists only in test mode, tests and fakes, is checked too (#649): a second pass
 /// in test mode. Test mode is not a superset of production (`Role.fake()` is allowed there), so production
 /// keeps its own pass, and what both passes find is reported once. `tests` checks the test profile alone.
+/// Check alone also warns about a literal pattern of the standard `Regex` that is not Dialect 1 ([`regex`], #1221).
 pub fn check<L: ModuleLoader>(sources: &[SourceFile], tests: bool, loader: &mut impl FnMut(bool) -> L) -> Report {
     if let Err(report) = missing_docs(sources, &mut loader(false)) {
         return report;
@@ -219,11 +221,8 @@ fn check_profile(
 ) -> (Vec<Finding>, Vec<Finding>) {
     let source = &sources[0];
     let roots = roots(sources, &programs);
-    let checked = if tests {
-        lowering::check_linked_tests(&roots, loader)
-    } else {
-        lowering::check_linked_files(&roots, loader)
-    };
+    // After the analysis, the literal patterns of the checked files (#1221).
+    let checked = lowering::check_linked_inspected(&roots, loader, tests, &mut regex::literal_patterns);
     match checked {
         Ok(warnings) => (Vec::new(), warnings.iter().map(|found| Finding::warning(found, source)).collect()),
         Err(Err(text)) => (vec![Finding::rendered(text)], Vec::new()),

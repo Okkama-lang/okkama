@@ -800,3 +800,29 @@ fn octal_looking_literals_are_one_error_with_the_written_value() {
         assert_eq!(render(text), *expected, "{text}");
     }
 }
+
+/// #1221: `string_scalars` decodes one literal with the lexer's own scanner and says where each scalar is spelled:
+/// an escape at its backslash, a multi-byte character at its first byte, the closing delimiter last.
+#[test]
+fn string_scalars_name_where_each_scalar_is_spelled() {
+    let quoted = string_scalars(r#""a\\é\u{29}\n""#).expect("one literal");
+    assert_eq!(quoted.value, "a\\é)\n");
+    assert_eq!(quoted.starts, vec![1, 2, 4, 6, 12]);
+    assert_eq!(quoted.close, Span::new(14, 15));
+    let fenced = string_scalars("```a\\é```").expect("fenced");
+    assert_eq!((fenced.value.as_str(), fenced.starts.as_slice(), fenced.close), ("a\\é", &[3, 4, 5][..], Span::new(7, 10)));
+    let empty = string_scalars(r#""""#).expect("empty");
+    assert_eq!((empty.starts.len(), empty.close), (0, Span::new(1, 2)));
+    // `endl` has no spelling per scalar.
+    let endl = string_scalars("endl").expect("endl");
+    assert_eq!((endl.value.as_str(), endl.starts.len()), ("\n", 0));
+}
+
+/// Anything but exactly one valid string literal has no scalars: a concatenation, a name, parentheses, a literal
+/// with a bad escape, an unterminated one, a literal with a comment or space around it.
+#[test]
+fn string_scalars_take_one_valid_literal_only() {
+    for text in [r#""a" + "b""#, "PATTERN", r#"("a")"#, r#""a\q""#, r#""a"#, r#""a" // c"#, r#" "a""#, "'a'", "1"] {
+        assert_eq!(string_scalars(text), None, "{text}");
+    }
+}

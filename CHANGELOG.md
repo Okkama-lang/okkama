@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **`okkama check` validates literal Regex patterns (#1221).** A string literal passed straight to the standard
+  `Regex(expression)` (positional or named) that is not Regex Dialect 1, or passes one of its four limits, is a
+  warning at the scalar the runtime's offset names (the closing quote when the offset is the end, the whole literal
+  for a limit), with `prepare()`'s words, for example
+  `app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression`. The check still passes
+  (exit 0): construction stays lazy and the throw catchable, and build and run are unchanged. A dynamic pattern, a
+  constant, a concatenation, the flags overload and any other object named `Regex` are not checked; `okkama lint`,
+  the editor and the playground's IDE calls do not repeat it (the playground's check does). The validator is the
+  runtime's own: the pattern-length limit, the parser and the NFA compiler with its state limit moved unchanged from
+  Sparrow's provider into `okkama_runtime_core::regex_dialect`, which Sparrow and the compiler share (a recorded
+  differential test pins status, offset, kind, limit and the compiled program over every pattern of the regex tests).
+
 ## [0.7.2] — 2026-12-03
 
 0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It

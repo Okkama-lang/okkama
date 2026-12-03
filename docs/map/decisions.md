@@ -4,6 +4,30 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `okkama check` validates literal Regex patterns (#1221, 2026-12-03; scope by the owner, design ruling by Fable, built by an agent)
+
+- **Scope (owner).** Only explicit `okkama check`; only a string literal passed straight to the standard
+  one-argument `Regex(expression)` of `regex/pattern`, positional or named. Not checked: a dynamic pattern, a
+  `const`, a concatenation, the flags overload, any other object named `Regex` (a user's, or a module
+  `regex/pattern` that shadows std: the object's file must be the one `ModuleLoader::resolve_std` finds, compared
+  by `identity`, as the docs gate does). Build, run, lazy construction, `Source` and dynamic patterns unchanged;
+  inspect (LSP, lint) untouched — showing it in the editor is a separate decision.
+- **One validator (Fable).** The front half of Sparrow's compile (pattern-length limit, parser, NFA compiler with
+  the state limit, `CompileFailure`) lives in the ungated `okkama_runtime_core::regex_dialect`; Sparrow's
+  `compile_pattern` wraps it into its `Program`. No second grammar; all four limits are reported. A recorded
+  differential test pins the move.
+- **A warning, exit 0 (Fable).** Construction is lazy and the throw catchable; std/regex/pattern.ok:571 builds
+  `Regex("a(b")` on purpose. Message: `Regex throws InvalidRegex at offset N: <prepare()'s text>` or `Regex throws
+  RegexLimitExceeded: the <RegexLimit case> limit is <bound>`; a test compares the words with pattern.ok.
+- **Where (Fable).** `commands::check_profile` → `lowering::check_linked_inspected` → `commands::regex::literal_patterns`
+  after a clean analysis and lowering check, over the THIR of the checked files (never the lowered IR: a defer
+  body is lowered twice); closures included; a default value expanded at several calls warns once (`seen`); the
+  production/test merge dedups by text. CLI and okkama-wasm reach it through `commands::check`.
+- **Span (Fable).** The runtime's scalar offset is mapped back by the lexer's own scanner (`lexer::string_scalars`
+  records where each decoded scalar is spelled; an escape at its backslash); the end → the closing delimiter; a
+  limit, or `endl`, → the whole literal. A literal is direct when its source text is exactly one string token
+  whose value is the THIR constant.
+
 ## A value lent to a child is pinned while the child can run (#1252, 2026-12-03; owner's D3 keeps Bible §20.9, design by Fable, built by me)
 
 - Runtime only (`sparrow-core/src/lent.rs`, a child of `failures`). At a region close, a Future that survives it
