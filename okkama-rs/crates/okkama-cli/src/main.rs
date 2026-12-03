@@ -137,7 +137,9 @@ RUN OPTIONS:
                           illustrates; `okkama,run` opts into isolated execution
                           and requires an adjacent `output` fence (exact stdout).
                           Indented and other-language examples illustrate.
-    --filter TEXT         With -t: run only the tests whose name contains
+                          Options go before FILE; after it come only the
+                          module's other files (tests take no arguments)
+    --filter TEXT        With -t: run only the tests whose name contains
                           TEXT (literally, case-sensitive); repeated, the
                           tests that contain any of the texts. TEST/CASE
                           runs a test whose name contains TEST, and of its
@@ -1514,6 +1516,11 @@ fn run_command(args: &[String]) -> Outcome {
     if program_args.first().map(String::as_str) == Some("--") {
         program_args = &program_args[1..];
     }
+    // A test run has no `main` to receive arguments (#1280): what followed the
+    // files was dropped, so `run -t app.ok --filter X` ran every test.
+    if let (true, Some(extra)) = (tests, program_args.first()) {
+        return Outcome::usage(&after_test_files(extra));
+    }
     // A test run that reaches no verdict exits 4, failed tests 1 (#339).
     let unrun = |outcome: Outcome| if tests && outcome.code == EXIT_DIAGNOSTICS {
         Outcome { code: EXIT_TEST_RUN, ..outcome }
@@ -1673,6 +1680,20 @@ fn run_command(args: &[String]) -> Outcome {
     // Номера функций и инструкций ядра совпадают с OIR: место — по исходнику.
     let (outcome, trace) = core_described(sparrow_core::run_described(bytes, arguments, false, command, limits));
     with_trace(outcome, trace, |sites| okkama_compiler::commands::trace::render_trace(&module, sites, current_dir().as_deref()))
+}
+
+/// The usage error of an argument after the files of `run -t` (#1280). Its
+/// options are read before the first file only, and its tests take no
+/// program arguments, so the argument would be ignored.
+fn after_test_files(extra: &str) -> String {
+    if extra.starts_with('-') && extra != "-" {
+        format!("`{extra}` after the file is not read: with -t, options go before the file \
+                 (okkama run -t {extra} ... FILE)")
+    } else if extra.ends_with(".ok") {
+        format!("`{extra}` is not a file: with -t, every argument after the first file is a module file")
+    } else {
+        format!("`{extra}` after the file: a test run takes no program arguments")
+    }
 }
 
 /// The system import directories, in search order: `OKKAMA_IMPORT_DIRS`

@@ -58,6 +58,14 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   right side (a value, `panic "…"` or `throw value`, also used by a compact match case). The fallback stays lazy:
   the error and its arguments are built only when the element or the key is missing; the expression has the
   element's type, and a value of another type is still an error.
+- **`okkama run -t` refuses an argument after its files (#1280).** Test options are read before the file only, and
+  a test run has no `main` to receive program arguments, so `okkama run -t app.ok --filter TEXT` used to drop the
+  filter and run every test. Anything after the module's files is now a usage error (exit 2) that names the order:
+  an option (`--filter`, `--seed`, `--report`, `--workers`, a budget) gets "`--filter` after the file is not read:
+  with -t, options go before the file", a missing `.ok` file "is not a file", and any other word "a test run takes no
+  program arguments". `okkama run` without `-t` still passes what follows the file to the program. The agents'
+  language guide (section 8) wrote the filter after the file; it and the workflow guide now show
+  `okkama run -t [--filter TEXT] app.ok`, and `okkama help run` says that options go before FILE.
 
 ### Fixed
 

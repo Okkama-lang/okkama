@@ -1443,7 +1443,7 @@ main() is int {
 | Command | Does |
 |---|---|
 | `okkama run app.ok [ARGS…]` | compile and run `main` |
-| `okkama run -t app.ok [--filter TEXT]` | run the tests and doc examples instead of `main` |
+| `okkama run -t [--filter TEXT] app.ok` | run the tests and doc examples instead of `main`; options go before the file |
 | `okkama check app.ok` | report every compile-time error; run nothing |
 | `okkama fmt -w app.ok` | format in place (`--check` prints the diff instead) |
 | `okkama lint app.ok` | errors, warnings and lint findings |
