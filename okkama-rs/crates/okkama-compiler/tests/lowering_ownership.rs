@@ -419,6 +419,78 @@ fn a_reduce_owns_its_accumulator_in_a_region_of_its_own() {
     assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
 }
 
+/// A fresh value read in place (#1251) is adopted first, so a call its parts are lent to cannot adopt them: the
+/// base of an index or of a builtin that lends a part by the scope that reads it, the source of a `for` by the
+/// scope around the loop, the source of a functional operation by the operation's own region, which closes keeping
+/// the result. A binding read in place and a plain temporary are not adopted again.
+#[test]
+fn a_temporary_read_in_place_is_adopted_by_its_reader() {
+    let built = module(
+        "module app v1.0.0; object Res { has n is int; Res(:n); get() is int { n; } destroy { confirm n > 0; } } \
+         object Probe { Probe(); count(items is @Res) is int { items.size(); } \
+         indexed() is int { [Res(n: 1), Res(n: 2)][0].get(); } \
+         first() is int { [Res(n: 1)].first().get(); } \
+         looped() is int { for [Res(n: 1)] -> r { r.get(); } 0; } \
+         filtered() is int { let kept = [Res(n: 1)].filter() -> r { r.get() > 0; }; kept.size(); } \
+         mapped() is int { self.count((0..2).map() -> i { Res(n: i + 1); }); } \
+         bound() is int { let xs = [Res(n: 1)]; xs[0].get() + xs.first().get(); } \
+         plain() is int { [1, 2][0]; } } \
+         main() is int { let p = Probe(); p.indexed() + p.first() + p.looped() + p.filtered() + p.mapped() + p.bound() + p.plain(); }",
+    );
+    let text = built.to_string();
+    let insts = |body: &'_ ir::Function| body.blocks.iter().flat_map(|block| block.insts.clone()).collect::<Vec<_>>();
+    // The regions that adopt the value of the function's array literal.
+    let adopters = |symbol: &str| {
+        let body = function(&built, symbol);
+        let all = insts(body);
+        let literal = all
+            .iter()
+            .find_map(|inst| matches!(&inst.kind, InstKind::ArrayNew(parts) if !parts.is_empty()).then_some(inst.result).flatten())
+            .unwrap_or_else(|| panic!("{symbol}: an array literal: {text}"));
+        all.iter()
+            .filter_map(|inst| match inst.kind {
+                InstKind::RegionAdopt { region, value } if value == literal => Some(region),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let root = |symbol: &str| {
+        function(&built, symbol).blocks[0]
+            .insts
+            .iter()
+            .find_map(|inst| matches!(inst.kind, InstKind::RegionEnter).then_some(inst.result).flatten())
+            .unwrap_or_else(|| panic!("{symbol}: a root region: {text}"))
+    };
+    for symbol in ["Probe.indexed", "Probe.first", "Probe.looped"] {
+        assert_eq!(adopters(symbol), vec![root(symbol)], "{symbol}: the reading scope adopts the literal: {text}");
+    }
+    // The filter's own region adopts its source and closes keeping the result.
+    let own = adopters("Probe.filtered");
+    assert_eq!(own.len(), 1, "{text}");
+    assert_ne!(own[0], root("Probe.filtered"), "the filter's region is its own: {text}");
+    let filtered = function(&built, "Probe.filtered");
+    assert_eq!(
+        count(filtered, |kind| matches!(kind, InstKind::RegionLeave { region, keep: Some(_) } if *region == own[0])),
+        1,
+        "the filter's region closes keeping the result: {text}"
+    );
+    // A map's result leaves its own region fresh: the map's region closes keeping it.
+    let mapped = function(&built, "Probe.mapped");
+    let finished = insts(mapped)
+        .iter()
+        .find_map(|inst| matches!(inst.kind, InstKind::BuilderFinish(_)).then_some(inst.result).flatten())
+        .expect("the map's array");
+    assert_eq!(
+        count(mapped, |kind| matches!(kind, InstKind::RegionLeave { keep: Some(kept), .. } if *kept == finished)),
+        1,
+        "{text}"
+    );
+    // A binding is adopted by its let only.
+    assert_eq!(adopters("Probe.bound").len(), 1, "{text}");
+    let plain = function(&built, "Probe.plain");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::RegionAdopt { .. } | InstKind::RegionTrack { .. })), 0, "{text}");
+}
+
 const DEFER_KEEPER: &str = "object Keeper { has kept is @Res = []; Keeper(); keep(r is Res) is ^Keeper { ^kept = kept + [r]; } \
      size() is int { kept.size(); } } enum Stop is Error = (now);";
 

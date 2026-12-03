@@ -53,6 +53,8 @@ enum Source {
         source: Typed,
         element: Type,
         batch: usize,
+        /// The cleanup that owns the source (#483): the scope around the loop or the functional operation.
+        owner: CleanupId,
     },
 }
 
@@ -234,7 +236,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     /// Источник обхода; `None` — управление ушло.
-    fn source(&mut self, source: &'r thir::Source, span: Span) -> Result<Option<Source>> {
+    ///
+    /// `owner` owns a cursor or batching source (#483): the scope around the loop or the functional operation.
+    /// A temporary array or dictionary is owned by the cleanup that reads it, the loop's scope or the
+    /// operation's own region (#1251).
+    fn source(&mut self, source: &'r thir::Source, owner: CleanupId, span: Span) -> Result<Option<Source>> {
         match source {
             thir::Source::Range {
                 start,
@@ -252,6 +258,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Ok(None);
                 };
                 let value = self.take(value, expr.span);
+                // A temporary source is read in place: the scope of the loop or of the functional operation owns
+                // it, so a call its items are lent to cannot adopt them (#1251), as with cursors (#483).
+                self.adopt_temporary(expr, &value, expr.span);
                 if value.ty == Type::Range {
                     // Значение диапазона — тот же int-цикл до эксклюзивной границы.
                     let mut part = |end| {
@@ -298,6 +307,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Ok(None);
                 };
                 let value = self.take(value, expr.span);
+                self.adopt_temporary(expr, &value, expr.span);
                 let Type::Map(key, item) = &value.ty else {
                     unreachable!("map sources are maps")
                 };
@@ -318,13 +328,13 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     value: (**item).clone(),
                 }))
             }
-            thir::Source::Iterating(expr) => self.cursor_source(expr),
-            thir::Source::Batching(expr) => self.batch_source(expr),
+            thir::Source::Iterating(expr) => self.cursor_source(expr, owner),
+            thir::Source::Batching(expr) => self.batch_source(expr, owner),
         }
     }
 
     /// `Batching<T>`: значение источника; пачки берёт сам цикл.
-    fn batch_source(&mut self, expr: &'r thir::Expr) -> Result<Option<Source>> {
+    fn batch_source(&mut self, expr: &'r thir::Expr, owner: CleanupId) -> Result<Option<Source>> {
         let reg = self.ctx.reg;
         let Some(batching) = reg.standard.batching else {
             return Err(unsupported(expr.span, "iteration without collections/iteration"));
@@ -347,6 +357,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             source: value,
             element,
             batch,
+            owner,
         }))
     }
 
@@ -360,7 +371,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         &mut self,
         source: Typed,
         element: Type,
-        slot: usize,
+        (slot, owner): (usize, CleanupId),
         state: Vec<Typed>,
         scanned: &thir::Block,
         span: Span,
@@ -368,7 +379,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         mut body: impl FnMut(&mut Self, Vec<Typed>, Vec<Typed>) -> Result<Option<Vec<ValueId>>>,
     ) -> Result<(Out, Vec<Typed>)> {
         // The scope of the loop owns its source, as a `let` owns its value.
-        self.adopt_into(self.home_cleanup(), &source, span);
+        self.adopt_into(owner, &source, span);
         let batch_type = Type::Array(Box::new(element.clone()));
         let base = self.vars.len();
         let carried = self.carried_vars(scanned, span)?;
@@ -531,7 +542,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     /// `Iterating<T>`: один `cursor()` перед обходом (§9.9).
-    fn cursor_source(&mut self, expr: &'r thir::Expr) -> Result<Option<Source>> {
+    fn cursor_source(&mut self, expr: &'r thir::Expr, owner: CleanupId) -> Result<Option<Source>> {
         let reg = self.ctx.reg;
         let (Some(iterating), Some(cursor_role)) = (reg.standard.iterating, reg.standard.cursor)
         else {
@@ -568,7 +579,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // The scope of the loop owns its source, as a `let` owns its value
         // (#483): what the source reaches then outlives every cursor, while
         // each cursor stays free and lives one step.
-        self.adopt_into(self.home_cleanup(), &value, expr.span);
+        self.adopt_into(owner, &value, expr.span);
         // The first step's region owns the initial cursor (cursor_loop).
         let cursor = self.emit_untracked(
             InstKind::CallRole {
@@ -688,7 +699,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             retire: Some(traversal),
             want: value,
         });
-        let current = self.emit(
+        // A fresh item is read in place by the step: the step's region owns it, so a call the body lends it to
+        // cannot adopt it, and one the body keeps moves out with `hand_to` (#1251).
+        let current = self.emit_untracked(
             InstKind::CallRole {
                 receiver: cursor,
                 slot: item,
@@ -697,6 +710,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             element,
             span,
         );
+        if let Some(region) = self.traversal_region(traversal) {
+            self.adopt(region, &current, span);
+        }
         let body_out = body(self, vec![current], state_params.clone());
         if let Ok(Some(next_state)) = &body_out
             && self.b.is_open() {
@@ -880,7 +896,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 source,
                 element,
                 batch,
-            } => self.batch_loop(source, element, batch, state, scanned, span, as_value, body),
+                owner,
+            } => self.batch_loop(source, element, (batch, owner), state, scanned, span, as_value, body),
         }
     }
 
@@ -893,7 +910,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         value: Option<&thir::Expr>,
         span: Span,
     ) -> Result<Out> {
-        let Some(source) = self.source(source, span)? else {
+        let owner = self.home_cleanup();
+        let Some(source) = self.source(source, owner, span)? else {
             return Ok(Out::Diverged);
         };
         if let Some(expr) = value {
@@ -1098,13 +1116,49 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     /// `receiver.map() -> v { }`, `.filter() -> v { }`, `.reduce(init) -> acc, v { }`.
+    ///
+    /// A functional operation owns what it builds, and a temporary source it reads in place, in a region of its
+    /// own, and closes it keeping the result (#1249, #1251): the result leaves fresh, and what the steps dropped
+    /// and the unkept items of a temporary source die when the operation ends. A plain result over a source that
+    /// is plain or a binding needs no region.
     pub(super) fn functional(
         &mut self,
         functional: &'r thir::Functional,
         expr: &'r thir::Expr,
         span: Span,
     ) -> Result<Out> {
-        let Some(mut source) = self.source(&functional.source, span)? else {
+        let result = self.expr_type(expr)?;
+        let open = !self.ctx.is_plain(&result) || self.temporary_source(&functional.source)?;
+        let around = self.home_cleanup();
+        self.owning_result(open, span, |lowerer, home| lowerer.functional_in(functional, expr, (home, around), span))
+    }
+
+    /// Whether `source` is a non-plain temporary array or dictionary the operation reads in place (#1251). A
+    /// cursor or batching source belongs to the scope around the operation, as to the scope around a loop (#483).
+    fn temporary_source(&mut self, source: &thir::Source) -> Result<bool> {
+        let expr = match source {
+            thir::Source::Array(expr) | thir::Source::Map(expr) => expr,
+            thir::Source::Iterating(_)
+            | thir::Source::Batching(_)
+            | thir::Source::Range { .. }
+            | thir::Source::Varargs(_) => return Ok(false),
+        };
+        if !Self::is_temporary(expr) {
+            return Ok(false);
+        }
+        let ty = self.expr_type(expr)?;
+        Ok(!self.ctx.is_plain(&ty))
+    }
+
+    /// [`Self::functional`] inside the region of cleanup `home`; `around` owns a cursor or batching source.
+    fn functional_in(
+        &mut self,
+        functional: &'r thir::Functional,
+        expr: &'r thir::Expr,
+        (home, around): (CleanupId, CleanupId),
+        span: Span,
+    ) -> Result<Out> {
+        let Some(mut source) = self.source(&functional.source, around, span)? else {
             return Ok(Out::Diverged);
         };
         let items = source.items();
@@ -1130,7 +1184,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Some(count) => self.emit(InstKind::BuilderSized(count), Type::Builder(output.clone()), span),
                     None => self.emit(InstKind::BuilderNew, Type::Builder(output.clone()), span),
                 };
-                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1176,7 +1229,6 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         span,
                     )
                 };
-                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1250,54 +1302,50 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if let Some(builder) = self.linear_accumulator(functional, expr, span)? {
                     return self.linear_reduce(functional, source, builder, span);
                 }
-                let result = self.expr_type(expr)?;
-                self.owning_result(&result, span, |lowerer, home| {
-                    let Some(start) = lowerer.value(initial)? else {
-                        return Ok(Out::Diverged);
-                    };
-                    let start = lowerer.take(start, initial.span);
-                    // The accumulator is a binding of the reduce, rebound each
-                    // step (#1249): its scope owns the start and every step's
-                    // value, as a rebind's scope does (#1243). Only tracked,
-                    // the start was adopted and destroyed by a call it was
-                    // passed to, and a chain built link by link stayed free,
-                    // so every step's walks went through all of it.
-                    lowerer.hand_to_tracked(home, &start, span);
-                    let accumulator = start.ty.clone();
-                    let (out, state) =
-                        lowerer.traverse(source, vec![start], body, span, |lowerer, items, state| {
-                            let mut values = vec![state[0].clone()];
-                            values.extend(items);
-                            let Some(value) = lowerer.functional_body(bindings, values, body)? else {
-                                return Ok(None);
-                            };
-                            let value = lowerer.normalize(&value, &accumulator, span);
-                            lowerer.hand_to_tracked(home, &value, span);
-                            Ok(Some(vec![value.value]))
-                        })?;
-                    Ok(match out {
-                        Out::Diverged => Out::Diverged,
-                        _ => Out::Value(state[0].clone()),
-                    })
+                let Some(start) = self.value(initial)? else {
+                    return Ok(Out::Diverged);
+                };
+                let start = self.take(start, initial.span);
+                // The accumulator is a binding of the reduce, rebound each
+                // step (#1249): its scope owns the start and every step's
+                // value, as a rebind's scope does (#1243). Only tracked,
+                // the start was adopted and destroyed by a call it was
+                // passed to, and a chain built link by link stayed free,
+                // so every step's walks went through all of it.
+                self.hand_to_tracked(home, &start, span);
+                let accumulator = start.ty.clone();
+                let (out, state) =
+                    self.traverse(source, vec![start], body, span, |lowerer, items, state| {
+                        let mut values = vec![state[0].clone()];
+                        values.extend(items);
+                        let Some(value) = lowerer.functional_body(bindings, values, body)? else {
+                            return Ok(None);
+                        };
+                        let value = lowerer.normalize(&value, &accumulator, span);
+                        lowerer.hand_to_tracked(home, &value, span);
+                        Ok(Some(vec![value.value]))
+                    })?;
+                Ok(match out {
+                    Out::Diverged => Out::Diverged,
+                    _ => Out::Value(state[0].clone()),
                 })
             }
         }
     }
 
-    /// A scalar `reduce` owns its accumulator in a region of its own and
-    /// closes it keeping the result, as a block does (#1249): the result
-    /// leaves fresh, as before, so a call, a spawned task or a send that takes
-    /// it adopts it, while every step's walk stops at what earlier steps
-    /// handed to that region; what the steps dropped dies when the `reduce`
-    /// ends. `build` gets the cleanup that owns. A plain result needs no
-    /// region.
+    /// A functional operation's own region (#1249, #1251), when `open`: it
+    /// closes keeping the result, as a block does, so the result leaves
+    /// fresh and a call, a spawned task or a send that takes it adopts it,
+    /// while every step's walk stops at what earlier steps handed to the
+    /// region. `build` gets the cleanup that owns (the one around, when no
+    /// region is opened).
     fn owning_result(
         &mut self,
-        result: &Type,
+        open: bool,
         span: Span,
         build: impl FnOnce(&mut Self, CleanupId) -> Result<Out>,
     ) -> Result<Out> {
-        if !self.ctx.ownership || self.ctx.is_plain(result) {
+        if !self.ctx.ownership || !open {
             let home = self.home_cleanup();
             return build(self, home);
         }
@@ -1674,6 +1722,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return Ok(Out::Diverged);
         };
         let target = self.take(target, object.span);
+        // `tmp[i]` reads a temporary in place: its scope owns it, the element is lent (#1251).
+        self.adopt_temporary(object, &target, object.span);
         let Some(position) = self.value(index)? else {
             return Ok(Out::Diverged);
         };

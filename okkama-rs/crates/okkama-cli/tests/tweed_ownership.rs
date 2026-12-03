@@ -1547,3 +1547,66 @@ main() is int {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1251: a fresh cursor item is read in place by its step. It is not tracked by the scope around the loop; the
+/// step's region adopts it, so a call the body lends it to cannot adopt it, and one the step keeps moves out with
+/// its value. Each item is destroyed once, after the step's last use of it.
+#[test]
+fn a_fresh_cursor_item_is_owned_by_its_step() {
+    let module = lower(r#"
+        import "collections/iteration" take Iterating, Cursor;
+        object Log {
+            has n is Atomic<int>;
+            Log(:n);
+            add(digit is int) is void { n.replace(n.value() * 10 + digit); }
+            value() is int { n.value(); }
+        }
+        object Res {
+            has log is Log;
+            has id is int;
+            Res(:log, :id);
+            number() is int { id; }
+            destroy { log.add(id); }
+        }
+        object Fresh does Cursor<Res> {
+            has at is int;
+            has log is Log;
+            Fresh(:at, :log);
+            available() is bool { at <= 2; }
+            item() is Res { Res(log: log, id: at); }
+            successor() is Cursor<Res> { Fresh(at: at + 1, log: log); }
+        }
+        object Freshes does Iterating<Res> {
+            has log is Log;
+            Freshes(:log);
+            cursor() is Cursor<Res> { Fresh(at: 1, log: log); }
+        }
+        object Probe {
+            Probe();
+            see(r is Res) is int { r.number(); }
+            run(log is Log) is int {
+                for Freshes(log: log) -> r {
+                    self.see(r);
+                    log.add(self.see(r) + 4);
+                }
+                log.value();
+            }
+        }
+        main() is int {
+            let log = Log(n: Atomic(0));
+            Probe().run(log);
+        }
+    "#);
+    let run = module.functions.iter().find(|function| function.symbol == "Probe.run").expect("Probe.run");
+    let insts: Vec<&ir::Inst> = run.blocks.iter().flat_map(|block| &block.insts).collect();
+    let items: Vec<ir::ValueId> = insts
+        .iter()
+        .filter(|inst| matches!(&inst.kind, ir::InstKind::CallRole { slot, args, .. } if args.is_empty() && *slot == 1))
+        .filter_map(|inst| inst.result)
+        .collect();
+    let adopted = |value: ir::ValueId| insts.iter().any(|inst| matches!(inst.kind, ir::InstKind::RegionAdopt { value: v, .. } if v == value));
+    let tracked = |value: ir::ValueId| insts.iter().any(|inst| matches!(inst.kind, ir::InstKind::RegionTrack { value: v, .. } if v == value));
+    assert!(items.iter().any(|&item| adopted(item) && !tracked(item)), "{}", ir::print::function_text(&module, run));
+    // Each item lives through both calls of its step: 1 + 4 = 5, then 1; 2 + 4 = 6, then 2.
+    support::assert_value(&module, "5162");
+}

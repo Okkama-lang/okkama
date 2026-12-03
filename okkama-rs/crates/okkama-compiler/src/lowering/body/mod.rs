@@ -1348,6 +1348,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
     }
 
+    /// Whether `expr` makes a value no binding names (#1251): a call, a literal, a functional operation, a
+    /// variant, an await, or a block-like expression whose value leaves it. Such a value read in place (an
+    /// element, an item, a projection) is adopted first by the scope that reads it, so a call it lends a part to
+    /// cannot adopt that part; a value moved whole (an argument, a `let`, a field) goes to its taker as before.
+    /// A binding, `self` and its fields are never temporaries: indexing them costs nothing.
+    pub(super) fn is_temporary(expr: &thir::Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Call { .. }
+            | ExprKind::CallValue { .. }
+            | ExprKind::Array(_)
+            | ExprKind::Map(_)
+            | ExprKind::Functional(_)
+            | ExprKind::VariantNew { .. }
+            | ExprKind::Await(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match(_)
+            | ExprKind::Block(_)
+            | ExprKind::Try(_)
+            | ExprKind::Unpack(_) => true,
+            ExprKind::Coerce { value, .. } => Self::is_temporary(value),
+            _ => false,
+        }
+    }
+
+    /// A temporary read in place belongs to the scope that reads it (#1251): adopt it there, unless it is plain.
+    pub(super) fn adopt_temporary(&mut self, expr: &thir::Expr, value: &Typed, span: Span) {
+        if Self::is_temporary(expr) {
+            self.adopt_into(self.home_cleanup(), value, span);
+        }
+    }
+
     fn bound_future_source(expr: &thir::Expr) -> bool {
         match &expr.kind {
             ExprKind::Spawn(inner) | ExprKind::Await(inner) => Self::bound_future_source(inner),
