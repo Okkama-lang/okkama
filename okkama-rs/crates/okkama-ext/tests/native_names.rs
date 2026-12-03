@@ -14,6 +14,9 @@ const c: i64 = 0;
 const a: i64 = 0;
 const out: i64 = 0;
 const result: i64 = 0;
+// A blanket trait whose method has a std trait method's name (`ToOwned::to_owned`).
+trait Clash { fn to_owned(&self) -> u8 { 0 } }
+impl<T: ?Sized> Clash for T {}
 
 // The SDK's hidden helpers (okkama_ext::__private).
 #[native] fn execute(value: i64) -> i64 { value + 1 }
@@ -36,6 +39,9 @@ const result: i64 = 0;
 // The same names as blocking natives (prepare/execute/complete/drop of the job).
 #[native(blocking)] fn blocking_execute(value: i64) -> i64 { execute(value) * 10 }
 #[native(blocking)] fn r#box(value: String) -> String { value }
+// A copied text argument and a stored borrowed result: both go through `to_owned`.
+#[native(blocking)] fn text_copy(value: &str) -> &str { value }
+#[native(blocking)] fn bytes_copy(value: &[u8]) -> &[u8] { value }
 
 // State types named like the SDK's types and the shim's job type.
 #[state] struct Job(i64);
@@ -49,7 +55,7 @@ const result: i64 = 0;
 #[native(release)] fn close_job(job: &Job) {}
 
 extension!("names/native", [execute, guard, job, status, view, drop_state, sync, prepare, run, complete, cleanup, drop,
-    read, write, take, blocking_execute, r#box, new_job, job_value, call_value, work_value, close_work, close_job],
+    read, write, take, blocking_execute, r#box, text_copy, bytes_copy, new_job, job_value, call_value, work_value, close_work, close_job],
     states: [Job, Call, Work]);
 
 fn export(name: &str) -> &'static okkama_ext::okk_export {

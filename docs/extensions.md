@@ -379,7 +379,7 @@ faster copy; an extension needs neither.
 `#[native]` generates the descriptor and a shim with panic containment; exported
 functions remain ordinary Rust functions, under any name (`execute`, `job` and
 `guard` too; the generated code names the SDK by full paths, #1256). Names that
-begin with `__okk_` or `__OKK_` are reserved for it. Use unwinding builds: `panic = "abort"`
+begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it. Use unwinding builds: `panic = "abort"`
 ends the process. `#[native(blocking)]` copies borrowed inputs into the job and
 publishes its result on the VM thread. It accepts `Shared<T>` for states, with
 `T: Send + Sync`. It does not expose the C cancellation flag to the Rust function;

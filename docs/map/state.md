@@ -12,6 +12,8 @@ status, view, drop_state, sync, prepare, run, complete, cleanup, drop, read, wri
 Work; `std::io::{Read, Write}`, a `Result` alias and constants c/a/out/result in scope) — 357 errors on the old
 macro. Green: okkama-ext lib 7, macros 4, header, okkama-cli --test extensions; external cdylib (add, BigInt
 0/±2^63/±2^127, execute, async job, guard) on released v0.7.2 macOS arm64.
+Fable's review (no must-fix): `ToOwned::to_owned` by full path (a user's blanket `to_owned` trait; tested),
+`Some`/`None` of the export macro qualified here too, `__Okk` listed as reserved.
 
 ## #1238 Rust extension SDK: split out, verified locally, not pushed (2026-12-03)
 

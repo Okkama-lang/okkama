@@ -81,8 +81,8 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     if f.sig.asyncness.is_some() || f.sig.unsafety.is_some() || f.sig.abi.is_some() || !f.sig.generics.params.is_empty() || f.sig.variadic.is_some() {
         return Err(error(&f.sig, "native requires a safe, non-generic ordinary Rust function"));
     }
-    // #1256: the shim names the SDK by full paths and its own locals `__okk_*`, so no name of the user's (a
-    // function, a type, an import, a constant) can clash with generated code.
+    // #1256: the shim names the SDK by full paths (trait methods too: `ToOwned::to_owned`) and its own locals
+    // `__okk_*`, so no name of the user's (a function, a type, an import, a constant) can clash with generated code.
     let name = &f.sig.ident;
     let shim = format_ident!("__okk_{}", name);
     let export = format_ident!("__okk_export_{}", name);
@@ -96,7 +96,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
             Type::Slice(s) if matches!(&*s.elem, Type::Path(p) if p.path.is_ident("u8")) => stored_result = quote!(::std::vec::Vec<u8>),
             _ => return Err(error(&result, "state results must own their data")),
         }
-        store_result = quote!(__okk_result.to_owned());
+        store_result = quote!(::std::borrow::ToOwned::to_owned(__okk_result));
     }
     let mut reads = Vec::new(); let mut calls = Vec::new(); let mut names = Vec::new(); let mut types = Vec::new(); let mut signatures = Vec::new();
     for (index, arg) in f.sig.inputs.iter().enumerate() {
@@ -116,7 +116,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                 }
                 if matches!(&**element, Type::Path(p) if p.path.is_ident("str")) {
                     if blocking {
-                        reads.push(quote!(let #var = __okk_c.text(#slot)?.to_owned();));
+                        reads.push(quote!(let #var = ::std::borrow::ToOwned::to_owned(__okk_c.text(#slot)?);));
                         types.push(quote!(::std::string::String)); calls.push(quote!(&#var));
                     } else { reads.push(quote!(let #var = __okk_c.text(#slot)?;)); calls.push(quote!(#var)); }
                 } else if matches!(&**element, Type::Slice(_)) {
@@ -200,7 +200,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                     ::core::result::Result::Ok(())
                 })
             }
-        }, quote!(sync: Some(#shim::sync), r#async: ::std::ptr::null()))
+        }, quote!(sync: ::core::option::Option::Some(#shim::sync), r#async: ::std::ptr::null()))
     } else {
         (quote! {
             type __OkkWork = ::okkama_ext::__private::Job<(#(#types,)*), #stored_result>;
@@ -237,7 +237,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                 });
             }
             pub static ASYNC: ::okkama_ext::okk_async = ::okkama_ext::okk_async { prepare, execute: run, complete, drop: cleanup };
-        }, quote!(sync: None, r#async: &#shim::ASYNC))
+        }, quote!(sync: ::core::option::Option::None, r#async: &#shim::ASYNC))
     };
     Ok(quote! {
         #f
