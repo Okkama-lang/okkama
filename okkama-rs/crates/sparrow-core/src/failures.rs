@@ -150,6 +150,10 @@ pub struct Resources {
     stops: Vec<(Word, Repr)>,
     /// A close's kept entries to set free after its destroys (#1253), reused.
     released: Vec<Word>,
+    /// #1254: packets sealed in an earlier epoch verify their frontier again; `freed` of a serial no newer than
+    /// `fmax_max` (the largest `fmax` of a packet sealed in this epoch) starts a new epoch.
+    seal_epoch: u64,
+    fmax_max: u64,
 }
 
 /// A container whose elements `resource_graph` is walking: its subtree is
@@ -503,6 +507,10 @@ impl Runtime {
         okkama_devtrace::count!("cleanup-count", "set_owner");
         if !self.resources.packets.is_empty() {
             self.leave_packet(object);
+            // #1254: a frontier may name this identity with another owner.
+            if self.resources.fmax_max != 0 && matches!(owner, Owner::Region(_)) && self.serial_of(object) <= self.resources.fmax_max {
+                self.unseal_frontiers();
+            }
         }
         self.write_owner(object, owner);
     }
@@ -1176,7 +1184,14 @@ impl Runtime {
                             if self.heap.visit(object) {
                                 seen.push(object);
                                 info.packets.push(token);
-                                pending.extend(self.resources.packets[&token].frontier.iter().rev().copied());
+                                // #1254: a frontier nothing in which can be found here is not walked.
+                                if self.frontier_quiet(token, via) {
+                                    if measure {
+                                        info.skipped.push(token);
+                                    }
+                                } else {
+                                    pending.extend(self.resources.packets[&token].frontier.iter().rev().copied());
+                                }
                             }
                             continue;
                         }
@@ -1368,6 +1383,10 @@ impl Runtime {
     /// An identity no newer than a summary becomes free: the summaries may
     /// reach it now.
     fn freed(&mut self, serial: u64) {
+        // #1254: a packet frontier may name this identity: every packet must verify its frontier again.
+        if serial <= self.resources.fmax_max {
+            self.unseal_frontiers();
+        }
         if serial > self.resources.summarized {
             return;
         }
@@ -1766,7 +1785,7 @@ impl Runtime {
         // #1250: a free packet met at its root is tracked or adopted whole (the walk takes only free ones here).
         for token in info.packets {
             if own {
-                self.resources.packets.get_mut(&token).expect("packet").owner = Owner::Region(region);
+                self.packet_owned(token, region);
             }
             self.list_packet(token, region);
         }
@@ -1803,9 +1822,8 @@ impl Runtime {
         }
         // #1250: a packet `from` owns moves whole.
         for token in info.packets {
-            let packet = self.resources.packets.get_mut(&token).expect("packet");
-            if packet.owner == Owner::Region(from) {
-                packet.owner = Owner::Region(to);
+            if self.resources.packets[&token].owner == Owner::Region(from) {
+                self.packet_owned(token, to);
                 self.list_packet(token, to);
             }
         }
@@ -2297,7 +2315,7 @@ impl Runtime {
             && primary.is_none()
             && (!info.packets.is_empty() || kept.len() >= self.resources.packet_min)
         {
-            self.form_packet(*root, &kept, &info.stops);
+            self.form_packet(*root, &kept, &info.stops, &info.skipped);
         }
         if info.measure {
             info.stops.clear();
@@ -2330,9 +2348,8 @@ impl Runtime {
         let kept: Vec<Word> = kept.iter().copied().collect();
         for entry in kept {
             if self.live_token(entry) {
-                let packet = self.resources.packets.get_mut(&entry).expect("packet");
-                if packet.owner == Owner::Free {
-                    packet.owner = Owner::Region(region);
+                if self.resources.packets[&entry].owner == Owner::Free {
+                    self.packet_owned(entry, region);
                     self.list_packet(entry, region);
                     released.push(entry);
                 }

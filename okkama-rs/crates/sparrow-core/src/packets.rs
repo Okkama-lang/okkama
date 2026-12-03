@@ -17,6 +17,10 @@
 //!   A walk that takes the packet whole goes on from there, so it finds what walking the members would find,
 //!   whatever became free or owned since. (Fable's design sealed a packet by the newest serial outside instead; a
 //!   chain whose outside link is the closing region's own then dissolved at every level, see decisions.md.)
+//!   #1254: a walk skips the frontier when nothing in it can be found there (`frontier_quiet`): the packet is sealed
+//!   (no frontier identity, no newer than `fmax`, went free or changed owner since it was verified: either starts a
+//!   new seal epoch), no frontier identity is owned by the walk's region (`fowners`), and no frontier container is
+//!   one the walk would enter (`cmax`). A packet formed from such a walk carries the skipped frontier over.
 //! - **P4.** Dissolving writes the packet's owner into each member and pushes the members each listing region
 //!   listed into it: exactly the state the runtime would have without packets. When in doubt, dissolve.
 //!
@@ -52,8 +56,19 @@ pub(crate) struct Packet {
     /// The oldest and newest member serials.
     pub(super) lo: u64,
     pub(super) hi: u64,
-    /// P3: where the members reach outside the packet.
+    /// P3: where the members reach outside the packet, once each (`frontier_set`).
     pub(super) frontier: Vec<(Word, Repr)>,
+    pub(super) frontier_set: HashSet<Word>,
+    /// #1254: the newest serial the frontier can name (an identity's, or a summarized container's summary serial).
+    pub(super) fmax: u64,
+    /// #1254: the newest summary serial of a container in the frontier (0: none), and the regions that owned the
+    /// frontier's identities when it was sealed (an owner change of an identity no newer than `fmax_max` starts a
+    /// new epoch, so the list stays exact while the packet is sealed).
+    pub(super) cmax: u64,
+    pub(super) fowners: Vec<Word>,
+    /// #1254: the seal epoch (`Resources::seal_epoch`) at which every frontier entry was known not free and every
+    /// container in it summarized; `None` until verified.
+    pub(super) sealed: Option<u64>,
     /// The regions that list the token, with the number of members each one tracked then.
     pub(super) listed: Vec<(Word, usize)>,
 }
@@ -67,6 +82,9 @@ pub(super) struct WalkInfo {
     /// immutable (`plain`).
     pub(super) measure: bool,
     pub(super) stops: Vec<(Word, Repr)>,
+    /// #1254: packets taken whole whose frontier the walk skipped (`frontier_quiet`); a packet formed from the walk
+    /// carries their frontiers over.
+    pub(super) skipped: Vec<Word>,
     /// No Future, builder, growing buffer, in-place payload or unbound reference field on the way.
     pub(super) plain: bool,
 }
@@ -156,6 +174,16 @@ impl Runtime {
         self.resources.scans.set(self.resources.scans.get() + steps as u64);
     }
 
+    /// The packet of `token` gets `region` as its owner (#1254: a frontier may name one of its members).
+    pub(super) fn packet_owned(&mut self, token: Word, region: Word) {
+        let packet = self.resources.packets.get_mut(&token).expect("packet");
+        packet.owner = Owner::Region(region);
+        let lo = packet.lo;
+        if lo <= self.resources.fmax_max {
+            self.unseal_frontiers();
+        }
+    }
+
     /// `region` lists the packet of `token`: it now tracks every member (P4 pushes them there on a dissolve).
     pub(super) fn list_packet(&mut self, token: Word, region: Word) {
         let mut listed = std::mem::take(&mut self.resources.packets.get_mut(&token).expect("packet").listed);
@@ -225,7 +253,7 @@ impl Runtime {
     /// The close of a region kept `root` alone, and `kept` is what it kept (identities and whole packets), all
     /// free now. When the kept graph is big enough, or holds a packet, it becomes one packet: the largest kept
     /// packet absorbs the rest. `stops` are where the keep walk stopped: the new frontier.
-    pub(super) fn form_packet(&mut self, root: Word, kept: &HashSet<Word>, stops: &[(Word, Repr)]) {
+    pub(super) fn form_packet(&mut self, root: Word, kept: &HashSet<Word>, stops: &[(Word, Repr)], skipped: &[Word]) {
         let (mut tokens, mut members) = (Vec::new(), Vec::new());
         for &entry in kept {
             if self.live_token(entry) {
@@ -248,8 +276,6 @@ impl Runtime {
         }
         okkama_devtrace::count!("runtime", "packet formed");
         self.packet_stat(PACKETS_FORMED_STAT);
-        let mut seen = HashSet::default();
-        let frontier: Vec<(Word, Repr)> = stops.iter().copied().filter(|&(word, _)| seen.insert(word)).collect();
         // The largest packet absorbs the others: each member moves at most log(n) times.
         tokens.sort_by_key(|token| std::cmp::Reverse(self.resources.packets[token].entries.len()));
         let target = match tokens.first() {
@@ -264,14 +290,49 @@ impl Runtime {
                     lo: u64::MAX,
                     hi: 0,
                     frontier: Vec::new(),
+                    frontier_set: HashSet::default(),
+                    fmax: 0,
+                    cmax: 0,
+                    fowners: Vec::new(),
+                    sealed: None,
                     listed: Vec::new(),
                 });
                 token
             }
         };
+        // #1254: the new frontier. A packet whose frontier the walk skipped hands it over as it is (the walk did not
+        // see it); one whose frontier the walk took is in `stops` with the rest. The target keeps its own when it
+        // was skipped, so a chain that grows by a link costs that link's stops, not the whole frontier again.
+        let carried = |token: &Word| skipped.contains(token);
+        let mut frontier = Vec::new();
+        let mut frontier_set = HashSet::default();
+        let (mut fmax, mut cmax, mut fowners, mut sealed) = (0, 0, Vec::new(), true);
+        if carried(&target) {
+            let packet = self.resources.packets.get_mut(&target).expect("packet");
+            frontier = std::mem::take(&mut packet.frontier);
+            frontier_set = std::mem::take(&mut packet.frontier_set);
+            fowners = std::mem::take(&mut packet.fowners);
+            (fmax, cmax) = (packet.fmax, packet.cmax);
+            sealed = packet.sealed == Some(self.resources.seal_epoch);
+        }
         let mut absorbed = Vec::new();
         for &token in tokens.iter().skip(1) {
             let packet = self.resources.packets.remove(&token).expect("packet");
+            if carried(&token) {
+                fmax = fmax.max(packet.fmax);
+                cmax = cmax.max(packet.cmax);
+                for owner in &packet.fowners {
+                    if !fowners.contains(owner) {
+                        fowners.push(*owner);
+                    }
+                }
+                sealed &= packet.sealed == Some(self.resources.seal_epoch);
+                for &(word, repr) in &packet.frontier {
+                    if frontier_set.insert(word) {
+                        frontier.push((word, repr));
+                    }
+                }
+            }
             // Its listings keep what they tracked, as single entries (P4 for them alone).
             for &(region, count) in &packet.listed {
                 if self.region_contains(region, token) {
@@ -290,12 +351,101 @@ impl Runtime {
             lo = lo.min(serial);
             hi = hi.max(serial);
         }
+        for &(word, repr) in stops {
+            if frontier_set.insert(word) {
+                frontier.push((word, repr));
+                // A new entry is verified here: it was a stop at the walk, and destroys ran since.
+                sealed &= self.frontier_note(word, repr, &mut fmax, &mut cmax, &mut fowners);
+            }
+        }
+        let epoch = self.resources.seal_epoch;
+        if sealed {
+            self.resources.fmax_max = self.resources.fmax_max.max(fmax);
+        }
         let packet = self.resources.packets.get_mut(&target).expect("packet");
         packet.entries.extend(absorbed);
         packet.root = root;
         packet.lo = packet.lo.min(lo);
         packet.hi = packet.hi.max(hi);
         packet.frontier = frontier;
+        packet.frontier_set = frontier_set;
+        packet.fmax = fmax;
+        packet.cmax = cmax;
+        packet.fowners = fowners;
+        packet.sealed = sealed.then_some(epoch);
+    }
+
+    /// #1254: may a whole walk (through `via`, if any) skip the frontier of the packet of `token`? Only when nothing
+    /// in it can be found: no entry free and every container in it summarized (the packet is sealed in this epoch: no
+    /// identity no newer than `fmax` went free or changed owner since its frontier was verified), no identity in it
+    /// owned by `via` (not among `fowners`), and no container in it that a walk through `via` would enter (every entry
+    /// of `via` newer than its summary). An unsealed packet verifies its frontier once and seals again; otherwise the
+    /// walk takes the frontier, as it would without the filter.
+    pub(super) fn frontier_quiet(&mut self, token: Word, via: Option<Word>) -> bool {
+        let packet = &self.resources.packets[&token];
+        if packet.frontier.is_empty() {
+            return true;
+        }
+        if packet.sealed != Some(self.resources.seal_epoch) && !self.reseal(token) {
+            return false;
+        }
+        let packet = &self.resources.packets[&token];
+        via.is_none_or(|region| {
+            !packet.fowners.contains(&region) && (packet.cmax == 0 || self.region_oldest(region) > packet.cmax)
+        })
+    }
+
+    /// #1254: verify the frontier of the packet of `token` again (after an unseal): seal it when nothing in it is free
+    /// and every container in it is still summarized, with its owners and serials as they are now.
+    fn reseal(&mut self, token: Word) -> bool {
+        okkama_devtrace::count!("runtime", "packet frontier verified");
+        let frontier = std::mem::take(&mut self.resources.packets.get_mut(&token).expect("packet").frontier);
+        let (mut fmax, mut cmax, mut fowners) = (0, 0, Vec::new());
+        let quiet = frontier.iter().all(|&(word, repr)| self.frontier_note(word, repr, &mut fmax, &mut cmax, &mut fowners));
+        let epoch = self.resources.seal_epoch;
+        let packet = self.resources.packets.get_mut(&token).expect("packet");
+        packet.frontier = frontier;
+        if !quiet {
+            return false;
+        }
+        (packet.fmax, packet.cmax, packet.fowners, packet.sealed) = (fmax, cmax, fowners, Some(epoch));
+        self.resources.fmax_max = self.resources.fmax_max.max(fmax);
+        true
+    }
+
+    /// #1254: note a frontier entry for a seal: its serial (an identity's own, a summarized container's summary
+    /// serial: everything it reaches is no newer) and an identity's owning region. False when a walk could find it as
+    /// such: a free identity (a packet member: its packet's owner) or a container no longer summarized.
+    fn frontier_note(&self, word: Word, repr: Repr, fmax: &mut u64, cmax: &mut u64, fowners: &mut Vec<Word>) -> bool {
+        let Some(object) = repr.pointer(word) else { return true };
+        let header = self.heap.header_of(object);
+        if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
+            *fmax = (*fmax).max(self.serial_of(object));
+            return match self.owner_of(object) {
+                None | Some(Owner::Free) => false,
+                Some(Owner::Region(region)) => {
+                    if !fowners.contains(&region) {
+                        fowners.push(region);
+                    }
+                    true
+                }
+                Some(_) => true,
+            };
+        }
+        let Some(&summary) = self.resources.summaries.get(&object) else { return false };
+        *fmax = (*fmax).max(summary);
+        *cmax = (*cmax).max(summary);
+        true
+    }
+
+    /// #1254: an identity no newer than some sealed frontier's `fmax` gets a region as owner (or a packet whose oldest
+    /// member is that old): the frontiers' owner lists may be stale, so every packet verifies its frontier again.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn unseal_frontiers(&mut self) {
+        okkama_devtrace::count!("runtime", "packet frontiers unsealed");
+        self.resources.seal_epoch += 1;
+        self.resources.fmax_max = 0;
     }
 
     /// The collector's ephemerons of packets: a packet lives while its token does (a region lists it) or one of
