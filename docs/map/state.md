@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1252 (0.7.2): a value lent to a child task is kept while the child can read it — committed locally (2026-12-03)
+
+Worktree okkama-work/p-0720-1252, branch fix/1252-lent-pins from d4b9886b4 (release/072 with #1254); targets
+t-0720-1252 (release cfg; `base/okkama` = d4b9886b4) and t-0720-1252-test (Full, debug). Design in decisions.md
+(D3 keeps Bible §20.9; lent pins, `lent.rs`). t/lang/lent-to-children.ok 10 checks (8 fail on d4b9886b4), 61 t files
+× 4 configs on three binaries green, Full suites green, pins test, 9 mutants caught. Micro A/B: lang median +0.0 %
+(−8.2…+7.2; event-many-waiters +7.2 % first, +1.5/+2.0 % on repeat), http +0.2 %, keep_8000 ±0. Differential (Docker, base d4b9886b4,
+1281 programs × 4 configs, thresholds 8 and 1): packets off == on everywhere; against base only t/lang/lent-to-children.ok
+differs (the fix); L07 67/67 on base, release, threshold 1, GC stress and Full. Trial merge into release/072 (982bd8b0f, worktree
+p-0720-1252-trial, branch trial/1252-on-072, not for merging): conflicts only in CHANGELOG.md (adjacent entries) and
+tweed_ownership.rs (tests appended at the same place; resolved by taking release/072's file and appending #1252's
+test); failures.rs merged cleanly. On the trial: 63 t files × 4 configs under Full on release and non-release binaries,
+tweed_ownership 43, lowering_ownership 30, lib failures 60, all green. No push.
+
 ## #1254 (0.7.2): a large packet frontier is skipped — committed locally, not merged (2026-12-03)
 
 Worktree okkama-work/p-0720-1254, branch fix/1254-frontier from aa710fb47 (release/072 with #1250/#1253); targets
