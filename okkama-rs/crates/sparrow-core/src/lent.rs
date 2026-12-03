@@ -100,9 +100,15 @@ impl Runtime {
             if frame == future || self.resources.pins.get(&frame).is_some_and(|holders| holders.contains(&holder)) {
                 continue;
             }
-            if let Some(Owner::Region(owner)) = self.owner_of(frame)
-                && owner != keeper && owner != holder && !own.contains(&owner)
-            {
+            let lent = match self.owner_of(frame) {
+                Some(Owner::Region(owner)) => owner != keeper && owner != holder && !own.contains(&owner),
+                // A group-held Future that is only tracked (free) is pinned too, as b5bf2ba6f did (Fable's review of
+                // m2): no program reaches it today (a survivor's inputs are owned or adopted into its INPUTS), but if
+                // one does, the child keeps what it reads.
+                Some(Owner::Free) => self.held_by_a_group(frame),
+                _ => false,
+            };
+            if lent {
                 self.pin(frame, holder);
             }
         }
