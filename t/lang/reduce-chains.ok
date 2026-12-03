@@ -730,6 +730,41 @@ object Probe {
         log.value();
     }
 
+    // Over a temporary array, each step replaces the accumulator by a link to the current element: the
+    // accumulator's region is not the source's, so a dropped link does not take the source's element with it.
+    latest() is string {
+        {
+            let final = [Res(1, log), Res(2, log), Res(3, log)].reduce(Held.none_left) -> acc, r {
+                self.mark("s" + r.number().string());
+                Held.held(r, Held.none_left);
+            };
+            self.mark("t" + Walk().sum(final).string());
+        }
+        log.value();
+    }
+
+    trio() is @Res {
+        let r = Res(7, log);
+        [r, Res(8, log), r];
+    }
+
+    // The same element comes twice from a temporary source: kept, dropped, then read and kept again.
+    twice() is string {
+        {
+            let final = self.trio().reduce(Held.none_left) -> acc, r {
+                self.mark("s" + r.number().string());
+                if r.number() == 8 {
+                    Held.none_left;
+                }
+                else {
+                    Held.held(r, Held.none_left);
+                }
+            };
+            self.mark("t" + Walk().sum(final).string());
+        }
+        log.value();
+    }
+
     // A keeper rebound in a loop holds the same chain (#1243).
     kept() is string {
         {
@@ -780,7 +815,17 @@ object Many {
 }
 
 async main() is int {
-    let t = Tap(28);
+    let t = Tap(30);
+    t = t.is(
+        Probe(Atomic("")).latest(),
+        "s1 s2 s3 c2 c1 t3 c3 ",
+        "the accumulator apart from a temporary source"
+    );
+    t = t.is(
+        Probe(Atomic("")).twice(),
+        "s7 s8 s7 c8 t7 c7 ",
+        "a source element kept, dropped and kept again"
+    );
     t = t.is(
         Probe(Atomic("")).rotated(),
         "o0 s1 o1 x0 s2 o2 x1 s3 o3 x2 w3 x3 | ",

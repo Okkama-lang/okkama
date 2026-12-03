@@ -237,7 +237,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
 
     /// Источник обхода; `None` — управление ушло.
     ///
-    /// `owner` owns a cursor or batching source (#483): the scope around the loop or the functional operation.
+    /// `owner` owns a cursor or batching source (#483): the scope around a loop, the scope around a functional
+    /// operation over a bound source, or the operation's own region over a temporary one (D2).
     /// A temporary array or dictionary is owned by the cleanup that reads it, the loop's scope or the
     /// operation's own region (#1251).
     fn source(&mut self, source: &'r thir::Source, owner: CleanupId, span: Span) -> Result<Option<Source>> {
@@ -1133,15 +1134,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.owning_result(open, span, |lowerer, home| lowerer.functional_in(functional, expr, (home, around), span))
     }
 
-    /// Whether `source` is a non-plain temporary array or dictionary the operation reads in place (#1251). A
-    /// cursor or batching source belongs to the scope around the operation, as to the scope around a loop (#483).
+    /// Whether `source` is a non-plain temporary the operation reads in place (#1251): an array, a dictionary,
+    /// an `Iterating` or a `Batching` that no binding names. The operation's region owns it, and it dies when the
+    /// operation ends (D2); a bound source stays with its owner.
     fn temporary_source(&mut self, source: &thir::Source) -> Result<bool> {
         let expr = match source {
-            thir::Source::Array(expr) | thir::Source::Map(expr) => expr,
-            thir::Source::Iterating(_)
-            | thir::Source::Batching(_)
-            | thir::Source::Range { .. }
-            | thir::Source::Varargs(_) => return Ok(false),
+            thir::Source::Array(expr)
+            | thir::Source::Map(expr)
+            | thir::Source::Iterating(expr)
+            | thir::Source::Batching(expr) => expr,
+            thir::Source::Range { .. } | thir::Source::Varargs(_) => return Ok(false),
         };
         if !Self::is_temporary(expr) {
             return Ok(false);
@@ -1150,7 +1152,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         Ok(!self.ctx.is_plain(&ty))
     }
 
-    /// [`Self::functional`] inside the region of cleanup `home`; `around` owns a cursor or batching source.
+    /// [`Self::functional`] inside the region of cleanup `home`. A temporary cursor or batching source is owned
+    /// by that region (D2); a bound one by `around`, the scope around the operation, which adopts nothing it
+    /// already owns (#483).
     fn functional_in(
         &mut self,
         functional: &'r thir::Functional,
@@ -1158,7 +1162,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         (home, around): (CleanupId, CleanupId),
         span: Span,
     ) -> Result<Out> {
-        let Some(mut source) = self.source(&functional.source, around, span)? else {
+        let owner = if self.temporary_source(&functional.source)? { home } else { around };
+        let Some(mut source) = self.source(&functional.source, owner, span)? else {
             return Ok(Out::Diverged);
         };
         let items = source.items();

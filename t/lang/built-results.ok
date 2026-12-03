@@ -12,6 +12,7 @@ import "tap" take Tap;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/channel" take Channel, Sending, Receiving;
+import "collections/list" take List, EmptyList;
 
 object Res {
     has n is int;
@@ -213,6 +214,45 @@ object Probe {
         log.value();
     }
 
+    listed() is List<Res> {
+        let empty is List<Res> = EmptyList();
+        empty.prefix(Res(1, log)).prefix(Res(2, log)).prefix(Res(3, log));
+    }
+
+    // A filter over a temporary list (a cursor source) straight to a call: the item it drops dies when the filter
+    // ends, the call owns the rest.
+    listDirect() is string {
+        let got = self.total(self.listed().filter() -> r {
+            r.number() > 1;
+        });
+        self.mark("t" + got.string());
+        self.mark("after");
+        log.value();
+    }
+
+    listKick(gate is Event, done is Event) is int {
+        spawn Worker(log, done).many(
+            self.listed().filter() -> r {
+                r.number() > 1;
+            },
+            gate
+        );
+        self.mark("kicked");
+        0;
+    }
+
+    // The same to a spawned task, which outlives the scope that made the list.
+    async listSpawned() is string {
+        let gate = Event();
+        let done = Event();
+        self.listKick(gate, done);
+        self.mark("back");
+        gate.set();
+        await done.wait();
+        self.mark("end");
+        log.value();
+    }
+
     // Bound by a let, it lives until the let's scope ends.
     bound(how is string) is string {
         {
@@ -225,7 +265,17 @@ object Probe {
 }
 
 async main() is int {
-    let t = Tap(15);
+    let t = Tap(17);
+    t = t.is(
+        Probe(Atomic("")).listDirect(),
+        "c1 c3 c2 t5 after ",
+        "a filter of a temporary list straight to a call"
+    );
+    t = t.is(
+        await Probe(Atomic("")).listSpawned(),
+        "c1 kicked back m5 c3 c2 end ",
+        "a filter of a temporary list to a spawned task"
+    );
     for ["literal", "map", "filter", "reduce"] -> how {
         t = t.is(
             Probe(Atomic("")).direct(how),
