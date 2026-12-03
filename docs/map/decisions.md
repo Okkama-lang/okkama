@@ -4,6 +4,88 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Scopes have an identity apart from their depth (#1245, 2026-12-03; owner's decision to fix in 0.7.1, design by me from Fable's analysis)
+
+- A cleanup has a `CleanupId` (`lowering/body/scopes.rs`), unique in the body; the root's is `CleanupId::ROOT`. A
+  binding keeps the cleanup innermost when it was bound (`Var.home`), a loop the cleanup around its body
+  (`LoopFrame.outer`, the traversal step's as `retire`), a reduce its builder home, a block its own; each finds its
+  place (`position`) when it needs it. The newtype keeps stack positions and identities apart at compile time.
+- `close_cleanup` keeps the closing scope on the stack while its failure-path defers lower (only its defers and fail
+  blocks are taken out), so `scopes` and `cleanups` stay parallel: the old cause was the pop before those defers,
+  after which every `scopes` index read as a `cleanups` index was one too deep. The defers run with `exiting` set to
+  that scope, as on a normal exit, so their fresh values go with it on both paths (F_0 unwinds it after them).
+- `BodyLowerer.left` (ranges) became a per-cleanup `left` flag that `exit_scopes` sets as it leaves each scope and
+  clears when the exit is built: a defer's rebind transfers only from regions still open.
+- Homes and tracking regions skip cleanups an exit has left (Fable's review): `home_cleanup()` (the innermost cleanup
+  not `left`) for bindings, `let` adopts, a collection's source, map/reduce builder homes; `region_below` and
+  `tracking_region_at` skip `left` too (awaits, `last value`). `LoopFrame.outer` stays the literal top, so a loop
+  opened in a defer leaves only its own scopes. `exit_scopes` debug-asserts that an exit stays above the scope whose
+  defers run (#1246 refuses the jumps that would leave a defer; the assertion is the lowering half of #1247, the
+  flow.rs guard is the coordinator's).
+- The removed partial patch (block depth from `cleanups.len()`, an `unwinding` list) is not used. No verifier rule
+  changed.
+
+## `return` inside a `defer` (#1246, 2026-12-03; owner's ruling)
+
+- A `return` from the deferred expression itself out to its action is a semantic error ("`return` cannot leave the
+  action from a `defer`; the deferred code runs as its block ends"); a separate anonymous action inside the defer
+  returns from itself, and a loop inside the defer keeps its own `next`/`last`. This replaces the earlier spec text
+  that let a deferred `return` replace a pending one (OkkamaBook, okkama-spec, llm-context): that path crashed the
+  compiler (the return re-ran its own defer) and the owner chose the refusal. The refused statement is a diverging
+  poisoned expression, so no `Return` out of a defer reaches flow or lowering. #997's "defers count on every exit"
+  holds for every exit that remains.
+- `next`/`last` leaving a `defer` for an outer loop has the same defect (Fable, by reading flow.rs and lowering) and is
+  refused the same way ("`next` cannot leave a `defer` for a loop outside it"); a loop inside the defer keeps its own.
+  Every refused `next`/`last` (leaving a defer, outside a loop, directly in a functional block) is a diverging
+  poisoned expression, never a jump, so flow and lowering cannot bind it to an enclosing loop.
+
+## A rebind hands its value to the binding's scope (#1243, 2026-12-02/03; fix by me for the coordinator, reviewed twice by Fable)
+
+- Invariant restored: a resource is destroyed once, by the scope that owns it, and never while a live binding can
+  still reach it. A rebind (`keeper = keeper.keep(item)`) was the one escape from a nested scope that did not move
+  ownership: it adopted only the free part of the successor, so a value a nested scope owned (a `match` payload, a
+  lent object, a block's `let`) was destroyed while the outer binding still held it. `rebind` now calls `hand_to`
+  (`lowering/body/mod.rs`, `scopes.rs`), the rule constructor fields (`transfer_to_root`) and `reduce` builders
+  (#266) already follow. No program is refused; `destroy` itself is unchanged.
+- **Supersedes the #592 ruling** that a rebound value is always fresh, so no borrow can outlive its owner through a
+  rebind: a successor can store a borrowed argument. A rebind now takes ownership of what nested scopes own of the
+  new value, which lives until the binding's scope ends (Bible 13.5, docs/agents/language.md, OIR-2 §3.3/§9.1 in
+  okkama-docs).
+- Transfers are chained (Fable's review): each nested region to the next one out, the last to the binding's region,
+  then the adopt; as the scopes' own exits would. A runtime transfer walks only through values free or owned by its
+  source, so transfers straight to the binding's region left behind what a holder from an inner scope kept of a
+  middle scope. `transfer_to_root` (constructor fields) had the same gap and is chained too. Regions an exit has
+  already closed while it runs a defer (`BodyLowerer.left`) take no part. The JIT tests a transfer's source region
+  first: one never made transfers nothing, and the target is not made for it.
+- #1245 was first left open (Fable's second review, 2026-12-03); it is fixed on its own (section below).
+- The Full verifier is not extended: a borrow outliving its owner is a run-time reachability fact (no IR operation
+  names the payload), so catching it would need a points-to analysis over the census' store edges.
+
+## Nested variant patterns (#288, 2026-12-02; design by Fable, decisions 1–5 approved by the owner on the issue)
+
+- Patterns are typed in THIR (`thir::Pat`: Wild, Bind, Case, Value, Error; `Match.arms: Vec<MatchArm>`); the surface
+  AST stays expression-based, so fmt, ast and the depth cap are untouched. Scalar matches keep `covers` (literal
+  patterns would move them, a follow-up).
+- One usefulness implementation (analysis/patterns.rs, Maranget 2007) decides exhaustiveness, redundancy and the
+  decision tree; analysis stores the tree in `Match.tree` and lowering only follows it. One budget (steps and tree
+  nodes) per match; overflow is a semantic error, never an ICE.
+- A reported pattern counts toward exhaustiveness (no cascade of "missing") but covers nothing for redundancy or
+  `Unreachable else`. A flat repeat keeps `Duplicate variant pattern`; a nested or combined cover is
+  `Unreachable case`; flat gaps keep `Non-exhaustive match: missing <case>`, nested ones name witnesses.
+- Lowering: tag read once per occurrence on a path, payload read only under its proven case, each arm lowered once
+  (inline under one leaf, its own block under several), tree code pure; a binding reuses a payload the tree read on
+  its path (`BodyLowerer.proven`). Flat matches must stay byte-identical (corpus check, 1069 programs).
+- Out of 0.7.1 (owner): literal subpatterns, guards (refused by the parser, the AST has none), payload-free enum
+  subpatterns (decision 4), nested patterns in `catch` (it shares the payload elaboration, names and `_` only),
+  recursive error enums (#287).
+- Review (Fable, 2026-12-02): nothing the base accepted may be refused. A flat match is checked and gets its switch
+  by its cases alone (linear, outside the budget; same answers and tree as the general path, unit-tested); the tree
+  builder shares equal subtrees (`Decision::Shared`, lowered once in its own block, re-reading the payloads it tests
+  from the subject); usefulness cuts at a row of wildcards, and witnesses are searched only where usefulness says a
+  value is missing (algorithm I: one witness per missing case at a column, not every gap) and only without `else`.
+  A grouped binding `(x)` stays refused, a refused nested pattern still defines its names (error type), and a
+  scalar `match` lowering a case pattern is an internal error. Literal/payload-free subpatterns #1241, guards #1242.
+
 ## Web logging tax (#1201, 2026-12-02; owner through Alex, analysis by me and Fable)
 
 - Kept: the behaviour-preserving changes with a measured gain — the writer's 1 ms linger (0.7.0 first candidate),

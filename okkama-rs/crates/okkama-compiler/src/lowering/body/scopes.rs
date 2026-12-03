@@ -45,9 +45,25 @@ impl FailBlock {
     }
 }
 
+/// The identity of a cleanup (#1245), apart from its place on the stack.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct CleanupId(usize);
+
+impl CleanupId {
+    /// The function root's cleanup, the first on the stack.
+    pub(super) const ROOT: CleanupId = CleanupId(0);
+}
+
 /// Очистка одной области `scopes`.
+///
+/// A cleanup has an identity (`id`, unique in the body) apart from its place on the stack (#1245): a binding keeps
+/// the cleanup that was innermost when it was bound, a loop the one around it, and each finds its place again when
+/// it needs it, so nothing depends on how deep the stack is at that moment.
 #[derive(Default)]
 pub(super) struct Cleanup<'r> {
+    id: CleanupId,
+    /// Closed on the exit being lowered: an exit runs a scope's defers after it left the scopes deeper than it.
+    left: bool,
     region: Option<ValueId>,
     /// Слот области в `tries`, если у неё есть цель отказа.
     slot: Option<usize>,
@@ -64,17 +80,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// Область без собственной очистки (привязки `for`, `catch`, блоков `map`).
     pub(super) fn push_scope(&mut self) {
         self.scopes.push(Default::default());
-        self.cleanups.push(Cleanup::default());
+        let id = CleanupId(self.next_cleanup);
+        self.next_cleanup += 1;
+        self.cleanups.push(Cleanup { id, ..Default::default() });
     }
 
-    /// Open the region of one traversal step (#483, #484). Its index is the
-    /// scope `last` leaves; `next` stays inside it.
-    pub(super) fn open_traversal(&mut self, span: Span) -> usize {
+    /// The innermost cleanup's identity.
+    pub(super) fn top_cleanup(&self) -> CleanupId {
+        self.cleanups.last().expect("the root cleanup is always there").id
+    }
+
+    /// The innermost cleanup an exit has not left (#1245): what a defer makes
+    /// directly, outside a block of its own, belongs there. While an exit runs
+    /// a scope's defers, the scopes deeper than it are closed although still
+    /// on the stack.
+    pub(super) fn home_cleanup(&self) -> CleanupId {
+        self.cleanups.iter().rev().find(|cleanup| !cleanup.left).expect("the root is never left while code runs").id
+    }
+
+    /// Where cleanup `id` is on the stack now.
+    pub(super) fn position(&self, id: CleanupId) -> usize {
+        self.cleanups.iter().rposition(|cleanup| cleanup.id == id).expect("a cleanup still open")
+    }
+
+    /// Open the region of one traversal step (#483, #484). It is the scope
+    /// `last` leaves; `next` stays inside it.
+    pub(super) fn open_traversal(&mut self, span: Span) -> CleanupId {
         self.push_scope();
         let index = self.cleanups.len() - 1;
         self.cleanups[index].traversal = true;
         self.open_cleanup(span);
-        index
+        self.cleanups[index].id
     }
 
     /// Close the traversal scope `open_traversal` opened (its fail blocks).
@@ -84,9 +120,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         closed
     }
 
-    /// The region of traversal scope `index`, if the module has ownership.
-    pub(super) fn traversal_region(&self, index: usize) -> Option<ValueId> {
-        self.cleanups[index].region
+    /// The region of traversal scope `id`, if the module has ownership.
+    pub(super) fn traversal_region(&self, id: CleanupId) -> Option<ValueId> {
+        self.cleanups[self.position(id)].region
     }
 
     /// The region that tracks fresh values at scope `scope`: the nearest one
@@ -95,7 +131,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.cleanups[..=scope.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
-            .filter(|cleanup| !cleanup.traversal)
+            .filter(|cleanup| !cleanup.traversal && !cleanup.left)
             .find_map(|cleanup| cleanup.region)
     }
 
@@ -163,17 +199,23 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
     }
 
-    /// Регион ближайшей области с регионом не глубже `scope`.
-    pub(super) fn region_at(&self, scope: usize) -> Option<ValueId> {
-        self.cleanups[..=scope.min(self.cleanups.len() - 1)]
+    /// Регион ближайшей области с регионом не глубже позиции `index`.
+    pub(super) fn region_below(&self, index: usize) -> Option<ValueId> {
+        self.cleanups[..=index.min(self.cleanups.len() - 1)]
             .iter()
             .rev()
+            .filter(|cleanup| !cleanup.left)
             .find_map(|cleanup| cleanup.region)
     }
 
-    /// Принять значение во владение области `scope` (`let`, rebind, поле).
-    pub(super) fn adopt_into(&mut self, scope: usize, value: &Typed, span: Span) {
-        if let Some(region) = self.region_at(scope) {
+    /// The region that owns for cleanup `id`: its own, or the nearest one around it.
+    pub(super) fn region_at(&self, id: CleanupId) -> Option<ValueId> {
+        self.region_below(self.position(id))
+    }
+
+    /// Принять значение во владение области `id` (`let`, rebind, поле).
+    pub(super) fn adopt_into(&mut self, id: CleanupId, value: &Typed, span: Span) {
+        if let Some(region) = self.region_at(id) {
             self.adopt(region, value, span);
         }
     }
@@ -184,26 +226,44 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
             return;
         }
-        let Some(root) = self.region_at(0) else {
+        let root = CleanupId::ROOT;
+        let Some(home) = self.region_at(root) else {
             return;
         };
         self.note_owned(&value.ty);
-        let nested: Vec<ValueId> = self
-            .cleanups
-            .iter()
-            .skip(1)
-            .filter_map(|cleanup| cleanup.region)
-            .filter(|region| *region != root)
-            .collect();
-        for from in nested.into_iter().rev() {
-            self.b.emit_void(
-                InstKind::RegionTransfer {
-                    from,
-                    to: root,
-                    value: value.value,
-                },
-                span,
-            );
+        self.transfer_out(root, home, value, span);
+    }
+
+    /// Transfer what the open regions deeper than scope `scope` own of
+    /// `value` to `home`, chained (#1243): each region hands it to the next
+    /// one out, the last to `home`, as the exits of those scopes would. A
+    /// transfer moves only what its walk reaches through values free or owned
+    /// by its source: straight to `home`, a holder an inner scope owns would
+    /// move without what it holds from a scope between. The regions are those
+    /// on the stack above cleanup `id` now (#1245: by identity, not depth);
+    /// ones an exit has already left while it runs a defer (`left`) are closed
+    /// and take no part.
+    fn transfer_out(&mut self, id: CleanupId, home: ValueId, value: &Typed, span: Span) {
+        let mut nested: Vec<ValueId> = Vec::new();
+        for cleanup in &self.cleanups[self.position(id) + 1..] {
+            if cleanup.left {
+                continue;
+            }
+            if let Some(region) = cleanup.region
+                && region != home
+                && nested.last() != Some(&region)
+            {
+                nested.push(region);
+            }
+        }
+        let mut to = home;
+        let mut chain: Vec<(ValueId, ValueId)> = Vec::new();
+        for &from in &nested {
+            chain.push((from, to));
+            to = from;
+        }
+        for (from, to) in chain.into_iter().rev() {
+            self.b.emit_void(InstKind::RegionTransfer { from, to, value: value.value }, span);
         }
     }
 
@@ -212,22 +272,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// step's region keeps only what its result reaches, and a builder is
     /// never walked. The nested regions transfer what they own, and the
     /// scope's region adopts what is free.
-    pub(super) fn hand_to(&mut self, scope: usize, value: &Typed, span: Span) {
-        if self.ctx.is_plain(&value.ty) {
+    ///
+    /// A rebind hands its value the same way (#1243): the successor it binds
+    /// may hold a value a nested scope owns (a payload a `match` bound, a
+    /// field, a `let`), and the binding outlives that scope.
+    pub(super) fn hand_to(&mut self, id: CleanupId, value: &Typed, span: Span) {
+        // A builder is never walked: what it holds was handed over on push.
+        if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
             return;
         }
-        let Some(home) = self.region_at(scope) else {
+        let Some(home) = self.region_at(id) else {
             return;
         };
         self.note_owned(&value.ty);
-        let nested: Vec<ValueId> = self.cleanups[scope + 1..]
-            .iter()
-            .filter_map(|cleanup| cleanup.region)
-            .filter(|region| *region != home)
-            .collect();
-        for from in nested.into_iter().rev() {
-            self.b.emit_void(InstKind::RegionTransfer { from, to: home, value: value.value }, span);
-        }
+        self.transfer_out(id, home, value, span);
         self.adopt(home, value, span);
     }
 
@@ -236,7 +294,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         if self.ctx.is_plain(&value.ty) || value.ty.is_builder() {
             return;
         }
-        let depth = (self.cleanups.len() - 1).min(self.exiting.unwrap_or(usize::MAX));
+        let depth = (self.cleanups.len() - 1).min(self.exiting.map_or(usize::MAX, |id| self.position(id)));
         if let Some(region) = self.tracking_region_at(depth) {
             self.note_owned(&value.ty);
             self.b.emit_void(
@@ -324,7 +382,30 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         payload: Option<&Typed>,
         span: Span,
     ) -> Result<bool> {
+        // A defer's own exits stay inside it (#1246 refuses `return`, `next` and `last` that would leave it): an
+        // exit never leaves the scope whose defers are being lowered (#1247).
+        debug_assert!(
+            self.exiting.is_none_or(|id| from > self.position(id)),
+            "an exit leaves the scope whose defer is running"
+        );
+        // And never re-enters a range an enclosing exit has already left: those scopes' defers have run.
+        debug_assert!(
+            self.cleanups[from.min(self.cleanups.len())..].iter().all(|cleanup| !cleanup.left),
+            "an exit starts inside scopes another exit has already left"
+        );
         let saved = self.tries.clone();
+        let end = self.cleanups.len();
+        let finished = self.exit_from(from, payload, span);
+        // The scopes are open again on every other path (#1245).
+        for cleanup in self.cleanups.iter_mut().take(end).skip(from) {
+            cleanup.left = false;
+        }
+        self.tries = saved;
+        finished
+    }
+
+    /// The body of [`Self::exit_scopes`]; it marks each cleanup it closes as `left`.
+    fn exit_from(&mut self, from: usize, payload: Option<&Typed>, span: Span) -> Result<bool> {
         for index in (from..self.cleanups.len()).rev() {
             let region = self.cleanups[index].region;
             if let Some(slot) = self.cleanups[index].slot {
@@ -334,11 +415,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     self.tries.push(ctx);
                     self.retarget();
                     let defer = self.cleanups[index].defers[k - 1];
-                    let outer = self.exiting.replace(index);
+                    let outer = self.exiting.replace(self.cleanups[index].id);
                     let finished = self.lower_defer(defer);
                     self.exiting = outer;
                     if !finished? {
-                        self.tries = saved;
                         return Ok(false);
                     }
                 }
@@ -365,8 +445,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     self.b.emit_void(InstKind::RegionTrack { region: outer, value }, span);
                 }
             }
+            self.cleanups[index].left = true;
         }
-        self.tries = saved;
         Ok(true)
     }
 
@@ -377,14 +457,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     /// Закрыть последнюю область: построить её цепочку `F_n … F_0`.
+    ///
+    /// The defers `D_n … D_1` are lowered once more for the failure path, and
+    /// the scope stays on the stack while they are (#1245): its region is open
+    /// until `F_0` unwinds it, its bindings and the loops and blocks a defer
+    /// opens find their cleanups by identity, and the defer tracks its fresh
+    /// values in this scope's region (`exiting`), as on a normal exit. Only its
+    /// defers and fail blocks are taken out: nothing runs them again.
     pub(super) fn close_cleanup(&mut self, span: Span) -> Result<()> {
-        let cleanup = self
-            .cleanups
-            .pop()
-            .expect("scopes and cleanups are parallel");
-        let Some(slot) = cleanup.slot else {
+        let index = self.cleanups.len() - 1;
+        let Some(slot) = self.cleanups[index].slot.take() else {
+            self.cleanups.pop();
             return Ok(());
         };
+        let cleanup = Cleanup {
+            id: self.cleanups[index].id,
+            left: false,
+            region: self.cleanups[index].region,
+            slot: Some(slot),
+            defers: std::mem::take(&mut self.cleanups[index].defers),
+            fails: std::mem::take(&mut self.cleanups[index].fails),
+            traversal: self.cleanups[index].traversal,
+        };
+        let outer = self.exiting.replace(cleanup.id);
+        let lowered = self.close_failure_paths(&cleanup, slot, span);
+        self.exiting = outer;
+        self.cleanups.pop();
+        lowered
+    }
+
+    /// The failure paths `F_n … F_0` of `cleanup`, whose entry is still on the stack.
+    fn close_failure_paths(&mut self, cleanup: &Cleanup<'r>, slot: usize, span: Span) -> Result<()> {
         let current = self.b.current();
         let env = self.snapshot();
         for k in (0..cleanup.fails.len()).rev() {

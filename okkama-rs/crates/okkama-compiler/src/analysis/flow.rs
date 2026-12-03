@@ -158,6 +158,9 @@ struct Flow<'r, 'a> {
     /// While a `defer` runs: every exit runs it again (#997), so its own
     /// errors are reported once.
     deferring: bool,
+    /// For each run of defers in progress, the scope depth it started at (#1247): an exit inside them may only run
+    /// defers of scopes opened inside them, never the ones being run.
+    running: Vec<usize>,
     defer_errors: Vec<(Span, String)>,
     /// #1215: the `try` bodies being walked, innermost last: the obligations pending at the entry of each and those
     /// of them still pending at some point of its body that can fail. A handler starts from the entry without the
@@ -194,6 +197,7 @@ pub(super) fn check(reg: &mut Registry<'_>, body: &Body) {
         silent: false,
         exits: Vec::new(),
         deferring: false,
+        running: Vec::new(),
         defer_errors: Vec::new(),
         failing: Vec::new(),
     };
@@ -329,6 +333,7 @@ impl<'r> Flow<'r, '_> {
             silent: true,
             exits: Vec::new(),
             deferring: false,
+            running: Vec::new(),
             defer_errors: Vec::new(),
             failing: Vec::new(),
         };
@@ -556,12 +561,20 @@ impl<'r> Flow<'r, '_> {
             .rev()
             .flat_map(|scope| scope.iter().rev().copied())
             .collect();
+        // #1246 refuses every exit that would leave a running defer; were one to get through, this run would include
+        // the defer being run and recurse without end, so it is an internal error instead (#1247).
+        assert!(
+            self.running.last().is_none_or(|&floor| depth >= floor),
+            "internal error: an exit inside a defer runs the defers being run (#1247)"
+        );
         let deferring = std::mem::replace(&mut self.deferring, true);
+        self.running.push(self.defers.len());
         for defer in defers {
             if let Some(value) = self.expr(defer, false, state) {
                 self.discard(state, &value, defer.span);
             }
         }
+        self.running.pop();
         self.deferring = deferring;
     }
 
@@ -934,12 +947,12 @@ impl<'r> Flow<'r, '_> {
                 let _ = self.expr(&body.subject, true, state)?;
                 let mut arms = Vec::new();
                 let mut carried = Vec::new();
-                for (patterns, block) in &body.cases {
+                for arm in &body.arms {
                     let mut case = state.clone();
-                    if self.values(patterns, &mut case).is_none() {
+                    if self.values(arm.values(), &mut case).is_none() {
                         continue;
                     }
-                    if let Some(value) = self.block(block, want, &mut case) {
+                    if let Some(value) = self.block(&arm.body, want, &mut case) {
                         carried.push(value);
                         arms.push(case);
                     }
@@ -1296,8 +1309,8 @@ fn bound_in_expr(expr: &Expr, out: &mut Vec<usize>) {
             }
         }
         ExprKind::Match(body) => {
-            for (_, block) in &body.cases {
-                bound_fields(block, out);
+            for arm in &body.arms {
+                bound_fields(&arm.body, out);
             }
             if let Some(block) = &body.else_block {
                 bound_fields(block, out);

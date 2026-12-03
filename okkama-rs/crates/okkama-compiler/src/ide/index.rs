@@ -739,9 +739,11 @@ impl<'r, 'a> Builder<'r, 'a> {
             }
             ExprKind::Match(found) => {
                 self.expr(&found.subject, body, object);
-                for (patterns, block) in &found.cases {
-                    self.exprs(patterns, body, object);
-                    self.block(block, body, object);
+                for arm in &found.arms {
+                    for pattern in arm.values() {
+                        self.expr(pattern, body, object);
+                    }
+                    self.block(&arm.body, body, object);
                 }
                 if let Some(block) = &found.else_block {
                     self.block(block, body, object);

@@ -27716,12 +27716,14 @@
      "cases": [
       "L05.variants.case-layouts",
       "L05.variants.inferred-payloads",
-      "L05.variants.nested"
+      "L05.variants.nested",
+      "L05.variants.nested-tree"
      ],
      "mandatory_cases": [
       "L05.variants.case-layouts",
       "L05.variants.inferred-payloads",
-      "L05.variants.nested"
+      "L05.variants.nested",
+      "L05.variants.nested-tree"
      ],
      "requirement": "required"
     },
@@ -27730,6 +27732,7 @@
       "L05.variants.case-layouts",
       "L05.variants.evaluation",
       "L05.variants.modules",
+      "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
       "L05.variants.search"
@@ -27738,6 +27741,7 @@
       "L05.variants.case-layouts",
       "L05.variants.evaluation",
       "L05.variants.modules",
+      "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
       "L05.variants.search"
@@ -27747,11 +27751,15 @@
     "invalid": {
      "cases": [
       "L05.variants.exhaustiveness",
+      "L05.variants.nested-non-exhaustive",
+      "L05.variants.nested-redundant",
       "L05.variants.payload-type",
       "L05.variants.recursive"
      ],
      "mandatory_cases": [
       "L05.variants.exhaustiveness",
+      "L05.variants.nested-non-exhaustive",
+      "L05.variants.nested-redundant",
       "L05.variants.payload-type",
       "L05.variants.recursive"
      ],
@@ -27760,10 +27768,12 @@
     "normal": {
      "cases": [
       "L05.variants.case-layouts",
+      "L05.variants.nested-patterns",
       "L05.variants.payload"
      ],
      "mandatory_cases": [
       "L05.variants.case-layouts",
+      "L05.variants.nested-patterns",
       "L05.variants.payload"
      ],
      "requirement": "required"
@@ -31539,5 +31549,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "1404445a1741af47700d8c715f319c3129acd98924232f051dc6aabd9692e81c"
+ "suite_tree_sha256": "870b3ae62806901ce2909acbb141f1c5a0f7d71deb0695d5489af8f72e00ee41"
 }

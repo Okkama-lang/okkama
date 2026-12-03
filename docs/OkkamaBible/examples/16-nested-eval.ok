@@ -1,0 +1,93 @@
+module bible/eval v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Expr = (
+    num(value is int),
+    add(left is Expr, right is Expr),
+    mul(left is Expr, right is Expr),
+    neg(inner is Expr)
+);
+
+object Calc {
+    Calc();
+
+    // One step of rewriting: each case looks two or three levels down.
+    simplify(e is Expr) is Expr {
+        match e {
+            case Expr.neg(Expr.neg(inner)) {
+                self.simplify(inner);
+            }
+            case Expr.add(Expr.num(a), Expr.num(b)) {
+                Expr.num(a + b);
+            }
+            case Expr.mul(Expr.num(a), Expr.num(b)) {
+                Expr.num(a * b);
+            }
+            case Expr.add(left, right) {
+                Expr.add(self.simplify(left), self.simplify(right));
+            }
+            case Expr.mul(left, right) {
+                Expr.mul(self.simplify(left), self.simplify(right));
+            }
+            case Expr.neg(inner) {
+                Expr.neg(self.simplify(inner));
+            }
+            case Expr.num(_) {
+                e;
+            }
+        }
+    }
+
+    eval(e is Expr) is int {
+        match e {
+            case Expr.num(value) {
+                value;
+            }
+            case Expr.add(left, right) {
+                self.eval(left) + self.eval(right);
+            }
+            case Expr.mul(left, right) {
+                self.eval(left) * self.eval(right);
+            }
+            case Expr.neg(inner) {
+                0 - self.eval(inner);
+            }
+        }
+    }
+
+    show(e is Expr) is string {
+        match e {
+            case Expr.num(value) {
+                value.string();
+            }
+            case Expr.add(left, Expr.neg(right)) {
+                "(" + self.show(left) + " - " + self.show(right) + ")";
+            }
+            case Expr.add(left, right) {
+                "(" + self.show(left) + " + " + self.show(right) + ")";
+            }
+            case Expr.mul(left, right) {
+                self.show(left) + " * " + self.show(right);
+            }
+            case Expr.neg(inner) {
+                "-" + self.show(inner);
+            }
+        }
+    }
+}
+
+main() is int {
+    let calc = Calc();
+    let e = Expr.add(
+        Expr.mul(Expr.num(2), Expr.num(3)),
+        Expr.neg(Expr.neg(Expr.add(Expr.num(4), Expr.num(5))))
+    );
+    Stdout().writeln(calc.show(e));
+    let once = calc.simplify(e);
+    Stdout().writeln(calc.show(once));
+    Stdout().writeln(calc.show(calc.simplify(once)));
+    Stdout().writeln(calc.eval(e));
+    Stdout().writeln(calc.show(Expr.add(Expr.num(7), Expr.neg(Expr.num(2)))));
+    0;
+}

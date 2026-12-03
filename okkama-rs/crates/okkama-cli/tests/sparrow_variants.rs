@@ -122,15 +122,80 @@ fn fallback_can_throw_and_does_not_catch_errors_from_the_left() {
 }
 
 #[test]
+fn recursive_variants_match_and_compare() {
+    check(
+        "enum E = (num(v is int), add(l is E, r is E)); object W { W(); run(e is E) is int { match e { case E.num(v) { v; } case E.add(l, r) { self.run(l) + self.run(r); } } } } main() is int { let e = E.add(E.num(40), E.add(E.num(1), E.num(1))); if e == E.add(E.num(40), E.add(E.num(1), E.num(1))) && e != E.num(42) { W().run(e); } else { 0; } }",
+        "42",
+    );
+    check(
+        "enum A = (link(value is Maybe<A>)); main() is int { if A.link(Maybe.some(A.link(Maybe.none))) == A.link(Maybe.some(A.link(Maybe.none))) { 42; } else { 0; } }",
+        "42",
+    );
+}
+
+/// #1244: a pattern never rebinds a constant; a binding of another name beside one is as before.
+#[test]
+fn patterns_refuse_a_constant_name_and_bind_others() {
+    check(
+        "const zero = 0; enum Shape = (dot, circle(r is int)); enum Wrap = (w(inner is Maybe<Shape>)); \
+         main() is int { let s = Wrap.w(Maybe.some(Shape.circle(42))); match s { \
+         case Wrap.w(Maybe.some(Shape.circle(radius))) { radius + zero; } \
+         case Wrap.w(Maybe.some(Shape.dot)) { 1; } case Wrap.w(Maybe.none) { 2; } } }",
+        "42",
+    );
+    for source in [
+        "const zero = 0; enum Shape = (dot, circle(r is int)); \
+         main() is int { match Shape.circle(5) { case Shape.circle(zero) { zero; } case Shape.dot { 1; } } }",
+        "const zero = 0; enum Shape = (dot, circle(r is int)); enum Wrap = (w(inner is Maybe<Shape>)); \
+         main() is int { match Wrap.w(Maybe.none) { case Wrap.w(Maybe.some(Shape.circle(zero))) { 100 + zero; } \
+         case Wrap.w(Maybe.some(_)) { 1; } case Wrap.w(Maybe.none) { 2; } } }",
+        "const zero = 0; enum Bad is Error = (low, high(level is int)); \
+         main() is int { try { throw Bad.high(3); } catch Bad.high(zero) { zero; } catch Bad.low { 0; } }",
+    ] {
+        let error = lower(source).unwrap_err();
+        assert!(error.contains("cannot be rebound by a pattern; bind another name"), "{source}\n{error}");
+        assert!(!error.contains("Undefined variable") && !error.contains("Non-exhaustive"), "{error}");
+    }
+}
+
+#[test]
 fn bad_patterns_and_recursive_variants_are_rejected() {
     for (source, diagnostic) in [
+        // #287: a recursive variant needs a case that ends it, cannot be an error, and cannot grow its type
+        // arguments; `enum A = (link(value is Maybe<A>))` ends with Maybe.none and is accepted.
         (
             "enum Recursive = (link(value is Recursive)); main() is int { 0; }",
-            "Recursive variant",
+            "has no case that ends the recursion",
         ),
         (
-            "enum A = (link(value is Maybe<A>)); main() is int { 0; }",
-            "Recursive variant",
+            "enum Loop = (one(other is Pair)); enum Pair = (two(back is Loop)); main() is int { 0; }",
+            "has no case that ends the recursion",
+        ),
+        (
+            "enum Bad is Error = (wrap(inner is Bad), leaf); main() is int { 0; }",
+            "is an error enum; an error cannot contain itself",
+        ),
+        (
+            "enum Nest<T> = (leaf(value is T), nest(inner is Nest<@T>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        // Review of #287: a substitution that doubles the type, growth through an action, a future or a role, and
+        // an uncomparable payload of a recursive variant are refused at compile time, not by memory or at run time.
+        (
+            "enum Two<A, B> = (two(a is A, b is B)); enum Bomb<T> = (stop, more(x is Bomb<Two<T, T>>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum Rec<T> = (stop, same(r is Rec<T>), more(f is () is Rec<@T>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum Rec<T> = (stop, more(f is Future<Rec<@T>>)); main() is int { 0; }",
+            "grows its type arguments without bound",
+        ),
+        (
+            "enum P = (box(v is any), other, more(p is P)); main() is int { if P.other == P.other { 1; } else { 0; } }",
+            "Cannot compare any and any",
         ),
         (
             "main() is int { match Maybe.some(1) { case Maybe.some(a) { a; } case Maybe.some(b) { b; } case Maybe.none { 0; } } }",
@@ -321,5 +386,86 @@ fn postfix_functionals_compose_with_optional_and_compact_matches() {
             if total == fallback && fallback == selected { total } else { 0 };
         }"#,
         "42",
+    );
+}
+
+/// #288: nested patterns at any depth, over recursive and generic variants;
+/// the first arm whose whole pattern matches runs, bindings read the payloads
+/// it proved, and a value the earlier arms miss falls through to later ones.
+#[test]
+fn nested_patterns_pick_the_first_matching_arm() {
+    check(
+        "enum E = (num(v is int), add(l is E, r is E), neg(e is E)); object W { W(); run(e is E) is int { match e { \
+         case E.add(E.num(a), E.neg(E.num(_))) { a * 100; } case E.add(l, r) { self.run(l) + self.run(r); } \
+         case E.neg(E.neg(x)) { self.run(x); } case E.neg(x) { 0 - self.run(x); } case E.num(v) { v; } } } } \
+         main() is int { let w = W(); w.run(E.add(E.num(1), E.neg(E.num(9)))) - 100 + w.run(E.add(E.num(40), E.neg(E.neg(E.num(2))))); }",
+        "42",
+    );
+    check(
+        "object W { W(); f(m is Maybe<Maybe<int>>) is int { match m { case Maybe.some(Maybe.some(v)) { v; } \
+         case Maybe.some(Maybe.none) { 2; } case Maybe.none { 1; } } } } \
+         main() is int { let w = W(); w.f(Maybe.some(Maybe.some(39))) + w.f(Maybe.some(Maybe.none)) + w.f(Maybe.none); }",
+        "42",
+    );
+    check(
+        "enum P = (two(a is Maybe<string>, b is Maybe<string>), zero); object W { W(); f(p is P) is int { match p { \
+         case P.two(Maybe.some(x), Maybe.some(y)) { if x + y == \"ab\" { 40; } else { 0; } } \
+         case P.two(Maybe.none, _) { 1; } else { 1000; } } } } \
+         main() is int { let w = W(); w.f(P.two(Maybe.some(\"a\"), Maybe.some(\"b\"))) + w.f(P.two(Maybe.none, Maybe.some(\"c\"))) \
+         + w.f(P.two(Maybe.none, Maybe.none)) + w.f(P.zero) - 1000; }",
+        "42",
+    );
+}
+
+/// #288: a nested match that leaves a value out, an arm earlier arms cover,
+/// and the forms this release does not take are semantic errors.
+#[test]
+fn nested_pattern_mistakes_are_rejected() {
+    for (source, diagnostic) in [
+        (
+            "enum P = (both(a is Maybe<int>, b is int), none); main() is int { match P.none { case P.both(Maybe.some(x), y) { x + y; } case P.none { 0; } } }",
+            "Non-exhaustive match: missing P.both(Maybe.none, _)",
+        ),
+        (
+            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(m) { 0; } case Maybe.some(Maybe.none) { 1; } case Maybe.none { 2; } } }",
+            "Unreachable case: earlier cases already cover Maybe.some(Maybe.none)",
+        ),
+        (
+            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(Maybe.some(1)) { 0; } else { 1; } } }",
+            "Literal patterns are not supported inside a variant pattern",
+        ),
+    ] {
+        let error = lower(source).unwrap_err();
+        assert!(error.contains(diagnostic), "{source}: {error}");
+    }
+}
+
+/// #288 review: an arm with several alternatives (the one flat shape whose
+/// bytecode changed) runs once its body for each alternative, and a subtree
+/// several paths reach with the same cases left is lowered once and reads
+/// again the payloads it tests.
+#[test]
+fn shared_arms_and_subtrees_run() {
+    check(
+        "enum E = (a, b, c(n is int), d); object M { M(); f(v is E) is int { match v { case E.a, E.d { 1; } \
+         case E.b { 10; } case E.c(n) { n; } } } } main() is int { let m = M(); m.f(E.a) + m.f(E.d) + m.f(E.b) + m.f(E.c(30)); }",
+        "42",
+    );
+    check(
+        "enum P = (both(a is Maybe<Maybe<int>>, b is Maybe<int>), none); object M { M(); f(p is P) is int { match p { \
+         case P.both(Maybe.some(Maybe.some(x)), _) { x; } case P.both(_, Maybe.none) { 10; } case P.both(_, _) { 20; } \
+         case P.none { 30; } } } } main() is int { let m = M(); m.f(P.both(Maybe.some(Maybe.some(5)), Maybe.none)) \
+         + m.f(P.both(Maybe.some(Maybe.none), Maybe.none)) * 100 + m.f(P.both(Maybe.none, Maybe.some(1))) * 10000 \
+         + m.f(P.none) * 1000000; }",
+        "30201005",
+    );
+    // The shared subtree tests `a`'s payload after `b` was tested: it reads `a` again.
+    check(
+        "enum P = (both(a is Maybe<Maybe<int>>, b is Maybe<Maybe<int>>), none); object M { M(); f(p is P) is int { \
+         match p { case P.both(Maybe.some(_), Maybe.some(Maybe.some(_))) { 1; } case P.both(Maybe.some(Maybe.some(v)), _) { v; } \
+         case P.both(_, _) { 20; } case P.none { 30; } } } } main() is int { let m = M(); \
+         m.f(P.both(Maybe.some(Maybe.some(7)), Maybe.some(Maybe.none))) + m.f(P.both(Maybe.some(Maybe.some(8)), Maybe.none)) * 100 \
+         + m.f(P.both(Maybe.some(Maybe.none), Maybe.some(Maybe.some(1)))) * 10000 + m.f(P.both(Maybe.none, Maybe.none)) * 1000000; }",
+        "20010807",
     );
 }

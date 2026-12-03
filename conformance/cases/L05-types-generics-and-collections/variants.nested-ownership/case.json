@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.variants.nested-ownership",
+  "title": "variants.nested-ownership",
+  "purpose": "Verify nested bindings borrow payloads of a recursive variant and each resource is destroyed once.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "21\nclosed\nclosed\nclosed\n"
+    }
+  },
+  "spec_refs": [
+    "docs/okkama-spec-11072026.md#15"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for nested variant patterns (#288)",
+    "expected_basis": "Nested variant patterns: the first arm whose whole pattern matches runs; usefulness checks exhaustiveness and redundancy."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

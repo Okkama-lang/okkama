@@ -7491,6 +7491,14 @@ the block that contains it ends.
 - **Every `defer` is attempted.** If one fails, the remaining ones still run.
   An existing failure of the body has priority. The failure of a `defer`
   cancels a pending `return`, and otherwise the first `defer` failure wins.
+- **A `defer` cannot `return`.** Its code runs while its block is already
+  ending, so it cannot leave the action: `return` inside a `defer` is a
+  semantic error (`` `return` cannot leave the action from a `defer`; the
+  deferred code runs as its block ends ``, #1246). An anonymous action called
+  inside a `defer` returns from itself as usual, and a loop inside a `defer`
+  keeps its own `next` and `last`; a `next` or `last` that would leave the
+  `defer` for a loop outside it is refused the same way (`` `next` cannot
+  leave a `defer` for a loop outside it ``).
 - **A `defer` may await.** In an async action, `defer await audit.flush();`
   suspends the scope's exit until the work is done, cancellation included.
 - **The discard rules still apply.** A `defer` cannot silently drop a value
@@ -10148,8 +10156,8 @@ first_negative(values is @int) is int {
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
   itself stays alive for the caller.
-- `return` is not allowed directly in a constructor, a `destroy` or a test
-  body.
+- `return` is not allowed directly in a constructor, a `destroy`, a test
+  body or a `defer` (Chapter 11).
 
 `void` is a result marker, not a type. There is no `void` value, no `Unit`
 and no `null` behind it. A field, a parameter, a variable or a collection
@@ -10592,6 +10600,11 @@ along a path of states the author designed. `n = n + 1` has no such path:
 - The new value must satisfy the declared type of the binding.
 - A rebind in a nested scope updates the scope that declared the name. That
   is what makes the loop above work: each iteration is its own scope.
+- A rebind also takes ownership of what the new value holds from the nested
+  scopes. A successor may keep a value an inner scope owns: a payload a
+  `match` bound, an object a holder lends, an iteration's `let`. That value
+  then belongs to the scope that declared the name and lives until it ends,
+  however early the inner scope closes (Chapter 11).
 - The previous value is not destroyed early. If it owns resources, its
   `destroy` runs at the normal end of its owner's scope (Chapter 11).
 
@@ -13382,9 +13395,15 @@ Patterns are of two kinds:
   must be of the subject's category, and `case 1..5` against an `int` is
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
-  case and binds each field to a name, or ignores it with `_`. The number of
-  bindings must equal the number of fields: `Wrong number of variant pattern
-  bindings`. A binding exists only inside its branch.
+  case and binds each field to a name, or ignores it with `_`. A field may
+  hold a variant pattern of its own, as deep as the parser's nesting limit
+  allows:
+  `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
+  the number of fields: `Wrong number of variant pattern bindings`. A binding
+  exists only inside its branch. A pattern never rebinds a constant: with
+  `const zero = 0` in scope, `case Shape.circle(zero)` is refused
+  (`Constant "zero" cannot be rebound by a pattern; bind another name`)
+  rather than read as a new name that hides it or as a comparison (#1244).
 
 All branches of a `match` that produces a value must produce one type:
 
@@ -13507,11 +13526,167 @@ compiler, not from a search. This is the reason to prefer listing cases over
 it hides exactly the places that a new case should reach. Maranget describes
 the two checks a compiler can make on a match: *exhaustiveness*, whether some
 value is matched by no case, and *usefulness*, whether a case can never be
-reached [[Maranget 2007](#ref-maranget2007)]. Okkama implements both for the cases it can compare:
-a repeated case is an error (`Duplicate variant pattern`), so is a repeated
-literal (`Duplicate case pattern`), and so is an `else` after cases that already
-cover every value (`Unreachable else`). Until 0.6.0 only the first of those was
-reported (issue #286).
+reached [[Maranget 2007](#ref-maranget2007)]. Okkama implements both: a repeated case is an error
+(`Duplicate variant pattern`), so is a repeated literal (`Duplicate case
+pattern`), so is a nested case that earlier cases already cover together
+(`Unreachable case`), and so is an `else` after cases that already cover every
+value (`Unreachable else`). Until 0.6.0 only the first of those was reported
+(issue #286).
+
+### Nested patterns
+
+Since 0.7.1 a payload field takes a pattern of its own (issue #288), so a
+case can look several levels into a value. An interpreter is the classic
+program written this way: each rewrite rule is one case, and the shape it
+needs is written out in the pattern.
+
+```okkama
+module bible/eval v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Expr = (
+    num(value is int),
+    add(left is Expr, right is Expr),
+    mul(left is Expr, right is Expr),
+    neg(inner is Expr)
+);
+
+object Calc {
+    Calc();
+
+    // One step of rewriting: each case looks two or three levels down.
+    simplify(e is Expr) is Expr {
+        match e {
+            case Expr.neg(Expr.neg(inner)) {
+                self.simplify(inner);
+            }
+            case Expr.add(Expr.num(a), Expr.num(b)) {
+                Expr.num(a + b);
+            }
+            case Expr.mul(Expr.num(a), Expr.num(b)) {
+                Expr.num(a * b);
+            }
+            case Expr.add(left, right) {
+                Expr.add(self.simplify(left), self.simplify(right));
+            }
+            case Expr.mul(left, right) {
+                Expr.mul(self.simplify(left), self.simplify(right));
+            }
+            case Expr.neg(inner) {
+                Expr.neg(self.simplify(inner));
+            }
+            case Expr.num(_) {
+                e;
+            }
+        }
+    }
+
+    eval(e is Expr) is int {
+        match e {
+            case Expr.num(value) {
+                value;
+            }
+            case Expr.add(left, right) {
+                self.eval(left) + self.eval(right);
+            }
+            case Expr.mul(left, right) {
+                self.eval(left) * self.eval(right);
+            }
+            case Expr.neg(inner) {
+                0 - self.eval(inner);
+            }
+        }
+    }
+
+    show(e is Expr) is string {
+        match e {
+            case Expr.num(value) {
+                value.string();
+            }
+            case Expr.add(left, Expr.neg(right)) {
+                "(" + self.show(left) + " - " + self.show(right) + ")";
+            }
+            case Expr.add(left, right) {
+                "(" + self.show(left) + " + " + self.show(right) + ")";
+            }
+            case Expr.mul(left, right) {
+                self.show(left) + " * " + self.show(right);
+            }
+            case Expr.neg(inner) {
+                "-" + self.show(inner);
+            }
+        }
+    }
+}
+
+main() is int {
+    let calc = Calc();
+    let e = Expr.add(
+        Expr.mul(Expr.num(2), Expr.num(3)),
+        Expr.neg(Expr.neg(Expr.add(Expr.num(4), Expr.num(5))))
+    );
+    Stdout().writeln(calc.show(e));
+    let once = calc.simplify(e);
+    Stdout().writeln(calc.show(once));
+    Stdout().writeln(calc.show(calc.simplify(once)));
+    Stdout().writeln(calc.eval(e));
+    Stdout().writeln(calc.show(Expr.add(Expr.num(7), Expr.neg(Expr.num(2)))));
+    0;
+}
+```
+
+Output:
+
+```text
+(2 * 3 - -(4 + 5))
+(6 + 9)
+15
+15
+(7 - 2)
+```
+
+- **The first case that matches runs.** `Expr.add(left, Expr.neg(right))` in
+  `show` comes before `Expr.add(left, right)`, so a negated right operand
+  prints as a subtraction and every other sum falls through to the general
+  case. The order of the cases is the order of the tests.
+- **Bindings read what the pattern proved.** A name inside a nested pattern
+  is bound to that payload only when the whole pattern matched; it exists in
+  the branch and nowhere else, like a flat binding.
+- **Exhaustiveness looks inside.** A case that covers only part of a field
+  does not cover the field. The compiler names a value that no case matches,
+  written as a pattern:
+
+```okkama
+module bible/nested v1.0.0;
+
+enum Reading = (missing, value(amount is Maybe<int>, unit is string));
+
+object Report {
+    Report();
+
+    text(reading is Reading) is string {
+        match reading {
+            case Reading.value(Maybe.some(amount), unit) {
+                amount.string() + " " + unit;
+            }
+            case Reading.missing {
+                "-";
+            }
+        }
+    }
+}
+
+main() is int {
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+16-nested-rejected.ok:9:9: semantic error: Non-exhaustive match: missing Reading.value(Maybe.none, _)
+```
 
 ## 16.4 Compact cases
 
@@ -13713,9 +13888,10 @@ Okkama's enum joins two lines of descent.
 
 Okkama takes the closed set from Pascal without the order: cases have no
 ordinal and no `<` (§16.1). It takes payloads from HOPE and ML, and checked
-coverage for every `match` that produces a value. It does not yet take
-recursive datatypes (#287) or nested patterns (#288), the two features
-that make algebraic data types the natural way to write trees and
+coverage for every `match` that produces a value, and since 0.7.1 the
+recursive datatypes of ML (#287): a case may carry its own enum, so a tree or
+an expression is declared directly. With them came nested patterns (#288),
+the other feature that makes algebraic data types the natural way to write
 interpreters in ML and Haskell.
 
 ## 16.8 Enums elsewhere
@@ -13726,24 +13902,69 @@ interpreters in ML and Haskell.
 | Ordering operators | no | yes | yes | `compareTo` | if derived | if derived | yes |
 | Data per case | variants | no (unions are separate and untagged) | variant records, unchecked tag | sealed classes and records | yes | yes | no |
 | Exhaustiveness checked | yes; lint only for statement matches over payload-free enums | no | no | `switch` expressions and pattern `switch` | yes | warning (`-Wincomplete-patterns`) | no |
-| Recursive data | no (#287) | through pointers | through pointers | yes | through `Box` | yes | — |
-| Nested patterns | no (#288) | — | — | yes | yes | yes | — |
+| Recursive data | yes | through pointers | through pointers | yes | through `Box` | yes | — |
+| Nested patterns | yes: cases, names and `_` | — | — | yes | yes | yes | — |
 | Actions on cases | no | — | — | yes | `impl` blocks | type classes | methods on the type |
 
-Okkama's enum keeps the type safety of the Haskell and Rust column. It leaves
-out what those languages build on top of it: nested patterns, recursion,
-derived orderings and methods. The first two are missing for now. The last
-two are left out on purpose, for the reasons in §16.1.
+Okkama's enum keeps the type safety of the Haskell and Rust column, with
+nested patterns since 0.7.1. It leaves out what those languages build on top
+of it: literal patterns inside a variant, guards, derived orderings and
+methods. The first two are not there yet. The last two are left out on
+purpose, for the reasons in §16.1.
 
 ## 16.9 Limits
 
-- **No recursive variants.** A case cannot carry its own enum, directly or
-  indirectly:
+- **A recursive variant needs a case that ends it.** A case may carry its own
+  enum, directly or through an array, a `Maybe`, an object or another variant
+  (#287); `match` takes it apart and `==` compares it at any depth:
+
+```okkama
+module bible/tree v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Tree = (leaf, node(left is Tree, value is int, right is Tree));
+
+object Trees {
+    Trees();
+
+    sum(tree is Tree) is int {
+        match tree {
+            case Tree.leaf {
+                0;
+            }
+            case Tree.node(left, value, right) {
+                self.sum(left) + value + self.sum(right);
+            }
+        }
+    }
+}
+
+main() is int {
+    let small = Tree.node(Tree.leaf, 2, Tree.leaf);
+    let tree = Tree.node(small, 3, Tree.node(Tree.leaf, 4, Tree.leaf));
+    Stdout().writeln(Trees().sum(tree));
+    Stdout().writeln(tree == Tree.node(small, 3, Tree.node(Tree.leaf, 4, Tree.leaf)));
+    0;
+}
+```
+
+Output:
+
+```text
+9
+true
+```
+
+  A variant none of whose cases can be built without itself has no values and
+  is refused, and so are an error enum that contains itself and a generic
+  variant whose recursive uses grow its type arguments (`Nest<@T>` inside
+  `Nest<T>`):
 
 ```okkama
 module bible/recursive v1.0.0;
 
-enum Tree = (leaf, node(left is Tree, value is int, right is Tree));
+enum Tree = (node(left is Tree, value is int, right is Tree));
 
 main() is int { 0; }
 ```
@@ -13751,14 +13972,17 @@ main() is int { 0; }
 The compiler answers:
 
 ```text
-16-recursive-rejected.ok:3:1: semantic error: Recursive variant payload types are not supported
+16-recursive-rejected.ok:3:1: semantic error: Recursive variant "Tree" has no case that ends the recursion
 ```
-
-  Trees, lists and expression syntax trees, the classic uses of algebraic
-  data types since HOPE, have to be built from objects for now (issue #287).
-- **No nested patterns.** `case Pair.both(Maybe.some(x), y)` is rejected:
-  `Expected a binding or _ in variant pattern`. A second `match` on the bound
-  field does the same job in more lines (issue #288).
+- **Nested patterns take cases, names and `_`.** A literal inside a variant
+  pattern is refused (`case Reading.value(0)`: `Literal patterns are not
+  supported inside a variant pattern`), and so is a case of a payload-free
+  enum (`case Expr.bin(Op.add, l, r)`: `Payload-free enum patterns are not
+  supported inside a variant pattern`); bind the field and compare it in the
+  branch. A case has no guard (`case Maybe.some(x) if x > 0`: `Case guards
+  are not supported`), and a `catch` pattern binds names and `_` only. A
+  pattern of the wrong enum names the field: `Pattern Presence.some(x) cannot
+  match payload "amount" of type Maybe<int>`.
 - **Variants are not map keys.** A payload-free enum is a key; a variant is
   not: `Map key type Reading is not a scalar key type` (issue #289).
 
@@ -25210,9 +25434,9 @@ program wants them. Its integers have a fixed width and wrap on overflow
 
 OCaml shows that an expression-oriented, immutable-by-default language with
 algebraic data types can be fast and practical. It keeps the escape
-hatches, mutable fields and classes, that Okkama removed, and it has the
-recursive variants and nested patterns that Okkama does not have yet
-(Section 27.2).
+hatches, mutable fields and classes, that Okkama removed. Its recursive
+variants and nested patterns came to Okkama in 0.7.1; its literal patterns
+and guards have not (Section 27.2).
 
 ## 26.8 Python
 
@@ -25625,24 +25849,21 @@ finding.
 
 ## 27.2 Missing from the language
 
-Three open issues describe what the language plans to have and lacks. All
-three are about enums and patterns, and together they are the largest
-difference between Okkama's enums and the algebraic data types of ML, Rust
-or Haskell (Section 16.7).
+Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
+were the largest difference between Okkama's enums and the algebraic data
+types of ML, Rust or Haskell (Section 16.7). What remains is smaller:
 
-- **Recursive variants (#287).** A case cannot carry a value of its own
-  enum, so a tree or an expression type cannot be declared directly. Today
-  such a structure is an object graph built from roles, or an array of nodes
-  that refer to each other by index.
-- **Nested patterns (#288).** `case Pair.both(Maybe.some(x), y)` is
-  rejected; the inner value is taken apart by a second `match` in the body.
+- **Literal patterns and guards.** A literal or a payload-free enum case
+  inside a variant pattern (`case Reading.value(0)`, #1241) and a guard
+  (`case Maybe.some(x) if x > 0`, #1242) are refused; the field is bound and
+  compared in the branch. The pattern checker was built so that literals can join it
+  without another rewrite.
 - **Variants as map keys (#289).** A payload-free enum can key a map; a
   variant cannot, even when its payloads could.
 
-The first two are the ones that matter for programs. Interpreters, parsers
-and compilers are the classic programs written with recursive types and
-nested patterns, and in Okkama they are written today with more objects and
-more `match`es than in the languages Okkama compares itself with.
+Interpreters, parsers and compilers are the classic programs written with
+recursive types and nested patterns, and both are now declared and matched
+directly (Section 16.3).
 
 ## 27.3 The library and the tools
 
@@ -26093,8 +26314,8 @@ pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_",
   them.
 - `else` always takes a block; `else:` is a syntax error.
 - Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose bindings are names or `_`. Nested patterns and ranges are
-  rejected.
+  patterns whose fields are names, `_` or variant patterns, up to the parser's nesting limit.
+  Literals inside a variant pattern, guards and ranges are rejected.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;

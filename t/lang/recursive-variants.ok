@@ -1,0 +1,295 @@
+module t v1.0.0;
+
+// t/lang: #287 — a variant may name itself in its payloads, directly, through
+// an array, a Maybe, an object's field, a type argument or another variant.
+// match takes such values apart, == and != compare them by case and payload at
+// any depth, the collector keeps them, and a resource inside is destroyed once.
+// Nested patterns (#288) take them apart several levels at a time.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Expr = (num(value is int), add(left is Expr, right is Expr), neg(inner is Expr));
+
+enum Chain<T> = (end, link(head is T, tail is Chain<T>));
+
+enum Tree = (node(value is int, children is @Tree));
+
+enum Nested = (wrap(inside is Maybe<Nested>));
+
+enum Boxed = (leaf(value is int), boxed(inner is Box));
+
+object Box {
+    has inner is Boxed;
+
+    Box(inner is Boxed) {
+        self.inner = inner;
+    }
+
+    get() is Boxed {
+        inner;
+    }
+}
+
+enum Even = (zero, step(odd is Odd));
+
+enum Odd = (step(even is Even));
+
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+
+    Res(n is int, closed is Atomic<int>) {
+        self.n = n;
+        self.closed = closed;
+    }
+
+    number() is int {
+        n;
+    }
+
+    destroy {
+        closed.replace(closed.value() + 1);
+    }
+}
+
+enum Held = (empty, held(resource is Res, rest is Held));
+
+object Walk {
+    Walk();
+
+    eval(e is Expr) is int {
+        match e {
+            case Expr.num(v) {
+                v;
+            }
+            case Expr.add(l, r) {
+                self.eval(l) + self.eval(r);
+            }
+            case Expr.neg(x) {
+                0 - self.eval(x);
+            }
+        }
+    }
+
+    chain(n is int) is Chain<int> {
+        (0..n).reduce(Chain<int>.end) -> tail, i {
+            Chain.link(i, tail);
+        };
+    }
+
+    length(c is Chain<int>, counted is int) is int {
+        match c {
+            case Chain.end {
+                counted;
+            }
+            case Chain.link(_head, t) {
+                self.length(t, counted + 1);
+            }
+        }
+    }
+
+    total(t is Tree) is int {
+        match t {
+            case Tree.node(v, children) {
+                children.reduce(v) -> sum, child {
+                    sum + self.total(child);
+                };
+            }
+        }
+    }
+
+    wraps(n is Nested) is int {
+        match n {
+            case Nested.wrap(inside) {
+                match inside {
+                    case Maybe.some(inner) {
+                        1 + self.wraps(inner);
+                    }
+                    case Maybe.none {
+                        1;
+                    }
+                }
+            }
+        }
+    }
+
+    depth(b is Boxed) is int {
+        match b {
+            case Boxed.leaf(v) {
+                v;
+            }
+            case Boxed.boxed(box) {
+                1 + self.depth(box.get());
+            }
+        }
+    }
+
+    evens(e is Even) is int {
+        match e {
+            case Even.zero {
+                0;
+            }
+            case Even.step(o) {
+                match o {
+                    case Odd.step(later) {
+                        2 + self.evens(later);
+                    }
+                }
+            }
+        }
+    }
+
+    // #288: nested patterns over recursive variants.
+    simplify(e is Expr) is Expr {
+        match e {
+            case Expr.neg(Expr.neg(inner)) {
+                self.simplify(inner);
+            }
+            case Expr.neg(Expr.num(v)) {
+                Expr.num(0 - v);
+            }
+            case Expr.add(Expr.num(a), Expr.num(b)) {
+                Expr.num(a + b);
+            }
+            case Expr.add(l, r) {
+                Expr.add(self.simplify(l), self.simplify(r));
+            }
+            case Expr.neg(x) {
+                Expr.neg(self.simplify(x));
+            }
+            case Expr.num(_) {
+                e;
+            }
+        }
+    }
+
+    pairs(c is Chain<int>) is int {
+        match c {
+            case Chain.link(a, Chain.link(b, rest)) {
+                a * b + self.pairs(rest);
+            }
+            case Chain.link(a, Chain.end) {
+                a;
+            }
+            case Chain.end {
+                0;
+            }
+        }
+    }
+
+    shallow(n is Nested) is int {
+        match n {
+            case Nested.wrap(Maybe.some(Nested.wrap(Maybe.some(_)))) {
+                3;
+            }
+            case Nested.wrap(Maybe.some(Nested.wrap(Maybe.none))) {
+                2;
+            }
+            case Nested.wrap(Maybe.none) {
+                1;
+            }
+        }
+    }
+
+    second(h is Held) is int {
+        match h {
+            case Held.held(r, Held.held(s, _)) {
+                r.number() * 10 + s.number();
+            }
+            case Held.held(r, Held.empty) {
+                r.number();
+            }
+            case Held.empty {
+                0;
+            }
+        }
+    }
+
+    first(h is Held) is int {
+        match h {
+            case Held.held(r, _rest) {
+                r.number();
+            }
+            case Held.empty {
+                0;
+            }
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(24);
+    let w = Walk();
+    let e = Expr.add(Expr.num(2), Expr.neg(Expr.add(Expr.num(3), Expr.num(4))));
+    t = t.is(w.eval(e), -5, "match takes a recursive expression apart");
+    t = t.ok(
+        e == Expr.add(Expr.num(2), Expr.neg(Expr.add(Expr.num(3), Expr.num(4)))),
+        "== compares every level"
+    );
+    t = t.ok(
+        e != Expr.add(Expr.num(2), Expr.neg(Expr.add(Expr.num(3), Expr.num(5)))),
+        "!= sees a difference three levels down"
+    );
+    t = t.ok(e != Expr.num(2), "!= sees a different case at the top");
+    let long = w.chain(20000);
+    t = t.is(w.length(w.chain(1000), 0), 1000, "a generic chain keeps its links");
+    t = t.ok(long == w.chain(20000), "deep generic values compare equal");
+    t = t.ok(long != w.chain(19999), "and unequal when one link is missing");
+    let tree = Tree.node(1, [Tree.node(2, []), Tree.node(3, [Tree.node(4, [])])]);
+    t = t.is(w.total(tree), 10, "a tree whose children are an array of itself");
+    t = t.ok(
+        tree == Tree.node(1, [Tree.node(2, []), Tree.node(3, [Tree.node(4, [])])]),
+        "and compares through its arrays"
+    );
+    t = t.is(
+        w.wraps(Nested.wrap(Maybe.some(Nested.wrap(Maybe.some(Nested.wrap(Maybe.none)))))),
+        3,
+        "a variant through Maybe of itself"
+    );
+    t = t.is(
+        w.depth(Boxed.boxed(Box(Boxed.boxed(Box(Boxed.leaf(5)))))),
+        7,
+        "a variant through an object's field"
+    );
+    t = t.is(
+        w.evens(Even.step(Odd.step(Even.step(Odd.step(Even.zero))))),
+        4,
+        "two variants through each other"
+    );
+    let closed = Atomic(0);
+    {
+        let h = Held.held(Res(1, closed), Held.held(Res(2, closed), Held.empty));
+        t = t.is(w.first(h), 1, "a resource inside a recursive value is reachable");
+        t = t.is(closed.value(), 0, "and alive while the value is");
+    }
+    t = t.is(closed.value(), 2, "every resource inside is destroyed once with the value");
+    t = t.ok(
+        Chain<string>.link("a", Chain.end) == Chain.link("a", Chain<string>.end),
+        "a chain of strings compares too"
+    );
+    let messy = Expr.add(Expr.neg(Expr.neg(Expr.num(2))), Expr.add(Expr.num(3), Expr.num(4)));
+    t = t.ok(
+        w.simplify(messy) == Expr.add(Expr.num(2), Expr.num(7)),
+        "nested patterns rewrite a recursive expression"
+    );
+    t = t.ok(w.simplify(Expr.neg(Expr.num(5))) == Expr.num(-5), "a nested leaf case");
+    t = t.is(w.eval(w.simplify(e)), w.eval(e), "and keep its value");
+    t = t.is(w.pairs(w.chain(5)), 4 * 3 + 2 * 1 + 0, "two links at a time from a generic chain");
+    t = t.is(
+        w.shallow(Nested.wrap(Maybe.some(Nested.wrap(Maybe.some(Nested.wrap(Maybe.none)))))),
+        3,
+        "depth 4 through Maybe of itself"
+    );
+    t = t.is(w.shallow(Nested.wrap(Maybe.some(Nested.wrap(Maybe.none)))), 2, "a nested none");
+    let freed = Atomic(0);
+    {
+        let h = Held.held(Res(4, freed), Held.held(Res(2, freed), Held.empty));
+        t = t.is(
+            w.second(h) + w.second(Held.held(Res(7, freed), Held.empty)),
+            49,
+            "nested bindings borrow resources"
+        );
+    }
+    t = t.is(freed.value(), 3, "each resource destroyed once after nested matches");
+    t.done();
+}

@@ -235,7 +235,7 @@ impl Linter<'_, '_> {
             }
             let cases = &self.registry.enums[id.0].cases;
             let mut seen = vec![false; cases.len()];
-            for pattern in matched.cases.iter().flat_map(|(patterns, _)| patterns) {
+            for pattern in matched.arms.iter().flat_map(|arm| arm.values()) {
                 match &pattern.kind {
                     ExprKind::EnumCase { ty, case } if ty == id => seen[*case] = true,
                     _ => return,
@@ -546,11 +546,11 @@ fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
         }
         ExprKind::Match(found) => {
             walk_expr(&found.subject, visit);
-            for (patterns, block) in &found.cases {
-                for pattern in patterns {
+            for arm in &found.arms {
+                for pattern in arm.values() {
                     walk_expr(pattern, visit);
                 }
-                walk_block(block, visit);
+                walk_block(&arm.body, visit);
             }
             if let Some(block) = &found.else_block {
                 walk_block(block, visit);
@@ -762,9 +762,9 @@ fn children_of<'b>(
         }
         ExprKind::Match(found) => {
             out.push(&found.subject);
-            for (patterns, block) in &found.cases {
-                out.extend(patterns.iter());
-                blocks.push(block);
+            for arm in &found.arms {
+                out.extend(arm.values());
+                blocks.push(&arm.body);
             }
             if let Some(block) = &found.else_block {
                 blocks.push(block);

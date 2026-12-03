@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::SemanticError;
-use super::ty::{ActionTy, EnumId, HandleId, ObjectId, ParamId, RoleId, Ty};
+use super::ty::{ActionTy, EnumId, HandleId, MAX_TYPE_DEPTH, ObjectId, ParamId, RoleId, Ty};
 use crate::source::Span;
 use crate::syntax::ast;
 
@@ -198,6 +198,9 @@ pub struct EnumInfo {
     pub variant: bool,
     /// `enum Name is Error`: значения бросаются и ловятся, `text()` порождается.
     pub error: bool,
+    /// A variant that names itself in its payloads, directly or through other types (#287): its `==` is the
+    /// runtime's deep equality instead of a comparison expanded field by field.
+    pub recursive: bool,
     pub name: String,
     pub module: usize,
     pub cases: Vec<String>,
@@ -745,6 +748,7 @@ impl<'a> Registry<'a> {
                 payloads,
                 variant: true,
                 error: false,
+                recursive: false,
                 cases: cases.into_iter().map(str::to_string).collect(),
                 span: Span::empty(0),
             });
@@ -999,6 +1003,7 @@ impl<'a> Registry<'a> {
                             || !decl.generics.is_empty()
                             || decl.payloads.iter().any(|p| !p.is_empty()),
                         error,
+                        recursive: false,
                         name: name.clone(),
                         module,
                         cases,
@@ -1648,60 +1653,188 @@ impl<'a> Registry<'a> {
         }
     }
 
+    /// Recursive variants (#287). A variant may name itself in its payloads, directly or through arrays, maps,
+    /// objects, other variants and type arguments; such a value is a chain of references, which the runtime, its
+    /// collector, `destroy` and its iterative `==` already walk without a depth limit. Three are refused: an error
+    /// enum (its `text()` is generated field by field), a variant no case of which can be built without itself (no
+    /// value of it could ever exist), and one whose recursive uses grow their type arguments without bound
+    /// (instantiation would not end).
     fn check_variant_recursion(&mut self) {
-        fn walk(
-            reg: &Registry<'_>,
-            ty: &Ty,
-            path: &mut Vec<EnumId>,
-            objects: &mut Vec<ObjectId>,
-        ) -> bool {
+        let count = self.enums.len();
+        let own = |reg: &Registry<'_>, index: usize| {
+            Ty::Variant(EnumId(index), reg.enums[index].params.iter().copied().map(Ty::Param).collect())
+        };
+        let recursive: Vec<bool> = (0..count)
+            .map(|index| self.enums[index].variant && reaches(self, index))
+            .collect();
+        for (index, &flag) in recursive.iter().enumerate() {
+            self.enums[index].recursive = flag;
+        }
+        for index in 0..count {
+            if !recursive[index] {
+                continue;
+            }
+            let decl = &self.enums[index];
+            let (span, module, name) = (decl.span, decl.module, decl.name.clone());
+            let message = if decl.error {
+                Some(format!("Recursive variant \"{name}\" is an error enum; an error cannot contain itself"))
+            } else if !bounded(self, index, &recursive) {
+                Some(format!("Recursive variant \"{name}\" grows its type arguments without bound"))
+            } else if !inhabited(self, &own(self, index), &mut Vec::new(), &mut HashSet::new()) {
+                Some(format!("Recursive variant \"{name}\" has no case that ends the recursion"))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                self.current = module;
+                self.error(span, message);
+            }
+        }
+
+        /// Whether the variant `target` is reachable from its own payloads.
+        fn reaches(reg: &Registry<'_>, target: usize) -> bool {
+            let mut enums = vec![false; reg.enums.len()];
+            let mut objects = vec![false; reg.objects.len()];
+            let mut stack: Vec<&Ty> = reg.enums[target].payloads.iter().flatten().map(|(_, ty)| ty).collect();
+            while let Some(ty) = stack.pop() {
+                match ty {
+                    Ty::Variant(id, args) => {
+                        if id.0 == target {
+                            return true;
+                        }
+                        stack.extend(args.iter());
+                        if !enums[id.0] {
+                            enums[id.0] = true;
+                            stack.extend(reg.enums[id.0].payloads.iter().flatten().map(|(_, ty)| ty));
+                        }
+                    }
+                    Ty::Object(id, args) => {
+                        stack.extend(args.iter());
+                        if !objects[id.0] {
+                            objects[id.0] = true;
+                            stack.extend(reg.objects[id.0].fields.iter().map(|field| &field.ty));
+                        }
+                    }
+                    other => parts(other, &mut stack),
+                }
+            }
+            false
+        }
+
+        /// The types a type is made of, other than a variant's or an object's own payloads and fields: element,
+        /// key and value, type arguments (of roles and caps too), an action's parameters and result, a future's
+        /// value.
+        fn parts<'t>(ty: &'t Ty, out: &mut Vec<&'t Ty>) {
             match ty {
+                Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => out.push(inner),
+                Ty::Map(key, value) => out.extend([&**key, &**value]),
+                Ty::Future(inner) => out.extend(inner.iter().map(|inner| &**inner)),
+                Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => out.extend(args.iter()),
+                Ty::Action(action) => out.extend(action.params.iter().chain(action.result.iter())),
+                _ => {}
+            }
+        }
+
+        /// The number of nodes in `ty`, counted up to `cap` (a substitution can double a type each time).
+        fn size_up_to(ty: &Ty, cap: usize) -> usize {
+            let mut count = 0;
+            let mut stack = vec![ty];
+            while let Some(ty) = stack.pop() {
+                count += 1;
+                if count > cap {
+                    break;
+                }
+                parts(ty, &mut stack);
+            }
+            count
+        }
+
+        /// Whether a value of `ty` can be built without one of the types on `building` (least fixpoint): an empty
+        /// array or map, any scalar, a type parameter or a role stands for itself; an object needs every field and a
+        /// variant one case with every field.
+        fn inhabited(reg: &Registry<'_>, ty: &Ty, building: &mut Vec<Ty>, known: &mut HashSet<Ty>) -> bool {
+            match ty {
+                Ty::Variant(..) | Ty::Object(..) if known.contains(ty) => true,
+                Ty::Variant(..) | Ty::Object(..) if building.contains(ty) || building.len() > MAX_TYPE_DEPTH => false,
                 Ty::Variant(id, args) => {
-                    if args.iter().any(|t| walk(reg, t, path, objects)) {
-                        return true;
-                    }
-                    if path.contains(id) {
-                        return true;
-                    }
-                    path.push(*id);
                     let decl = &reg.enums[id.0];
+                    let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
+                    building.push(ty.clone());
                     let found = decl
                         .payloads
                         .iter()
-                        .flatten()
-                        .any(|(_, t)| walk(reg, t, path, objects));
-                    path.pop();
+                        .any(|fields| fields.iter().all(|(_, field)| inhabited(reg, &field.subst(&env), building, known)));
+                    building.pop();
+                    if found {
+                        known.insert(ty.clone());
+                    }
                     found
                 }
                 Ty::Object(id, args) => {
-                    if args.iter().any(|t| walk(reg, t, path, objects)) {
-                        return true;
-                    }
-                    if objects.contains(id) {
-                        return false;
-                    }
-                    objects.push(*id);
                     let decl = &reg.objects[id.0];
-                    let found = decl.fields.iter().any(|f| walk(reg, &f.ty, path, objects));
-                    objects.pop();
+                    let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
+                    building.push(ty.clone());
+                    let found = decl.fields.iter().all(|field| inhabited(reg, &field.ty.subst(&env), building, known));
+                    building.pop();
+                    if found {
+                        known.insert(ty.clone());
+                    }
                     found
                 }
-                Ty::Array(t) | Ty::Successor(t) | Ty::Varargs(t) => walk(reg, t, path, objects),
-                Ty::Map(k, v) => walk(reg, k, path, objects) || walk(reg, v, path, objects),
-                _ => false,
+                _ => true,
             }
         }
-        for index in 0..self.enums.len() {
-            let decl = &self.enums[index];
-            let ty = Ty::Variant(
-                EnumId(index),
-                decl.params.iter().copied().map(Ty::Param).collect(),
-            );
-            if decl.variant && walk(self, &ty, &mut Vec::new(), &mut Vec::new()) {
-                let span = decl.span;
-                self.current = decl.module;
-                self.error(span, "Recursive variant payload types are not supported");
+
+        /// Whether the instances of recursive variants reachable from `target`'s own type stay finite: at most 1024,
+        /// none deeper than MAX_TYPE_DEPTH.
+        fn bounded(reg: &Registry<'_>, target: usize, recursive: &[bool]) -> bool {
+            let start = Ty::Variant(EnumId(target), reg.enums[target].params.iter().copied().map(Ty::Param).collect());
+            let mut seen = vec![start.clone()];
+            let mut queue = vec![start];
+            let mut objects = Vec::new();
+            while let Some(ty) = queue.pop() {
+                let fields: Vec<Ty> = match &ty {
+                    Ty::Variant(id, args) => {
+                        let decl = &reg.enums[id.0];
+                        let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
+                        decl.payloads.iter().flatten().map(|(_, field)| field.subst(&env)).collect()
+                    }
+                    Ty::Object(id, args) => {
+                        let decl = &reg.objects[id.0];
+                        let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
+                        decl.fields.iter().map(|field| field.ty.subst(&env)).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                let mut pending: Vec<Ty> = fields;
+                while let Some(part) = pending.pop() {
+                    // A type past these limits is the growth itself, whatever kind of type carries it.
+                    if size_up_to(&part, 4096) > 4096 || part.depth_up_to(MAX_TYPE_DEPTH) > MAX_TYPE_DEPTH {
+                        return false;
+                    }
+                    let mut inner = Vec::new();
+                    parts(&part, &mut inner);
+                    pending.extend(inner.into_iter().cloned());
+                    match &part {
+                        Ty::Variant(id, _) if recursive[id.0] && !seen.contains(&part) => {
+                            if seen.len() >= 1024 {
+                                return false;
+                            }
+                            seen.push(part.clone());
+                            queue.push(part.clone());
+                        }
+                        Ty::Object(..) if !objects.contains(&part) => {
+                            if objects.len() >= 1024 {
+                                return false;
+                            }
+                            objects.push(part.clone());
+                            queue.push(part.clone());
+                        }
+                        _ => {}
+                    }
+                }
             }
+            true
         }
     }
 

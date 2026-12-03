@@ -1,0 +1,356 @@
+module t v1.0.0;
+
+// t/lang: more shapes of a value an inner scope owns, kept by a rebound
+// successor (#1243, from the review): a keeper returned to the caller, a
+// rebind in a catch body, an async successor, a generic keeper, three blocks
+// deep, inside an anonymous action, a captured let, a map value, and a keeper
+// with a destroy of its own whose successor throws. Every resource is
+// destroyed once, after its last use.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Bad is Error = (boom(n is int));
+
+enum Pair = (both(first is Res, second is Res), lone(only is Res));
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        log.replace(log.value() + "u" + n.string() + " ");
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Keeper {
+    has kept is @Res = [];
+
+    Keeper();
+
+    keep(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    async keepLater(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    total() is int {
+        kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+    }
+}
+
+object Bag<T> {
+    has items is @T = [];
+
+    Bag();
+
+    add(x is T) is ^Bag<T> {
+        ^items = items + [x];
+    }
+
+    items() is @T {
+        items;
+    }
+}
+
+object Callbacks {
+    has fns is @() is int = [];
+
+    Callbacks();
+
+    on(f is () is int) is ^Callbacks {
+        ^fns = fns + [f];
+    }
+
+    total() is int {
+        fns.reduce(0) -> s, f {
+            s + f();
+        };
+    }
+}
+
+object Index {
+    has named is %string:Res = [:];
+
+    Index();
+
+    put(name is string, r is Res) is ^Index {
+        ^named = named + [name: r];
+    }
+
+    number(name is string, fallback is Res) is int {
+        let found = named[name] else fallback;
+        found.number();
+    }
+}
+
+object Vault {
+    has kept is @Res = [];
+    has log is Atomic<string>;
+    has generation is int;
+
+    Vault(log is Atomic<string>) {
+        self.log = log;
+        generation = 0;
+    }
+
+    keep(r is Res) is ^Vault {
+        ^kept = kept + [r];
+        ^generation = generation + 1;
+    }
+
+    small(r is Res) is ^Vault {
+        confirm r.number() < 100 else throw Bad.boom(1);
+        ^kept = kept + [r];
+        ^generation = generation + 1;
+    }
+
+    total() is int {
+        kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+    }
+
+    destroy {
+        log.replace(log.value() + "v" + generation.string() + " ");
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    // The keeper is built in a loop and returned: the caller owns what it keeps.
+    build() is Keeper {
+        let keeper = Keeper();
+        for 0..2 -> n {
+            let p = Pair.lone(Res(n + 1, log));
+            match p {
+                case Pair.lone(r) {
+                    keeper = keeper.keep(r);
+                }
+                case Pair.both(a, b) {
+                    self.mark("x");
+                }
+            }
+        }
+        self.mark("b");
+        keeper;
+    }
+
+    returned() is string {
+        {
+            let k = self.build();
+            self.mark("|");
+            self.mark("t" + k.total().string());
+        }
+        log.value();
+    }
+
+    // A rebind in a catch body keeps a let of that body.
+    caught() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let got = try {
+                    if n == 0 {
+                        throw Bad.boom(n);
+                    }
+                    0;
+                }
+                catch Bad.boom(k) {
+                    let r = Res(90 + k, log);
+                    keeper = keeper.keep(r);
+                    1;
+                };
+                self.mark("g" + got.string());
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // An async successor keeps a block's let.
+    async later() is string {
+        {
+            let keeper = Keeper();
+            {
+                let r = Res(7, log);
+                keeper = await keeper.keepLater(r);
+            }
+            for 0..2 -> n {
+                let r = Res(20 + n, log);
+                if n == 1 {
+                    keeper = await keeper.keepLater(r);
+                }
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // A generic keeper.
+    generic() is string {
+        {
+            let bag is Bag<Res> = Bag();
+            for 0..2 -> n {
+                let r = Res(30 + n, log);
+                if n == 0 {
+                    bag = bag.add(r);
+                }
+            }
+            self.mark("|");
+            let sum = bag.items().reduce(0) -> s, r {
+                s + r.number();
+            };
+            self.mark("t" + sum.string());
+        }
+        log.value();
+    }
+
+    // Three blocks deep, the let beside the rebind.
+    deep() is string {
+        {
+            let keeper = Keeper();
+            if true {
+                loop {
+                    {
+                        let r = Res(40, log);
+                        let spare = Res(41, log);
+                        keeper = keeper.keep(r);
+                    }
+                    self.mark("i");
+                    last;
+                }
+                self.mark("o");
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // The keeper and the rebind inside an anonymous action.
+    closure() is string {
+        let inner = (n is int) is int {
+            let keeper = Keeper();
+            {
+                let r = Res(n, log);
+                keeper = keeper.keep(r);
+            }
+            self.mark("|");
+            keeper.total();
+        };
+        self.mark("t" + inner(50).string());
+        log.value();
+    }
+
+    // A closure that captures a block's let, kept by the successor.
+    captured() is string {
+        {
+            let calls = Callbacks();
+            for 1..3 -> n {
+                let r = Res(n, log);
+                let spare = Res(n + 10, log);
+                calls = calls.on(() is int {
+                    r.number();
+                });
+            }
+            self.mark("|");
+            self.mark("t" + calls.total().string());
+        }
+        log.value();
+    }
+
+    // A map value.
+    mapped() is string {
+        {
+            let index = Index();
+            let spare = Res(0, log);
+            {
+                let r = Res(7, log);
+                index = index.put("seven", r);
+            }
+            self.mark("|");
+            self.mark("t" + index.number("seven", spare).string());
+        }
+        log.value();
+    }
+
+    // The keeper has a destroy of its own; a successor that throws keeps nothing.
+    vault() is string {
+        {
+            let vault = Vault(log);
+            for 0..3 -> n {
+                let r = Res(
+                    if n == 1 {
+                        200;
+                    }
+                    else {
+                        n + 1;
+                    },
+                    log
+                );
+                let got = try {
+                    vault = vault.small(r);
+                    0;
+                }
+                catch Bad.boom(k) {
+                    k;
+                };
+                self.mark("g" + got.string());
+            }
+            self.mark("|");
+            self.mark("t" + vault.total().string());
+        }
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(9);
+    t = t.is(
+        Probe(Atomic("")).returned(),
+        "b | u1 u2 t3 c2 c1 ",
+        "a keeper returned to the caller"
+    );
+    t = t.is(Probe(Atomic("")).caught(), "g1 g0 | u90 t90 c90 ", "a rebind in a catch body");
+    t = t.is(await Probe(Atomic("")).later(), "c20 | u7 u21 t28 c21 c7 ", "an async successor");
+    t = t.is(Probe(Atomic("")).generic(), "c31 | u30 t30 c30 ", "a generic keeper");
+    t = t.is(Probe(Atomic("")).deep(), "c41 i o | u40 t40 c40 ", "three blocks deep");
+    t = t.is(Probe(Atomic("")).closure(), "| u50 c50 t50 ", "inside an anonymous action");
+    t = t.is(
+        Probe(Atomic("")).captured(),
+        "c11 c12 | u1 u2 t3 c2 c1 ",
+        "a let a kept closure captures"
+    );
+    t = t.is(Probe(Atomic("")).mapped(), "| u7 t7 c7 c0 ", "a map value");
+    t = t.is(
+        Probe(Atomic("")).vault(),
+        "u1 g0 u200 g1 c200 u3 g0 | u1 u3 t4 v2 c3 v1 c1 v0 ",
+        "a keeper with a destroy; a successor that throws keeps nothing"
+    );
+    t.done();
+}

@@ -6,6 +6,84 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-03
+
+0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum
+case may now carry its own enum, so trees and syntax trees are declared directly, and a `match` takes them apart with
+nested patterns, its coverage checked case by case with a missing value named. It also fixes three ownership defects
+found while preparing it: a value kept by a rebound successor outlived the scope that destroyed it, `defer`s on the
+failure path closed the wrong regions, and a `return`, `next` or `last` inside a `defer` crashed the compiler.
+
+### Added
+
+- **Recursive variants (#287).** A case may carry its own enum, directly or through an array, a `Maybe`, an object's
+  field, a type argument or another variant: `enum Tree = (leaf, node(left is Tree, value is int, right is Tree))`.
+  `match` takes such a value apart, and `==` and `!=` compare it by case and payload at any depth with the runtime's
+  deep equality (a comparison expanded field by field would not end). Nothing changes at run time: a payload is
+  one reference, which the collector, `destroy` and equality already walk without a depth limit. Three kinds are
+  refused with their own error: a variant no case of which can be built without itself, an error enum that contains
+  itself, and a generic variant whose recursive uses grow its type arguments (`Nest<@T>` inside `Nest<T>`).
+- **Nested variant patterns (#288).** A payload field of a variant pattern takes a pattern of its own, as deep as the
+  parser's nesting limit allows, through generic and recursive variants: `case Expr.add(Expr.num(a), Expr.neg(x))`,
+  `case Pair.both(Maybe.none, _)`. The first case whose whole pattern matches runs, and its bindings read the
+  payloads the pattern proved. Patterns are typed in the checker, and exhaustiveness and redundancy follow Maranget's
+  usefulness algorithm: a gap is named by a witness (`Non-exhaustive match: missing Pair.both(Maybe.none, _)`) and a
+  case that earlier cases cover together is an error (`Unreachable case: earlier cases already cover …`). A variant
+  match lowers through a decision tree that reads each tested tag once on a path and a payload only under the case
+  that proved it; equal subtrees are built once, so the tree grows with the patterns, not exponentially. Flat matches
+  are checked by their cases alone, for any number of cases, and compile to the same bytecode as before (1069 corpus
+  programs byte-identical). Not in this release, each with its own error: literals and payload-free enum cases
+  inside a variant pattern (#1241), case guards (`Case guards are not supported`, #1242), nested patterns in `catch`;
+  a match too large to check is refused with `Match is too complex to check; split it into nested matches`.
+
+
+### Fixed
+
+- **`return` inside a `defer` is a semantic error (#1246).** Deferred code runs as its block ends and cannot leave
+  the action; such a `return` made the compiler overflow its stack. It is now refused: `` `return` cannot leave the
+  action from a `defer`; the deferred code runs as its block ends ``. An anonymous action inside a `defer` returns
+  from itself, and a loop inside a `defer` keeps its own `next` and `last`, as before. A `next` or `last` that would
+  leave a `defer` for a loop outside it re-ran the same defer in the same way; it is refused too (`` `next` cannot
+  leave a `defer` for a loop outside it ``), and a `next`/`last` refused for any reason (outside a loop, directly in
+  a functional block) no longer reaches later passes as a jump. Should an exit ever reach a running defer again, the compiler
+  now stops with an internal error instead of overflowing its stack (#1247).
+
+- **A value an inner scope owns, kept by a rebound successor, lives as long as the binding (#1243).** A payload a
+  `match` bound, a value a holder lends or a block's `let`, passed to a successor that stores it
+  (`keeper = keeper.keep(item)`) where `keeper` was declared in an outer scope, was still destroyed when the inner
+  scope ended, so the kept object reached a destroyed value afterwards. This predates 0.7.1's nested patterns.
+  A rebind now takes ownership of what the new value holds from nested scopes, as a constructor's field and a
+  `reduce` step's result already did: each nested scope hands it to the next one out, so a holder an inner scope
+  made keeps what it holds from a scope between too (constructor fields follow the same chain now), and the
+  binding's scope destroys it once, when it ends, after its last use. Nothing is destroyed twice, values the
+  successor does not keep still go with their own scope, and no program is refused. This replaces the earlier
+  ruling (#592) that a rebound value is always fresh. One std path changes: `Redirecting.response` keeps the
+  responses of earlier hops, which the final `ClientResponse` holds in its history, until that response is
+  released (their bodies are still closed at the hop). A loop that keeps a value per iteration while its body owns
+  another resource walks the keeper once per iteration: a keeper of 8000 values took 482 ms instead of 341 ms.
+
+- **A defer on the failure path closes and keeps what it does on the normal exit (#1245).** Each `defer` is lowered
+  twice, for the normal exit and for the failure path, and the second copy ran after its scope had already left the
+  compiler's stack of scopes while its region was still open. A block, a loop or a `match` inside such a defer was
+  then placed one scope too deep: its region was never closed (what it held was never destroyed; with
+  `OKKAMA_VERIFY_OWNERSHIP=1` the program was refused), `next` and `last` left one scope too few, and a value the
+  defer kept by a rebind stayed with the region being unwound. Scopes now have an identity apart from their depth
+  (bindings, loops and the regions a rebind hands its value through refer to it), the scope stays on the stack
+  until its failure path is built, and a defer's fresh values belong to its scope on both paths. A defer now closes
+  the same regions in the same order and destroys the same values on both paths: once, after their last use, newest
+  first. What a defer makes directly, outside a block of its own (a `reduce` or `map` collecting resources, a `map`
+  over a source with a `destroy`, a `filter`, a `find`, an `await`), now belongs to the innermost scope still open:
+  when `next` left an inner block first, it went to that block's closed region, so collected values were never
+  destroyed and `OKKAMA_VERIFY_OWNERSHIP=1` refused the program. Only failure paths change in compiled code: 99
+  functions in std, each with the same calls, one fewer empty region in 46.
+
+- **A yanked dependency is replaced.** `pin-project-lite` 0.2.17 was yanked with every release before 0.2.19; the
+  workspace and fuzz lockfiles take 0.2.19 (`cargo audit --deny warnings` refused the yanked one).
+- **A pattern no longer rebinds a constant (#1244).** With `const zero = 0` in scope, `case Shape.circle(zero)` (flat,
+  nested or in a `catch`) bound a new `zero` that hid the constant and matched every circle. It is now refused:
+  `Constant "zero" cannot be rebound by a pattern; bind another name`. Other names bind as before; literal patterns
+  stay out of scope (#1241).
+
 ## [0.7.0] — 2026-12-02
 
 0.7.0 opens the 0.7.x line: from now on even patch numbers are stable and odd ones are unstable. It carries 0.6.11
@@ -9705,7 +9783,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/Okkama-lang/okkama/compare/v0.6.9...v0.6.10

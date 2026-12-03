@@ -151,7 +151,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             carried: carried.clone(),
             exits: vec![exhausted],
             base,
-            depth: self.scopes.len(),
+            outer: self.top_cleanup(),
             retire: None,
             want: value,
         });
@@ -367,7 +367,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         mut body: impl FnMut(&mut Self, Vec<Typed>, Vec<Typed>) -> Result<Option<Vec<ValueId>>>,
     ) -> Result<(Out, Vec<Typed>)> {
         // The scope of the loop owns its source, as a `let` owns its value.
-        self.adopt_into(self.cleanups.len() - 1, &source, span);
+        self.adopt_into(self.home_cleanup(), &source, span);
         let batch_type = Type::Array(Box::new(element.clone()));
         let base = self.vars.len();
         let carried = self.carried_vars(scanned, span)?;
@@ -473,7 +473,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         );
         // The batch is walked: its region closes, then the next batch.
         self.b.switch_to(done);
-        if self.exit_scopes(traversal, None, span)? {
+        if self.exit_scopes(self.position(traversal), None, span)? {
             let mut args: Vec<ValueId> = state_params.iter().map(|value| value.value).collect();
             args.extend(self.carried_args(&carried, span));
             self.b.terminate(TermKind::Br(Target { block: refill, args }), span);
@@ -488,7 +488,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             carried: carried.clone(),
             exits: vec![exhausted],
             base,
-            depth: self.scopes.len(),
+            outer: self.top_cleanup(),
             retire: Some(traversal),
             want: value,
         });
@@ -567,7 +567,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // The scope of the loop owns its source, as a `let` owns its value
         // (#483): what the source reaches then outlives every cursor, while
         // each cursor stays free and lives one step.
-        self.adopt_into(self.cleanups.len() - 1, &value, expr.span);
+        self.adopt_into(self.home_cleanup(), &value, expr.span);
         // The first step's region owns the initial cursor (cursor_loop).
         let cursor = self.emit_untracked(
             InstKind::CallRole {
@@ -663,7 +663,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         );
         // Exhausted: the last cursor's region closes with nothing kept.
         self.b.switch_to(finished);
-        let exhausted = if self.exit_scopes(traversal, None, span)? {
+        let exhausted = if self.exit_scopes(self.position(traversal), None, span)? {
             if value {
                 let last = self.last_iteration(&state_params, span);
                 self.arm(Out::Value(last))
@@ -683,7 +683,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             carried: carried.clone(),
             exits: exhausted.into_iter().collect(),
             base,
-            depth: self.scopes.len(),
+            outer: self.top_cleanup(),
             retire: Some(traversal),
             want: value,
         });
@@ -719,7 +719,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             span,
         );
         // The superseded cursor goes with its step; the new one is kept.
-        if self.exit_scopes(traversal, Some(&advanced), span)? {
+        if self.exit_scopes(self.position(traversal), Some(&advanced), span)? {
             let mut args = vec![advanced.value];
             args.extend(step_params[..state.len()].iter().copied());
             args.extend(self.carried_args(&carried, span));
@@ -1129,7 +1129,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Some(count) => self.emit(InstKind::BuilderSized(count), Type::Builder(output.clone()), span),
                     None => self.emit(InstKind::BuilderNew, Type::Builder(output.clone()), span),
                 };
-                let home = self.cleanups.len() - 1;
+                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1175,7 +1175,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         span,
                     )
                 };
-                let home = self.cleanups.len() - 1;
+                let home = self.home_cleanup();
                 let (out, state) = self.traverse(
                     source,
                     vec![builder],
@@ -1328,7 +1328,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
         let bindings = &functional.bindings;
         let body = &functional.body;
-        self.builder_homes.push(self.cleanups.len() - 1);
+        self.builder_homes.push(self.home_cleanup());
         let traversed = self.traverse(source, vec![state], body, span, |lowerer, items, state| {
             let mut values = vec![state[0].clone()];
             values.extend(items);

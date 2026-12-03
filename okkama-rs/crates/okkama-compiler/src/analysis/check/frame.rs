@@ -176,11 +176,11 @@ impl Frame<'_, '_> {
             ExprKind::Match(found) => {
                 self.expr(&found.subject, Some("matched"));
                 let mut bound = false;
-                for (patterns, block) in &found.cases {
-                    for pattern in patterns {
+                for arm in &found.arms {
+                    for pattern in arm.values() {
                         self.expr(pattern, Some("used as a pattern"));
                     }
-                    bound |= self.block(block, None);
+                    bound |= self.block(&arm.body, None);
                 }
                 if let Some(block) = &found.else_block {
                     bound |= self.block(block, None);

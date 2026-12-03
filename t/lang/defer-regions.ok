@@ -1,0 +1,467 @@
+module t v1.0.0;
+
+// t/lang: defers that build, keep and rebind values (#1245, from the review's
+// positive programs and the #1243 ones). A defer runs on the normal exit and,
+// lowered again, on the failure path; both close the same regions in the same
+// order: every resource is destroyed once, after its last use, newest first,
+// and each pair of runs differs only in what the catch reports. Inside the
+// defers: a holder kept as its block ends, a resource of the defer's own, a
+// match and a loop, a keeper declared in the defer, `next` and `last`, an
+// awaited bound Future.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Bad is Error = (boom(n is int));
+
+enum Pair = (both(first is Res, second is Res), lone(only is Res));
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        log.replace(log.value() + "u" + n.string() + " ");
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+object Keeper {
+    has kept is @Res = [];
+
+    Keeper();
+
+    keep(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    async keepLater(r is Res) is ^Keeper {
+        ^kept = kept + [r];
+    }
+
+    total() is int {
+        kept.reduce(0) -> s, r {
+            s + r.number();
+        };
+    }
+}
+
+object Bag<T> {
+    has items is @T = [];
+
+    Bag();
+
+    add(x is T) is ^Bag<T> {
+        ^items = items + [x];
+    }
+
+    items() is @T {
+        items;
+    }
+}
+
+object Holder {
+    has res is Res;
+
+    Holder(:res);
+
+    number() is int {
+        res.number();
+    }
+}
+
+object Wrap {
+    has holder is Holder;
+
+    Wrap(:holder);
+
+    number() is int {
+        holder.number();
+    }
+}
+
+object Shelf {
+    has wraps is @Wrap = [];
+
+    Shelf();
+
+    put(w is Wrap) is ^Shelf {
+        ^wraps = wraps + [w];
+    }
+
+    async putLater(w is Wrap) is ^Shelf {
+        ^wraps = wraps + [w];
+    }
+
+    total() is int {
+        wraps.reduce(0) -> s, w {
+            s + w.number();
+        };
+    }
+}
+
+// A constructor binds its field in an inner branch to a holder of a value an outer branch owns.
+object Built {
+    has wrap is Wrap;
+
+    Built(n is int, log is Atomic<string>) {
+        if n > 0 {
+            let r = Res(n, log);
+            let spare = Res(n + 100, log);
+            if n > 1 {
+                let h = Holder(res: r);
+                if n > 2 {
+                    let w = Wrap(holder: h);
+                    wrap = w;
+                }
+                else {
+                    wrap = Wrap(holder: h);
+                }
+            }
+            else {
+                wrap = Wrap(holder: Holder(res: r));
+            }
+        }
+        else {
+            wrap = Wrap(holder: Holder(res: Res(0, log)));
+        }
+    }
+
+    number() is int {
+        wrap.number();
+    }
+}
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    // A defer stores an inner holder as its block ends, normally and when the block throws.
+    deferred() is string {
+        {
+            let shelf = Shelf();
+            for 1..3 -> n {
+                let got = try {
+                    let r = Res(60 + n, log);
+                    {
+                        let h = Holder(res: r);
+                        defer if true {
+                            let w = Wrap(holder: h);
+                            shelf = shelf.put(w);
+                            0;
+                        }
+                        else {
+                            1;
+                        };
+                        if n == 2 {
+                            throw Bad.boom(n);
+                        }
+                    }
+                    0;
+                }
+                catch Bad.boom(k) {
+                    k;
+                };
+                self.mark("g" + got.string());
+            }
+            self.mark("|");
+            self.mark("t" + shelf.total().string());
+        }
+        log.value();
+    }
+
+    // A defer whose block owns a resource of its own, as the scope ends and as it fails.
+    owning(fail is bool) is string {
+        let got = try {
+            let outer = Res(1, log);
+            defer if true {
+                let tmp = Res(9, log);
+                self.mark("d" + (tmp.number() + outer.number()).string());
+                0;
+            }
+            else {
+                1;
+            };
+            if fail {
+                throw Bad.boom(7);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    // A match and a loop inside the defer.
+    matching(fail is bool) is string {
+        let got = try {
+            let p = Pair.both(Res(2, log), Res(3, log));
+            defer match p {
+                case Pair.both(a, b) {
+                    for 0..2 -> n {
+                        let step = Res(10 + n, log);
+                        self.mark("s" + (step.number() + a.number()).string());
+                    }
+                    0;
+                }
+                case Pair.lone(r) {
+                    1;
+                }
+            };
+            if fail {
+                throw Bad.boom(7);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    // A keeper that lives inside the defer's block, rebound in that block.
+    local(fail is bool) is string {
+        let got = try {
+            let r = Res(4, log);
+            defer if true {
+                let keeper = Keeper();
+                keeper = keeper.keep(r);
+                keeper = keeper.keep(Res(5, log));
+                self.mark("t" + keeper.total().string());
+                0;
+            }
+            else {
+                1;
+            };
+            if fail {
+                throw Bad.boom(7);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    // A defer of the block that owns the value stores it at the block's end.
+    atEnd() is string {
+        {
+            let keeper = Keeper();
+            {
+                let r = Res(5, log);
+                defer if true {
+                    keeper = keeper.keep(r);
+                    0;
+                }
+                else {
+                    1;
+                };
+                self.mark("b");
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    // The same defer, the iteration left by `next` from an inner block.
+    byNext() is string {
+        {
+            let keeper = Keeper();
+            for 0..2 -> n {
+                let r = Res(60 + n, log);
+                defer if true {
+                    keeper = keeper.keep(r);
+                    0;
+                }
+                else {
+                    1;
+                };
+                if n == 0 {
+                    next;
+                }
+                self.mark("s");
+            }
+            self.mark("|");
+            self.mark("t" + keeper.total().string());
+        }
+        log.value();
+    }
+
+    async tick(n is int) is int {
+        n + 1;
+    }
+
+    // A loop left by `next` and `last` inside the defer, which keeps two of
+    // the loop's values.
+    looping(fail is bool) is string {
+        let got = try {
+            let r = Res(1, log);
+            defer if true {
+                let keeper = Keeper();
+                for 0..4 -> i {
+                    let t = Res(10 + i, log);
+                    if i == 0 {
+                        next;
+                    }
+                    keeper = keeper.keep(t);
+                    if i == 2 {
+                        last;
+                    }
+                }
+                self.mark("t" + (keeper.total() + r.number()).string());
+                0;
+            }
+            else {
+                1;
+            };
+            if fail {
+                throw Bad.boom(7);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    // A fresh temporary of a block inside the defer goes with the scope whose
+    // defer runs, on both paths, after the rest of the defer.
+    temporary(fail is bool) is string {
+        let got = try {
+            let r = Res(3, log);
+            defer if true {
+                if true {
+                    self.mark("n" + [Res(9, log)].size().string());
+                }
+                else {
+                    self.mark("x");
+                };
+                self.mark("e");
+                0;
+            }
+            else {
+                1;
+            };
+            if fail {
+                throw Bad.boom(4);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+
+    // An awaited bound Future inside the defer.
+    async awaiting(fail is bool) is string {
+        let got = try {
+            let r = Res(2, log);
+            defer if true {
+                let f = self.tick(r.number());
+                self.mark("a" + (await f).string());
+                0;
+            }
+            else {
+                1;
+            };
+            if fail {
+                throw Bad.boom(5);
+            }
+            0;
+        }
+        catch Bad.boom(k) {
+            k;
+        };
+        self.mark("g" + got.string());
+        log.value();
+    }
+}
+
+async main() is int {
+    let t = Tap(15);
+    t = t.is(
+        Probe(Atomic("")).deferred(),
+        "g0 g2 | u61 u62 t123 c62 c61 ",
+        "a holder kept by a defer, normally and on a throw"
+    );
+    t = t.is(Probe(Atomic("")).owning(false), "u9 u1 d10 c9 c1 g0 ", "a defer's own resource");
+    t = t.is(Probe(Atomic("")).owning(true), "u9 u1 d10 c9 c1 g7 ", "the same on the failure path");
+    t = t.is(
+        Probe(Atomic("")).matching(false),
+        "u10 u2 s12 c10 u11 u2 s13 c11 c3 c2 g0 ",
+        "a match and a loop in a defer"
+    );
+    t = t.is(
+        Probe(Atomic("")).matching(true),
+        "u10 u2 s12 c10 u11 u2 s13 c11 c3 c2 g7 ",
+        "the same on the failure path"
+    );
+    t = t.is(
+        Probe(Atomic("")).local(false),
+        "u4 u5 t9 c5 c4 g0 ",
+        "a keeper declared in the defer"
+    );
+    t = t.is(Probe(Atomic("")).local(true), "u4 u5 t9 c5 c4 g7 ", "the same on the failure path");
+    t = t.is(
+        Probe(Atomic("")).atEnd(),
+        "b | u5 t5 c5 ",
+        "a defer keeps its block's let as the block ends"
+    );
+    t = t.is(
+        Probe(Atomic("")).byNext(),
+        "s | u60 u61 t121 c61 c60 ",
+        "and when next leaves the iteration"
+    );
+    t = t.is(
+        Probe(Atomic("")).looping(false),
+        "c10 u11 u12 u1 t24 c12 c11 c1 g0 ",
+        "next and last inside a defer"
+    );
+    t = t.is(
+        Probe(Atomic("")).looping(true),
+        "c10 u11 u12 u1 t24 c12 c11 c1 g7 ",
+        "the same on the failure path"
+    );
+    t = t.is(
+        await Probe(Atomic("")).awaiting(false),
+        "u2 a3 c2 g0 ",
+        "an awaited bound Future in a defer"
+    );
+    t = t.is(
+        await Probe(Atomic("")).awaiting(true),
+        "u2 a3 c2 g5 ",
+        "the same on the failure path"
+    );
+    t = t.is(
+        Probe(Atomic("")).temporary(false),
+        "n1 e c9 c3 g0 ",
+        "a defer's temporary goes after the defer"
+    );
+    t = t.is(Probe(Atomic("")).temporary(true), "n1 e c9 c3 g4 ", "the same on the failure path");
+    t.done();
+}
