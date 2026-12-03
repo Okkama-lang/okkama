@@ -22,8 +22,27 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   - Timing: what the steps drop (a replaced accumulator, a discarded link) is now destroyed when the `reduce` ends,
     not when the scope around it ends; a cursor's item a step drops still dies with its step.
   - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
-  - Still open: chains built by recursion stay quadratic (#1250); an array from `map`, `filter` or a growing `reduce`
-    passed to a spawned task (#1251).
+  - Still open: an array from `map`, `filter` or a growing `reduce` passed to a spawned task (#1251).
+- **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
+  keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
+  the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
+  let that action take it and destroy it while the scope was returning it, whether the scope owned the value (bound)
+  or only tracked it (a call's result returned unbound). The scope now owns what it keeps until those destroys have
+  run and sets it free afterwards; it is destroyed once, after its last use (t/lang/kept-while-destroying.ok).
+- **A chain of resource holders built by recursion is linear (#1250).** A function that returns what it built
+  closes its region keeping the result, which left every kept identity free; the caller then tracked the result,
+  walking all of it, and its own close walked it again, so each level of `Held.held(Res(i), self.chain(i - 1))`
+  walked the whole chain: 2 000 links 1.7 s (48 M walk steps), 4 000 links 6.9 s. Sparrow now keeps such a graph
+  as one *kept packet*: a close that keeps one value reaching at least 8 identities hands them on as a unit, and the
+  next track, adopt, transfer or close takes the unit at its root instead of walking it (see `docs/map/ownership.md`).
+  - Linear in every shape checked: a variant or an object with a `Maybe` built by recursion, `let rest = ` the
+    recursive call, a tree of two sub-results, async recursion, an accumulator passed down and returned, a
+    successor rebound in a loop. 2 000 links: 8–34 walk steps per link instead of 24 000.
+  - Unchanged: which resources are destroyed, by which scope, in which order and when. Anything that would take a
+    packet apart (a pin, a message, a group) dissolves it first into
+    exactly the state without packets. `SPARROW_CORE_PACKETS=0` turns packets off (the oracle of the differential);
+    `SPARROW_CORE_PACKET_MIN=N` sets the threshold (default 8; 1 is the stress setting).
+  - A region close no longer repeats its keep walk when no group or Future was drained (the same set, walked twice).
 
 ## [0.7.1] — 2026-12-03
 

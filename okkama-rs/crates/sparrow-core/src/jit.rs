@@ -3231,14 +3231,23 @@ impl Emitter<'_, '_> {
                 let value = self.word(register);
                 match offset {
                     // #909: pin in machine code: a free owner word becomes static (`Runtime::resource_pin`).
+                    // #1250: a packet member's word (bit 2 set) is free when its packet is; the helper decides.
                     Some(offset) => {
                         let owner = self.builder.ins().load(types::I64, MEMORY, value, offset + 8);
                         let free = self.builder.ins().icmp_imm_u(IntCC::Equal, owner, 0);
-                        let (pin, done) = (self.builder.create_block(), self.builder.create_block());
-                        self.builder.ins().brif(free, pin, &[], done, &[]);
+                        let (pin, other, packet, done) = (self.builder.create_block(), self.builder.create_block(),
+                            self.builder.create_block(), self.builder.create_block());
+                        self.builder.ins().brif(free, pin, &[], other, &[]);
                         self.builder.switch_to_block(pin);
                         let pinned = self.iconst(2);
                         self.builder.ins().store(MEMORY, pinned, value, offset + 8);
+                        self.builder.ins().jump(done, &[]);
+                        self.builder.switch_to_block(other);
+                        let tag = self.builder.ins().band_imm_u(owner, 7);
+                        let member = self.builder.ins().icmp_imm_u(IntCC::Equal, tag, 4);
+                        self.builder.ins().brif(member, packet, &[], done, &[]);
+                        self.builder.switch_to_block(packet);
+                        self.helper(|h| h.resource_pin, &[ctx, value]);
                         self.builder.ins().jump(done, &[]);
                         self.builder.switch_to_block(done);
                     }

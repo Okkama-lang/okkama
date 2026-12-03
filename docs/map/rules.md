@@ -11,15 +11,16 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - TLS suite names: `CHACHA20_POLY1305_SHA256`, `CHACHA20_POLY1305_SHA384`, `SSL_NULL_WITH_NULL_NULL`.
 - SQLite provider failure codes (`SQLITE_*`): runtime diagnostics, not compiler/verifier rules.
 
-## Tags in more than one ownership layer (3)
+## Tags in more than one ownership layer (4)
 
 | tag | layers | files |
 |---|---|---|
 | CARGO_MANIFEST_DIR | 4 | lower: `lowering/mod.rs`; sparrow: `reach.rs`; compiler: `host.rs`, `ide/std_paths.rs`; other: `native/x509.rs`, `okkama-wasm/build.rs` |
 | OKKAMA_CHECK_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/mod.rs` |
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
+| SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (122)
+## Tags in one layer (123)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -85,6 +86,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_INT_RANGE — sparrow: `program.rs`
 - SPARROW_CORE_NO_INLINE — sparrow: `jit.rs`
 - SPARROW_CORE_OLD_DISPATCH — sparrow: `jit.rs`
+- SPARROW_CORE_PACKETS — ownership-runtime: `failures.rs`
 - SPARROW_CORE_PLAIN — sparrow: `jit.rs`
 - SPARROW_CORE_POINTER_FREE — sparrow: `program.rs`
 - SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`

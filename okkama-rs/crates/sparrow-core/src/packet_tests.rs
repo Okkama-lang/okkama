@@ -1,0 +1,762 @@
+//! #1250: kept packets. Every test runs the same region operations on two runtimes, one forming packets and one
+//! not (`SPARROW_CORE_PACKETS=0`), and checks after every step that they agree: each identity's owner, what each
+//! region holds (a listed packet counts as the members its listing tracked), and the destroys in order. The
+//! packet runtime must also have taken the whole-packet path the test is about.
+use super::*;
+
+// A Res's destroy adopts what its `hold` field names into a region of its own and closes it: a late edge (as an
+// Atomic would hold) through which a destroy can reach a newer identity. A Mover's destroy first transfers it out
+// of the region its `home` field names.
+const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
+    type t3 region\ntype t4 object obj3\n\
+    object obj0 \"Res\" {\n field \"n\" t0\n field \"hold\" t2\n destroy f1\n}\n\
+    object obj1 \"Node\" {\n field \"r\" t1\n field \"rest\" t2\n field \"other\" t2\n}\n\
+    object obj2 \"End\" {\n}\n\
+    object obj3 \"Mover\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f3\n}\n\
+    function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
+    function f1 \"Res.destroy\" {\n registers [t1, t3, t2]\n params [r0]\n result void\n\
+     0: region.enter r1\n 1: obj.get r2, r0, 1\n 2: region.adopt r1, r2\n 3: region.leave r1, _\n 4: ret _\n}\n\
+    function f2 \"work\" async {\n registers [t0]\n params [r0]\n result t0\n 0: ret r0\n}\n\
+    function f3 \"Mover.destroy\" {\n registers [t4, t3, t2, t3]\n params [r0]\n result void\n\
+     0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
+     4: region.adopt r1, r2\n 5: region.leave r1, _\n 6: ret _\n}\n\
+    entry f0\n";
+
+/// One runtime and the values a test made in it, by index.
+struct Side {
+    runtime: Box<Runtime>,
+    objects: Vec<Word>,
+    regions: Vec<Word>,
+    end: Word,
+    /// An empty region: a Res's `home` by default.
+    spare: Word,
+    trace: std::path::PathBuf,
+}
+
+impl Side {
+    fn new(packets: bool) -> Self {
+        let program = okkama_sparrow::assemble(PROGRAM).unwrap();
+        let mut runtime = Box::new(Runtime::new(crate::program::Loaded::new(program)).unwrap());
+        runtime.resources.enabled = true;
+        runtime.resources.packets_on = packets;
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let trace = std::env::temp_dir().join(format!(
+            "packets-{}-{}-{packets}.trace",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        runtime.resources.trace = Some(std::fs::File::create(&trace).unwrap());
+        let end = runtime.heap.object_new(2, &[]);
+        runtime.roots.push((end, Repr::Ref));
+        let spare = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+        runtime.roots.push((spare, Repr::Ref));
+        Self { runtime, objects: Vec::new(), regions: Vec::new(), end, spare, trace }
+    }
+
+    fn word(&self, value: Option<usize>) -> Word {
+        value.map_or(self.end, |index| self.objects[index])
+    }
+
+    fn keep(&mut self, object: Word) -> usize {
+        self.runtime.roots.push((object, Repr::Ref));
+        self.objects.push(object);
+        self.objects.len() - 1
+    }
+
+    fn close(&mut self, region: usize, keep: &[usize]) {
+        let keep: Vec<Word> = keep.iter().map(|&index| self.objects[index]).collect();
+        let region = self.regions[region];
+        let mut ctx = Ctx {
+            status: OK,
+            stack_limit: 0,
+            failure: UNBOUND,
+            runtime: &mut *self.runtime,
+            entry_frame: crate::runtime::frame_pointer!(),
+            scratch: UNBOUND,
+        };
+        let failure = self.runtime.region_close(&mut ctx, region, &keep, None);
+        assert!(failure.is_none() && ctx.status == OK, "a destroy failed");
+    }
+
+    /// The owner of each object, regions named by index.
+    fn owners(&self) -> Vec<String> {
+        self.objects.iter().map(|&object| match self.runtime.owner_of(object) {
+            None => "-".into(),
+            Some(Owner::Region(region)) => match self.regions.iter().position(|&r| r == region) {
+                Some(index) => format!("r{index}"),
+                None => "elsewhere".into(),
+            },
+            Some(owner) => format!("{owner:?}"),
+        }).collect()
+    }
+
+    /// What each region holds, as serials: a live token stands for the members its listing tracked.
+    fn holdings(&self) -> Vec<std::collections::BTreeSet<u64>> {
+        let runtime = &self.runtime;
+        self.regions.iter().map(|&region| {
+            let mut held = std::collections::BTreeSet::new();
+            for index in 0..runtime.region_len(region) {
+                let entry = runtime.region_get(region, index);
+                if let Some(packet) = runtime.packet(entry) {
+                    let count = packet.listed.iter().find(|&&(r, _)| r == region).map_or(0, |&(_, count)| count);
+                    held.extend(packet.entries[..count].iter().map(|&member| runtime.serial_of(member)));
+                } else if runtime.raw_owner(entry).is_some() {
+                    held.insert(runtime.serial_of(entry));
+                }
+            }
+            held
+        }).collect()
+    }
+
+    fn destroys(&self) -> String {
+        std::fs::read_to_string(&self.trace).unwrap()
+    }
+
+    fn stat(&self, key: &str) -> u64 {
+        self.runtime.stats.as_ref().and_then(|stats| stats.get(key).copied()).unwrap_or(0)
+    }
+}
+
+impl Drop for Side {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.trace);
+    }
+}
+
+/// The two runtimes in step.
+struct Twin {
+    on: Side,
+    off: Side,
+}
+
+impl Twin {
+    fn new() -> Self {
+        let twin = Self { on: Side::new(true), off: Side::new(false) };
+        assert_eq!(twin.on.runtime.resources.serial, twin.off.runtime.resources.serial);
+        twin
+    }
+
+    fn both<T: PartialEq + std::fmt::Debug>(&mut self, step: impl Fn(&mut Side) -> T) -> T {
+        let on = step(&mut self.on);
+        let off = step(&mut self.off);
+        assert_eq!(on, off);
+        self.agree();
+        on
+    }
+
+    fn agree(&self) {
+        assert_eq!(self.on.owners(), self.off.owners(), "owners");
+        assert_eq!(self.on.holdings(), self.off.holdings(), "region holdings");
+        assert_eq!(self.on.destroys(), self.off.destroys(), "destroys");
+    }
+
+    fn res(&mut self) -> usize {
+        self.both(|side| {
+            let object = side.runtime.heap.object_new(0, &[7, side.end]);
+            side.runtime.created(0, object);
+            side.keep(object)
+        })
+    }
+
+    /// A Node of `r` (a Res), `rest` and `other` (Nodes; `None` is the End leaf).
+    fn node(&mut self, r: usize, rest: Option<usize>, other: Option<usize>) -> usize {
+        self.both(|side| {
+            let fields = [side.objects[r], side.word(rest), side.word(other)];
+            let object = side.runtime.heap.object_new(1, &fields);
+            side.runtime.created_built(1, object);
+            side.keep(object)
+        })
+    }
+
+    fn region(&mut self) -> usize {
+        self.both(|side| {
+            let region = side.runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+            side.runtime.roots.push((region, Repr::Ref));
+            side.regions.push(region);
+            side.regions.len() - 1
+        })
+    }
+
+    fn track(&mut self, region: usize, value: usize) {
+        self.both(|side| side.runtime.region_add(side.regions[region], side.objects[value], false));
+    }
+
+    fn adopt(&mut self, region: usize, value: usize) {
+        self.both(|side| side.runtime.region_add(side.regions[region], side.objects[value], true));
+    }
+
+    fn transfer(&mut self, from: usize, to: usize, value: usize) {
+        self.both(|side| side.runtime.region_transfer(side.regions[from], side.regions[to], side.objects[value]));
+    }
+
+    fn close(&mut self, region: usize, keep: &[usize]) {
+        self.both(|side| side.close(region, keep));
+    }
+
+    /// A chain of `links` Nodes, each with its own Res, built free; the head's index.
+    fn chain(&mut self, links: usize, below: Option<usize>) -> usize {
+        let mut rest = below;
+        for _ in 0..links {
+            let r = self.res();
+            rest = Some(self.node(r, rest, None));
+        }
+        rest.expect("links")
+    }
+
+    /// `chain`, returned by a call: built in a callee region that closes keeping it.
+    fn returned_chain(&mut self, links: usize, below: Option<usize>) -> usize {
+        let callee = self.region();
+        let head = self.chain(links, below);
+        self.track(callee, head);
+        self.close(callee, &[head]);
+        head
+    }
+
+    fn packets(&self) -> usize {
+        self.on.runtime.resources.packets.len()
+    }
+
+    fn token_of(&self, object: usize) -> Option<Word> {
+        match self.on.runtime.raw_owner(self.on.objects[object]) {
+            Some(Owner::Packet(token)) => Some(token),
+            _ => None,
+        }
+    }
+
+    fn walk_steps(&self) -> u64 {
+        self.on.stat(WALK_STEPS_STAT)
+    }
+
+    fn with_stats(&mut self) {
+        self.on.runtime.stats = Some(Box::default());
+    }
+}
+
+/// A callee's close that keeps a big graph forms a packet; a caller that tracks the result lists the packet, a
+/// close that keeps it keeps it whole, and a close that does not dissolves it and destroys every member in reverse
+/// creation order, as without packets.
+#[test]
+fn a_returned_chain_travels_as_one_packet() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let head = twin.returned_chain(10, None);
+    assert_eq!(twin.packets(), 1, "the callee's close formed a packet");
+    let token = twin.token_of(head).expect("the head is a member");
+    let caller = twin.region();
+    let before = twin.walk_steps();
+    twin.track(caller, head);
+    assert_eq!(twin.walk_steps() - before, 1, "the track takes the packet at its root");
+    assert_eq!(twin.on.runtime.region_len(twin.on.regions[caller]), 1, "one entry: the token");
+    // The caller wraps it and returns the wrapper: the packet absorbs the new link.
+    let r = twin.res();
+    let top = twin.node(r, Some(head), None);
+    twin.track(caller, r);
+    twin.track(caller, top);
+    let before = twin.walk_steps();
+    twin.close(caller, &[top]);
+    assert!(twin.walk_steps() - before < 10, "the keep walk took the packet whole: {}", twin.walk_steps() - before);
+    assert_eq!(twin.token_of(top), Some(token), "the packet absorbed the new link");
+    assert_eq!(twin.token_of(r), Some(token));
+    // The outermost scope does not keep it: every member dies, newest first.
+    let outer = twin.region();
+    twin.track(outer, top);
+    twin.close(outer, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 11);
+    assert_eq!(twin.packets(), 0, "dissolved before its destroys");
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 1);
+}
+
+/// Adopting the root owns the packet whole; a transfer moves it whole; the owning region's close destroys it.
+#[test]
+fn adopt_and_transfer_move_a_packet_whole() {
+    let mut twin = Twin::new();
+    let head = twin.returned_chain(9, None);
+    let token = twin.token_of(head).expect("a packet");
+    let inner = twin.region();
+    let outer = twin.region();
+    twin.adopt(inner, head);
+    assert_eq!(twin.on.runtime.resources.packets[&token].owner, Owner::Region(twin.on.regions[inner]));
+    twin.transfer(inner, outer, head);
+    assert_eq!(twin.on.runtime.resources.packets[&token].owner, Owner::Region(twin.on.regions[outer]));
+    twin.close(inner, &[]);
+    assert!(twin.on.destroys().is_empty(), "the inner region owns none of it any more");
+    twin.close(outer, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 9);
+}
+
+/// A step region adopts the accumulator (a packet's root), makes a new link that reaches it and closes keeping
+/// the new link (the shape of a reduce that owns each step's accumulator): the packet is owned by the step, kept
+/// whole, set free and absorbs the link, so each step costs the same.
+#[test]
+fn a_step_that_adopts_the_accumulator_and_keeps_the_new_link_stays_linear() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let mut accumulator = twin.returned_chain(8, None);
+    let mut costs = Vec::new();
+    for _ in 0..40 {
+        let step = twin.region();
+        let before = twin.walk_steps();
+        twin.adopt(step, accumulator);
+        let r = twin.res();
+        twin.adopt(step, r);
+        let link = twin.node(r, Some(accumulator), None);
+        twin.track(step, link);
+        twin.close(step, &[link]);
+        costs.push(twin.walk_steps() - before);
+        accumulator = link;
+    }
+    assert_eq!(twin.packets(), 1);
+    assert!(costs.iter().all(|&cost| cost == costs[0]), "every step costs the same: {costs:?}");
+    let last = twin.region();
+    twin.adopt(last, accumulator);
+    twin.close(last, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 48);
+}
+
+/// A member's subgraph kept on its own (a tail of the chain): the walk meets a member that is not the root, so the
+/// packet dissolves and the close keeps exactly that tail.
+#[test]
+fn keeping_a_sub_chain_dissolves_the_packet() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let tail = twin.returned_chain(8, None);
+    let head = twin.returned_chain(8, Some(tail));
+    assert_eq!(twin.packets(), 1);
+    let whole = twin.token_of(head).expect("a packet");
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[tail]);
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 1, "the keep walk met a member below the root");
+    assert_eq!(twin.on.destroys().lines().count(), 8, "the head's eight links die, the tail's live");
+    // The tail, kept alone, is a packet of its own now.
+    let token = twin.token_of(tail).expect("a new packet");
+    assert_ne!(token, whole);
+    assert_eq!(twin.on.runtime.resources.packets[&token].root, twin.on.objects[tail]);
+}
+
+/// The frontier: a region owns an older resource a member reaches (borrowed when the packet formed). A close of
+/// that region keeping the root must keep it too: the whole-packet walk goes on from where the members reach out.
+#[test]
+fn a_kept_packet_keeps_what_its_members_reach_in_the_region() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let older = twin.res();
+    twin.adopt(scope, older);
+    let shared = twin.node(older, None, None);
+    twin.adopt(scope, shared);
+    let head = twin.returned_chain(9, Some(shared));
+    assert!(twin.token_of(head).is_some());
+    assert!(twin.token_of(shared).is_none(), "owned by the scope: outside the packet");
+    twin.track(scope, head);
+    twin.close(scope, &[head]);
+    assert!(twin.on.destroys().is_empty(), "the older resource is kept with the chain");
+    assert_eq!(twin.token_of(shared), twin.token_of(head), "and absorbed now that it is free");
+}
+
+/// What a member reaches outside the packet becomes free after the packet formed (its owner closed keeping it):
+/// a track of the root must take it too.
+#[test]
+fn an_outside_identity_set_free_later_is_found_through_the_frontier() {
+    let mut twin = Twin::new();
+    let holder = twin.region();
+    let older = twin.res();
+    twin.adopt(holder, older);
+    let head = twin.returned_chain(9, None);
+    let r = twin.res();
+    let top = twin.node(r, Some(head), Some(older));
+    let wrapper = twin.region();
+    twin.track(wrapper, top);
+    twin.close(wrapper, &[top]);
+    assert_eq!(twin.token_of(top), twin.token_of(head), "absorbed");
+    assert!(twin.token_of(older).is_none());
+    // The holder lets the older resource go free.
+    twin.close(holder, &[older]);
+    let scope = twin.region();
+    twin.track(scope, top);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 11, "the chain, the new link and the freed resource");
+}
+
+/// A region tracked a member one by one before the packet took it in, and that member reaches others: a tracking
+/// walk stops there, so the packet is not listed whole (the walk decides, after a dissolve).
+#[test]
+fn a_region_holding_a_member_that_reaches_others_tracks_by_walking() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let r = twin.res();
+    let inner = twin.node(r, None, None);
+    twin.track(scope, inner);
+    let callee = twin.region();
+    let head = twin.chain(9, Some(inner));
+    twin.track(callee, head);
+    twin.close(callee, &[head]);
+    assert_eq!(twin.token_of(inner), twin.token_of(head), "the callee's close took the tracked node in");
+    twin.track(scope, head);
+    assert_eq!(twin.packets(), 0, "dissolved: the scope holds a member that reaches another");
+    twin.close(scope, &[]);
+}
+
+/// #1253: a destroy that runs while a close keeps a packet reaches one of its members (newer than the destroyed
+/// resource) through a late edge and hands it to a region of its own. The close keeps that member until its
+/// destroys have run, so the destroy's region cannot take it: only the resource made between the halves dies (0.7.1
+/// set kept identities free before older destroys and lost the member).
+#[test]
+fn a_destroy_cannot_take_a_member_of_a_packet_its_close_keeps() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let low = twin.returned_chain(5, None);
+    let doomed = twin.res();
+    let head = twin.returned_chain(5, Some(low));
+    assert!(twin.token_of(head).is_some());
+    // The doomed resource's destroy reaches a newer member through a late edge and adopts it into its own region.
+    let newer = head - 1;
+    twin.both(|side| {
+        let (doomed, newer) = (side.objects[doomed], side.objects[newer]);
+        side.runtime.heap.set_field(doomed, 1, newer);
+    });
+    twin.adopt(scope, head);
+    twin.adopt(scope, doomed);
+    twin.close(scope, &[head]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the resource made between the halves; the member stays kept");
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 10, "the kept chain dies later, whole");
+}
+
+/// A pin on a member (a message another owner keeps) takes it out of its packet: the packet dissolves first.
+#[test]
+fn a_pin_on_a_member_dissolves_its_packet() {
+    let mut twin = Twin::new();
+    let head = twin.returned_chain(9, None);
+    let holder = twin.region();
+    let pinned = 3;
+    twin.both(|side| {
+        let identity = side.objects[pinned];
+        let holder = side.regions[holder];
+        side.runtime.pin(identity, holder);
+    });
+    assert_eq!(twin.packets(), 0);
+    assert_ne!(twin.on.runtime.heap.header_of(twin.on.objects[pinned]) & heap::PINNED, 0);
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+}
+
+/// A Future's cache owns a packet; the Future dies in a region, which takes its cache's identities as rehomed
+/// ones: the cache's packets dissolve into it first (no rehomed member), and every member is destroyed there.
+#[test]
+fn a_dying_futures_cache_dissolves_its_packets() {
+    let mut twin = Twin::new();
+    let head = twin.returned_chain(9, None);
+    let future = twin.both(|side| {
+        let five = side.runtime.heap.int(5);
+        let frame = side.runtime.future_new(2, &[five]);
+        side.keep(frame)
+    });
+    let cache = twin.region();
+    twin.adopt(cache, head);
+    twin.both(|side| {
+        let (frame, cache) = (side.objects[future], side.regions[cache]);
+        side.runtime.set_held(frame, crate::tasks::Held::Owned, cache);
+    });
+    let scope = twin.region();
+    twin.adopt(scope, future);
+    twin.close(scope, &[]);
+    assert_eq!(twin.packets(), 0);
+    assert_eq!(twin.on.destroys().lines().count(), 9);
+}
+
+/// Taking a Future's outcome sets the packet its cache owns free whole.
+#[test]
+fn taking_an_outcome_sets_its_packet_free_whole() {
+    let mut twin = Twin::new();
+    let head = twin.returned_chain(9, None);
+    let token = twin.token_of(head).expect("a packet");
+    let future = twin.both(|side| {
+        let five = side.runtime.heap.int(5);
+        let frame = side.runtime.future_new(2, &[five]);
+        side.keep(frame)
+    });
+    let cache = twin.region();
+    twin.adopt(cache, head);
+    twin.both(|side| {
+        let (frame, cache) = (side.objects[future], side.regions[cache]);
+        side.runtime.set_held(frame, crate::tasks::Held::Owned, cache);
+        side.runtime.take_outcome(frame);
+    });
+    assert_eq!(twin.on.runtime.resources.packets[&token].owner, Owner::Free);
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 9);
+}
+
+/// Two returned sub-results under one new node: the larger packet absorbs the smaller, whose listing keeps what it
+/// tracked.
+#[test]
+fn the_larger_packet_absorbs_the_smaller() {
+    let mut twin = Twin::new();
+    let left = twin.returned_chain(12, None);
+    let right = twin.returned_chain(9, None);
+    assert_eq!(twin.packets(), 2);
+    let scope = twin.region();
+    twin.track(scope, right);
+    let r = twin.res();
+    let top = twin.node(r, Some(left), Some(right));
+    let maker = twin.region();
+    twin.track(maker, top);
+    twin.close(maker, &[top]);
+    assert_eq!(twin.packets(), 1);
+    assert_eq!(twin.token_of(right), twin.token_of(left));
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 9, "the scope destroys what it tracked of the smaller one");
+    // Those members died one by one: their packet dissolved first, so a later close of the rest destroys no
+    // member twice.
+    let after = twin.region();
+    twin.track(after, top);
+    twin.close(after, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 9 + 13);
+}
+
+/// A region listed a packet; the packet grew in another close (absorbing a new link above it). The region still
+/// holds only what it tracked: closing it destroys the old members, not the new link.
+#[test]
+fn a_listing_keeps_what_it_tracked_when_its_packet_grows() {
+    let mut twin = Twin::new();
+    let head = twin.returned_chain(9, None);
+    let scope = twin.region();
+    twin.track(scope, head);
+    let r = twin.res();
+    let top = twin.node(r, Some(head), None);
+    let wrapper = twin.region();
+    twin.track(wrapper, top);
+    twin.close(wrapper, &[top]);
+    assert_eq!(twin.token_of(top), twin.token_of(head));
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 9, "the new link's resource is not the scope's");
+}
+
+/// A region tracked a resource alone; a callee took it into a packet; the region keeps the packet's root: the
+/// resource it holds as an entry of its own is kept with the packet.
+#[test]
+fn a_member_tracked_alone_is_kept_with_its_packet() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let r = twin.res();
+    twin.track(scope, r);
+    let head = twin.chain(8, None);
+    let top = twin.node(r, Some(head), None);
+    let callee = twin.region();
+    twin.track(callee, top);
+    twin.close(callee, &[top]);
+    assert_eq!(twin.token_of(r), twin.token_of(top), "the callee's packet took the tracked resource in");
+    twin.track(scope, top);
+    assert!(twin.token_of(top).is_some(), "a held leaf hides nothing: listed whole");
+    twin.close(scope, &[top]);
+    assert!(twin.on.destroys().is_empty());
+}
+
+/// The collector keeps a packet while its token or any member lives, and forgets it with the last of them.
+#[test]
+fn a_packet_lives_while_a_member_does() {
+    let mut side = Side::new(true);
+    let mut members = Vec::new();
+    let mut rest = side.end;
+    for _ in 0..9 {
+        let r = side.runtime.heap.object_new(0, &[7, side.end]);
+        side.runtime.created(0, r);
+        let node = side.runtime.heap.object_new(1, &[r, rest, side.end]);
+        side.runtime.created_built(1, node);
+        members.push(node);
+        rest = node;
+        side.runtime.roots.push((node, Repr::Ref));
+    }
+    let callee = side.runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+    side.runtime.region_add(callee, rest, false);
+    side.objects.push(rest);
+    side.regions.push(callee);
+    side.close(0, &[0]);
+    let Some(Owner::Packet(token)) = side.runtime.raw_owner(rest) else { panic!("a packet") };
+    side.runtime.roots.clear();
+    side.runtime.roots.push((side.end, Repr::Ref));
+    side.runtime.roots.push((members[2], Repr::Ref));
+    let collect = |side: &mut Side| {
+        let packets = &side.runtime.resources.packets;
+        let roots: Vec<(Word, Repr)> = side.runtime.roots.clone();
+        side.runtime.heap.collect_with(|visit| roots.iter().for_each(|&(w, r)| visit(w, r)),
+            |marked, visit| Runtime::packet_ephemerons(packets, marked, visit));
+        let released = side.runtime.heap.take_released();
+        side.runtime.resources.forget(&released);
+    };
+    collect(&mut side);
+    assert!(side.runtime.resources.packets.contains_key(&token), "a member below the root keeps it");
+    assert_eq!(side.runtime.owner_of(members[2]), Some(Owner::Free));
+    side.runtime.roots.pop();
+    collect(&mut side);
+    assert!(!side.runtime.resources.packets.contains_key(&token), "forgotten with its members");
+}
+
+/// M1: a destroy that runs while a region closes keeping a packet it owns transfers one of the packet's members
+/// (below the root) out of that region: the transfer's walk dissolves the packet in the middle of the loop. The
+/// members the region now holds one by one are still kept: they go free with the close, not destroyed by it.
+#[test]
+fn a_packet_dissolved_while_its_close_runs_stays_kept() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let scope = twin.region();
+    let doomed = twin.both(|side| {
+        let mover = side.runtime.heap.object_new(3, &[side.end, side.spare]);
+        side.runtime.created(3, mover);
+        side.keep(mover)
+    });
+    let head = twin.returned_chain(6, None);
+    let middle = head - 4;
+    twin.both(|side| {
+        let (doomed, middle, home) = (side.objects[doomed], side.objects[middle], side.regions[scope]);
+        side.runtime.heap.set_field(doomed, 0, middle);
+        side.runtime.heap.set_field(doomed, 1, home);
+    });
+    twin.adopt(scope, head);
+    twin.adopt(scope, doomed);
+    twin.close(scope, &[head]);
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 1, "the destroy's transfer dissolved the kept packet");
+    // The mover and the four links it took (with their resources) die; the rest stays kept.
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 4);
+    assert!(twin.on.runtime.resources.dissolved.is_empty(), "forgotten when no region closes");
+    let after = twin.region();
+    twin.track(after, head);
+    twin.close(after, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 6);
+}
+
+/// M2: a region that tracks many packets (results gathered in one scope) decides for each whether it holds members
+/// one by one by looking at the smaller side: the packet's members, not the whole region.
+#[test]
+fn tracking_many_packets_into_one_region_stays_linear() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let scope = twin.region();
+    let mut cost = Vec::new();
+    for count in [40, 160] {
+        let before = twin.on.stat(PACKET_SCANS_STAT);
+        for _ in 0..count {
+            let head = twin.returned_chain(4, None);
+            twin.track(scope, head);
+        }
+        cost.push(twin.on.stat(PACKET_SCANS_STAT) - before);
+    }
+    assert!(twin.packets() >= 200);
+    assert!(cost[1] <= cost[0] * 5, "scans for 40 and 160 more packets: {cost:?}");
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 200 * 4);
+}
+
+/// Should-fix: a token a region lists again after its packet took in older members makes the region's cached
+/// oldest serial older too (a walk through the region compares summaries with it).
+#[test]
+fn listing_a_grown_packet_again_refreshes_the_regions_oldest() {
+    let mut twin = Twin::new();
+    let older = twin.returned_chain(5, None);
+    let head = twin.returned_chain(5, None);
+    // Newer resources fill the inline slots, so the head's token lands in the overflow with its cached oldest.
+    let scope = twin.region();
+    for _ in 0..REGION_SLOTS + 1 {
+        let r = twin.res();
+        twin.adopt(scope, r);
+    }
+    twin.track(scope, head);
+    // A wrapper over both: the head's packet absorbs the older one.
+    let r = twin.res();
+    let top = twin.node(r, Some(head), Some(older));
+    let wrapper = twin.region();
+    twin.track(wrapper, top);
+    twin.close(wrapper, &[top]);
+    twin.track(scope, top);
+    let runtime = &twin.on.runtime;
+    let token = twin.token_of(top).expect("a packet");
+    assert!(runtime.region_oldest(twin.on.regions[scope]) <= runtime.resources.packets[&token].lo);
+    twin.close(scope, &[]);
+}
+
+/// The step-owned reduce of #1249's next step: a persistent result region adopts each step's value; the next step
+/// transfers the accumulator from it into its own region, makes a link that reaches it and closes keeping the
+/// link. The first steps are single identities the result region holds one by one; once the links form a packet,
+/// adopt, transfer and keep take it whole and every step costs the same.
+#[test]
+fn a_step_owned_reduce_by_transfer_and_adopt_is_linear() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let result = twin.region();
+    let r = twin.res();
+    let mut accumulator = twin.node(r, None, None);
+    twin.adopt(result, accumulator);
+    let mut costs = Vec::new();
+    for _ in 0..60 {
+        let before = twin.walk_steps();
+        let step = twin.region();
+        twin.transfer(result, step, accumulator);
+        let r = twin.res();
+        twin.adopt(step, r);
+        let link = twin.node(r, Some(accumulator), None);
+        twin.track(step, link);
+        twin.close(step, &[link]);
+        twin.adopt(result, link);
+        costs.push(twin.walk_steps() - before);
+        accumulator = link;
+    }
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 0, "never taken apart");
+    let settled = &costs[10..];
+    assert!(settled.iter().all(|&cost| cost == settled[0]), "every step costs the same once a packet formed: {costs:?}");
+    twin.close(result, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 61);
+}
+
+/// #1253: a close keeps a value it only tracks (a call's result it never bound: free, with its packet). A destroy
+/// it runs reaches one of the value's resources through a late edge and adopts it: the close owns what it keeps
+/// while its destroys run, so the destroy's region cannot take it; the value goes free afterwards, whole.
+#[test]
+fn a_tracked_value_a_close_keeps_is_its_own_while_its_destroys_run() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let doomed = twin.res();
+    let head = twin.returned_chain(6, None);
+    twin.adopt(scope, doomed);
+    twin.track(scope, head);
+    assert!(twin.token_of(head).is_some(), "tracked whole, free");
+    // The edge is written after the adds, as an Atomic's holder would be.
+    let newer = head - 1;
+    twin.both(|side| {
+        let (doomed, newer) = (side.objects[doomed], side.objects[newer]);
+        side.runtime.heap.set_field(doomed, 1, newer);
+    });
+    twin.close(scope, &[head]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "only the doomed resource; the kept chain stays whole");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[head]), Some(Owner::Free), "free again after the close");
+    let after = twin.region();
+    twin.track(after, head);
+    twin.close(after, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 6);
+}
+
+/// #1253: a kept resource the closing region owns lies between two that die: the newest dies first, then the
+/// oldest's destroy reaches the kept one through a late edge and adopts it. The kept one stays the region's until
+/// every destroy has run, so it survives both.
+#[test]
+fn a_kept_resource_between_two_destroys_stays_kept() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let oldest = twin.res();
+    let kept = twin.res();
+    let newest = twin.res();
+    for object in [oldest, kept, newest] {
+        twin.adopt(scope, object);
+    }
+    twin.both(|side| {
+        let (oldest, kept) = (side.objects[oldest], side.objects[kept]);
+        side.runtime.heap.set_field(oldest, 1, kept);
+    });
+    twin.close(scope, &[kept]);
+    assert_eq!(twin.on.destroys().lines().count(), 2, "the newest and the oldest; the kept one lives");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[kept]), Some(Owner::Free));
+}

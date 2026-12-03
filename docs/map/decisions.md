@@ -4,6 +4,69 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A close sets what it keeps free after its destroys (#1253, 2026-12-03; found by Fable, 0.7.1 defect fixed in 0.7.2)
+
+- `region_close_until` collects the kept entries the closing region owns (`CloseAction::Kept`: identities and
+  packets' tokens) and sets them free after the destroy loop (`release_kept`), not where the sorted loop meets them.
+  A destroy that reached a kept value through an Atomic and passed it to an action let the callee adopt and destroy
+  it while it was being returned (probe d2: the chain's tail died before `back`). The destroy order is unchanged;
+  only the moment kept values go free moves (it is unobservable except by such a destroy).
+- Fable's re-review: a kept value the scope only *tracks* (a call's result never bound) was free during the
+  destroys all along (probe d3). Before the first destroy of a close, the closing region takes the kept free
+  identities and free packets as its own entries (`protect_kept`, lazily: a close that destroys nothing pays
+  nothing; as entries, so a suspended async close finds them when it resumes) and `release_kept` frees them after.
+- Test: t/lang/kept-while-destroying.ok (11 shapes, all failing on 0.7.1), twins
+  `a_destroy_cannot_take_a_member_of_a_packet_its_close_keeps`, `a_tracked_value_a_close_keeps_is_its_own_while_its
+  _destroys_run`.
+- For the #1249 lowering (Fable, notes only): under #1251 the accumulator's region must not be the region that owns
+  the temporary source; the cursor-step transfer T→S should stop at the S-owned packet root so it stays O(1); the
+  #1249 walk-steps test stays the end-to-end gate.
+
+## Kept packets: a kept graph travels as one unit (#1250, 2026-12-03; design by Fable, built by me with one deviation)
+
+- Runtime only (`sparrow-core/src/packets.rs`, a child of `failures`): no change to lowering, IR, SPB or the
+  verifier; one branch in machine code (below). A close that keeps one value whose kept graph has ≥ 8 identities, or holds a packet, makes the
+  graph a packet: each member's owner word is `Owner::Packet(token)` (the token's address | 4, never 0/1/2 or a
+  region), and `owner_of` answers with the packet's owner (Free or a region), so every owner comparison keeps its
+  meaning. **Second deviation:** Fable expected the JIT to read a packet word as owned and need no change, since a
+  static resource (a lone identity with plain fields) is never a member. The stress differential found one that
+  was (a call's result in a one-member packet at `SPARROW_CORE_PACKET_MIN=1`; at the default a lone leaf cannot
+  form one, but nothing rules out a free packet's member reaching a pin): the inline `resource.pin` skipped it while
+  the runtime's pins it. The inline pin now calls the helper when the word has the packet tag; `resource.leave`
+  needs nothing (a member is never static).
+- Whole-packet paths: `region_add` (track lists the token, adopt also sets the owner), the close's keep walk,
+  `region_transfer` (moves the owner) and `take_outcome` (sets it free); each only at the packet's root. Every
+  other path dissolves first (P4): a walk meeting a member below the root, `set_owner`, a pin, a rehomed cache,
+  a region a dying group or Future drains. Dissolving writes the packet's owner into each member and pushes into
+  each listing region the members it tracked then (`listed`: region and count; members are appended, so the
+  count is a prefix): exactly the state without packets.
+- **Deviation: a frontier instead of Fable's seal (`fmax`).** A packet records where its forming walk stopped
+  (identities owned elsewhere, summarized containers); a whole-packet walk goes on from there, so it finds what
+  walking the members would, whatever became free or owned since, and needs no unsealing. With the seal, a chain
+  whose outside link is owned by the closing region itself (an accumulator passed down and returned: `fold(acc,
+  i)`) failed the "no entry of the region ≤ fmax" test at every level and stayed quadratic (2 000 links 32 M steps).
+- Exactness rules found while building it: a tracking walk stops at what its region already holds, so a region
+  holding a member one by one whose fields may reach an identity takes the walk instead of the whole packet
+  (`holds_members_of`, scanning the smaller side: the region or the packet's members; a held leaf hides nothing); a
+  close dissolves before its sort every packet it destroys (`settle_packets`); members a destroy's code dissolves
+  into the closing region are taken after the loop (`late`) and stay kept when their packet was (`dissolved`,
+  Fable's M1); a token listed again refreshes the region's cached oldest serial. An unwind (a failure so far) keeps
+  nothing whole and forms nothing. The first build's split rule (dissolve a kept packet a dying entry falls inside)
+  went with #1253 below.
+- Fable's review (2026-12-03): the frontier and the machine-code pin branch accepted; M1 and M2 (quadratic scans
+  with many packets in one region: 20 000 chains of 8, 2.2 → 6.7 s) fixed; a large frontier (links each borrowing a
+  distinct outer resource) stays quadratic, no worse than before: #1254 (Backlog, fmax as a pre-filter).
+- The #1249 step-owned reduce must use only paths without `known`: adopt the step's value into the result region,
+  transfer the accumulator from it into the next step, leave the step keeping the new link. A track into the result
+  region would hold the first links one by one and dissolve at every step (twin test
+  `a_step_owned_reduce_by_transfer_and_adopt_is_linear`).
+- GC: packets live in `Resources::packets`; the collector keeps one while its token or any member is marked
+  (ephemerons), and then its members, frontier and listing regions; `forget` drops a released token.
+- Not used from Fable's sketch: `in_flight` (the ephemerons keep a free packet alive while a member is), the seal.
+- `SPARROW_CORE_PACKETS=0` forms none (default on); `SPARROW_CORE_PACKET_MIN=N` (default 8) sets the threshold,
+  1 being the stress setting of the differential (the corpora form packets in 3 programs at 8, in 38 at 1). The close's second keep walk is skipped when no group or Future
+  was drained (same set).
+
 ## A scalar `reduce` owns its accumulator in a region of its own (#1249, 2026-12-03; design Fable's review, implemented by me)
 
 - `owning_result` (`lowering/body/collections.rs`) gives a scalar `reduce` (not a #243 builder) its own cleanup.

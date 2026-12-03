@@ -275,7 +275,7 @@ that is empty, `0`, `false`, `off` or `no` (ASCII case-insensitive) is OFF;
 every other set value is ON. Values are not trimmed. An unset switch keeps its
 default: OFF for most (test helpers, GC, verification and profiling switches),
 ON for `OKKAMA_TRACE` (the call stack of a failure), `SPARROW_CORE_POINTER_FREE`
-and `SPARROW_CORE_INT_RANGE` (JIT optimisations). Explicit CLI flags and
+and `SPARROW_CORE_INT_RANGE` (JIT optimisations) and `SPARROW_CORE_PACKETS` (kept packets, #1250). Explicit CLI flags and
 mandatory debug checks still apply independently. `OKKAMA_DEV` uses this rule
 before parsing its category selection, and is also OFF when no category is left
 after trimming (`" "`, `" , "`, #1094). Paths, numbers, representation choices
@@ -303,6 +303,11 @@ callers; unset or empty selects none; read by `Chosen::from_env` in
 `SPARROW_CORE_OLD_DISPATCH=symbol,…|*` (keep reference lazy dispatch
 for selected callers instead of embedding ready static ordinary entries;
 [ABI/lifetime proof and #542 measurement checklist](../okkama-rs/crates/sparrow-core/docs/ready-callees.md)),
+`SPARROW_CORE_PACKETS=0` (no kept packets, #1250: a region close keeps its
+graph one identity at a time again; the oracle of the packet differential),
+`SPARROW_CORE_PACKET_MIN=N` (kept identities from which a close forms a packet,
+default 8; 1 forms one at nearly every close keeping one value: the stress
+setting of that differential),
 `SPARROW_CORE_PROFILE_COMPILE=1` (a line per compiled function on
 stderr — instructions, registers, suspensions, CLIF blocks and instructions,
 safepoints, code and frame bytes, microseconds per compile stage — and
