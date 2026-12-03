@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## #1254 (0.7.2): a large packet frontier is skipped — committed locally, not merged (2026-12-03)
+
+Worktree okkama-work/p-0720-1254, branch fix/1254-frontier from aa710fb47 (release/072 with #1250/#1253); targets
+t-0720-1254 (release cfg; `base/okkama` = aa710fb47) and t-0720-1254-test (Full, debug). Design in decisions.md
+(seal epochs, `fowners`, `cmax`). Chain of links each borrowing a distinct outer resource: 500/1000/2000/4000 links
+0.5 M/2 M/8 M/— → 5 k/10 k/20 k/40 k walk steps (2 000 links 102 → 37 ms); the eight #1250 shapes unchanged or
+better (fold 34 k → 28 k at 2 000). Twins 30 (10 new), 28 mutants caught, tweed_ownership walk-step bound on the
+Okkama shape. Micro A/B (5 pairs): lang median −0.1 % (−6.2…+4.0), http +0.3 % (−2.2…+2.2), keep_8000 −1.1 %, e1/e2
+±3 %. Full suites, t/ 60 files × 4 configs on three binaries green. Differential (Docker, base aa710fb47, 1280 programs × 4 configs, thresholds 8 and 1): all identical, base
+included; L07 67/67 on base, release, threshold 1, GC stress and Full. No push. Next: #1252 after Fable's review.
+
 ## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
 
 **Second review (2026-12-03):** M1, M2, oldest, equivalence closed by Fable; #1253 completed for kept values the scope

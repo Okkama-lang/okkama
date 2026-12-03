@@ -8,11 +8,12 @@ use super::*;
 // Atomic would hold) through which a destroy can reach a newer identity. A Mover's destroy first transfers it out
 // of the region its `home` field names.
 const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
-    type t3 region\ntype t4 object obj3\n\
+    type t3 region\ntype t4 object obj3\ntype t5 object obj4\n\
     object obj0 \"Res\" {\n field \"n\" t0\n field \"hold\" t2\n destroy f1\n}\n\
     object obj1 \"Node\" {\n field \"r\" t1\n field \"rest\" t2\n field \"other\" t2\n}\n\
     object obj2 \"End\" {\n}\n\
     object obj3 \"Mover\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f3\n}\n\
+    object obj4 \"Releaser\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f4\n}\n\
     function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
     function f1 \"Res.destroy\" {\n registers [t1, t3, t2]\n params [r0]\n result void\n\
      0: region.enter r1\n 1: obj.get r2, r0, 1\n 2: region.adopt r1, r2\n 3: region.leave r1, _\n 4: ret _\n}\n\
@@ -20,6 +21,9 @@ const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\nty
     function f3 \"Mover.destroy\" {\n registers [t4, t3, t2, t3]\n params [r0]\n result void\n\
      0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
      4: region.adopt r1, r2\n 5: region.leave r1, _\n 6: ret _\n}\n\
+    function f4 \"Releaser.destroy\" {\n registers [t5, t3, t2, t3]\n params [r0]\n result void\n\
+     0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
+     4: region.leave r1, r2\n 5: ret _\n}\n\
     entry f0\n";
 
 /// One runtime and the values a test made in it, by index.
@@ -759,4 +763,240 @@ fn a_kept_resource_between_two_destroys_stays_kept() {
     twin.close(scope, &[kept]);
     assert_eq!(twin.on.destroys().lines().count(), 2, "the newest and the oldest; the kept one lives");
     assert_eq!(twin.on.runtime.owner_of(twin.on.objects[kept]), Some(Owner::Free));
+}
+
+/// A chain whose links each borrow a distinct resource an outer scope owns, built by returns (#1254): the frontier
+/// grows by one entry a link, and the walks skip it while nothing in it can be found (sealed, and no entry of the
+/// walk's region old enough), so each link costs the same.
+fn borrowing_chain(twin: &mut Twin, outer: usize, links: usize) -> (usize, Vec<u64>) {
+    let mut costs = Vec::new();
+    let mut head: Option<usize> = None;
+    for _ in 0..links {
+        let borrowed = twin.res();
+        twin.adopt(outer, borrowed);
+        let before = twin.walk_steps();
+        let callee = twin.region();
+        if let Some(head) = head {
+            twin.track(callee, head);
+        }
+        let r = twin.res();
+        twin.adopt(callee, r);
+        let link = twin.node(r, head, Some(borrowed));
+        twin.track(callee, link);
+        twin.close(callee, &[link]);
+        costs.push(twin.walk_steps() - before);
+        head = Some(link);
+    }
+    (head.expect("links"), costs)
+}
+
+/// #1254: the frontier of a growing chain of borrowing links is skipped: every link costs the same walk steps.
+#[test]
+fn a_chain_of_borrowing_links_skips_its_frontier() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let outer = twin.region();
+    let (head, costs) = borrowing_chain(&mut twin, outer, 60);
+    let settled = &costs[10..];
+    assert!(settled.iter().all(|&cost| cost == settled[0]), "every link costs the same: {costs:?}");
+    let token = twin.token_of(head).expect("a packet");
+    assert_eq!(twin.on.runtime.resources.packets[&token].frontier.len(), 60, "one borrowed resource a link");
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 60, "the links' own resources");
+    twin.close(outer, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 120);
+}
+
+/// #1254: the outer scope lets the borrowed resources go (keeps them, so they are free) after the chain carried its
+/// frontier over many links: the seal breaks, and a track of the chain takes them too, as walking it would.
+#[test]
+fn a_carried_frontier_set_free_is_walked_again() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let outer = twin.region();
+    let (head, _) = borrowing_chain(&mut twin, outer, 20);
+    let borrowed: Vec<usize> = (0..20).map(|link| link * 3).collect();
+    twin.close(outer, &borrowed);
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 40, "the links' resources and the freed borrowed ones");
+}
+
+/// #1254: a close of the region that owns the borrowed resources, keeping the chain: its entries are old enough to
+/// be in the frontier, so the walk takes the frontier and keeps them (they are not destroyed with the region).
+#[test]
+fn a_close_of_the_frontiers_owner_keeping_the_chain_walks_the_frontier() {
+    let mut twin = Twin::new();
+    let outer = twin.region();
+    let (head, _) = borrowing_chain(&mut twin, outer, 20);
+    twin.track(outer, head);
+    twin.close(outer, &[head]);
+    assert!(twin.on.destroys().is_empty(), "every borrowed resource is reached from the kept chain");
+}
+
+/// #1254: an unrelated old resource set free unseals every packet; the next walk verifies the frontier once (its 12
+/// entries, counted in `PACKET_RESEALS_STAT`), seals it again and skips it from then on: further walks verify nothing.
+#[test]
+fn an_unseal_is_followed_by_one_verification() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let early = twin.region();
+    let old = twin.res();
+    twin.adopt(early, old);
+    let outer = twin.region();
+    let (head, _) = borrowing_chain(&mut twin, outer, 12);
+    let token = twin.token_of(head).expect("a packet");
+    twin.close(early, &[old]);
+    assert_ne!(twin.on.runtime.resources.packets[&token].sealed, Some(twin.on.runtime.resources.seal_epoch));
+    let before = twin.on.stat(PACKET_RESEALS_STAT);
+    let scope = twin.region();
+    twin.track(scope, head);
+    assert_eq!(twin.on.runtime.resources.packets[&token].sealed, Some(twin.on.runtime.resources.seal_epoch));
+    assert_eq!(twin.on.stat(PACKET_RESEALS_STAT) - before, 12, "one verification of the 12 frontier entries");
+    for _ in 0..5 {
+        let again = twin.region();
+        twin.track(again, head);
+        twin.close(again, &[head]);
+    }
+    assert_eq!(twin.on.stat(PACKET_RESEALS_STAT) - before, 12, "sealed again: no further verification");
+    twin.close(scope, &[]);
+}
+
+/// #1254: a frontier entry that is a summarized container (a big array of resources another scope owns) loses its
+/// summary when they are set free: the frontier is walked again and a track takes them.
+#[test]
+fn a_frontier_container_that_loses_its_summary_is_walked_again() {
+    let mut twin = Twin::new();
+    let holder = twin.region();
+    let items: Vec<usize> = (0..SUMMARY_STEPS).map(|_| twin.res()).collect();
+    let array = twin.both(|side| {
+        let words: Vec<Word> = items.iter().map(|&item| side.objects[item]).collect();
+        let array = side.runtime.heap.allocate_array(Repr::Ref, &words);
+        side.keep(array)
+    });
+    twin.adopt(holder, array);
+    assert_ne!(twin.on.runtime.heap.header_of(twin.on.objects[array]) & heap::SUMMARY, 0, "summarized");
+    let callee = twin.region();
+    let mut head: Option<usize> = None;
+    for _ in 0..6 {
+        let r = twin.res();
+        head = Some(twin.node(r, head, Some(array)));
+    }
+    let head = head.expect("links");
+    twin.track(callee, head);
+    twin.close(callee, &[head]);
+    let token = twin.token_of(head).expect("a packet");
+    assert_eq!(twin.on.runtime.resources.packets[&token].frontier.len(), 1, "the array");
+    twin.close(holder, &[array]);
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 6 + SUMMARY_STEPS);
+}
+
+/// #1254: the region that owns the resources of a summarized container in the frontier closes keeping the chain: its
+/// entries are older than the summary, so the walk enters the container and keeps them.
+#[test]
+fn a_close_that_owns_what_a_frontier_container_holds_walks_into_it() {
+    let mut twin = Twin::new();
+    let holder = twin.region();
+    let items: Vec<usize> = (0..SUMMARY_STEPS).map(|_| twin.res()).collect();
+    let array = twin.both(|side| {
+        let words: Vec<Word> = items.iter().map(|&item| side.objects[item]).collect();
+        let array = side.runtime.heap.allocate_array(Repr::Ref, &words);
+        side.keep(array)
+    });
+    twin.adopt(holder, array);
+    let callee = twin.region();
+    let mut head: Option<usize> = None;
+    for _ in 0..6 {
+        let r = twin.res();
+        head = Some(twin.node(r, head, Some(array)));
+    }
+    let head = head.expect("links");
+    twin.track(callee, head);
+    twin.close(callee, &[head]);
+    assert!(twin.token_of(head).is_some());
+    twin.track(holder, head);
+    twin.close(holder, &[head]);
+    assert!(twin.on.destroys().is_empty(), "the container's resources are kept with the chain");
+}
+
+/// #1254: a borrowed resource moves to another region after the chain sealed its frontier; that region's close keeping
+/// the chain must keep it (the owner change unseals the frontier, whose owners are noted again).
+#[test]
+fn a_frontier_identity_that_changes_owner_is_walked_again() {
+    let mut twin = Twin::new();
+    let outer = twin.region();
+    let (head, _) = borrowing_chain(&mut twin, outer, 12);
+    let other = twin.region();
+    twin.transfer(outer, other, 0);
+    twin.track(other, head);
+    twin.close(other, &[head]);
+    assert!(twin.on.destroys().is_empty(), "the moved resource is reached from the kept chain");
+}
+
+/// #1254: a link borrows the root of another packet; that packet moves to another region (whole) after the chain
+/// sealed its frontier; that region's close keeping the chain keeps the borrowed packet too.
+#[test]
+fn a_frontier_packet_that_changes_owner_is_walked_again() {
+    let mut twin = Twin::new();
+    let outer = twin.region();
+    let lent = twin.returned_chain(5, None);
+    twin.adopt(outer, lent);
+    let callee = twin.region();
+    let mut head: Option<usize> = None;
+    for _ in 0..6 {
+        let r = twin.res();
+        head = Some(twin.node(r, head, Some(lent)));
+    }
+    let head = head.expect("links");
+    twin.track(callee, head);
+    twin.close(callee, &[head]);
+    assert_ne!(twin.token_of(head), twin.token_of(lent));
+    let other = twin.region();
+    twin.transfer(outer, other, lent);
+    twin.track(other, head);
+    twin.close(other, &[head]);
+    assert!(twin.on.destroys().is_empty(), "the lent packet is reached from the kept chain");
+}
+
+/// #1254: a destroy that runs in the close forming a packet sets one of the new frontier's identities free (moves it
+/// out of its owner into a region of its own and leaves keeping it). The packet's frontier is verified when it forms,
+/// so it starts unsealed, and a track of the chain then takes the freed identity, as a walk would.
+#[test]
+fn a_frontier_entry_freed_while_its_packet_forms_is_walked() {
+    let mut twin = Twin::new();
+    let outer = twin.region();
+    let borrowed = twin.res();
+    twin.adopt(outer, borrowed);
+    let callee = twin.region();
+    let releaser = twin.both(|side| {
+        let releaser = side.runtime.heap.object_new(4, &[side.end, side.spare]);
+        side.runtime.created(4, releaser);
+        side.keep(releaser)
+    });
+    twin.adopt(callee, releaser);
+    let mut head: Option<usize> = None;
+    for _ in 0..6 {
+        let r = twin.res();
+        head = Some(twin.node(r, head, Some(borrowed)));
+    }
+    let head = head.expect("links");
+    twin.track(callee, head);
+    twin.both(|side| {
+        let (releaser, borrowed, outer) = (side.objects[releaser], side.objects[borrowed], side.regions[outer]);
+        side.runtime.heap.set_field(releaser, 0, borrowed);
+        side.runtime.heap.set_field(releaser, 1, outer);
+    });
+    twin.close(callee, &[head]);
+    assert!(twin.token_of(head).is_some(), "a packet formed");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[borrowed]), Some(Owner::Free), "the destroy set it free");
+    let scope = twin.region();
+    twin.track(scope, head);
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 6 + 1, "the releaser, the links' resources, the freed one");
 }

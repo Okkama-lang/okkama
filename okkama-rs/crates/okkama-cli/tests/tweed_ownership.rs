@@ -1547,3 +1547,56 @@ main() is int {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1254: a chain built by recursion whose links each borrow a distinct resource the caller owns: the packet's
+/// frontier grows by one entry a link, and the walks skip it while nothing in it can be found (no entry free or owned
+/// by the walk's region), so the steps stay linear (before: 2 000 links, 8 M steps). Every resource is destroyed once.
+#[test]
+fn a_chain_of_links_borrowing_outer_resources_walks_each_link_a_bounded_number_of_times() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+object Res {
+    has n is int;
+    has closed is Atomic<int>;
+    Res(:n, :closed);
+    destroy { closed.replace(closed.value() + 1); }
+}
+enum Held = (none_left, held(r is Res, outer is Res, rest is Held));
+object Count {
+    Count();
+    links(h is Held) is int {
+        match h { case Held.held(_r, _o, rest) { 1 + self.links(rest); } case Held.none_left { 0; } };
+    }
+}
+object Maker {
+    has closed is Atomic<int>;
+    Maker(:closed);
+    // Each link holds a resource of its own and borrows a distinct one the caller owns.
+    chain(i is int, outers is @Res) is Held {
+        if i == 0 { return Held.none_left; }
+        Held.held(Res(n: i, closed: closed), outers[i - 1], self.chain(i - 1, outers));
+    }
+}
+object Probe {
+    has closed is Atomic<int>;
+    Probe(:closed);
+    run() is string {
+        let outers is @Res = (0..LINKS).map() -> i { Res(n: 0 - i, closed: closed); };
+        let c = Maker(closed: closed).chain(LINKS, outers);
+        Count().links(c).string() + " " + closed.value().string();
+    }
+}
+main() is int {
+    let closed = Atomic(0);
+    let inside = Probe(closed: closed).run();
+    Stdout().writeln(inside + " " + closed.value().string());
+    0;
+}
+"#;
+    let short = walk_steps("borrowing", program, 500, "500 0 1000\n");
+    let long = walk_steps("borrowing", program, 2000, "2000 0 4000\n");
+    // Measured: 10 steps a link; 4 000 a link at 2 000 links before.
+    assert!(long <= short * 5, "{short} walk steps for 500 links, {long} for 2000");
+    assert!(long <= 2000 * 64, "{long} walk steps for 2000 links");
+}

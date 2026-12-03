@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A packet's frontier is skipped while nothing in it can be found (#1254, 2026-12-03; owner put it in 0.7.2, Fable's fmax idea, built by me)
+
+- A whole walk skips a packet's frontier (`frontier_quiet`) when (1) the packet is sealed in the current seal epoch,
+  (2) the walk's region owns no frontier identity (`fowners`: the owning regions noted when sealed) and (3) for a
+  walk through a region, every entry of it is newer than `cmax` (the newest summary serial of a frontier container;
+  such a walk would skip the container anyway). Then pushing the frontier would only produce stops: exact.
+- The seal: `freed` of a serial ≤ `fmax_max`, `set_owner` to a region of an identity that old, or a packet given a
+  region as owner whose oldest member is that old, starts a new epoch (O(1); `fmax_max` = the largest `fmax` of a
+  packet sealed in the epoch). An unsealed packet verifies its frontier on its next whole walk (O(|frontier|), what
+  walking it costs anyway) and seals again with fresh `fowners`, `fmax`, `cmax`; nothing dissolves, the fallback is
+  today's exact walk. A packet formed from a walk carries skipped frontiers over (deduplicated by `frontier_set`) and
+  verifies its new stops when it forms (a destroy in that close may have set one free).
+- Why owners, not only Fable's `oldest(via) > fmax`: when the borrowed resources are made between links, the
+  closing region lists the packet's own token (its oldest member) older than `fmax`, and the test fails at every link
+  (twin `a_chain_of_borrowing_links_skips_its_frontier`). `oldest > cmax` stays for containers.
+
 ## A close sets what it keeps free after its destroys (#1253, 2026-12-03; found by Fable, 0.7.1 defect fixed in 0.7.2)
 
 - `region_close_until` collects the kept entries the closing region owns (`CloseAction::Kept`: identities and

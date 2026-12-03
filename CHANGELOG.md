@@ -43,6 +43,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
     exactly the state without packets. `SPARROW_CORE_PACKETS=0` turns packets off (the oracle of the differential);
     `SPARROW_CORE_PACKET_MIN=N` sets the threshold (default 8; 1 is the stress setting).
   - A region close no longer repeats its keep walk when no group or Future was drained (the same set, walked twice).
+  - Also linear when each link borrows a distinct resource an outer scope owns (#1254): such a packet's frontier grows
+    by one entry a link, and walks skip it while nothing in it can be found (2 000 links: 8 M → 20 k walk steps).
 
 ## [0.7.1] — 2026-12-03
 
