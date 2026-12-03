@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A close sets what it keeps free after its destroys (#1253, 2026-12-03; found by Fable, 0.7.1 defect fixed in 0.7.2)
+
+- `region_close_until` collects the kept entries the closing region owns (`CloseAction::Kept`: identities and
+  packets' tokens) and sets them free after the destroy loop (`release_kept`), not where the sorted loop meets them.
+  A destroy that reached a kept value through an Atomic and passed it to an action let the callee adopt and destroy
+  it while it was being returned (probe d2: the chain's tail died before `back`). The destroy order is unchanged;
+  only the moment kept values go free moves (it is unobservable except by such a destroy).
+- Test: t/lang/kept-while-destroying.ok (9 shapes, all failing on 0.7.1).
+
 ## Kept packets: a kept graph travels as one unit (#1250, 2026-12-03; design by Fable, built by me with one deviation)
 
 - Runtime only (`sparrow-core/src/packets.rs`, a child of `failures`): no change to lowering, IR, SPB or the
@@ -29,10 +38,19 @@ the session's memory; older rulings live in the commits and tickets named.
   i)`) failed the "no entry of the region ≤ fmax" test at every level and stayed quadratic (2 000 links 32 M steps).
 - Exactness rules found while building it: a tracking walk stops at what its region already holds, so a region
   holding a member one by one whose fields may reach an identity takes the walk instead of the whole packet
-  (`holds_members_of`; a held leaf hides nothing); a close dissolves before its sort every packet it destroys, and
-  a kept packet it owns when an entry that dies falls between its members' serials (`settle_packets`), so every
-  identity goes free or dies at its own place; members a destroy's code dissolves into the closing region are taken
-  after the loop (`late`). An unwind (a failure so far) keeps nothing whole and forms nothing.
+  (`holds_members_of`, scanning the smaller side: the region or the packet's members; a held leaf hides nothing); a
+  close dissolves before its sort every packet it destroys (`settle_packets`); members a destroy's code dissolves
+  into the closing region are taken after the loop (`late`) and stay kept when their packet was (`dissolved`,
+  Fable's M1); a token listed again refreshes the region's cached oldest serial. An unwind (a failure so far) keeps
+  nothing whole and forms nothing. The first build's split rule (dissolve a kept packet a dying entry falls inside)
+  went with #1253 below.
+- Fable's review (2026-12-03): the frontier and the machine-code pin branch accepted; M1 and M2 (quadratic scans
+  with many packets in one region: 20 000 chains of 8, 2.2 → 6.7 s) fixed; a large frontier (links each borrowing a
+  distinct outer resource) stays quadratic, no worse than before: #1254 (Backlog, fmax as a pre-filter).
+- The #1249 step-owned reduce must use only paths without `known`: adopt the step's value into the result region,
+  transfer the accumulator from it into the next step, leave the step keeping the new link. A track into the result
+  region would hold the first links one by one and dissolve at every step (twin test
+  `a_step_owned_reduce_by_transfer_and_adopt_is_linear`).
 - GC: packets live in `Resources::packets`; the collector keeps one while its token or any member is marked
   (ephemerons), and then its members, frontier and listing regions; `forget` drops a released token.
 - Not used from Fable's sketch: `in_flight` (the ephemerons keep a free packet alive while a member is), the seal.

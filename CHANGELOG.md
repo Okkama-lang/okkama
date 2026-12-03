@@ -38,7 +38,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
     recursive call, a tree of two sub-results, async recursion, an accumulator passed down and returned, a
     successor rebound in a loop. 2 000 links: 8–34 walk steps per link instead of 24 000.
   - Unchanged: which resources are destroyed, by which scope, in which order and when. Anything that would take a
-    packet apart (a pin, a message, a group, a destroy that falls between its members) dissolves it first into
+    packet apart (a pin, a message, a group) dissolves it first into
     exactly the state without packets. `SPARROW_CORE_PACKETS=0` turns packets off (the oracle of the differential);
     `SPARROW_CORE_PACKET_MIN=N` sets the threshold (default 8; 1 is the stress setting).
   - A region close no longer repeats its keep walk when no group or Future was drained (the same set, walked twice).

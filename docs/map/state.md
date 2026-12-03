@@ -2,6 +2,17 @@
 
 ## #1250 (0.7.2): kept packets — chains built by recursion are linear; committed locally, not merged (2026-12-03)
 
+**Rework after Fable's review (2026-12-03):** #1253 (0.7.1 defect: a close freed kept values before older destroys;
+fixed, 80a0736ea, t/lang/kept-while-destroying.ok 9 checks failing on 0.7.1), M1 (kept through a dissolve) and M2
+(smaller-side scans) fixed, the region's cached oldest refreshed, the split rule retired (moot after #1253);
+8be91c3b6, a129cef37. The #1249 step-owned reduce shape (adopt → transfer → leave keep) is linear (twin test).
+#1254 filed (Backlog: large frontier). Twins 19 tests, 16 runtime mutants + the JIT one caught. e1/e2 (20 000
+chains of 8, caged): 2.58 → 1.24 s and 4.94 → 1.25 s (base → fix). Micro A/B on the reworked binary: lang median
++0.1 % (−7.6…+6.9, cells above +4 % within their spreads; cancel-async-cleanup steadily +5 %), http +0.2 %
+(−1.9…+1.8), keep_8000 +2.7 %, e1-5000/e2-5000 −54 %/−65 %. Differential (1280 programs, 4 configs, thresholds 8 and 1): packets off == on everywhere; against base only
+t/lang/kept-while-destroying.ok differs (the #1253 fix, by design). L07 67/67 on base, release, threshold 1, GC
+stress and Full.
+
 Worktree okkama-work/p-0720-1250, branch fix/1250-packets from b4622cabd (release/072 with #1249); targets
 okkama-work/t-0720-1250 (release cfg; `base/okkama` = b4622cabd) and t-0720-1250-test (no release cfg, Full).
 Design Fable's, built with one deviation (a frontier instead of the fmax seal; decisions.md). Runtime only:
