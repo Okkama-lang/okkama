@@ -279,6 +279,14 @@ around sees every request and every reply, including the problem reply of an
 an endpoint throws, and only the ones it names. Logging and authentication
 are arounds; translating a layer's errors is a scope.
 
+An around at the top of the table also learns which route matched:
+`request.route()` is a `WebRoute`, `template("/notes/:id")` with every
+`Scope` and `Resource` prefix, or `fallback` for a request no route matched.
+Metrics and traces label by it rather than by the path, so `/notes/7` and
+`/notes/8` count as one series. Requests the table answers before any chain
+(405, a malformed path, the redirect to a declared final slash) pass no
+around at all.
+
 An around is where cross-cutting code goes, and only there. An endpoint that
 checks a token itself, or writes its own log line, is the "same `defer` around
 every use" smell of Section 25.7 in HTTP form.

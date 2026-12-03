@@ -8,6 +8,18 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1268: a Surrounding learns the matched route's template — fix/1268-web-route, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1268 from release/073 ea8bf5be1; target okkama-work/t-0730-1268 (release). Not pushed or
+merged. Per Fable's ruling (decisions.md): `web/request.WebRoute` (template/fallback), `WebRequest.route()`, optional
+`route:` in the constructor; web/routing fixes the template at construction (MethodRoute, Files, WebSocket →
+WebEndpoint/WebSocketEndpoint; fallback endpoint → fallback) and LinkScope carries it; http/routing, AccessLog,
+app.ok, web/testing untouched. Tests: web/routing 13/13 (4 new + the Files test traces the route), web/request (hand-built
+request), reply/around green; examples/web, app.ok, testing.ok check clean. Mutants caught: MethodRoute without prefix,
+LinkScope without the route, WebEndpoint without the route, fallback given a template, WebSocketEndpoint without the
+route. Inventory written (`conformance/tools/inventory_std.py --check` current); Bible 24.7 EN/RU paragraph, md
+rebuilt (HTML/PDF at release); CHANGELOG [0.7.3] Added. Lint: `route()` is an `accessor` note by the ruling's shape.
+
 ## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
 
 Worktree okkama-work/p-0730-1221 from release/073 ce097aac4; targets okkama-work/t-0730-1221. Not pushed or merged.

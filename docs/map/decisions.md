@@ -4,6 +4,23 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A Surrounding learns the matched route's template (#1268, 2026-12-04; scope by the owner, ruling by Fable)
+
+- **Scope (owner).** 0.7.3; a narrow API, the full template with scope prefixes, an explicit fallback, never the raw
+  URL in labels.
+- **Shape (Fable).** `enum WebRoute = (template(pattern is string), fallback);` in web/request and one action
+  `WebRequest.route() is WebRoute`; no string form (the caller matches, so the fallback is never taken for a path).
+  Route names are not exposed; labels are templates.
+- **Where (Fable).** Fixed at table construction, not at match time: `MethodRoute`, `Files` and `WebSocket` give
+  their compiled pattern's `string()` (the text `WebLinks` keeps for a named route) to their `WebEndpoint` /
+  `WebSocketEndpoint`, which builds the `WebRequest`; the table's fallback endpoint gets `WebRoute.fallback`.
+  `LinkScope` rebuilds the request and carries the route. http/routing unchanged; a HEAD answered by a GET route
+  runs GET's endpoint, so it gets GET's template.
+- **Seen and not seen (Fable).** 405, a malformed path and the slash redirect are answered by Routes before any
+  chain: no Surrounding runs (documented, not changed). A table served under another http table reports its own
+  template, without the outer prefix (documented). `WebRequest(…)` gains an optional `route:` defaulting to
+  `fallback`; Surrounding, ExceptionScope, AccessLog output and the WebApplication logger unchanged.
+
 ## `okkama check` validates literal Regex patterns (#1221, 2026-12-03; scope by the owner, design ruling by Fable, built by an agent)
 
 - **Scope (owner).** Only explicit `okkama check`; only a string literal passed straight to the standard
