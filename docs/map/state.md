@@ -8,6 +8,19 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1267: an index or a key fallback may throw — fix/1267-index-else-throw, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1267 from release/073 ea8bf5be1; targets okkama-work/t-0730-1267 (release) and
+t-0730-1267-dev. Not pushed or merged. f22ff1588: `Parser::value_or_throw` (syntax/parser/expr.rs) is the right side of
+the general fallback, the index fallback and a compact match case; check and lowering unchanged (decisions.md).
+Narrow tests green: parser_expressions `an_index_fallback_may_throw_or_panic` (and the whole file, 41), analysis
+`an_index_fallback_that_throws_has_the_elements_type`, lib `an_index_fallback_that_throws` (formatter round trip, IDE
+inspection), parser_robustness/analysis neighbours of the compact match; t/lang/index-else-throw.ok 24 checks on
+sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; `okkama fmt
+--check`, `check`, `lint` (no unused) and an LSP stdio smoke (hover, symbols, formatting) clean. Mutant (index fallback
+back to `expression()`): parser, analysis, formatter and IDE tests fail. Docs: Book 11.5, Bible 7.4 + grammar appendix
+(EN, RU; md/HTML/PDF rebuilt with this tree's okkama), CHANGELOG [0.7.3] Fixed. Waiting: Wave CI, merge into release/073.
+
 ## #1221: `okkama check` validates literal Regex patterns — feature/1221-regex-check, local (2026-12-03)
 
 Worktree okkama-work/p-0730-1221 from release/073 ce097aac4; targets okkama-work/t-0730-1221. Not pushed or merged.
