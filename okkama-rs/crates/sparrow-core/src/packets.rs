@@ -86,6 +86,8 @@ pub(super) const PACKET_MIN: usize = 8;
 /// The `SPARROW_CORE_STATS` lines of packets.
 pub const PACKETS_FORMED_STAT: &str = "packets formed";
 pub const PACKETS_DISSOLVED_STAT: &str = "packets dissolved";
+/// The entries and members a tracking walk looked at to decide whether a region holds a packet's members (M2).
+pub const PACKET_SCANS_STAT: &str = "packet member scans";
 
 impl Runtime {
     fn packet_stat(&mut self, key: &'static str) {
@@ -132,13 +134,26 @@ impl Runtime {
     /// Does `region` hold, as an entry of its own (tracked before the packet took it in), a member of the packet of
     /// `token` whose fields may reach an identity? A tracking walk stops at such an entry and would not find what
     /// is below it; a held member that reaches nothing hides nothing.
+    /// It scans the smaller side: the region's entries or the packet's members (M2: a region holding many packets).
     pub(super) fn holds_members_of(&self, region: Word, token: Word) -> bool {
-        (0..self.region_len(region)).any(|index| {
-            let entry = self.region_get(region, index);
-            entry != token
-                && self.raw_owner(entry) == Some(Owner::Packet(token))
-                && self.fields_may_reach_identity(heap::payload(self.heap.header_of(entry)) as usize, entry)
-        })
+        let reaches = |entry: Word| self.fields_may_reach_identity(heap::payload(self.heap.header_of(entry)) as usize, entry);
+        let members = &self.resources.packets[&token].entries;
+        let length = self.region_len(region);
+        if length <= members.len() {
+            self.count_scan(length);
+            (0..length).any(|index| {
+                let entry = self.region_get(region, index);
+                entry != token && self.raw_owner(entry) == Some(Owner::Packet(token)) && reaches(entry)
+            })
+        } else {
+            self.count_scan(members.len());
+            members.iter().any(|&member| self.region_contains(region, member) && reaches(member))
+        }
+    }
+
+    /// `SPARROW_CORE_STATS`: entries and members `holds_members_of` looks at (`PACKET_SCANS_STAT`).
+    fn count_scan(&self, steps: usize) {
+        self.resources.scans.set(self.resources.scans.get() + steps as u64);
     }
 
     /// `region` lists the packet of `token`: it now tracks every member (P4 pushes them there on a dissolve).
@@ -149,7 +164,11 @@ impl Runtime {
         let packet = self.resources.packets.get_mut(&token).expect("packet");
         listed.push((region, packet.entries.len()));
         packet.listed = listed;
+        let lo = packet.lo;
         self.region_push(region, token);
+        // A token listed again may stand for older members now (absorbed since): the cached oldest serial of the
+        // region's overflow must not stay newer, or a walk through it would skip a summary it must enter.
+        self.region_note_oldest(region, lo);
     }
 
     /// P4: the packet of `token` ends; its members carry its owner and are entries of the regions that listed
@@ -160,6 +179,10 @@ impl Runtime {
         self.packet_stat(PACKETS_DISSOLVED_STAT);
         for &member in &packet.entries {
             self.write_owner(member, packet.owner);
+        }
+        // M1: a closing region that keeps this packet whole keeps its members now.
+        if !self.resources.closing.is_empty() {
+            self.resources.dissolved.extend(packet.entries.iter().map(|&member| (member, token)));
         }
         for &(region, count) in &packet.listed {
             if !self.region_contains(region, token) {

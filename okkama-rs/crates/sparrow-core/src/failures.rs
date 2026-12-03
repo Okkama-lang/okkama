@@ -141,6 +141,11 @@ pub struct Resources {
     /// those after its own entries.
     closing: Vec<Word>,
     late: Vec<(Word, Word)>,
+    /// Members of packets dissolved while a region was closing, with their packet's token: a close that keeps the
+    /// token keeps them (#1250 M1). Emptied when no region is closing.
+    dissolved: HashMap<Word, Word>,
+    /// `PACKET_SCANS_STAT` so far (counted under a shared borrow), moved into the stats after each walk.
+    scans: std::cell::Cell<u64>,
     /// The keep walk's stops (`WalkInfo::stops`), reused.
     stops: Vec<(Word, Repr)>,
 }
@@ -1288,6 +1293,10 @@ impl Runtime {
         // #1249: release builds too (`WALK_STEPS_STAT`).
         if let Some(stats) = &mut self.stats {
             *stats.entry(WALK_STEPS_STAT.to_string()).or_default() += steps as u64;
+            let scans = self.resources.scans.take();
+            if scans > 0 {
+                *stats.entry(PACKET_SCANS_STAT.to_string()).or_default() += scans;
+            }
         }
         found.sort_unstable_by_key(|&o| self.serial_of(o));
         found
@@ -1583,7 +1592,7 @@ impl Runtime {
         let (owner, kept) = match raw {
             Owner::Packet(token) if kept.contains(&token) => return None,
             Owner::Packet(token) => (self.packet_owner(token), kept.contains(&object)),
-            owner => (owner, kept.contains(&object)),
+            owner => (owner, kept.contains(&object) || self.kept_by_dissolved(object, kept)),
         };
         if kept {
             return (owner == Owner::Region(region)).then_some(CloseAction::Kept(object));
@@ -1638,6 +1647,17 @@ impl Runtime {
         }
         overflow.entries.push(object);
         overflow.oldest = Some(overflow.oldest.map_or(serial, |oldest| oldest.min(serial)));
+    }
+
+    /// #1250: `region` now holds something as old as `serial` (a listed packet that grew older members).
+    fn region_note_oldest(&mut self, region: Word, serial: u64) {
+        let overflow = self.heap.field(region, 0);
+        if overflow != UNBOUND {
+            let overflow = self.heap.payload_mut::<RegionValue>(overflow).expect("region");
+            if !overflow.entries.is_empty() {
+                overflow.oldest = Some(overflow.oldest.map_or(serial, |oldest| oldest.min(serial)));
+            }
+        }
     }
 
     fn region_clear(&mut self, region: Word) {
@@ -2323,6 +2343,14 @@ impl Runtime {
         if !self.resources.late.is_empty() {
             self.resources.late.retain(|&(late, _)| late != region);
         }
+        if self.resources.closing.is_empty() {
+            self.resources.dissolved.clear();
+        }
+    }
+
+    /// #1250 M1: was `object` a member of a packet `kept` holds whole, dissolved while the close ran?
+    fn kept_by_dissolved(&self, object: Word, kept: &HashSet<Word>) -> bool {
+        !self.resources.dissolved.is_empty() && self.resources.dissolved.get(&object).is_some_and(|token| kept.contains(token))
     }
 
     /// Text of a failure that reached the top, running `Error.text` for
@@ -3177,7 +3205,7 @@ mod async_destroy_tests;
 
 #[path = "packets.rs"]
 mod packets;
-pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT};
+pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_SCANS_STAT};
 
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
 pub const PACKET_MIN_MAX: usize = 1 << 20;

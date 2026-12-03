@@ -5,16 +5,21 @@
 use super::*;
 
 // A Res's destroy adopts what its `hold` field names into a region of its own and closes it: a late edge (as an
-// Atomic would hold) through which a destroy can reach a newer identity.
+// Atomic would hold) through which a destroy can reach a newer identity. A Mover's destroy first transfers it out
+// of the region its `home` field names.
 const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
-    type t3 region\n\
+    type t3 region\ntype t4 object obj3\n\
     object obj0 \"Res\" {\n field \"n\" t0\n field \"hold\" t2\n destroy f1\n}\n\
     object obj1 \"Node\" {\n field \"r\" t1\n field \"rest\" t2\n field \"other\" t2\n}\n\
     object obj2 \"End\" {\n}\n\
+    object obj3 \"Mover\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f3\n}\n\
     function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
     function f1 \"Res.destroy\" {\n registers [t1, t3, t2]\n params [r0]\n result void\n\
      0: region.enter r1\n 1: obj.get r2, r0, 1\n 2: region.adopt r1, r2\n 3: region.leave r1, _\n 4: ret _\n}\n\
     function f2 \"work\" async {\n registers [t0]\n params [r0]\n result t0\n 0: ret r0\n}\n\
+    function f3 \"Mover.destroy\" {\n registers [t4, t3, t2, t3]\n params [r0]\n result void\n\
+     0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
+     4: region.adopt r1, r2\n 5: region.leave r1, _\n 6: ret _\n}\n\
     entry f0\n";
 
 /// One runtime and the values a test made in it, by index.
@@ -23,6 +28,8 @@ struct Side {
     objects: Vec<Word>,
     regions: Vec<Word>,
     end: Word,
+    /// An empty region: a Res's `home` by default.
+    spare: Word,
     trace: std::path::PathBuf,
 }
 
@@ -41,7 +48,9 @@ impl Side {
         runtime.resources.trace = Some(std::fs::File::create(&trace).unwrap());
         let end = runtime.heap.object_new(2, &[]);
         runtime.roots.push((end, Repr::Ref));
-        Self { runtime, objects: Vec::new(), regions: Vec::new(), end, trace }
+        let spare = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+        runtime.roots.push((spare, Repr::Ref));
+        Self { runtime, objects: Vec::new(), regions: Vec::new(), end, spare, trace }
     }
 
     fn word(&self, value: Option<usize>) -> Word {
@@ -586,4 +595,119 @@ fn a_packet_lives_while_a_member_does() {
     side.runtime.roots.pop();
     collect(&mut side);
     assert!(!side.runtime.resources.packets.contains_key(&token), "forgotten with its members");
+}
+
+/// M1: a destroy that runs while a region closes keeping a packet it owns transfers one of the packet's members
+/// (below the root) out of that region: the transfer's walk dissolves the packet in the middle of the loop. The
+/// members the region now holds one by one are still kept: they go free with the close, not destroyed by it.
+#[test]
+fn a_packet_dissolved_while_its_close_runs_stays_kept() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let scope = twin.region();
+    let doomed = twin.both(|side| {
+        let mover = side.runtime.heap.object_new(3, &[side.end, side.spare]);
+        side.runtime.created(3, mover);
+        side.keep(mover)
+    });
+    let head = twin.returned_chain(6, None);
+    let middle = head - 4;
+    twin.both(|side| {
+        let (doomed, middle, home) = (side.objects[doomed], side.objects[middle], side.regions[scope]);
+        side.runtime.heap.set_field(doomed, 0, middle);
+        side.runtime.heap.set_field(doomed, 1, home);
+    });
+    twin.adopt(scope, head);
+    twin.adopt(scope, doomed);
+    twin.close(scope, &[head]);
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 1, "the destroy's transfer dissolved the kept packet");
+    // The mover and the four links it took (with their resources) die; the rest stays kept.
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 4);
+    assert!(twin.on.runtime.resources.dissolved.is_empty(), "forgotten when no region closes");
+    let after = twin.region();
+    twin.track(after, head);
+    twin.close(after, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1 + 6);
+}
+
+/// M2: a region that tracks many packets (results gathered in one scope) decides for each whether it holds members
+/// one by one by looking at the smaller side: the packet's members, not the whole region.
+#[test]
+fn tracking_many_packets_into_one_region_stays_linear() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let scope = twin.region();
+    let mut cost = Vec::new();
+    for count in [40, 160] {
+        let before = twin.on.stat(PACKET_SCANS_STAT);
+        for _ in 0..count {
+            let head = twin.returned_chain(4, None);
+            twin.track(scope, head);
+        }
+        cost.push(twin.on.stat(PACKET_SCANS_STAT) - before);
+    }
+    assert!(twin.packets() >= 200);
+    assert!(cost[1] <= cost[0] * 5, "scans for 40 and 160 more packets: {cost:?}");
+    twin.close(scope, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 200 * 4);
+}
+
+/// Should-fix: a token a region lists again after its packet took in older members makes the region's cached
+/// oldest serial older too (a walk through the region compares summaries with it).
+#[test]
+fn listing_a_grown_packet_again_refreshes_the_regions_oldest() {
+    let mut twin = Twin::new();
+    let older = twin.returned_chain(5, None);
+    let head = twin.returned_chain(5, None);
+    // Newer resources fill the inline slots, so the head's token lands in the overflow with its cached oldest.
+    let scope = twin.region();
+    for _ in 0..REGION_SLOTS + 1 {
+        let r = twin.res();
+        twin.adopt(scope, r);
+    }
+    twin.track(scope, head);
+    // A wrapper over both: the head's packet absorbs the older one.
+    let r = twin.res();
+    let top = twin.node(r, Some(head), Some(older));
+    let wrapper = twin.region();
+    twin.track(wrapper, top);
+    twin.close(wrapper, &[top]);
+    twin.track(scope, top);
+    let runtime = &twin.on.runtime;
+    let token = twin.token_of(top).expect("a packet");
+    assert!(runtime.region_oldest(twin.on.regions[scope]) <= runtime.resources.packets[&token].lo);
+    twin.close(scope, &[]);
+}
+
+/// The step-owned reduce of #1249's next step: a persistent result region adopts each step's value; the next step
+/// transfers the accumulator from it into its own region, makes a link that reaches it and closes keeping the
+/// link. The first steps are single identities the result region holds one by one; once the links form a packet,
+/// adopt, transfer and keep take it whole and every step costs the same.
+#[test]
+fn a_step_owned_reduce_by_transfer_and_adopt_is_linear() {
+    let mut twin = Twin::new();
+    twin.with_stats();
+    let result = twin.region();
+    let r = twin.res();
+    let mut accumulator = twin.node(r, None, None);
+    twin.adopt(result, accumulator);
+    let mut costs = Vec::new();
+    for _ in 0..60 {
+        let before = twin.walk_steps();
+        let step = twin.region();
+        twin.transfer(result, step, accumulator);
+        let r = twin.res();
+        twin.adopt(step, r);
+        let link = twin.node(r, Some(accumulator), None);
+        twin.track(step, link);
+        twin.close(step, &[link]);
+        twin.adopt(result, link);
+        costs.push(twin.walk_steps() - before);
+        accumulator = link;
+    }
+    assert_eq!(twin.on.stat(PACKETS_DISSOLVED_STAT), 0, "never taken apart");
+    let settled = &costs[10..];
+    assert!(settled.iter().all(|&cost| cost == settled[0]), "every step costs the same once a packet formed: {costs:?}");
+    twin.close(result, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 61);
 }
