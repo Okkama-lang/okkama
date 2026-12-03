@@ -212,6 +212,18 @@ action value is a spawn target, not a block or an arbitrary expression, so
 what crosses the process boundary is always a receiver and arguments that the
 compiler has checked.
 
+The bound action value is how an object made earlier is spawned. A
+long-lived object that owns a background loop, such as a batch exporter that
+a tracer shares, is made first and started later; `spawn batch.run()` names
+a local, not a fresh receiver, and the compiler refuses it, saying how to
+bind it. The action is bound to a typed name first, and its call is spawned:
+
+{{example:20-started}}
+
+The task runs at once, until its first suspension, so its line comes first;
+`batch` stays the tracer's, and `exporting` is the future to await or
+cancel at shutdown.
+
 (This chapter's examples do not start worker processes; they run in a sandbox
 that forbids it. The program above is the specification's.)
 
@@ -699,9 +711,9 @@ A role's fake (Chapter 15) may have async actions too, and tests may be async:
 {{example:20-store-tests}}
 
 The second test spawns two greeters and awaits both. `spawn` needs a call of
-the form `Receiver(…).action(…)` (or a typed bound action value): the
-receiver is built in the `spawn` itself, so what the task runs on is never a
-local that the spawning code still uses. An async test runs on the same
+the form `Receiver(…).action(…)` or of a typed bound action value: in the
+first form the receiver is built in the `spawn` itself, and an object made
+earlier is spawned through its bound action (Section 20.4). An async test runs on the same
 scheduler as `async main`; when it ends, its spawned tasks are cancelled and
 drained, and a failure nobody awaited fails the test.
 

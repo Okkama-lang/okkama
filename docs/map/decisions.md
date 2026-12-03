@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `run -t` refuses arguments after its files; spawn's diagnostic shows the bound form (#1280, #1288, 2026-12-04; coordinator's brief)
+
+- **#1280: an error, not a warning.** Tests read no program arguments (`sparrow_core::run_test_report_limited` takes
+  none; `core_tests` passes none), test workers put the files last (`workers::start`), process workers use `--worker`,
+  and no tool, CI job or check script (std-tests.py, Bible build.py/check.py, t/run.py) passes anything after the
+  file in `-t` mode. So any argument after the module's files is refused (exit 2), not only test options:
+  `main.rs::after_test_files` words an option, a missing `.ok` and a plain word differently. A lone trailing `--` is
+  allowed. Without `-t` nothing changes.
+- **#1288: documentation and diagnostic only.** Accepting `spawn local.action(…)` (the receiver borrowed for the
+  task) is a language change and the owner's decision; not implemented. The diagnostic keeps its first clause and
+  adds the bound form; language guide 3.10, style guide 7.2 and Bible 20.4 (example 20-started) show it.
+
 ## A Surrounding learns the matched route's template (#1268, 2026-12-04; scope by the owner, ruling by Fable)
 
 - **Scope (owner).** 0.7.3; a narrow API, the full template with scope prefixes, an explicit fallback, never the raw

@@ -37,7 +37,8 @@ warning was reported. A note is a review aid and never fails the run. A `let` wh
 
 Runs the module's `test` blocks (they live next to the code they test) and its documentation examples: fenced
 `okkama` blocks in doc comments compile, `okkama,run` blocks run and must print exactly the adjacent `output` block.
-`--filter TEXT` runs only matching tests; `--seed N` fixes the order. A failure prints the test, the failure and a
+`--filter TEXT` runs only matching tests; `--seed N` fixes the order. Options go before the file
+(`okkama run -t --filter TEXT FILE.ok`); after it, the CLI refuses them. A failure prints the test, the failure and a
 trace in Okkama terms.
 
 ## 5. `okkama run FILE.ok [ARGS]`

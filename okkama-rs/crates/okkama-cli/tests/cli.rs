@@ -326,6 +326,46 @@ fn skipped_and_filtered_tests_report_their_outcomes() {
     assert!(stderr(&output).contains("--filter selects tests: use it with -t"));
 }
 
+/// #1280: `run -t` reads its options before the file only, and its tests take
+/// no program arguments, so an argument after the files is refused instead of
+/// being dropped (`--filter` there ran every test).
+#[test]
+fn a_test_run_refuses_arguments_after_its_files() {
+    let source = TempFile::new(
+        "after.ok",
+        b"module app v1.0.0;\nmain() is int { 7; }\n\
+          test \"chosen\" { test.ok(true); }\ntest \"other\" { test.ok(true); }\n",
+    );
+    let before = run(&["run", "-t", "--filter", "chosen", source.path()]);
+    assert_eq!(before.status.code(), Some(0), "{}", stderr(&before));
+    assert_eq!(stdout(&before), "=== RUN   chosen\n--- PASS: chosen\nPASS\n");
+    for (after, message) in [
+        (&["--filter", "chosen"][..], "`--filter` after the file is not read: with -t, options go before the file"),
+        (&["--seed", "3"], "`--seed` after the file is not read"),
+        (&["--report", "json"], "`--report` after the file is not read"),
+        (&["--workers", "2"], "`--workers` after the file is not read"),
+        (&["--", "--filter", "chosen"], "`--filter` after the file is not read"),
+        (&["missing.ok"], "`missing.ok` is not a file: with -t, every argument after the first file is a module file"),
+        (&["word"], "`word` after the file: a test run takes no program arguments"),
+    ] {
+        let mut args = vec!["run", "-t", source.path()];
+        args.extend_from_slice(after);
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+        assert!(stdout(&output).is_empty(), "{args:?}: no test runs: {}", stdout(&output));
+        assert!(stderr(&output).contains(message), "{args:?}: {}", stderr(&output));
+    }
+    // A trailing `--` alone gives no argument; without -t, what follows the
+    // file stays the program's.
+    let output = run(&["run", "-t", source.path(), "--"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let output = run(&["run", source.path(), "--filter", "chosen"]);
+    assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+    // The help names the order.
+    let help = stdout(&run(&["help", "run"]));
+    assert!(help.contains("Options go before FILE; after it come only the"), "{help}");
+}
+
 const REPORTED: &str = "module app v1.0.0;\n\
     import \"random/source\" take PcgRandom;\n\
     import \"io/stdout\" take Stdout;\n\

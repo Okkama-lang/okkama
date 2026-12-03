@@ -17339,6 +17339,68 @@ action value is a spawn target, not a block or an arbitrary expression, so
 what crosses the process boundary is always a receiver and arguments that the
 compiler has checked.
 
+The bound action value is how an object made earlier is spawned. A
+long-lived object that owns a background loop, such as a batch exporter that
+a tracer shares, is made first and started later; `spawn batch.run()` names
+a local, not a fresh receiver, and the compiler refuses it, saying how to
+bind it. The action is bound to a typed name first, and its call is spawned:
+
+```okkama
+module bible/started v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Batch {
+    has name is string;
+
+    Batch(name is string) {
+        self.name = name;
+    }
+
+    async run() is void {
+        Stdout().writeln(name + ": exporting");
+    }
+
+    describe() is string {
+        "batch " + name;
+    }
+}
+
+object Tracer {
+    has batch is Batch;
+
+    Tracer(batch is Batch) {
+        self.batch = batch;
+    }
+
+    describe() is string {
+        "tracer over " + batch.describe();
+    }
+}
+
+async main() is int {
+    let batch = Batch("spans");
+    let tracer = Tracer(batch);
+    // `spawn batch.run()` is refused: bind the action, then spawn the call.
+    let run is async () is void = batch.run;
+    let exporting = spawn run();
+    Stdout().writeln(tracer.describe());
+    await exporting;
+    0;
+}
+```
+
+Output:
+
+```text
+spans: exporting
+tracer over batch spans
+```
+
+The task runs at once, until its first suspension, so its line comes first;
+`batch` stays the tracer's, and `exporting` is the future to await or
+cancel at shutdown.
+
 (This chapter's examples do not start worker processes; they run in a sandbox
 that forbids it. The program above is the specification's.)
 
@@ -18705,9 +18767,9 @@ PASS
 ```
 
 The second test spawns two greeters and awaits both. `spawn` needs a call of
-the form `Receiver(…).action(…)` (or a typed bound action value): the
-receiver is built in the `spawn` itself, so what the task runs on is never a
-local that the spawning code still uses. An async test runs on the same
+the form `Receiver(…).action(…)` or of a typed bound action value: in the
+first form the receiver is built in the `spawn` itself, and an object made
+earlier is spawned through its bound action (Section 20.4). An async test runs on the same
 scheduler as `async main`; when it ends, its spawned tasks are cancelled and
 drained, and a failure nobody awaited fails the test.
 
