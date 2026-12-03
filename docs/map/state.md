@@ -32,9 +32,12 @@ close (`running.last()`, which covers the synchronous `region.leave` the peer's 
 itself, and honours it otherwise. lent-to-children 16 checks: 6 "outer scope's group" (fails on ff1cf19c7), 7 "same
 scope". Mutants: rev ff1cf19c7, skip-not-pinned (check 6), own-close-honoured, grouped-futures-taken (check 5) caught;
 all-futures-kept now equivalent (pinned and handed over, as moved). Same runs green (future_outcomes 50, lowering 30,
-tweed 44 under Full; t 63 files/902 checks; debug: the same reduce-chains timeout). Open, as on d4b9886b4: probe m2
-(scratchpad m2/m2.ok), a grouped Future owned by an outer scope (or taken by its group first) and lent to a spawned
-child is still destroyed by its group's close before the child reads (the walk passes Futures, never stops at them).
+tweed 44 under Full; t 63 files/902 checks; debug: the same reduce-chains timeout). Fable accepted b5bf2ba6f.
+m2 (a use-after-destroy since before #1252: a Future another owner keeps, grouped or not, lent to a spawned child):
+fixed in this release by the owner's rule, third commit: `lend` pins every Future the walk passed that another region
+keeps (not `own`). lent-to-children 20 checks (the three m2 forms fail on b5bf2ba6f; a fresh task owned by a passed
+task still ends with it). Mutants: rev b5bf2ba6f, frames-not-pinned, frames-own-pinned, own-close-honoured,
+grouped-futures-taken caught.
 
 ## Wave #1249 + #1251 (0.7.2): step-owned reduce, fresh values read in place — merged into release/072 (2026-12-03)
 

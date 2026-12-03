@@ -48,7 +48,8 @@ impl Runtime {
     /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
     /// regions own where the walk stops; not what `future` owns itself (its inputs, its cache): that ends with it.
     /// Another Future the walk finds that a group holds stays with its group unless `futures` (a group child's survival,
-    /// #914, which took them before too), pinned with `holder`: a task given a Future it registers in a group of its
+    /// #914, which took them before too), pinned with `holder` as every Future the walk passes that another owner
+    /// keeps: a task given a Future it registers in a group of its
     /// own must not lose it to the root, where that group's close would no longer settle it (peer `waiting`,
     /// `future_outcomes`; its own close drops the pin), while a group another frame closes (an outer scope's) hands
     /// it to the keeper as any pinned value. A Future no group holds (a bound array of tasks lent to a child) goes
@@ -59,11 +60,7 @@ impl Runtime {
         let found = self.walk(roots, Some(region), None, Some(&mut info));
         for child in found {
             if !futures && child != future && self.held_by_a_group(child) {
-                // It stays with its group, pinned: a group another frame closes hands it to the keeper (the child
-                // still reads it); the task's own close drops the pin (`hand_to_pin_holder`).
-                if !self.resources.pins.get(&child).is_some_and(|holders| holders.contains(&holder)) {
-                    self.pin(child, holder);
-                }
+                // It stays with its group, pinned below with the other Futures the walk passes.
                 continue;
             }
             self.set_owner(child, Owner::Region(keeper));
@@ -95,6 +92,20 @@ impl Runtime {
             }
         }
         self.pin_stops(&stops, keeper, holder, &own);
+        // The Futures the walk passed through that another owner keeps (an outer scope, a group, or this region for
+        // one its group holds): the walk goes through a Future rather than stopping at it, so they are pinned here.
+        // When that owner closes, the pin hands the Future (with its outcome) to the keeper while the child can still
+        // read it; a close the child itself runs drops the pin (`hand_to_pin_holder`).
+        for frame in info.frames.iter().copied() {
+            if frame == future || self.resources.pins.get(&frame).is_some_and(|holders| holders.contains(&holder)) {
+                continue;
+            }
+            if let Some(Owner::Region(owner)) = self.owner_of(frame)
+                && owner != keeper && owner != holder && !own.contains(&owner)
+            {
+                self.pin(frame, holder);
+            }
+        }
     }
 
     /// A Future registered in a group (the group takes it when its lexical owner closes, #914).

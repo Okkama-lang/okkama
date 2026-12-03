@@ -38,9 +38,18 @@ the session's memory; older rulings live in the commits and tickets named.
   own lent pins there. Fable proposed recording `this` in `rt_region_settle` only; the peer's `connections` closes by
   a synchronous `region.leave` in the task's body, so the innermost frame on the machine stack is used for every
   close (settle, leave, a sync callee's, the inputs' release). Checks: lent-to-children "a task in an outer scope's
-  group" (fails on ff1cf19c7) and "… of the same scope"; peer (check 5) still settles A at the task's end. Not covered
-  (as on d4b9886b4 and #1252): a grouped Future another region owns, which the walk passes through without finding
-  (no stop: the walk records identities, not Futures); its group's close still destroys it before the child reads.
+  group" (fails on ff1cf19c7) and "… of the same scope"; peer (check 5) still settles A at the task's end.
+- A Future is a lent value like any other (m2, a use-after-destroy since before #1252, d4b9886b4 too; rule agreed
+  with Fable). The walk goes through a Future rather than stopping at it, so `pin_stops` never saw one another
+  owner keeps: a task of an outer scope (in a group or not) lent to a child a callee spawns, or one its group took
+  before the child's block ended, was destroyed by that owner's close while the child could still read it. `lend` now
+  pins every Future the walk passed (`info.frames`) other than the survivor whose owner is a region other than the
+  keeper and the holder and not in `own` (a fresh argument of the survivor or of a passed task ends with that task);
+  the Futures it takes to the keeper are the keeper's by then, and the grouped ones it leaves with their group are
+  pinned the same way. The owner's close hands the Future to the keeper (`hand_to_pin_holder` in the drain loop), the
+  child's own close drops the pin, the child's publish releases it. Checks: lent-to-children "an outer scope's task in
+  its group…", "an outer scope's task…", "a task its group took first…" (all fail on b5bf2ba6f); "a task given another
+  task's Future that owns a fresh task" holds the `own` exclusion for Futures (the fresh task dies with its owner).
 - The pins also go when the Future is closed without completing (the groups loop sets it dead: a group drained, the
   root closer at shutdown); otherwise a pin would hand its identity to a keeper that has closed, and nothing would
   destroy it (twin `a_lent_future_the_root_closes_releases_its_pins`).
