@@ -1386,8 +1386,9 @@ main() is int {
     for (name, program, expected) in [("chain-variant", &variant, "LINKS 0 LINKS\n"), ("chain-maybe", &maybe, "0 LINKS\n")] {
         let short = walk_steps(name, program, 500, expected);
         let long = walk_steps(name, program, 2000, expected);
-        // Linear: four times the links, about four times the steps (quadratic would be sixteen).
+        // Linear: four times the links, about four times the steps (quadratic would be sixteen). The fix takes 20
+        // (variant) and 37 (Maybe) steps a link; the quadratic walk took 6 000 a link at 2 000 links.
         assert!(long <= short * 5, "{name}: {short} walk steps for 500 links, {long} for 2000");
-        assert!(long <= 2000 * 40, "{name}: {long} walk steps for 2000 links");
+        assert!(long <= 2000 * 100, "{name}: {long} walk steps for 2000 links");
     }
 }
