@@ -81,7 +81,9 @@ object Http1Session does Closing {
         continue_wait = Duration(seconds: 1.rat());
     }
 
-    // The same, waiting continue_wait for a 100 before sending a body.
+    // The same, waiting continue_wait for a 100 before sending a body: with no
+    // response by then, exchange throws TimedOut, closes the connection and
+    // never sends the body.
     Http1Session(
         input is AsyncReading,
         output is AsyncWriting,

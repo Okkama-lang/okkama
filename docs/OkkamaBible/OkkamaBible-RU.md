@@ -27237,7 +27237,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 | `http/http1_body_check` | Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits. |
 | `http/http1_body_writing` | Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks with trailers for chunked. |
 | `http/http1_chunk` | The pieces of chunked transfer coding (RFC 9112 §7.1): chunk size lines and trailer fields. |
-| `http/http1_continue` | `Expect: 100-continue` on the client side: the head goes first, the body after a 100 or after a short wait. |
+| `http/http1_continue` | `Expect: 100-continue` on the client side: the head goes first, the body after a 100; with no response within the wait, TimedOut and no body. |
 | `http/http1_framing` | How long an HTTP/1.1 body is (RFC 9112 §6): none, Content-Length, chunked, until the connection closes, or a tunnel or upgrade after the head. |
 | `http/http1_head` | HTTP/1.1 message heads (RFC 9112): the start line and the fields, read from text and checked. |
 | `http/http1_message_writing` | Writing whole HTTP/1.1 messages: head and body, in one write when the body is in memory. |
