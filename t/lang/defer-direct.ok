@@ -9,6 +9,7 @@ module t v1.0.0;
 // a reduce or a map makes is a fresh argument of the call it is passed to
 // straight (owner's ruling 2026-12-03, Bible 11.5, #1251): the call owns it
 // and destroys it when it returns, before the mark the call's result makes.
+// A temporary source a map reads in place (Feed) dies when the map ends (D2).
 import "tap" take Tap;
 import "async/atomic" take Atomic;
 import "collections/iteration" take Iterating, Cursor;
@@ -296,17 +297,17 @@ async main() is int {
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(0),
-        "b x2 cF c1 g0 ",
+        "b cF x2 c1 g0 ",
         "a map over a source with a destroy, at the end"
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(1),
-        "x2 cF c1 g0 ",
+        "cF x2 c1 g0 ",
         "a map over a source with a destroy, after next"
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(2),
-        "x2 cF c1 g7 ",
+        "cF x2 c1 g7 ",
         "a map over a source with a destroy, on failure"
     );
     t = t.is(
