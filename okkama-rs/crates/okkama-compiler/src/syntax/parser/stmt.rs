@@ -453,6 +453,7 @@ impl Parser<'_> {
         let mut cases = Vec::new();
         let mut else_block = None;
         let mut else_compact = false;
+        let mut else_case = false;
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
             if self.eat(TokenKind::Case) {
                 let keyword = self.previous().clone();
@@ -464,6 +465,7 @@ impl Parser<'_> {
                     let (body, compact) = self.case_body()?;
                     else_block = Some(body);
                     else_compact = compact;
+                    else_case = true;
                     continue;
                 }
                 // The formatter prints the cases first: an earlier else
@@ -504,6 +506,7 @@ impl Parser<'_> {
             cases,
             else_block,
             else_compact,
+            else_case,
             span: start.to(close.span),
         })
     }

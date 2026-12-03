@@ -8,6 +8,17 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1296: `fmt` keeps `case _ { … }` — fix/1296-fmt-case-remainder, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1296 from release/073 97b182b72; targets okkama-work/t-0730-1296 (dev) and
+t-0730-1296-rel (release). Not pushed or merged. Parser sets `MatchBody.else_case` for `case _`; syntax/format.rs
+`match_body` prints `case _ ` or `else ` by it (`keyword_before` finds the keyword for comments). Unit tests in
+syntax/format/tests.rs (block, compact, else, nested, comments, only a remainder; idempotence by `fmt`), cli test
+`fmt_keeps_a_case_remainder_block` (check 0/1, output); mutant (always `else`) caught by 3 tests.
+Release build: `fmt --check` std 505/505 clean; examples 79 clean, 264 diff; t/ 32 clean, 34 diff; no formatter
+errors. `fmt` output over all 914 files is byte-identical to release/073 97b182b72 (no corpus file uses `case _ {`);
+the issue's repro: base rc 1 (token error), fixed rc 0.
+
 ## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
 
 Worktree okkama-work/p-0730-cont-b from release/073 9cb7f4233; not pushed or merged. Fable's probe: no 100 within

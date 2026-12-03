@@ -1467,9 +1467,12 @@ impl<'s> Printer<'s> {
                     p.word(";");
                 });
             } else {
-                let span = Span::new(self.else_keyword(block.span.start), block.span.end);
+                // The remainder keeps its spelling (#1296): `case _ { … }`
+                // stays, `else { … }` stays.
+                let keyword = if body.else_case { "case" } else { "else" };
+                let span = Span::new(self.keyword_before(keyword, block.span.start), block.span.end);
                 self.line(span, body.cases.is_empty(), false, |p| {
-                    p.word("else ");
+                    p.word(if body.else_case { "case _ " } else { "else " });
                     p.header_block(block);
                 });
             }
@@ -1480,10 +1483,11 @@ impl<'s> Printer<'s> {
         self.word("}");
     }
 
-    /// Начало `else` перед блоком, начинающимся в `block`.
-    fn else_keyword(&self, block: u32) -> u32 {
+    /// Начало ключевого слова остатка (`else` или `case` из `case _`) перед
+    /// блоком, начинающимся в `block`.
+    fn keyword_before(&self, keyword: &str, block: u32) -> u32 {
         self.text[..block as usize]
-            .rfind("else")
+            .rfind(keyword)
             .map_or(block, |at| at as u32)
     }
 

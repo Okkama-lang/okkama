@@ -648,3 +648,57 @@ test \"rows\" {
 "
     );
 }
+
+/// #1296: the remainder of a `match` keeps its spelling. `case _ { … }` stayed
+/// a token the formatter rewrote to `else`, and its own token check refused
+/// the file.
+#[test]
+fn match_remainder_keeps_its_spelling() {
+    let block = "module app;\n\nmain() is int {\n    let y = match x {\n        case Maybe.some(v): v;\n        case _ {\n            let z = 2;\n            z;\n        }\n    };\n    y;\n}\n";
+    assert_eq!(fmt(block), block);
+    let compact = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        case _: 20;\n    };\n    y;\n}\n";
+    assert_eq!(fmt(compact), compact);
+    let spelled_else = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        else {\n            20;\n        }\n    };\n    y;\n}\n";
+    assert_eq!(fmt(spelled_else), spelled_else);
+}
+
+#[test]
+fn match_remainder_case_block_is_laid_out() {
+    let text = "module app;\nmain() is int { match x { case 1 { 1; } case _ { match y { case 2 { 2; } case _ { 3; } } } } }\n";
+    assert_eq!(
+        fmt(text),
+        "module app;
+
+main() is int {
+    match x {
+        case 1 {
+            1;
+        }
+        case _ {
+            match y {
+                case 2 {
+                    2;
+                }
+                case _ {
+                    3;
+                }
+            }
+        }
+    }
+}
+"
+    );
+}
+
+#[test]
+fn match_remainder_case_block_keeps_comments() {
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case 1 {\n            1;\n        }\n        // the rest\n        case _ {\n            // inside\n            2; // trailing\n        }\n    }\n}\n";
+    assert_eq!(fmt(text), text);
+}
+
+/// Only remainder arms: `case _ { … }` is the first line of the match.
+#[test]
+fn match_with_only_a_case_remainder() {
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case _ {\n            1;\n        }\n    }\n}\n";
+    assert_eq!(fmt(text), text);
+}

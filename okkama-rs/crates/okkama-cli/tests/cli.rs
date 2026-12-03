@@ -3196,6 +3196,28 @@ fn fmt_check_prints_what_would_change() {
     assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,5 @@\n module app v1.0.0;\n"), "{text}");
 }
 
+/// #1296: a `match` whose remainder is `case _ { … }` is formatted, not
+/// refused: `fmt --check` passes on the formatted file (0), reports a change on
+/// an unformatted one (1), and `fmt` prints it with the spelling kept.
+#[test]
+fn fmt_keeps_a_case_remainder_block() {
+    let formatted = "module fmtbug;\n\nmain() is int {\n    let x = Maybe.some(1);\n    let y = match x {\n        \
+                     case Maybe.some(v): v;\n        case _ {\n            let z = 2;\n            z;\n        }\n    };\n    y;\n}\n";
+    let clean = TempFile::new("fmt-case-remainder.ok", formatted.as_bytes());
+    let output = run(&["fmt", "--check", clean.path()]);
+    assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
+    let messy = TempFile::new(
+        "fmt-case-remainder-messy.ok",
+        b"module fmtbug;\nmain() is int { let x = Maybe.some(1); let y = match x { case Maybe.some(v): v; case _ { let z = 2; z; } }; y; }\n",
+    );
+    let output = run(&["fmt", "--check", messy.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("formatter error"), "{}", stderr(&output));
+    let output = run(&["fmt", messy.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&output), formatted);
+}
+
 /// #1017: standard input that cannot be read as text is an input/output
 /// error for `fmt -` (3), as an unreadable file is; it was 1.
 #[test]
