@@ -68,6 +68,18 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **A constructor that makes a Future from `self` keeps its own group and resources (#1303).** Once a constructor
+  uses `self` as a value, the object is built there (#279), but it was left without an owner until the constructor
+  returned, while the field values it holds already belonged to the constructor. The first walk that took free values
+  took it: a new Future's inputs (`continuing = Helper(self).run();`), a spawned task, a callee storing it. The
+  constructor's exit then could not reach the fields through the object and closed them: the object's `FutureGroup`
+  was dead, so every later `start` was an orphan of #817 and its running child went to the root until the program
+  ended; a resource the object holds was destroyed while a child could still read it. The object now belongs to the
+  constructor's root from the moment it is built, like its fields; a Future made from it owns only the collaborator
+  and borrows the object. The HTTP/2 server's stream (`Http2ServerStream`) has this shape: its child no longer starts
+  orphaned, but it still goes to the root when `headers()` returns, since the stream's entry is held only by an
+  `Atomic` there (#1291). Found alongside: #1307 (a constructor that fails after `self` escaped runs the unfinished
+  object's `destroy`; long-standing).
 - **A settled await keeps its value under `Within`, `Before` and cancellation (#1302).** Bible 20.5 says a value that
   arrived is not discarded, but two orderings dropped one. Under `Within`/`Before`, when the timer's notification was
   queued just before the origin's, the outcome was `TimedOut` although the origin had already settled; now an origin
