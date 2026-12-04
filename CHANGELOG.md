@@ -116,6 +116,12 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   (32 × 4 MiB: 25.0 → 2.2 s; 4 concurrent 4 MiB PUTs on one connection: ~2.3 s → ~0.17 s; a 4 MiB GET: ~830 →
   ~50–95 ms; Linux, loopback, two processes). HTTP/1.1 stays faster (~3 ms per 4 MiB): the rest is the HTTP/2
   stack's per-frame cost (#1305).
+- **A client of both HTTP/1.1 and HTTP/2 no longer hangs on a second request (#1310).** With
+  `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` (and through a proxy, whatever the protocols),
+  a request sent while an earlier response's body was still unread waited, with no timeout, for that HTTP/1.1
+  connection, which the body kept until it was read or dropped: over cleartext, or over TLS when ALPN chose
+  HTTP/1.1. The pool now opens another connection, as the HTTP/1.1 client does, and waits for a connection in use
+  only when `connections` are all taken; an HTTP/2 connection is still shared. Not a regression: 0.7.2 hangs alike.
 - **A deadline that keeps a committed receive no longer swallows the cancellation (#1304).** When the task awaiting
   a `Within` or `Before` was cancelled after the origin's receive had committed, the wrapper kept the value but the
   task's cancellation counted as delivered, so the task ran on past its next `await` to the end (a selection since
