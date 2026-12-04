@@ -556,8 +556,14 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                 }
             }
             runtime.spawn(ctx, future);
-            if orphan && unsafe { (*ctx).status } == crate::runtime::OK {
+            // #1291: a live discarding group that already holds it keeps it: it is not on its own.
+            if orphan && unsafe { (*ctx).status } == crate::runtime::OK && !runtime.held_by_discarding_group(future) {
                 if crate::tasks::get(future, crate::tasks::STATE) == crate::tasks::RUNNING {
+                    okkama_devtrace::count!("runtime", if discarding {
+                        "future detached to the root at start: its discarding group's owner closed"
+                    } else {
+                        "future detached to the root at start: its group's owner closed"
+                    });
                     runtime.detach_to_root(future);
                 } else if let Some(failure) = runtime.close_future(ctx, future) {
                     return Raise(failure);

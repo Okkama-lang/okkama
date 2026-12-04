@@ -127,6 +127,23 @@ fn compile(body: &str) -> okkama_sparrow::Program {
             async quick(lamp is Res, log is Atomic<string>) is Res {{ lamp.label(); Res(name: "C", log: log); }}
             async waits(group is DiscardingFutureGroup<Res>, done is Event) is void {{ await group.wait(); done.set(); }}
         }}
+        // HttpServerPeer's shape (#1291): its work in a group of its own and in its server's discarding group.
+        object Shared {{
+            has group is FutureGroup<bool>;
+            has gate is Event;
+            Shared(:gate) {{ group = FutureGroup(); }}
+            start(all is DiscardingFutureGroup<bool>) is void {{ let work = self.run(); group.start(work); all.start(work); }}
+            async run() is bool {{ await gate.wait(); true; }}
+            async settled() is bool {{ await group.wait(); true; }}
+        }}
+        object Orphaned {{
+            has group is FutureGroup<Res>;
+            has gate is Event;
+            has log is Atomic<string>;
+            Orphaned(:gate, :log) {{ group = FutureGroup(); }}
+            start(all is DiscardingFutureGroup<Res>) is void {{ let work = self.run(); all.start(work); group.start(work); }}
+            async run() is Res {{ await gate.wait(); Res(name: "W", log: log); }}
+        }}
         object Work {{
             Work();
             observe(value is Res) is void {{ value.label(); }}
@@ -1166,5 +1183,47 @@ fn discarding_group_leaves_a_held_child_to_its_owner() {
             await group.wait();
         }
         confirm log.value() == "A";
+    "#);
+}
+
+/// #1291: a child also listed in a FutureGroup whose owner has closed (the server's peer, kept on a list) is let go
+/// and closed by its discarding group; that FutureGroup's wait still finishes, counting it as settled.
+#[test]
+fn discarding_group_child_also_in_a_closed_future_group() {
+    check(r#"
+        let all is DiscardingFutureGroup<bool> = DiscardingFutureGroup();
+        let gate = Event();
+        let nothing is @Shared = [];
+        let kept = Atomic(nothing);
+        {
+            let shared = Shared(gate: gate);
+            shared.start(all);
+            kept.replace([shared]);
+        }
+        gate.set();
+        await Lender().pause();
+        confirm await kept.value()[0].settled();
+        await all.wait();
+    "#);
+}
+
+/// #1291: a child a live discarding group holds is not detached to the root when it is also started in a group whose
+/// owner has closed (#817's orphan start): the discarding group keeps it and lets it go when it finishes.
+#[test]
+fn discarding_group_keeps_a_child_a_closed_group_would_orphan() {
+    check(r#"
+        let all is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let gate = Event();
+        let nothing is @Orphaned = [];
+        let kept = Atomic(nothing);
+        {
+            let orphaned = Orphaned(gate: gate, log: log);
+            kept.replace([orphaned]);
+        }
+        kept.value()[0].start(all);
+        gate.set();
+        await Lender().pause();
+        confirm log.value() == "W";
+        await all.wait();
     "#);
 }

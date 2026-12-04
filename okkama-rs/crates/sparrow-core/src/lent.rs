@@ -58,10 +58,15 @@ impl Runtime {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
         let found = self.walk(roots, Some(region), None, Some(&mut info));
+        let discarding = self.discarding_packet(keeper);
         for child in found {
             if !futures && child != future && self.held_by_a_group(child) {
                 // It stays with its group, pinned below with the other Futures the walk passes.
                 continue;
+            }
+            if discarding && child != future {
+                // #1291: what a discarding group keeps for a running child stays until the group closes.
+                okkama_devtrace::count!("runtime", "discarding group: values kept until it closes");
             }
             self.set_owner(child, Owner::Region(keeper));
             self.region_push(keeper, child);

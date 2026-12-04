@@ -46,6 +46,14 @@ impl Runtime {
         }
     }
 
+    /// Does a live discarding group list `future` (its packet holds it)? A `FutureGroup` whose owner has closed then
+    /// leaves it there instead of detaching it to the root (#817's orphan start).
+    pub(crate) fn held_by_discarding_group(&self, future: Word) -> bool {
+        tasks::get(future, tasks::FLAGS) & DISCARDING_MEMBER != 0
+            && self.resources.discard_members.get(&future)
+                .is_some_and(|groups| groups.iter().any(|&group| !self.owner_is_dead(group)))
+    }
+
     /// Is `packet` a discarding group's (devtrace of the values handed to it)?
     pub(super) fn discarding_packet(&self, packet: Word) -> bool {
         !self.resources.discarding_packets.is_empty() && self.resources.discarding_packets.contains(&packet)
@@ -163,6 +171,10 @@ impl Runtime {
         }
         tasks::set(frame, tasks::FLAGS, tasks::get(frame, tasks::FLAGS) | DISCARDED);
         okkama_devtrace::count!("runtime", "discarding group: member let go");
+        okkama_devtrace::count!("runtime", format!(
+            "discarding group: member let go: {}",
+            self.loaded.program.functions[self.function_of(frame)].symbol
+        ));
         self.count(|_| LET_GO_STAT.to_string());
     }
 

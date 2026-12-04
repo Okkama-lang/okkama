@@ -780,6 +780,8 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
             for (entry, owned) in entries.into_iter().zip(owned) {
                 match tasks::get(entry, tasks::STATE) {
                     DONE => {}
+                    // #1291: let go (and closed) by a discarding group that also listed it: settled.
+                    _ if tasks::get(entry, tasks::FLAGS) & tasks::DISCARDED != 0 => {}
                     FAILURE_STATE => {
                         let failure = tasks::get(entry, tasks::FAILURE);
                         let quiet = runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled) && f.secondary.is_empty());

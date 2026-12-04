@@ -1002,6 +1002,9 @@ impl Runtime {
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
+                    if self.discarding_packet(keeper) {
+                        okkama_devtrace::count!("runtime", "discarding group: values kept until it closes");
+                    }
                 }
             }
             return Some(keeper);
@@ -2253,12 +2256,7 @@ impl Runtime {
             {
                 // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
                 if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
-                    let before = self.discarding_packet(home).then(|| self.region_len(home));
                     self.lend_survivor(object, region, home, true);
-                    if let Some(before) = before {
-                        okkama_devtrace::count!("runtime", "discarding group: values kept until it closes",
-                            self.region_len(home).saturating_sub(before));
-                    }
                     continue;
                 }
                 // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
