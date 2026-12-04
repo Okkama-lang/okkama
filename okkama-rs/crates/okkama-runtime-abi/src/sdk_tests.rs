@@ -74,6 +74,44 @@ fn sdk_dependencies_stay_outside_the_workspace() {
     assert!(!abi.contains("[dev-dependencies]") && !abi.contains("[build-dependencies]"), "okkama-ext-abi has no dependencies");
 }
 
+/// The value of `key = "…"` (or a bare value) in a manifest's `[package]` table.
+fn package_key(manifest: &str, key: &str) -> Option<String> {
+    let mut section = "";
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') { section = line; continue; }
+        if section != "[package]" { continue; }
+        let Some((name, value)) = line.split_once('=') else { continue };
+        if name.trim() == key { return Some(value.trim().trim_matches('"').to_owned()); }
+    }
+    None
+}
+
+/// The three crates are released together: one version, the exact pin of the macros, the same edition and MSRV
+/// written out (not inherited from the workspace, whose MSRV follows the toolchain), a README, the wire ABI in
+/// `[package.metadata.okkama]` equal to the ABI the code speaks, and no build script, `links` or features.
+#[test]
+fn sdk_crates_are_released_together() {
+    let manifest = |name: &str| std::fs::read_to_string(format!("{CRATES}/{name}/Cargo.toml")).unwrap();
+    let version = package_key(&manifest("okkama-ext"), "version").unwrap();
+    for name in SDK {
+        let text = manifest(name);
+        assert_eq!(package_key(&text, "version").as_deref(), Some(version.as_str()), "{name}'s version");
+        assert_eq!(package_key(&text, "edition").as_deref(), Some("2024"), "{name}'s edition, written out");
+        assert_eq!(package_key(&text, "rust-version").as_deref(), Some("1.97"), "{name}'s MSRV, written out");
+        assert_eq!(package_key(&text, "readme").as_deref(), Some("README.md"), "{name}'s readme");
+        assert!(Path::new(&format!("{CRATES}/{name}/README.md")).exists(), "{name} has a README.md");
+        for absent in ["build", "links"] { assert_eq!(package_key(&text, absent), None, "{name} has no {absent}"); }
+        assert!(!Path::new(&format!("{CRATES}/{name}/build.rs")).exists(), "{name} has no build script");
+        assert!(!text.contains("[features]"), "{name} has no features");
+    }
+    let pin = format!("okkama-ext-macros = {{ version = \"={version}\"");
+    assert!(manifest("okkama-ext").contains(&pin), "okkama-ext pins okkama-ext-macros exactly ({pin})");
+    let abi = format!("[package.metadata.okkama]\next-abi = {}\n", crate::ext::OKKAMA_EXT_ABI);
+    for name in ["okkama-ext", "okkama-ext-abi"] {
+        assert!(manifest(name).contains(&abi), "{name} declares the wire ABI it speaks");
+    }
+}
+
 /// A packaged SDK crate holds only its own directory, so none of its sources (tests included: the package ships
 /// them) may read a file outside it; one that did built in the workspace and failed in the package.
 #[test]

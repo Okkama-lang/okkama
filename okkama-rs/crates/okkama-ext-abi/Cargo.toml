@@ -3,20 +3,26 @@ name = "okkama-ext-abi"
 description = "The C ABI (version 1) between the Okkama runtime and native extensions, with its C header"
 # The SDK's own version (#1238), apart from the toolchain's (workspace) and the wire ABI's (OKKAMA_EXT_ABI).
 version = "0.1.0"
-edition.workspace = true
-rust-version.workspace = true
+edition = "2024"
+# The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
+rust-version = "1.97"
 license.workspace = true
 repository = "https://github.com/Okkama-lang/okkama"
+documentation = "https://docs.rs/okkama-ext-abi"
+readme = "README.md"
 keywords = ["okkama", "ffi", "extension", "abi"]
 categories = ["external-ffi-bindings"]
-include = ["src/**", "include/**", "tests/**"]
+include = ["src/**", "include/**", "tests/**", "README.md"]
 publish = false
+
+# The wire ABI this version speaks (OKKAMA_EXT_ABI), readable with `cargo metadata` before a build.
+[package.metadata.okkama]
+ext-abi = 1
 
 [lints.rust]
 # The crate opts into unsafe only for `unsafe impl Sync` of the immutable C descriptors.
 unsafe_code = "deny"
 missing_debug_implementations = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(okkama_release)"] }
 
 [lints.clippy]
 dbg_macro = "warn"

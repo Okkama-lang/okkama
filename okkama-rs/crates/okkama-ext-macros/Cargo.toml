@@ -3,10 +3,13 @@ name = "okkama-ext-macros"
 description = "Procedural macros of okkama-ext, the Rust SDK for Okkama native extensions"
 # Released together with okkama-ext, which pins this version exactly (#1238).
 version = "0.1.0"
-edition.workspace = true
-rust-version.workspace = true
+edition = "2024"
+# The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
+rust-version = "1.97"
 license.workspace = true
 repository = "https://github.com/Okkama-lang/okkama"
+documentation = "https://docs.rs/okkama-ext-macros"
+readme = "README.md"
 publish = false
 
 [lib]
