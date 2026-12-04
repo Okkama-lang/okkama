@@ -8,6 +8,34 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1291 option B: `DiscardingFutureGroup` prototype — proto/1291-discarding-group, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1291b from release/073 08b252f89 (base worktree p-0730-1291b-base, detached at 08b252f89);
+Docker volumes okkama-gate-target-p-0730-1291b(-base) (gate okkama), toolchains for micro A/B in the scratchpad
+(volumes okkama-gate-target-p-0730-1291b{,-base}-seed{1,2}); local targets t-0730-1291b (dev), t-0730-1291b-rel.
+Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B (decisions.md).
+- API: `async/scope.DiscardingFutureGroup<T> does Supervising<T>` (FutureGroup's four actions; intrinsics
+  `okkama.scope.DiscardingFutureGroup.*`); inventory written. Runtime: `sparrow-core/src/discarding.rs` (flag on
+  Group, frame flags DISCARDING_MEMBER/DISCARDED, queue drained by `schedule` between turns, let-go = unlist from
+  entries/owned, packet, identity groups, then `close_future` when the packet owned it). Additions to the design
+  (review needed): a member only group waits await is let go too (a group's wait reads no result; without it the
+  0.7.3 client settle kept every holding); a finished member still held by the scope that made it is closed with that
+  scope; an orphan start (#817) leaves a child a live discarding group holds; a closed FutureGroup's wait counts a
+  let-go child as settled; an outcome with an async destroy is kept to the group's close.
+- std http: HttpServerState.connections, Http2ServerState.streams (Http2ServerStreamTask owns its entry),
+  Http2SessionState.holdings; each work Future also stays in its object's own FutureGroup (cancel, settle unchanged).
+- Tests: future_outcomes 11 `discarding_group_*`, tweed_ownership 2, cli devtrace + abandoned-body test, scope.ok 2;
+  8 mutants caught. Unchanged: future_outcomes (61, also OKKAMA_VERIFY_OWNERSHIP=1), tweed_ownership 46,
+  intrinsic_contracts, sparrow-core lib group/task/lent, t/ (157 files) on sparrow, passes-off, interp, gc-stress and
+  sparrow with Full; std http/web module tests (Docker loopback, also Full).
+- Numbers (Docker, gate build, one process): HTTP/2, one connection, 10^5 requests: peak RSS 2172 → 250 MiB (unread
+  responses 2147 → 233); HTTP/1.1 10^5: 252 → 246. Live heap at the end, h2 8/40 requests: 485608/651496 →
+  429480/429480. Root entries per run: server peers, server streams and client holdings 0 (were 1 per
+  connection/stream); left: client transports (`HttpClientTransport.run`, `HttpSharedClientTransport.run`, one per
+  client), not in scope.
+- Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
+  h2 server per-stream root residue).
+
 ## #1296: `fmt` keeps `case _ { … }` — fix/1296-fmt-case-remainder, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1296 from release/073 97b182b72; targets okkama-work/t-0730-1296 (dev) and

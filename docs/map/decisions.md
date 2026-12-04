@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `DiscardingFutureGroup`: a group that lets go of a child when it finishes (#1291 option B, 2026-12-04; owner's decision, Fable's design B; prototype, not merged)
+
+- A new kind in async/scope, not a FutureGroup option: `start` takes the future. A member that settles with no waiter
+  is queued by `publish` and let go by the scheduler between turns (never inside publish): unlisted from entries/owned,
+  its group's packet and the identity's groups, then closed when the packet owned it (a member its lexical owner
+  still holds is only unlisted; that owner closes it). Failures stay listed and `wait()` reports them in registration
+  order; a failure of the result's destroy is the child's; children the group's own `cancel()` stops are let go; a
+  running child at the group's close goes to the root (§20.9 unchanged); values a closed scope lends a running child
+  stay with the group to its close (devtrace "values kept until it closes", by type), so std passes fresh values.
+- Prototype choices awaiting review: (1) "someone awaiting" excludes group waits (FutureGroup.wait, a scope's), which
+  read no result; (2) a finished member still owned by the closing scope that made it is closed there, not handed to
+  the group; (3) #817's orphan start leaves a child a live discarding group holds; a closed FutureGroup's wait treats a
+  let-go child as settled; (4) an outcome that may need an async destroy is kept to the group's close.
+
 ## The formatter keeps the remainder's spelling (#1296, 2026-12-04; coordinator's brief)
 
 - `case _ { … }`, `case _: value;` and `else { … }` all name a match's remainder (Bible Appendix A); `okkama fmt`
