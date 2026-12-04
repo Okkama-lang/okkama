@@ -31,11 +31,12 @@ examples="$ROOT/okkama-rs/examples"
 smoke="$ROOT/tools/docker/runtime/smoke"
 check hello "Hello, Okkama!" "$(run --network none -v "$examples:/work:ro" "$IMAGE" run hello.ok)"
 check stdlib "56036 hi" "$(run --network none -v "$examples:/work:ro" "$IMAGE" run collections.ok | paste -sd" " -)"
-jit="$(run --network none -e SPARROW_CORE_STATS=1 -v "$smoke:/work:ro" "$IMAGE" run jit.ok 2>&1)"
-check jit "75025" "$(head -1 <<<"$jit")"
-code="$(awk '/machine code Fibonacci\.at, bytes/ { print $1 }' <<<"$jit")"
+stats="$(mktemp)" # the stats go to stderr, the answer to stdout: kept apart, their interleaving is not fixed
+check jit "75025" "$(run --network none -e SPARROW_CORE_STATS=1 -v "$smoke:/work:ro" "$IMAGE" run jit.ok 2>"$stats")"
+code="$(awk '/machine code Fibonacci\.at, bytes/ { print $1 }' "$stats")"
 if [[ "${code:-0}" -gt 0 ]]; then echo "ok   jit machine code: Fibonacci.at $code bytes"; else
-    echo "FAIL jit: no machine code for Fibonacci.at" >&2; echo "$jit" >&2; exit 1; fi
+    echo "FAIL jit: no machine code for Fibonacci.at" >&2; cat "$stats" >&2; exit 1; fi
+rm -f "$stats"
 check tls "200" "$(run -v "$smoke:/work:ro" "$IMAGE" run tls.ok https://example.com/)"
 if [[ -n "${3:-}" ]]; then
     sample="$(mktemp -d)"
