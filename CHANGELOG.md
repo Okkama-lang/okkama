@@ -8,21 +8,21 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [0.7.3] — 2026-12-04
 
-0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling, and fixes, many of them found
-while external packages (Prometheus, #1262, and the native ones) were written on 0.7.2 or while this release was
-prepared. Tooling: `okkama check` catches an invalid literal Regex pattern before the program runs and `okkama lint`
-notes an action that only hands out a field, both advisory; `okkama run -t` refuses an argument after its files (exit
-2). Language: a type parameter used only as a result is inferred as `void`, so a deadline fits a void action; an index
-or a key fallback may `throw`; a default value may name its object's type parameters. Runtime: a cancellation no longer
-loses a value that has settled or a message that was committed (#1302, #1304); a value a running child can still read is
-no longer destroyed under it (#1313); what the end of the program keeps is destroyed, exactly once, also when a task's
-failure ends it, and no failure is lost there: neither `main`'s own, nor one that reached no one (#1315, #1317, #1318,
-#1320); a constructor that hands out `self` keeps its group and resources and never destroys an unfinished object
-(#1303, #1307, #1308). Std: a `Surrounding` learns which route matched, a request log line carries the status the server
-answers, HTTP clients and servers no longer keep request bodies, finished connections, HTTP/2 streams or a client's
-connections until the program ends (#1271, #1291, #1309), a client of both HTTP versions no longer hangs on a second
-request (#1310), and HTTP/2 bodies no longer shrink to tiny frames (#1293). The Bible now says that a race destroys no
-outcome (#1306).
+Okkama 0.7.3 continues the 0.7.x development series with tooling and runtime fixes; the first stable release is planned
+for 0.8.0 (#1224). Many of the fixes were found while external packages (Prometheus, #1262, and the native ones) were
+written on 0.7.2 or while this release was prepared. Tooling: `okkama check` catches an invalid literal Regex pattern
+before the program runs and `okkama lint` notes an action that only hands out a field, both advisory; `okkama run -t`
+refuses an argument after its files (exit 2). Language: a type parameter used only as a result is inferred as `void`, so
+a deadline fits a void action; an index or a key fallback may `throw`; a default value may name its object's type
+parameters. Runtime: a cancellation no longer loses a value that has settled or a message that was committed (#1302,
+#1304); a value a running child can still read is no longer destroyed under it (#1313); what the end of the program
+keeps is destroyed, exactly once, also when a task's failure ends it, and no failure is lost there: neither `main`'s
+own, nor one that reached no one (#1315, #1317, #1318, #1320); a constructor that hands out `self` keeps its group and
+resources and never destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns which route
+matched, a request log line carries the status the server answers, HTTP clients and servers no longer keep request
+bodies, finished connections, HTTP/2 streams or a client's connections until the program ends (#1271, #1291, #1309), a
+client of both HTTP versions no longer hangs on a second request (#1310), and HTTP/2 bodies no longer shrink to tiny
+frames (#1293). The Bible now says that a race destroys no outcome (#1306).
 
 Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295, #1304, #1313 (some values are
 destroyed later: while a child can still read them), #1315 and #1318 (when a task's failure ends the run, the `destroy`s
