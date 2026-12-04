@@ -35,7 +35,7 @@ import "compare" take Order;
 import "collections/sequence" take Sequencing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
+import "async/scope" take FutureGroup, DiscardingFutureGroup;
 import "error" take InvalidState;
 import "async/timeout" take Within, TimedOut;
 import "time/clock" take SystemClock;
@@ -173,6 +173,10 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
     has stopped, started, going is Event;
     has loops is FutureGroup<bool>;
     has disposal is FutureGroup<bool>;
+    // Each stream holding's work, let go when it ends (#1291): a holding
+    // closed while its work still runs (a response left unread) hands it
+    // here, not to the root.
+    has holdings is DiscardingFutureGroup<bool>;
     has closing_started is Event;
     has retiring is Atomic<@Http2StreamHolding>;
     has serial is Atomic<int>;
@@ -205,10 +209,16 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
         going = Event();
         loops = FutureGroup();
         disposal = FutureGroup();
+        holdings = DiscardingFutureGroup();
         closing_started = Event();
         serial = Atomic(0);
         let waiting is @int = [];
         admission = Atomic(waiting);
+    }
+
+    // A stream holding's work, kept until it ends.
+    admit(work is Future<bool>) is void {
+        holdings.start(work);
     }
 
     closed() is bool {
@@ -642,7 +652,9 @@ hidden object Http2StreamHolding {
     }
 
     start() is void {
-        group.start(self.run());
+        let work = self.run();
+        owner.admit(work);
+        group.start(work);
     }
 
     // The stream is over: the holding lets go of the request (#1291).

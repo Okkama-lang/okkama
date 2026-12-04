@@ -11,7 +11,7 @@ use crate::ir::{self, ObjectId, ResultType, Type};
 use crate::source::Span;
 
 /// Объекты std с intrinsic-действиями: модуль и имя.
-const OBJECTS: [(&str, &str); 23] = [
+const OBJECTS: [(&str, &str); 24] = [
     ("async/scope", "FutureScope"),
     ("parallel/map", "ParallelMapWorkers"),
     ("async/lock", "Lock"),
@@ -29,6 +29,7 @@ const OBJECTS: [(&str, &str); 23] = [
     ("async/cancellation", "Cancellation"),
     ("async/cancellation", "CancellationToken"),
     ("async/scope", "FutureGroup"),
+    ("async/scope", "DiscardingFutureGroup"),
     ("async/collect", "AllFutures"),
     ("async/collect", "Raced"),
     ("async/collect", "FirstSuccessful"),
@@ -98,12 +99,13 @@ fn related(name: &str) -> &'static [&'static str] {
         | "okkama.atomic.Atomic.new_value"
         | "okkama.cancellation.Cancellation.new"
         | "okkama.cancellation.CancellationToken.new"
-        | "okkama.scope.FutureGroup.new" => &["Self"],
+        | "okkama.scope.FutureGroup.new"
+        | "okkama.scope.DiscardingFutureGroup.new" => &["Self"],
         "okkama.atomic.Atomic.value"
         | "okkama.atomic.Atomic.replace"
         | "okkama.atomic.Atomic.compare_and_replace" => &["AtomicClosed.closed"],
         "okkama.cancellation.Cancellation.cancelling" => &["CancellationToken"],
-        "okkama.scope.FutureGroup.start" => &["FinishedFutureGroup.finished"],
+        "okkama.scope.FutureGroup.start" | "okkama.scope.DiscardingFutureGroup.start" => &["FinishedFutureGroup.finished"],
         "okkama.collect.AllFutures.results" => &["core::ArraySequence"],
         "okkama.collect.Raced.winner"
         | "okkama.collect.FirstSuccessful.outcome"

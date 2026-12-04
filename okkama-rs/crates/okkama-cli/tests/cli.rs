@@ -2693,6 +2693,29 @@ fn devtrace_counts_futures_left_to_the_root() {
     assert_eq!(count("root entries at shutdown"), Some(1), "{summary}");
 }
 
+/// #1291: devtrace counts the members a DiscardingFutureGroup lets go and the values a closing scope hands it for a
+/// running child (they stay until the group closes): here the box the child borrows from `start`.
+#[test]
+fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
+    let source = TempFile::new(
+        "discarding.ok",
+        b"module app v1.0.0;\nimport \"async/scope\" take DiscardingFutureGroup;\nimport \"async/event\" take Event;\n\
+        object Res {\n    Res();\n    destroy { }\n}\n\
+        object Box {\n    has res is Res;\n    Box(:res);\n}\n\
+        object Child {\n    Child();\n    async read(held is Box, gate is Event) is int { await gate.wait(); 1; }\n}\n\
+        object Starter {\n    Starter();\n\
+            start(group is DiscardingFutureGroup<int>, gate is Event) is void {\n\
+                let held = Box(res: Res());\n        group.start(Child().read(held, gate));\n    }\n}\n\
+        async main() is int {\n    let group is DiscardingFutureGroup<int> = DiscardingFutureGroup();\n\
+            let gate = Event();\n    Starter().start(group, gate);\n    gate.set();\n    await group.wait();\n    0;\n}\n",
+    );
+    let summary = runtime_counters(&["run", source.path()], "discarding");
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count("discarding group: values kept until it closes").is_some_and(|kept| kept >= 1), "{summary}");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
 /// #1271: an HTTP/1.1 exchange owns what it starts (the request's write, the response head's read): its tests leave
 /// nothing to the root, which would keep each request's bytes until the program ends.
 #[test]
@@ -2714,9 +2737,10 @@ fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }
 
-/// #1291: a response left unread cannot wait for its stream, so its holding goes to the root (Bible 20.9), but the
-/// holding and its entry let go of the request when the stream is released or closed: the root keeps none of the
-/// twelve 60000-byte request bodies (responses left unread, streams that end later or never, a dropped connection).
+/// #1291: a response left unread cannot wait for its stream; the holding and its entry let go of the request when the
+/// stream is released or closed, so the root keeps none of the twelve 60000-byte request bodies (responses left
+/// unread, streams that end later or never, a dropped connection). With the session's discarding group (option B,
+/// owner's decision) the holding's work does not reach the root at all: no root, no bytes.
 #[test]
 fn an_abandoned_http2_response_keeps_no_request_body() {
     let module = std_dir().join("http/http2_session.ok");
@@ -2726,7 +2750,9 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     );
     let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
         .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
-    assert!(count("root reaches bytes at shutdown").is_some_and(|bytes| bytes < 60000), "{summary}");
+    assert!(count("root reaches bytes at shutdown").unwrap_or(0) < 60000, "{summary}");
+    assert!(!summary.contains("future detached to the root: Http2StreamHolding.run"), "{summary}");
+    assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
 }
 
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap

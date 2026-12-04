@@ -165,6 +165,13 @@ pub struct Resources {
     /// `fmax_max` (the largest `fmax` of a packet sealed in this epoch) starts a new epoch.
     seal_epoch: u64,
     fmax_max: u64,
+    /// #1291: members of discarding groups that settled with no waiter, for the scheduler's drain (a GC root).
+    pub(crate) discarded: Vec<Word>,
+    /// #1291: per member of a discarding group, the discarding groups that list it (dropped when it is let go, or
+    /// when the group is reclaimed).
+    discard_members: HashMap<Word, Vec<Word>>,
+    /// #1291: the packets of discarding groups (a survivor taken to one is counted, devtrace).
+    discarding_packets: HashSet<Word>,
 }
 
 /// A container whose elements `resource_graph` is walking: its subtree is
@@ -331,7 +338,7 @@ pub(crate) fn descriptor_flags(program: &Program) -> Vec<bool> {
     let mut roles: HashMap<u32, Vec<usize>> = HashMap::default();
     for function in &program.functions {
         if let Some(intrinsic) = &function.intrinsic
-            && matches!(intrinsic.name.as_str(), "okkama.scope.FutureGroup.new" | "okkama.scope.FutureScope.outcome")
+            && matches!(intrinsic.name.as_str(), "okkama.scope.FutureGroup.new" | "okkama.scope.DiscardingFutureGroup.new" | "okkama.scope.FutureScope.outcome")
         {
             pending.push(offset + intrinsic.objects[0].0 as usize);
         }
@@ -1009,6 +1016,9 @@ impl Runtime {
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
+                    if self.discarding_packet(keeper) {
+                        self.dev_kept_by_discarding(identity);
+                    }
                 }
             }
             return Some(keeper);
@@ -2276,13 +2286,16 @@ impl Runtime {
                     self.lend_survivor(object, region, home, true);
                     continue;
                 }
-                okkama_devtrace::count!("runtime", "walk from: region close child");
-                for child in self.resource_graph(&[object], Some(region)) {
-                    self.set_owner(child, Owner::Region(home));
-                    self.region_push(home, child);
-                    self.dev_owned(child, home);
+                // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
+                if !(frame && self.let_go_at_close(object)) {
+                    okkama_devtrace::count!("runtime", "walk from: region close child");
+                    for child in self.resource_graph(&[object], Some(region)) {
+                        self.set_owner(child, Owner::Region(home));
+                        self.region_push(home, child);
+                        self.dev_owned(child, home);
+                    }
+                    continue;
                 }
-                continue;
             }
             if !group && !self.resources.root_closing && frame
                 && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
@@ -3355,6 +3368,10 @@ mod packets;
 
 #[path = "lent.rs"]
 mod lent;
+
+#[path = "discarding.rs"]
+mod discarding;
+pub use discarding::{DISCARDED_STAT, LET_GO_STAT};
 pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
