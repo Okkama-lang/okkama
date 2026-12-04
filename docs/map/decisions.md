@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Published means delivered; a cancellation before publication means never published (#1302, 2026-12-04; Fable's ruling)
+
+Both orderings are right, each for its own; they never conflict (publication and a cancellation request are ordered on
+the VM thread). R1: in `drivers.rs::consume`, when a Within/Before timer's notification is consumed and the origin has
+already settled (DONE or failed), the origin is consumed first and wins, for any origin, not only `SelectionItem`
+(#940 keeps its committed-selection path for an origin still running). R2: `drivers.rs::native_io` treats a
+cancellation requested and not delivered (`Runtime::cancel_requested`: the frame's own, or of a frame awaiting it up
+to its task, the inverse of `deliver_cancel`'s walk; single-waiter chains without allocating) as delivered until it
+has published, and calls `host::cancel` instead of `host::poll`; `request_cancel` drops the unpublished result, so an
+extension job drops without `complete` (the SDK's give-back fires). Builtin requests too, no visible change for them.
+ABI text and `native_ext/asynchronous.rs` unchanged; #663 and #940 tests unchanged. A committed channel receive
+(plain or selection) under task cancellation, and a plain receive committed by a timer under Within, still lose the
+message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits vs plain wakes, #663's Event test).
+
 ## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
 
 - #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an
