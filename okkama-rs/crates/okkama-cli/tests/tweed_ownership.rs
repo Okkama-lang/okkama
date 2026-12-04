@@ -329,6 +329,50 @@ fn a_group_child_reads_a_lamp_through_a_future_its_fresh_receiver_holds() {
 }
 
 #[test]
+fn a_group_child_awaits_a_cold_future_of_the_starter_through_its_fresh_receiver() {
+    // #1313: `pending` belongs to `lend` and has not run; the child runs it after `lend` ended, and it reads `lamp`.
+    // Both stay as when the child is given `pending` directly: the Future goes to the group, the lamp with it.
+    through_a_fresh_receiver(
+        "cold-group",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = Other(lamp).value();\n        \
+         group.start(Holder(pending).later(gate, done));",
+        "lend ends\nother runs with lent\nother ends\nholder got 7\nholder ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_spawned_task_awaits_a_cold_future_of_the_spawner_through_its_fresh_receiver() {
+    // #1313: the cold-Future twin of the group case, for a task detached to the root.
+    through_a_fresh_receiver(
+        "cold-spawn",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = Other(lamp).value();\n        \
+         let task = spawn Holder(pending).later(gate, done);",
+        "lend ends\nother runs with lent\nother ends\nholder got 7\nholder ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_group_child_awaits_a_finished_future_of_the_starter_through_its_fresh_receiver() {
+    // #1313: `pending` has finished with a lamp before `lend` ends; its result is read by the child afterwards and
+    // closes once, with what keeps the Future.
+    through_a_fresh_receiver(
+        "done-group",
+        "let pending = spawn Maker().lit();\n        group.start(LampHolder(pending).later(gate, done));",
+        "lend ends\nholder got result\nmain ends\noff: result\n",
+    );
+}
+
+#[test]
+fn a_spawned_task_awaits_a_finished_future_of_the_spawner_through_its_fresh_receiver() {
+    // #1313: the finished-Future twin of the group case, for a task detached to the root.
+    through_a_fresh_receiver(
+        "done-spawn",
+        "let pending = spawn Maker().lit();\n        let task = spawn LampHolder(pending).later(gate, done);",
+        "lend ends\nholder got result\nmain ends\noff: result\n",
+    );
+}
+
+#[test]
 fn a_finished_child_with_a_fresh_receiver_keeps_nothing_past_its_starters_end() {
     // #1313, the other side: a child that has ended reads nothing more, so the lamp closes with `lend`'s scope.
     through_a_fresh_receiver(
@@ -339,8 +383,9 @@ fn a_finished_child_with_a_fresh_receiver_keeps_nothing_past_its_starters_end() 
     );
 }
 
-/// #1313: `lend` starts a child whose fresh receiver holds a lamp of `lend` (`start`; `Wrap` holds such a child);
-/// the child reads it after `gate`. Run with the linearity check on, with and without collector stress; the log is the order of events.
+/// #1313: `lend` starts a child whose fresh receiver holds a lamp of `lend` (`start`; `Wrap` holds such a child,
+/// `Holder` and `LampHolder` a Future of `lend`); the child reads it after `gate`. Run with the linearity check on,
+/// with and without collector stress; the log is the order of events.
 fn through_a_fresh_receiver(name: &str, start: &str, expected: &str) {
     let program = r#"module app v1.0.0;
 import "io/stdout" take Stdout;
@@ -367,6 +412,39 @@ object Wrap {
     has inner is Future<int>;
     Wrap(inner is Future<int>) { self.inner = inner; }
     async settled() is int { await inner; }
+}
+object Other {
+    has lamp is Lamp;
+    Other(lamp is Lamp) { self.lamp = lamp; }
+    async value() is int { Stdout().writeln("other runs with " + lamp.label()); 7; }
+    destroy { Stdout().writeln("other ends"); }
+}
+object Holder {
+    has pending is Future<int>;
+    Holder(pending is Future<int>) { self.pending = pending; }
+    async later(gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("holder got " + got.string());
+        done.set();
+        got;
+    }
+    destroy { Stdout().writeln("holder ends"); }
+}
+object Maker {
+    Maker();
+    async lit() is Lamp { Lamp(name: "result"); }
+}
+object LampHolder {
+    has pending is Future<Lamp>;
+    LampHolder(pending is Future<Lamp>) { self.pending = pending; }
+    async later(gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("holder got " + got.label());
+        done.set();
+        1;
+    }
 }
 object Desk {
     Desk();
@@ -1923,6 +2001,59 @@ async main() is int {
     // Ten times the children, ten times the work (65 steps a child: the array and its 64 resources).
     assert!(many <= few * 11, "pinning steps: {few} for 5 children, {many} for 50");
     assert_eq!(few_pins, many_pins, "pins held at once: {few_pins} for 5 children, {many_pins} for 50");
+}
+
+/// #1313: what a fresh receiver holds is looked through for what the child borrows, but an array of plain values
+/// holds no identity and is not read element by element (`LENT_STEPS_STAT` stays far below its length).
+#[test]
+fn a_fresh_receivers_array_of_ints_costs_one_lent_step() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+object Lamp {
+    has name is string;
+    Lamp(:name);
+    destroy { Stdout().writeln("off: " + name); }
+}
+object Tally {
+    has lamp is Lamp;
+    has counts is @int;
+    Tally(lamp is Lamp, counts is @int) { self.lamp = lamp; self.counts = counts; }
+    async later(gate is Event) is int { await gate.wait(); Stdout().writeln("counts " + counts.size().string()); 1; }
+}
+object Desk {
+    Desk();
+    async lend(group is FutureGroup<int>, gate is Event) is void {
+        let lamp = Lamp(name: "lent");
+        let counts = (1..=20000).map() -> i { i * 3; };
+        group.start(Tally(lamp, counts).later(gate));
+    }
+}
+async main() is int {
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    await Desk().lend(group, gate);
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-1313-ints-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    let output = tree::okkama().args(["run", file.to_str().unwrap()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "counts 20000\nmain ends\noff: lent\n", "{stderr}");
+    let steps = stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix(sparrow_core::failures::LENT_STEPS_STAT))
+        .and_then(|count| count.trim().parse::<u64>().ok())
+        .unwrap_or_else(|| panic!("no lent steps: {stderr}"));
+    assert!(steps < 100, "{steps} lent pin steps for a receiver holding 20000 ints");
 }
 
 /// #1291: a DiscardingFutureGroup lets go of each child that finishes with no waiter: N children one after another

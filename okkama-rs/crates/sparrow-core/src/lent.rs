@@ -163,8 +163,23 @@ impl Runtime {
             }
             if heap::kind(header) == heap::FRAME {
                 // #1313: a Future reached through what the survivor owns, and owned there too, runs as part of it.
-                let owned = matches!(self.owner_of(object), Some(Owner::Region(owner)) if own.contains(&owner));
-                if owned && self.heap.visit(object) {
+                let owner = self.owner_of(object);
+                let owned = matches!(owner, Some(Owner::Region(owner)) if own.contains(&owner));
+                if !owned {
+                    // A Future another owner keeps (one made earlier, cold or finished, held by a fresh receiver) is
+                    // lent like the Futures the walk passes (`lend`'s frames loop, #1252 m2): its owner's close hands
+                    // it, with its outcome, to the keeper while the child can still await it.
+                    let lent = match owner {
+                        Some(Owner::Region(owner)) => owner != keeper && owner != holder,
+                        Some(Owner::Free) => self.held_by_a_group(object),
+                        _ => false,
+                    };
+                    if lent && !self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder)) {
+                        self.pin(object, holder);
+                    }
+                    continue;
+                }
+                if self.heap.visit(object) {
                     seen.push(object);
                     for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
                         let region = self.held(object, held);
@@ -172,28 +187,28 @@ impl Runtime {
                             own.push(region);
                         }
                     }
-                    // Its retained arguments, as the walk reads them (they end before the inline identity, #931).
+                    // Its retained arguments, as the walk reads them.
                     let function = heap::payload(header) as usize;
                     let layout = &self.heap.layouts().frames[function];
-                    let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
-                    let retained = end - self.loaded.program.functions[function].params.len();
-                    for (index, &field) in layout.iter().enumerate().take(end).skip(retained) {
-                        pending.push((self.heap.field(object, index), field));
+                    for index in self.retained_arguments(function) {
+                        pending.push((self.heap.field(object, index), layout[index]));
                     }
                 }
                 continue;
             }
-            // A container among the stops is summarized: it holds no free identity, but may hold owned ones.
-            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD) || !self.heap.visit(object) {
+            // A container among the stops is summarized: it holds no free identity, but may hold owned ones. An array
+            // of plain values (packed, or of ints or raw words) holds none: skipped, as the walk skips it.
+            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD)
+                || (heap::kind(header) == heap::ARRAY
+                    && (header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref))
+                || !self.heap.visit(object)
+            {
                 continue;
             }
             seen.push(object);
             match heap::kind(header) {
                 heap::ARRAY => {
-                    if header & heap::PACKED == 0 {
-                        let repr = Repr::from_bits((header >> 9) & 3);
-                        pending.extend(self.heap.elements(object).iter().map(|&element| (element, repr)));
-                    }
+                    pending.extend(self.heap.elements(object).iter().map(|&element| (element, Repr::Ref)));
                 }
                 heap::CLOSURE => {
                     let layout = &self.heap.layouts().closures[heap::payload(header) as usize];
