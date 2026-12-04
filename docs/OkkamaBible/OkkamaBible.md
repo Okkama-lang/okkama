@@ -18776,9 +18776,11 @@ program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
 (`await group.wait()`, a `FutureScope`) when that matters. The standard
-library's HTTP server and HTTP/2 client look after their own work: a server's
-connection and an HTTP/2 stream are let go when they end, with what they held,
-instead of waiting for the end of the program.
+library's HTTP server and client look after their own work: a server's
+connection, an HTTP/2 stream and a client's connections are let go when they
+end, with what they held, instead of waiting for the end of the program.
+Closing a client, or letting it leave its scope, ends its connections; their
+work stops on the scheduler's next turns.
 
 The rule does not depend on where the child is bound or whose value it reads
 (issue #882). A child created in the same expression that starts it,

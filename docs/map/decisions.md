@@ -14,6 +14,34 @@ the session's memory; older rulings live in the commits and tickets named.
   okkama-docs `docs/std/http-alpn.md` says); no new timeout. A narrow selection fix: the transport's ownership is
   #1309's, untouched.
 
+## A discarding group's cancelled member leaves the root when it ends; clients own their connections (#1309, 2026-12-04; Fable's ruling B narrowed)
+
+- **Rule** (runtime, internal discarding kind only): a discarding group that closes after its own `cancel()` marks its
+  RUNNING members with CANCEL_REQUESTED `LINGERING` (task flag 8192, set in `region_close_until` where the group's
+  packet is drained; the detach branch reads only the bit, never the group: the collector may reclaim it). Such a
+  member still goes to the root through `lend_survivor` (what it borrows of the closing scope stays with the root to
+  the end), is not counted as detached, and is let go (`let_go` → `let_go_past_close` → `close_future`) when it ends
+  DONE or with Cancelled without a secondary, has no async destroy and the root still owns it. A failure stays with the
+  root and is reported at shutdown. `drain_discarded` runs once more before `close_root`. Unchanged: a group without
+  `cancel()`, a member cancelled on its own, `FutureGroup`, an awaited member, #817's orphan start.
+- **Addition (worker, flagged for review):** a region drains its groups before it runs its objects' destroys, so an
+  owner whose destroy cancels the group (an `HttpClient` left in its scope) cancels it after the close. `group_cancel`
+  of a closed discarding group marks its root-owned members `LINGERING` too (`linger_after_close`; devtrace
+  `discarding group: cancelled after its close`); they were counted as detached at the close.
+- **std, both clients** (std/http/client.ok): the state owns `transports is DiscardingFutureGroup<bool>`, `close()`
+  ends with `transports.cancel()`. A transport is made fresh in its start expression and belongs to its task
+  (`HttpClientTransport(made).run(HttpClientOpening(connecting).acquisition())`, the shared one also
+  `capacity.permit()`); it has no group, no reference to the state, operation, connecting, policy or clock; `run`
+  publishes `self` into `made` first. The opening is a fresh wrapper so that once it completes the task reaches the
+  connection, not the client's connecting and TLS settings (without it those went to the root at the client's close).
+  A failure to open is kept in the transport (`failed`) and rethrown by `acquisition()`/`admitted()`, so the task ends
+  quietly; `close()` while opening stops it through a watcher that cancels the opening group (`HttpClientHalt`).
+  `settle()` waits for the `ended` Event. The shared operation's `bookings` group is gone (an ownership cycle, #1311):
+  `reserving` is awaited by `response` directly and named in an `Atomic` for `cancel()`.
+- **Devtrace (#1309, #1311, one implementation):** `identity reclaimed while owned: <name>` (`Resources::forget`) and
+  `identity left owned at shutdown: <name>` (after `close_root`), side-table identities only, names recorded at
+  registration (`dev_names`); their sum does not depend on the collector. `root entry at shutdown: <type>`.
+
 ## `DiscardingFutureGroup` is internal to std (#1291, owner's decision 2026-12-04)
 
 - Option B goes into 0.7.3 (release/073) as a group internal to std: `std/async/internal/discarding.ok`, imported by

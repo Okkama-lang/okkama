@@ -136,6 +136,9 @@ pub struct Resources {
     /// Development measurement (OKKAMA_DEV=runtime, #909): per identity, the region that first owned it and
     /// whether it ever moved to another owner. Empty unless the category is on.
     origins: HashMap<Word, (Word, bool)>,
+    /// Development measurement (OKKAMA_DEV=runtime, #1309, #1311): per side-table identity, its type or function,
+    /// for `identity reclaimed while owned` and `identity left owned at shutdown`. Empty unless the category is on.
+    dev_names: HashMap<Word, String>,
     /// `SPARROW_TRACE_DESTROY=FILE`: one line per destroyed identity, type and
     /// creation serial, the oracle for static ownership (#555).
     trace: Option<std::fs::File>,
@@ -306,6 +309,16 @@ impl Resources {
     /// Drop identities and summaries of objects the collector reclaimed.
     pub fn forget(&mut self, released: &[Word]) {
         for object in released {
+            // #1309, #1311: an identity a region still owns when the collector reclaims it was never destroyed.
+            if let Some(identity) = self.identities.get(object)
+                && matches!(identity.owner, Owner::Region(_))
+            {
+                okkama_devtrace::count!("runtime", format!(
+                    "identity reclaimed while owned: {}",
+                    self.dev_names.get(object).map_or("unnamed", String::as_str)
+                ));
+            }
+            self.dev_names.remove(object);
             self.identities.remove(object);
             self.summaries.remove(object);
             self.origins.remove(object);
@@ -474,6 +487,7 @@ impl Runtime {
             resources.identities.insert(object, Identity { serial: resources.serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
             self.heap.mark_identity(object);
             self.heap.watch(object);
+            self.dev_name_identity(object);
         }
     }
 
@@ -603,6 +617,7 @@ impl Runtime {
                 // A runtime whose resources were switched on by hand (tests): the side table, as before.
                 self.resources.identities.insert(frame, Identity { serial: self.resources.serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
                 self.heap.watch(frame);
+                self.dev_name_identity(frame);
             }
         }
     }
@@ -1089,6 +1104,7 @@ impl Runtime {
             let serial = self.serial_of(future);
             self.resources.identities.insert(future, Identity { serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
             self.heap.watch(future);
+            self.dev_name_identity(future);
         }
         let identity = self.resources.identities.get_mut(&future).expect("group entry");
         if !identity.groups.contains(&owned) { identity.groups.push(owned); }
@@ -2071,10 +2087,58 @@ impl Runtime {
         self.region_close(ctx, region, &[], None)
     }
 
+    /// Devtrace: the name of a value's type for a counter by type: an object's, a frame's function, or its kind.
+    fn dev_type_name(&self, value: Word) -> String {
+        let header = self.heap.header_of(value);
+        match heap::kind(header) {
+            heap::FRAME => self.loaded.program.functions[self.function_of(value)].symbol.clone(),
+            heap::OBJECT => self.loaded.program.objects[heap::payload(header) as usize].name.clone(),
+            _ => "another value".to_string(),
+        }
+    }
+
+    /// Devtrace (#1309, #1311): every identity of the side table a region still owns when the program ends, by the
+    /// name recorded at its registration. With `identity reclaimed while owned` (`Resources::forget`) it counts the
+    /// identities whose region never closed (an ownership cycle): their sum does not depend on the collector.
+    pub(crate) fn dev_left_owned_at_shutdown(&self) {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+        if !GATE.on() {
+            return;
+        }
+        for (object, identity) in &self.resources.identities {
+            if matches!(identity.owner, Owner::Region(_)) {
+                okkama_devtrace::count("runtime", &format!(
+                    "identity left owned at shutdown: {}",
+                    self.resources.dev_names.get(object).map_or("unnamed", String::as_str)
+                ), 1);
+            }
+        }
+    }
+
+    /// Devtrace (#1309, #1311): the name of a side-table identity, recorded when it is registered (when the collector
+    /// reclaims it, the object is gone).
+    fn dev_name_identity(&mut self, object: Word) {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+        if GATE.on() {
+            let name = self.dev_type_name(object);
+            self.resources.dev_names.insert(object, name);
+        }
+    }
+
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx) -> Option<Word> {
         let root = self.resources.root.take()?;
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
+        {
+            // #1309: what the root keeps, by type.
+            static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+            if GATE.on() {
+                for index in 0..self.region_len(root) {
+                    let entry = self.region_get(root, index);
+                    okkama_devtrace::count("runtime", &format!("root entry at shutdown: {}", self.dev_type_name(entry)), 1);
+                }
+            }
+        }
         // #1291: the byte arrays what the root keeps reaches (a request body a detached Future names).
         okkama_devtrace::count!("runtime", "root reaches bytes at shutdown", {
             let entries: Vec<Word> = (0..self.region_len(root)).map(|index| self.region_get(root, index)).collect();
@@ -2302,7 +2366,12 @@ impl Runtime {
             {
                 // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
                 // of this region, and pins on what other owners keep (#1252).
-                self.dev_detached(object);
+                if crate::tasks::get(object, crate::tasks::FLAGS) & crate::tasks::LINGERING != 0 {
+                    // #1309: its discarding group told it to stop: the root keeps it only until it ends.
+                    okkama_devtrace::count!("runtime", "discarding group: member kept past its close");
+                } else {
+                    self.dev_detached(object);
+                }
                 let root = self.root_region();
                 self.lend_survivor(object, region, root, false);
                 continue;
@@ -2320,6 +2389,9 @@ impl Runtime {
                 Some(packet) => [Some(packet), None],
                 None => self.private_regions(object),
             };
+            // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
+            let lingering = group && matches!(self.states.get(&object),
+                Some(crate::primitives::State::Group(g)) if g.discarding && g.cancelled);
             for owned in regions.into_iter().flatten() {
                 self.release_pins(owned);
                 // Rehomed identities are no packet members (P1): its packets dissolve into it first.
@@ -2328,6 +2400,9 @@ impl Runtime {
                     let child = self.region_get(owned, index);
                     if group && let Some(identity) = self.resources.identities.get_mut(&child) {
                         identity.groups.retain(|&packet| packet != owned);
+                    }
+                    if lingering {
+                        self.mark_lingering(child);
                     }
                     if self.owner_of(child) == Some(Owner::Region(owned)) {
                         self.set_owner(child, Owner::Region(region));
