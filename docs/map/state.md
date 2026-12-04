@@ -33,6 +33,10 @@ Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B 
   429480/429480. Root entries per run: server peers, server streams and client holdings 0 (were 1 per
   connection/stream); left: client transports (`HttpClientTransport.run`, `HttpSharedClientTransport.run`, one per
   client), not in scope.
+- Fresh client per request (2000 PUTs, client transports dominate): h1 1167 → 1165 MiB, h2 1335 → 1334 MiB.
+- Micro A/B (21 cells: ladder async, HTTP; n=10^5, A1 B1 B2 A2, seeds 1/2; results in the scratchpad, not in
+  okkama-docs): geomean +0.1%; nearly every cell INCONCLUSIVE (another worker's container ran meanwhile);
+  async-future-group +11% (samples overlap: 353–1006 base, 359–616 proto), channel −11%: rerun on a quiet machine.
 - Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
   h2 server per-stream root residue).
 
