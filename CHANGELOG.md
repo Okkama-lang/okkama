@@ -263,13 +263,16 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Known limitations
 
-- An object that owns a `FutureGroup` is never destroyed when a Future that reaches the object (one of its own actions,
-  or an action given the object) is started in that group from outside the object and the object is then returned or
-  kept past the scope that started it: when that scope closes, the group's child carries the object into the group,
-  which the object itself owns, so nothing closes either (#1311; an unread channel message that holds its own channel's
-  capability likewise, #1312). Their `destroy` does not run, not even when the program ends; a failure of the child is
-  still reported. The same on 0.7.2 and earlier; the fix awaits a decision. To avoid it, start the Future from an action
-  of the object itself (`op.launch()` whose body calls `group.start(self.run())`), which keeps the object with its caller.
+- A `FutureGroup` and what owns it can be left without a destroy. When a Future that reaches the group's owner (one of
+  the owner's own actions, or an action given the owner or a related object) is started in that group from outside the
+  owner, and the owner is then returned or kept past the scope that started it, the scope's close carries the owner into
+  the group, which the owner itself owns, so nothing closes either. The same holds for a returned `FutureGroup` whose
+  child was given the group, and for two objects that start each other's actions. Their `destroy` does not run, not even
+  when the program ends, and neither does that of anything the group holds for its other children; no object is
+  destroyed twice, and a failure of the child is still reported (#1311; an unread channel message that holds its own
+  channel's capability likewise, #1312). Long-standing; the fix changes when some values are destroyed and awaits a
+  decision. To avoid it, start the Future from an action of the object itself (`op.launch()` whose body calls
+  `group.start(self.run())`), which keeps the object with its caller.
 
 ## [0.7.2] — 2026-12-03
 
