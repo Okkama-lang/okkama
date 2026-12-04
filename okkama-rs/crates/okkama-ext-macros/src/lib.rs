@@ -331,9 +331,12 @@ impl Parse for Extension {
 }
 #[proc_macro]
 pub fn extension(input: TokenStream) -> TokenStream {
-    let Extension { module, functions, states } = parse_macro_input!(input as Extension);
+    expand_extension(parse_macro_input!(input as Extension)).into()
+}
+
+fn expand_extension(Extension { module, functions, states }: Extension) -> proc_macro2::TokenStream {
     if !module.value().split('/').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
-        return error(module, "invalid extension module path").into_compile_error().into();
+        return error(module, "invalid extension module path").into_compile_error();
     }
     // A raw name (`r#box`) is formatted without its `r#`, as `#[native]` names the macro.
     let exports: Vec<_> = functions.iter().map(|f| format_ident!("__okk_export_{}", f)).collect();
@@ -353,6 +356,8 @@ pub fn extension(input: TokenStream) -> TokenStream {
         #(#implementations)*
         static __OKK_STATES: [::okkama_ext::__private::abi::okk_state_type; #state_count] = [#(#descriptors),*];
         static __OKK_EXPORTS: [::okkama_ext::__private::abi::okk_export; #count] = [#(#exports!(#module)),*];
+        // #1238: public, so it obeys the extension crate's lints; its documentation keeps `missing_docs` quiet.
+        /// The descriptor of this native extension, which the Okkama host reads when it loads the library (ABI 1).
         #[unsafe(no_mangle)]
         pub static okkama_extension: ::okkama_ext::__private::abi::okk_extension = ::okkama_ext::__private::abi::okk_extension {
             abi: ::okkama_ext::__private::abi::OKKAMA_EXT_ABI,
@@ -360,7 +365,7 @@ pub fn extension(input: TokenStream) -> TokenStream {
             name: ::core::concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
             states: __OKK_STATES.as_ptr(), state_count: #state_count as u32,
         };
-    }.into()
+    }
 }
 
 #[cfg(test)]
@@ -384,6 +389,19 @@ mod tests {
             assert!(expand_native(quote!(blocking), syn::parse_str(function).unwrap()).is_err());
         }
         assert!(expand_native(quote!(), syn::parse_str("unsafe fn f() {}").unwrap()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::*;
+    /// #1238: the one public item `extension!` adds to the extension's crate is documented, so a crate with
+    /// `missing_docs` gets no warning from the SDK.
+    #[test]
+    fn the_descriptor_is_documented() {
+        let tokens = expand_extension(syn::parse_quote!("greet/native", [add], states: [])).to_string();
+        let at = tokens.find("pub static okkama_extension").expect(&tokens);
+        assert!(tokens[..at].contains("# [doc = r\" The descriptor of this native extension"), "{tokens}");
     }
 }
 

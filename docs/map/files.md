@@ -229,7 +229,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/repl.rs` 554 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 
-## other — 87 files, 28011 lines
+## other — 87 files, 28023 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 322 — Core library for the Blade command-line tool.
@@ -243,7 +243,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-ext/src/__private.rs` 244 — Macro support, not an independent extension API.
 - `okkama-ext/src/lib.rs` 37 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
 - `okkama-ext-abi/src/lib.rs` 133 — Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
-- `okkama-ext-macros/src/lib.rs` 419 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
+- `okkama-ext-macros/src/lib.rs` 431 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 - `okkama-native/src/lib.rs` 7 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1099 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей
