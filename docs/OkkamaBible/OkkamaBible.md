@@ -18115,9 +18115,15 @@ no futures
   and the later ones travel with it as secondary failures (Section 20.13).
 - With no origins at all, both throw `NoFutures`. `AllFutures` of nothing is
   an empty result instead, since all of nothing has succeeded.
-- A losing origin's outcome is discarded, even a message that a channel
-  receive among the origins had already taken; to choose among channels
-  without losing a committed message, use `SelectedReceiving` (Section 20.6).
+- A race returns one outcome and destroys none. Every origin is still its
+  own future: a loser settles with `Cancelled` when the cancellation reaches
+  it first, and with its own outcome when it had already finished. A channel
+  receive that had already taken its message is finished (Section 20.6), so
+  a losing receive holds that message. Keep the origins and `await` the
+  losers after the race to get what they hold; a loser that nobody awaits
+  takes its message with it. A race of receives takes a message from every
+  channel that has one. To take exactly one and leave the others in their
+  channels, use `SelectedReceiving` (Section 20.6).
 
 ### In the order they finish: `FutureCompletions`
 
