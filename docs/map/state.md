@@ -55,6 +55,20 @@ chose option 1 (decisions.md). release/074 starts from v0.7.3: #1238 SDK from th
 (feature/1238-sdk-074), Fable's architecture review (accept with changes), then #1256, #1257, #1290/#1289; MySQL #4
 native Linux x86_64 in okkama-mysql; #1321 ABI evolution awaits the owner. Nothing is published to crates.io.
 
+## #1301 SDK state bytes + #1324 host accounting — fix/1301-state-pressure, local, not merged (2026-12-05)
+
+Worktree okkama-work/p-0740-1301, rebased on release/074 7d14bcc9a (with #1290/#1289/#1325); target t-0740-1301;
+check folder okkama-work/ext-sdk-074-1301 (released 0.7.3 archive, sha256 checked; logs, demo/). Backups of the
+history before the rebase and the split: backup/1301-pre-rebase, backup/1301-rebased (local).
+- #1324 (host, filed from #1301's test): a live state's `bytes` dropped out of `held_bytes()` and the threshold at
+  the first collection. Fixed under the 0.7.3 contract (decisions.md); tests in host/ext_states_tests.rs (3) and
+  heap `declared_native_memory_is_held_until_freed`, each mutation-checked. 100 dead 8 MiB states beside a live
+  64 MiB one: 13 collections (101 with the old threshold).
+- #1301 (SDK): `#[state(bytes = method)]` / `#[state(shared, bytes = method)]`, cut to u32::MAX (every ABI 1 host's
+  limit; coordinator: keep); the conformance fixture has a `Buffer` state with it. check.py with released 0.7.3 and
+  with the tree's okkama.
+- Growth after creation needs ABI 2 (#1321).
+
 ## #1238 Rust extension SDK for 0.7.4 — feature/1238-sdk-074, merged into release/074 (2026-12-05)
 
 Worktree okkama-work/p-0740-1238 from v0.7.3 51678609f; targets t-0740-1238 (tests), t-0740-1238-pkg; external
