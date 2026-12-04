@@ -1324,12 +1324,8 @@ impl Runtime {
                     // Retained inputs keep the #578 transfer rules even when
                     // the Future itself is already owned through another edge.
                     let function = heap::payload(header) as usize;
-                    let source = &self.loaded.program.functions[function];
                     let layout = &self.heap.layouts().frames[function];
-                    // The retained arguments end before the inline identity's two words (#931).
-                    let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
-                    let retained = end - source.params.len();
-                    for index in (retained..end).rev() {
+                    for index in self.retained_arguments(function).rev() {
                         pending.push((self.heap.field(object, index), layout[index]));
                     }
                     continue;
@@ -1614,14 +1610,20 @@ impl Runtime {
         }
         let function = heap::payload(header) as usize;
         let layout = &self.heap.layouts().frames[function];
-        let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
-        let retained = end - self.loaded.program.functions[function].params.len();
-        for (index, repr) in layout.iter().enumerate().take(end).skip(retained) {
-            if repr.pointer(self.heap.field(value, index)).is_some_and(|pointer| self.may_reach_free(pointer)) {
+        for index in self.retained_arguments(function) {
+            if layout[index].pointer(self.heap.field(value, index)).is_some_and(|pointer| self.may_reach_free(pointer)) {
                 return None;
             }
         }
         Some((self.owner_of(value) == Some(Owner::Free)).then_some(value))
+    }
+
+    /// The frame slots of a Future of `function` that hold its retained arguments: they end before the inline
+    /// identity's two words (#931). Read by every walk through a Future (`walk`, `lone_frame`, lent's `pin_stops`).
+    pub(super) fn retained_arguments(&self, function: usize) -> std::ops::Range<usize> {
+        let layout = &self.heap.layouts().frames[function];
+        let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
+        end - self.loaded.program.functions[function].params.len()..end
     }
 
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline

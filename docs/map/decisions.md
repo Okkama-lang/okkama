@@ -12,8 +12,18 @@ the session's memory; older rulings live in the commits and tickets named.
   (whose INPUTS and cache join the owned set), so `group.start(Reader(lamp).later(gate))`,
   `spawn Reader(lamp).later(gate)` and `Wrap(Reader(lamp).later(gate)).settled()` pin `lamp` like a direct argument;
   its owner's close hands it to the keeper (`hand_to_pin_holder`). The receiver itself is still not pinned.
-- Only `lent.rs::pin_stops` changes; the walk, the close and the frames loop are untouched. A Future another owner
-  holds, found inside an owned value, is not pinned there: a running one survives its owner on its own (detach).
+- A Future another owner keeps, found inside an owned value (made earlier and held by a fresh receiver, cold or
+  finished: `Holder(pending).later()`), is pinned there like the Futures the walk passes (`lend`'s frames loop, #1252
+  m2): owned by a region other than the keeper and the holder, or free and listed in a group (no program reaches the
+  latter today, as in the frames loop). Its owner's close hands it, with its outcome, to the keeper; a running one
+  would also survive on its own (detach). Fable's review of 1f35cb468 found the cold and finished cases.
+- Runtime only: `lent.rs::pin_stops`; the walk, the close and the frames loop are unchanged. The retained-argument range
+  (#931) is one helper, `retained_arguments`, read by `walk`, `lone_frame` and `pin_stops`; `pin_stops` skips arrays of
+  plain values as the walk does (`a_fresh_receivers_array_of_ints_costs_one_lent_step`).
+- Option A (owner's rule, 2026-12-04: no release with a known violation of a promised contract): std relied on the hole
+  (`HttpServerPeerWork(self.run())` reaches the peer, `HttpClientOpening(connecting)` the connecting state); with the
+  fix they are lent to the root or the discarding group. std is reworked separately so that the peer and the opening
+  belong to their task; the runtime rule is not changed for it.
 - Timing: a value reached only through a fresh receiver or argument of a child still running when its owner closes now
   lives to the group's close or the program's end instead of dying with the owner, as when the child borrows it
   directly. A child that has finished keeps nothing (test `a_finished_child_with_a_fresh_receiver_…`).
