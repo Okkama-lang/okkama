@@ -35,15 +35,28 @@ import "async/event" take Event;
 //
 // `DiscardingFutureGroup<T>` is the same group for long-lived owners (a
 // server's connections, a session's streams): `start()` takes the future, and
-// a child that finishes with no one awaiting it is let go then, its result
-// destroyed, instead of being kept until the group closes. A child someone
-// awaits when it finishes is delivered and kept until the group closes.
-// Failures stay, and `wait()` reports them as `FutureGroup` does; a failure of
-// the result's destroy is the child's. A child cancelled by the group's own
-// `cancel()` is let go like a finished one. A child still running when the
-// group closes is kept to the end of the program, as for any group. Values a
-// closed scope lends a running child stay with the group until it closes:
-// give the child fresh values it takes and destroys itself.
+// a child that finishes is let go then, its result destroyed, instead of being
+// kept until the group closes. Failures stay, and `wait()` reports them as
+// `FutureGroup` does; a failure of the result's destroy is the child's. A
+// child cancelled by the group's own `cancel()` is let go like a finished one.
+// A child still running when the group closes is kept to the end of the
+// program, as for any group. Three limits:
+//
+// - The scope that made the child keeps it while that scope is open: a
+//   finished child bound there (or a temporary of an open block) is only
+//   unlisted, and that scope destroys it when it closes.
+// - A child whose result or inputs own an object with an async destroy, an
+//   object with runtime state (an event, an atomic, a lock, a channel, a
+//   group), or eight or more resources kept together, stays until the group
+//   closes: between two turns nothing can await a destroy, and the check is
+//   kept cheap.
+// - A child that something other than a group's `wait()` awaits when it
+//   finishes is delivered to that awaiter and stays until the group closes.
+//
+// Values a closed scope lends a running child stay with the group until it
+// closes: give the child fresh values it takes and destroys itself. A child
+// the group holds is not handed to the root when it is also started in a
+// group whose owner has already closed; this group lets it go.
 //
 //     let connections is DiscardingFutureGroup<bool> = DiscardingFutureGroup();
 //     connections.start(Client(id: 1).serve());

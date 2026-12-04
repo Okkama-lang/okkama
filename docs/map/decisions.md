@@ -17,6 +17,11 @@ the session's memory; older rulings live in the commits and tickets named.
   read no result; (2) a finished member still owned by the closing scope that made it is closed there, not handed to
   the group; (3) #817's orphan start leaves a child a live discarding group holds; a closed FutureGroup's wait treats a
   let-go child as settled; (4) an outcome that may need an async destroy is kept to the group's close.
+- Fable's review (2026-12-04): accepted as a prototype, no must-fix, all four choices accepted. (4) is wider than
+  first written: an outcome owning runtime state (event, atomic, lock, channel, group) or a kept packet stays too.
+  (3) is part of the kind's contract (scope.ok states it), re-checked when #1303 lands: std no longer needs it once
+  the per-stream group is alive, the test of a really closed group still does. A scope's wait reads its body's result:
+  only its member waits count as group waits (`drivers::group_wait_reads`). Three limits are stated in scope.ok.
 
 
 ## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)

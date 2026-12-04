@@ -261,7 +261,7 @@ impl Runtime {
             return;
         }
         // #1291: a group's wait reads no result, so a member only group waits await is let go too.
-        if get(frame, FLAGS) & DISCARDING_MEMBER != 0 && self.only_group_waits(waiters) {
+        if get(frame, FLAGS) & DISCARDING_MEMBER != 0 && self.only_group_waits(frame, waiters) {
             self.resources.discarded.push(frame);
         }
         // One waiter, the common `await`, is the frame itself: woken without
@@ -276,14 +276,16 @@ impl Runtime {
         }
     }
 
-    /// #1291: are `waiters` (one frame or a `Waiters` list) all group waits (`FutureGroup.wait`, a scope's), which
-    /// never read a member's result?
-    fn only_group_waits(&self, waiters: Word) -> bool {
-        let group_wait = |waiter: Word| {
-            matches!(
-                self.intrinsics[self.function_of(waiter)],
-                Some(crate::intrinsics::Intrinsic::GroupWait | crate::intrinsics::Intrinsic::ScopeResult)
-            )
+    /// #1291: are `waiters` (one frame or a `Waiters` list) all group waits of `frame` (`FutureGroup.wait`, a
+    /// scope's while it waits for its members), which never read a member's result? A scope does read its body's
+    /// result (`drivers::group_wait_reads`): that wait keeps the member. No program reaches that today (a scope's body
+    /// is made inside the scope's driver, out of reach of a discarding group's `start`); the guard keeps the rule
+    /// exact if one ever does.
+    fn only_group_waits(&self, frame: Word, waiters: Word) -> bool {
+        let group_wait = |waiter: Word| match self.intrinsics[self.function_of(waiter)] {
+            Some(crate::intrinsics::Intrinsic::GroupWait) => true,
+            Some(crate::intrinsics::Intrinsic::ScopeResult) => !crate::drivers::group_wait_reads(self, waiter, frame),
+            _ => false,
         };
         if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
             return group_wait(waiters);

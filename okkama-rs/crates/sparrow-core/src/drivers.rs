@@ -622,6 +622,13 @@ impl Payload for GroupWait {
     }
 }
 
+/// #1291: does group wait `waiter` (`GroupWait` or `ScopeResult`) read `child`'s result? Only a scope reads one, its
+/// body's (phase 1); a group's members are only observed. A wait without its state yet has not started reading.
+pub(crate) fn group_wait_reads(runtime: &Runtime, waiter: Word, child: Word) -> bool {
+    let slot = tasks::get(waiter, runtime.driver_slot(waiter));
+    slot != UNBOUND && runtime.heap.payload::<GroupWait>(slot).is_some_and(|wait| wait.body == child)
+}
+
 /// `FutureGroup.wait` and `FutureScope.outcome`: run the scope body (scope
 /// only), then wait for every member; a failure from outside (the body's, a
 /// cancellation) cancels the group and is reported after it.
