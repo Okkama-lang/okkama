@@ -365,6 +365,12 @@ hidden object HttpServerState {
         }
     }
 
+    // A new peer joins the live ones, from its own work.
+    enter(peer is HttpServerPeer) is void {
+        peers.replace(peers.value().prefix(peer));
+        live.replace(live.value() + 1);
+    }
+
     remove(peer is HttpServerPeer) is void {
         peer.retire();
         retired.replace(retired.value().prefix(peer));
@@ -459,19 +465,26 @@ hidden object HttpServerState {
             }
             let id = serial.value();
             serial.replace(id + 1);
-            let peer = HttpServerPeer(
-                server: self,
-                id: id,
-                waiting: origin.connection(),
-                handling: handling,
-                policy: policy,
-                clock: clock,
-                destinations: destinations,
-                tls: tls
-            );
-            peers.replace(peers.value().prefix(peer));
-            live.replace(live.value() + 1);
-            peer.start();
+            // The peer belongs to its work, which ends with its connection
+            // (#1313): the server borrows it from made.
+            let unmade is @HttpServerPeer = [];
+            let made = Atomic(unmade);
+            let work = HttpServerPeerWork(
+                HttpServerPeer(
+                    made: made,
+                    server: self,
+                    id: id,
+                    waiting: origin.connection(),
+                    handling: handling,
+                    policy: policy,
+                    clock: clock,
+                    destinations: destinations,
+                    tls: tls
+                ).run()
+            ).settled();
+            self.admit(work);
+            let peer = made.value()[0];
+            peer.hold(work);
             await peer.ready();
             peer.dispatch();
         }
@@ -491,15 +504,24 @@ hidden object HttpServerCleanup {
     }
 }
 
+// A connection of the server. Its work, in the server's connections group,
+// owns it (#1313): the peer ends with its connection, and the server's lists
+// borrow it.
 hidden object HttpServerPeer {
+    has made is Atomic<@HttpServerPeer>;
     has server is HttpServerState;
     has id is int;
     has waiting is Future<TcpConnection>;
-    has ready, dispatch is Event;
+    has ready, dispatch, ended is Event;
     has handling is Handling;
     has policy is ServerPolicy;
     has clock is Timing;
-    has group is FutureGroup<bool>;
+    // Its own work, named for close() (not in a group of its own, which would
+    // own its receiver, #1311).
+    has work is Atomic<@Future<bool>>;
+    // Whether serve() returned or was cancelled: then settled() has no
+    // failure to read.
+    has quiet is Atomic<bool>;
     has cancelled is Cancellation;
     has destinations is @UrlParts;
     has tls is @TlsServerPolicy;
@@ -507,6 +529,7 @@ hidden object HttpServerPeer {
     has phase, seen is Atomic<int>;
 
     HttpServerPeer(
+        made is Atomic<@HttpServerPeer>,
         server is HttpServerState,
         id is int,
         waiting is Future<TcpConnection>,
@@ -516,6 +539,7 @@ hidden object HttpServerPeer {
         destinations is @UrlParts,
         tls is @TlsServerPolicy
     ) {
+        self.made = made;
         self.destinations = destinations;
         self.tls = tls;
         self.server = server;
@@ -523,10 +547,13 @@ hidden object HttpServerPeer {
         self.waiting = waiting;
         ready = Event();
         dispatch = Event();
+        ended = Event();
         self.handling = handling;
         self.policy = policy;
         self.clock = clock;
-        group = FutureGroup();
+        let no_work is @Future<bool> = [];
+        work = Atomic(no_work);
+        quiet = Atomic(false);
         cancelled = Cancellation();
         sent = Atomic(false);
         departed = Atomic(false);
@@ -560,24 +587,50 @@ hidden object HttpServerPeer {
         dispatch.set();
     }
 
-    start() is void {
-        let work = HttpServerPeerWork(self.run()).settled();
-        server.admit(work);
-        group.start(work);
+    // Names the work that runs it, for close().
+    hold(running is Future<bool>) is void {
+        work.replace([running]);
     }
 
     close() is void {
         cancelled.cancel();
         waiting.cancel();
-        group.cancel();
+        for work.value() -> running {
+            running.cancel();
+        }
     }
 
+    // Waits until its work has ended. When serve() neither returned nor was
+    // cancelled (a failure, a panic among them), it awaits the work too, so
+    // the failure is thrown here and the server's drain or run reads it, as
+    // when the peer's own group was awaited.
     async settled() is bool {
-        await group.wait();
+        await ended.wait();
+        if !quiet.value() {
+            for work.value() -> running {
+                await running;
+            }
+        }
         true;
     }
 
+    // Joins the server and serves the connection.
     async run() is bool {
+        made.replace([self]);
+        defer ended.set();
+        server.enter(self);
+        try {
+            let served = await self.serve();
+            quiet.replace(true);
+            served;
+        }
+        catch e is Cancelled {
+            quiet.replace(true);
+            throw;
+        };
+    }
+
+    async serve() is bool {
         defer server.remove(self);
         defer ready.set();
         defer cancelled.cancel();

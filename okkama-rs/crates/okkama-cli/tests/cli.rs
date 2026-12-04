@@ -2767,7 +2767,9 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
 /// after the scope closed their group, so their tasks go to the root first): every transport's task is let go, the
 /// root keeps nothing at shutdown, nothing is kept for the group, and no identity is left to a region that never
 /// closes: the sum of `identity reclaimed while owned` and `identity left owned at shutdown` is 0, which does not depend
-/// on the collector, checked also under collector stress.
+/// on the collector, checked also under collector stress. #1313: the opening of a connection is a task of its own, so
+/// the transport's task never reaches the client's clock and resolver, and the server's peers are not kept for its
+/// group either.
 #[test]
 fn http_clients_leave_nothing_to_the_root() {
     let summary = |count: usize, stress: &str| {
@@ -2786,6 +2788,8 @@ fn http_clients_leave_nothing_to_the_root() {
         assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
         assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
         assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        // #1313: the server's peers belong to their work and end with their connections, HTTP/1.1 and h2c alike.
+        assert!(counter("discarding group: member let go: http.server::HttpServerPeerWork.settled") > 0, "{summary}");
         let never_closed: u64 = summary.lines().map(str::trim_start)
             .filter(|line| line.starts_with("identity reclaimed while owned:")
                 || line.starts_with("identity left owned at shutdown:"))
@@ -2807,6 +2811,263 @@ fn an_http_clients_clock_and_resolver_end_with_its_scope() {
     assert_eq!(before.matches("resolver destroyed\n").count(), 6, "{printed}");
     assert_eq!(after, "", "{printed}");
 }
+
+/// #1313 (Fable's review of option A): a request that runs out of its connection timeout (a resolver that never
+/// answers, so no socket is opened) leaves its connecting state with no group and nothing to the root: the client's
+/// settle waits for the opening it borrows, on HTTP/1.1, HTTP/2 and the mixed client, closed right after the failure
+/// or left in its scope. Every clock and resolver is destroyed before `main ends`, also under collector stress, and the
+/// failed request's close cancels its opening (the program does not wait for the resolver).
+#[test]
+fn an_http_clients_connection_timeout_leaves_nothing_behind() {
+    for stress in ["0", "1"] {
+        let program = TempFile::new(&format!("client-timeouts-{stress}.ok"), HTTP_CLIENT_TIMEOUTS.as_bytes());
+        let out = std::env::temp_dir().join(format!("okkama-dev-{}-timeouts-{stress}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        // A failed request's close cancels the opening: no attempt waits for the resolver's minute.
+        // The devtrace summary on stderr may not fit a pipe the test does not read while it waits: to a file.
+        let log = std::env::temp_dir().join(format!("okkama-timeouts-{}-{stress}.err", std::process::id()));
+        let mut child = okkama().args(["run", program.path()]).env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", &out).env("SPARROW_CORE_GC_STRESS", stress)
+            .stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap()).spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                child.kill().unwrap();
+                panic!("the program waited for an opening the failed request should have cancelled");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let output = child.wait_with_output().unwrap();
+        let errors = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
+        assert!(output.status.success(), "{}{errors}", stdout(&output));
+        let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+        let _ = std::fs::remove_dir_all(&out);
+        let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+        assert_eq!(counter("root reaches bytes at shutdown"), 0, "{summary}");
+        assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        let never_closed: u64 = summary.lines().map(str::trim_start)
+            .filter(|line| line.starts_with("identity reclaimed while owned:")
+                || line.starts_with("identity left owned at shutdown:"))
+            .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+        assert_eq!(never_closed, 0, "{summary}");
+        let printed = stdout(&output);
+        let (before, after) = printed.split_once("main ends\n").expect("main ends");
+        assert_eq!(before.matches("timed out\n").count(), 12, "{printed}");
+        assert_eq!(before.matches("clock destroyed\n").count(), 6, "{printed}");
+        assert_eq!(before.matches("resolver destroyed\n").count(), 6, "{printed}");
+        assert_eq!(after, "", "{printed}");
+    }
+}
+
+/// The program of `an_http_clients_connection_timeout_leaves_nothing_behind` (#1313).
+const HTTP_CLIENT_TIMEOUTS: &str = r#"module app v1.0.0;
+
+import "http/client" take HttpClient;
+import "http/client_policy" take ClientTimeouts;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+// A clock of the program's own, with a destroy.
+object MarkedClock does Timing {
+    has inner is SystemClock;
+
+    MarkedClock() {
+        inner = SystemClock();
+    }
+
+    instant() is Instant {
+        inner.instant();
+    }
+
+    monotonic_instant() is MonotonicInstant {
+        inner.monotonic_instant();
+    }
+
+    async wait(duration is Duration) is void {
+        await inner.wait(duration);
+    }
+
+    destroy {
+        Stdout().writeln("clock destroyed");
+    }
+}
+
+// A resolver that answers only after a minute: no socket is ever opened.
+object SlowResolver does Resolving {
+    has clock is SystemClock;
+
+    SlowResolver() {
+        clock = SystemClock();
+    }
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        await clock.wait(Duration(seconds: 60.rat()));
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
+    }
+}
+
+object Attempts {
+    has protocols is Set<HttpVersion>;
+
+    Attempts(protocols is Set<HttpVersion>) {
+        self.protocols = protocols;
+    }
+
+    // One request that runs out of its connection timeout.
+    async failed(client is HttpClient, path is string) is int {
+        try {
+            await client.get("http://localhost:9/" + path);
+            0;
+        }
+        catch e is Error {
+            Stdout().writeln("timed out");
+            1;
+        };
+    }
+
+    async closed() is int {
+        let client = HttpClient(
+            resolver: SlowResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            timeouts: ClientTimeouts(
+                connection: Duration(seconds: rat(50, 1000)),
+                headers: Duration(seconds: 5.rat()),
+                body_idle: Duration(seconds: 5.rat())
+            ),
+            clock: MarkedClock()
+        );
+        let count = (await self.failed(client, "a")) + (await self.failed(client, "b"));
+        client.close();
+        count;
+    }
+
+    async dropped() is int {
+        let client = HttpClient(
+            resolver: SlowResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            timeouts: ClientTimeouts(
+                connection: Duration(seconds: rat(50, 1000)),
+                headers: Duration(seconds: 5.rat()),
+                body_idle: Duration(seconds: 5.rat())
+            ),
+            clock: MarkedClock()
+        );
+        (await self.failed(client, "c")) + (await self.failed(client, "d"));
+    }
+
+    async both() is int {
+        (await self.closed()) + (await self.dropped());
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let total = (await Attempts(h1).both()) + (await Attempts(h2).both()) + (await Attempts(mixed).both());
+    Stdout().writeln("main ends");
+    total - 12;
+}
+"#;
+
+/// #1313 (Fable's review of option A): a server peer belongs to its work, yet a panic in a handler still ends the
+/// server as it did when the peer's own group was awaited: the next request is not served and `drain()` fails with
+/// the panic.
+#[test]
+fn a_handlers_panic_still_ends_the_server() {
+    let program = TempFile::new("server-panic.ok", HTTP_SERVER_PANIC.as_bytes());
+    let output = okkama().args(["run", program.path()]).output().unwrap();
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{printed}{}", stderr(&output));
+    assert_eq!(printed, "boom: failed\nnext: failed\n", "{}", stderr(&output));
+    assert!(stderr(&output).starts_with("Panic: boom"), "{}", stderr(&output));
+}
+
+/// The program of `a_handlers_panic_still_ends_the_server` (#1313).
+const HTTP_SERVER_PANIC: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+// Panics on /boom, answers hello otherwise.
+object Boom does Handling {
+    Boom();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        confirm request::Head::target.path() != "/boom" else panic "boom";
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+object Asking {
+    has base is string;
+
+    Asking(:base);
+
+    async text(path is string) is string {
+        let client = HttpClient(endpoints: LoopbackEndpoints());
+        try {
+            await (await client.get(base + path)).text();
+        }
+        catch e is Error {
+            "failed";
+        };
+    }
+}
+
+async main() is int {
+    let listener = await TcpListening(port: 0).listener();
+    let base = "http://localhost:" + listener::Local::port.string();
+    let policy = ServerPolicy(
+        protocols: OrderedSet([HttpVersion.http_1_1]),
+        limits: HttpLimits(),
+        timeouts: ServerTimeouts(),
+        connections: 64,
+        ranges: 16
+    );
+    let serving = HttpServer(listener: listener, handling: Boom(), policy: policy).started();
+    Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
+    Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
+    await serving.drain(limit: Duration(seconds: 2.rat()));
+    Stdout().writeln("drained");
+    0;
+}
+"#;
 
 /// The program of `http_clients_leave_nothing_to_the_root` (#1309); `COUNT` is the number of rounds per protocol.
 const HTTP_CLIENTS: &str = r#"module app v1.0.0;

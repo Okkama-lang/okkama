@@ -20,6 +20,41 @@ fail). Unchanged: tweed_ownership 67, future_outcomes 61, sparrow-core lib `root
 files on 3 configs; base vs fix over every failing program of examples, the Bible's examples and conformance L03–L13
 on the JIT and the interpreter: 0 changed outputs.
 
+## #1313 std: HTTP peers and openings belong to their tasks — fix/1313-http-std, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1313s from release/073 5766f739a with fix/1313-lent-inputs merged (9fbf9f0f9); target
+t-0730-1313s (gate); remove both with the worktree. Not pushed or merged. Std only (http/server.ok, http/client.ok;
+decisions.md): the server's peer is fresh in its work; a client transport's opening is a task of its own that hands
+the connection over through a Channel. With the runtime fix: #1309 program root 0 entries / 0 bytes (was 28 / 822 618
+at N=1), N=3 and GC stress 0, kept-for-group 0 (was 26: peers, listener connections, connecting state), clocks and
+resolvers destroyed before `main ends`. Tests green: cli `http` filter (5, #1271/#1291/#1309), tweed_ownership 72, std
+http/server and http/client (plain, OKKAMA_VERIFY_OWNERSHIP=1, GC stress), web testing/request_log/app, http proxy,
+cache, websocket_client, retry, sse (Full); inventory --check, fmt --check. Peak RSS, 200 sequential closed clients,
+native gate build, base 5766f739a vs this: h1 197/201 vs 193/200 MiB, h2 198/201 vs 203/196 MiB (noise). No session
+read/write path touched. Then Fable's two std must-fixes (decisions.md) and runtime b8c268291 merged: the #1309
+program unchanged (root 0, kept 0, N=1/3, GC stress), a connection-timeout program on all three clients root 0 / kept
+0 (was 32 / 24), cli `http`+`panic` 7, tweed_ownership 81, std server/client under VERIFY and GC stress, web/http
+modules under VERIFY. Mutations killed: `defer await opened.wait()` (cli timeout test), the cancel in
+`HttpClientOpeningHalt.close()` (cli timeout test, bounded at 40 s), `sending.close()` (client.ok "a default client
+reaches public endpoints only"). #1316 confirmed (kept 5), not fixed: needs a design (decisions.md).
+
+## #1313: a child keeps what its fresh receiver borrows — fix/1313-lent-inputs, local (2026-12-04)
+
+Option A (owner's rule: no release with a known contract violation); the runtime part here, std's rework by another
+worker, Fable reviews the whole. Worktree okkama-work/p-0730-1313; target t-0730-1313 (dev); remove both with the
+worktree. Branch: 65d1a8113 (fix), 1f35cb468 (CHANGELOG, state), merge of release/073 5766f739a (#1309, #1310), then
+Fable's review items (foreign Future pins, `retained_arguments`, plain arrays skipped), then the result edge of a
+finished Future in lent walks (Fable's #1314 assessment; #1314 itself not done), and in `pin_stops` for a foreign
+Future too (Fable's must-fix #3: an outer group's finished Future reaching an inner block's lamp). Not pushed or merged.
+Runtime only, `sparrow-core/src/lent.rs::pin_stops` (decisions.md). Tests: tweed_ownership `through_a_fresh_receiver`
+(18: group, inner block, spawn, a Future in the receiver, cold and finished foreign Futures for group and spawn, the
+result of a finished Future direct and held for group and spawn and owned by the receiver, an outer group's finished
+Future reaching an inner block's lamp direct and held for group and spawn, finished child as control;
+each with OKKAMA_VERIFY_OWNERSHIP=1 and GC stress 0/1) and
+`a_fresh_receivers_array_of_ints_costs_one_lent_step`; mutations caught. Red alone, green with std's rework
+(fix/1313-http-std, section above): cli `http_clients_leave_nothing_to_the_root` and
+`an_http_clients_clock_and_resolver_end_with_its_scope`.
+
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1310 from release/073 b62f3ccb2; Docker volumes okkama-gate-target-p-0730-1310 (debug
@@ -147,6 +182,7 @@ after the last collection (n=40) 333344 → 334760 mean. Finding #1307 (Hotfixes
 Fable accepted (no must-fix). Should-fix (second commit): t/lang/constructor-self-lent.ok pins the non-Future
 shapes Fable found (a node lending self to a temporary, then binding a field, was destroyed as its constructor returned;
 a Pair of such nodes before its first call): 2 checks, both fail on base; green on 4 configs and Full.
+
 ## #1293: HTTP/2 upload/download 14× slower than HTTP/1.1 — fix/1293-h2-upload, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1293 from release/073 789743146; Docker volumes okkama-gate-target-p-0730-1293 (gate
@@ -185,6 +221,7 @@ Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule q
 argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
 lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
 (Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+
 ## #1306: a losing receive keeps its message in its own future — fix/1306-race-docs, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1306 from release/073 b62f3ccb2; target okkama-work/t-0730-1306 (release); remove both.
@@ -277,6 +314,7 @@ syntax/format/tests.rs (block, compact, else, nested, comments, only a remainder
 Release build: `fmt --check` std 505/505 clean; examples 79 clean, 264 diff; t/ 32 clean, 34 diff; no formatter
 errors. `fmt` output over all 914 files is byte-identical to release/073 97b182b72 (no corpus file uses `case _ {`);
 the issue's repro: base rc 1 (token error), fixed rc 0.
+
 ## #1294: a default naming a generic object's type parameter — fix/1294-generic-default, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1294 from release/073 97b182b72; target okkama-work/t-0730-1294 (dev). Not pushed or
@@ -307,6 +345,7 @@ Option A (send the body after the wait, as curl/Go do) is ready on fix/continue-
 okkama-work/p-0730-cont, Docker volume okkama-gate-target-p-0730-cont kept for a rerun): `Http1ContinueState.answered`
 replaces `reading`, session tests (no 100, 100, 417, deadline), client loopback test, 4 mutants caught, devtrace
 clean, micro http1-request-progress moved to `answered`; it waits for the owner and needs the contract and the Book.
+
 ## #1291: an HTTP/2 client request no longer keeps its body — fix/1291-h2-root-leak, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1291 from release/073 9cb7f4233; Docker volume okkama-gate-target-p-0730-1291 (a
@@ -339,6 +378,7 @@ batch.run; spawn run();`"; analysis test `spawn_of_an_existing_objects_action_sh
 accepted, async and worker), mutant (old text) caught; language.md 3.10 (+ okkama,run example), style 7.2, Bible
 20.4 EN/RU + example 20-started (docs/OkkamaBible/examples and examples/bible), md rebuilt (HTML/PDF at release).
 Accepting `spawn local.action()` itself awaits the owner (#1288).
+
 ## #1271: an HTTP/1.1 client request no longer keeps its body — fix/1271-client-body-memory, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1271 from release/073 f0072ecaf; Linux gate-profile okkama in Docker volume
@@ -369,6 +409,7 @@ request), reply/around green; examples/web, app.ok, testing.ok check clean. Muta
 LinkScope without the route, WebEndpoint without the route, fallback given a template, WebSocketEndpoint without the
 route. Inventory written (`conformance/tools/inventory_std.py --check` current); Bible 24.7 EN/RU paragraph, md
 rebuilt (HTML/PDF at release); CHANGELOG [0.7.3] Added. Lint: `route()` is an `accessor` note by the ruling's shape.
+
 ## #1267: an index or a key fallback may throw — fix/1267-index-else-throw, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1267 from release/073 ea8bf5be1; targets okkama-work/t-0730-1267 (release) and
@@ -381,6 +422,7 @@ sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with O
 --check`, `check`, `lint` (no unused) and an LSP stdio smoke (hover, symbols, formatting) clean. Mutant (index fallback
 back to `expression()`): parser, analysis, formatter and IDE tests fail. Docs: Book 11.5, Bible 7.4 + grammar appendix
 (EN, RU; md/HTML/PDF rebuilt with this tree's okkama), CHANGELOG [0.7.3] Fixed. Waiting: Wave CI, merge into release/073.
+
 ## #1270: request log status = wire status — fix/1270-log-status, local (2026-12-04); merge waits for the owner
 
 Worktree okkama-work/p-0730-1270 from fix/1269-test-client-500 (ec73110d5); binary: the #1269 Docker volume (same
@@ -427,6 +469,7 @@ the corpora (by design, exit 0): std/regex/pattern.ok:571 (its test builds `Rege
 examples/bible/06-patterns.ok:29 (shows the catch). Fable accepted 504a0f56e and 8bceb0b2f (no must-fix); follow-up commit: check's warnings sorted by
 (file, position), and a default value written in another file is scanned as that file's (claimed, so the call's body
 does not rescan it) and checked only when that file is checked. Waiting: Wave CI, merge into release/073.
+
 ## #1195 lint `accessor` (2026-12-03): committed on feature/1195-accessor-lint, not merged or pushed
 
 Worktree okkama-work/p-0730-1195 from release/073 (ce097aac4); targets t-0730-1195 (dev) and t-0730-1195-rel.
@@ -778,6 +821,7 @@ x86_64 host. #1236 comment 7328700481.
 candidate package): paired tax log −17.7% (IQR −18.7…−15.1), sync −12.8%, handler −12.6%, n=16; p50/p99 in the
 comment 7329050009. Docker on the Mac (original protocol): log −23.4%, bimodal host (P/E cores). Not measured: GC
 share/allocations per request, no keep-alive. No optimization, behaviour or threshold change.
+
 ## #1226 (0.7.0): flaky signals test — cause confirmed, fixed in the test (feature/1226-https-sigterm, local)
 
 Worktree okkama-work/p-1226 (from origin/release/070 d1e56527d), Docker volume okkama-gate-target-p-1226; not pushed.

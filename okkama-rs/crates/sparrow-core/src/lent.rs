@@ -57,6 +57,7 @@ impl Runtime {
     pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word, futures: bool) {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
+        info.lent = true;
         let found = self.walk(roots, Some(region), None, Some(&mut info));
         let discarding = self.discarding_packet(keeper);
         for child in found {
@@ -126,8 +127,11 @@ impl Runtime {
     }
 
     /// Pin with `holder` every identity in `stops` that a region other than `keeper` owns (a static resource too),
-    /// looking through summarized containers for the identities they hold.
+    /// looking through summarized containers for the identities they hold, and through what the regions in `own` own
+    /// (#1313: `Reader(lamp).later()` reaches `lamp` only through the receiver its INPUTS own; a Future such a value
+    /// holds, `Wrap(Reader(lamp).later())`, is owned there too, and its own inputs are looked at in turn).
     fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: &[Word]) {
+        let mut own = own.to_vec();
         let mut pending: Vec<(Word, Repr)> = stops.to_vec();
         let mut seen = Vec::new();
         let mut steps = 0u64;
@@ -138,6 +142,18 @@ impl Runtime {
             if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
                 let pinned = self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder));
                 match self.owner_of(object) {
+                    // #1313: what a Future owns itself (a fresh receiver or argument in its INPUTS) ends with it and
+                    // is not pinned, but the child reads what it holds: its fields are looked at like any stop.
+                    Some(Owner::Region(owner)) if own.contains(&owner) => {
+                        let descriptor = heap::payload(header) as usize;
+                        if self.resources.flags[descriptor] && self.heap.visit(object) {
+                            seen.push(object);
+                            let layout = &self.heap.layouts().objects[descriptor];
+                            for (index, &field) in layout.iter().enumerate() {
+                                pending.push((self.heap.field(object, index), field));
+                            }
+                        }
+                    }
                     Some(Owner::Region(owner)) if owner != keeper && owner != holder && !own.contains(&owner) && !pinned => {
                         self.pin(object, holder);
                     }
@@ -146,17 +162,67 @@ impl Runtime {
                 }
                 continue;
             }
-            // A container among the stops is summarized: it holds no free identity, but may hold owned ones.
-            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD) || !self.heap.visit(object) {
+            if heap::kind(header) == heap::FRAME {
+                // #1313: a Future reached through what the survivor owns, and owned there too, runs as part of it.
+                let owner = self.owner_of(object);
+                let owned = matches!(owner, Some(Owner::Region(owner)) if own.contains(&owner));
+                if !owned {
+                    // A Future another owner keeps (one made earlier, cold or finished, held by a fresh receiver) is
+                    // lent like the Futures the walk passes (`lend`'s frames loop, #1252 m2): its owner's close hands
+                    // it, with its outcome, to the keeper while the child can still await it.
+                    let lent = match owner {
+                        Some(Owner::Region(owner)) => owner != keeper && owner != holder,
+                        Some(Owner::Free) => self.held_by_a_group(object),
+                        _ => false,
+                    };
+                    if lent && !self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder)) {
+                        self.pin(object, holder);
+                    }
+                    // Its result once it has finished is read by the child, as when the walk passes the Future: its
+                    // cache stays with it, and what the result reaches of other owners is pinned (an inner block's
+                    // value in the result of a Future an outer group holds closes before that Future's owner).
+                    if self.heap.visit(object) {
+                        seen.push(object);
+                        let cache = self.held(object, crate::tasks::Held::Owned);
+                        if cache != UNBOUND && !own.contains(&cache) {
+                            own.push(cache);
+                        }
+                        pending.extend(self.finished_result(object));
+                    }
+                    continue;
+                }
+                if self.heap.visit(object) {
+                    seen.push(object);
+                    for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+                        let region = self.held(object, held);
+                        if region != UNBOUND && !own.contains(&region) {
+                            own.push(region);
+                        }
+                    }
+                    // Its retained arguments, as the walk reads them.
+                    let function = heap::payload(header) as usize;
+                    let layout = &self.heap.layouts().frames[function];
+                    for index in self.retained_arguments(function) {
+                        pending.push((self.heap.field(object, index), layout[index]));
+                    }
+                    // And its result once it has finished, as a lent walk reads it.
+                    pending.extend(self.finished_result(object));
+                }
+                continue;
+            }
+            // A container among the stops is summarized: it holds no free identity, but may hold owned ones. An array
+            // of plain values (packed, or of ints or raw words) holds none: skipped, as the walk skips it.
+            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD)
+                || (heap::kind(header) == heap::ARRAY
+                    && (header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref))
+                || !self.heap.visit(object)
+            {
                 continue;
             }
             seen.push(object);
             match heap::kind(header) {
                 heap::ARRAY => {
-                    if header & heap::PACKED == 0 {
-                        let repr = Repr::from_bits((header >> 9) & 3);
-                        pending.extend(self.heap.elements(object).iter().map(|&element| (element, repr)));
-                    }
+                    pending.extend(self.heap.elements(object).iter().map(|&element| (element, Repr::Ref)));
                 }
                 heap::CLOSURE => {
                     let layout = &self.heap.layouts().closures[heap::payload(header) as usize];

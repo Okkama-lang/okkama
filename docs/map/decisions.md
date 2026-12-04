@@ -15,6 +15,75 @@ the session's memory; older rulings live in the commits and tickets named.
   never destroyed), and a failing root destroy replaced `async main`'s own failure. `dev_left_owned_at_shutdown`
   runs whenever the root closed (the engine did not stop the run).
 
+## std's HTTP peers and openings belong to their tasks (#1313 option A, 2026-12-04; std only)
+
+- With #1313's runtime fix, what a task reaches through a fresh receiver is pinned for the task's whole life, so a
+  task must reach nothing a scope that closes before it lends it. Two std shapes did, and are reworked:
+- **Server:** the peer is made fresh in its work's start expression
+  (`self.admit(HttpServerPeerWork(HttpServerPeer(made: made, ..).run()).settled())`), so the work's INPUTS own it and
+  it ends with its connection; `run` publishes `self` into `made` and joins the server (`enter`) first, then runs the
+  old body (`serve`). The peer has no group of its own (#1311): its work is named in an `Atomic` for `close()`
+  (`Future.cancel()`), `settled()` waits for the `ended` Event and rethrows a non-cancellation failure kept in `failed`
+  (the old `group.wait()` did). What it borrows of the server (state, handling, policy, clock) is pinned only while it
+  runs: the server settles its peers before it closes.
+- **Clients (HttpClient, HttpSharedClient):** a transport's opening is a task of its own in `transports`
+  (`transport.opening(connecting)`, named in the transport for `close()`): it borrows `connecting` (and through it
+  the route, resolver, TLS policy and clock) and ends once it has handed the connection over through the
+  transport's `Channel` (`send(await connecting.acquisition())`: the result of an awaited temporary is fresh, so it
+  moves into the channel's packet and on to the transport's frame). The transport's task reaches only its own state
+  and the connection, ends after its opening (`defer await opened.wait()`), and on `close()` cancels the opening and
+  closes its inbox (`HttpClientOpeningHalt`). The shared opening waits for the transport's permit (`granted`) first.
+  A failure to open is kept in `failed` as before. Not taken: a named Future's outcome (`await f`, or through a
+  wrapper) stays the Future's, so it cannot be handed to a task as owned.
+- Fable's review of b3bbc73f8 (two must-fixes, both std): (1) a failed attempt (connection timeout, a request
+  cancelled while connecting) left its connecting state for the group, and an HTTP/2 client closed right after one
+  went to the root: `HttpTransport.response()` now binds `connecting` to a `let` (the request's frame owns it and its
+  cleanup settles the operation first), and the shared operation remembers the transports it released (`left`) and
+  `settle()` awaits theirs through `HttpSharedClientTransportSettlement` (async destroy), as the H1 operation does.
+  (2) A handler's panic no longer ended the server (`catch e is Error` misses Panic and Program failures): `failed`
+  is gone; `quiet` is set when `serve()` returns or is cancelled, and `settled()` awaits the work when it is not quiet,
+  so the failure reaches the drain as on the base. Tests: cli `an_http_clients_connection_timeout_leaves_nothing_behind`
+  (bounded: it fails when an opening is not cancelled) and `a_handlers_panic_still_ends_the_server`.
+- Residue (20.9 as written): a client closed while a connection is still opening sends the opening's task to the root
+  with what it borrows of the closing scope (the clock among them) until the program ends.
+- Open (#1316, confirmed, not fixed): in the shared client, when the request that opened a conversation leaves
+  (timeout, failure, cancel) while other requests still wait on it, its connecting state is handed to the group and
+  kept until the client closes (h2 3 values, mixed 2 per case). A narrow fix is not available: waiting would stretch the
+  leaving request past its timeout, and closing the conversation for the waiters needs a retry path with one deadline
+  per request. Owner's decision.
+
+## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
+
+- No rule changes (Bible 20.9 as written). `lend`'s walk stops at what the surviving Future owns itself (its INPUTS,
+  its cache, and those of the Futures it passed), and `pin_stops` never pins those: they end with the child (#1252).
+  It now also looks *inside* them: the fields of an identity they own, and the retained inputs of a Future they own
+  (whose INPUTS and cache join the owned set), so `group.start(Reader(lamp).later(gate))`,
+  `spawn Reader(lamp).later(gate)` and `Wrap(Reader(lamp).later(gate)).settled()` pin `lamp` like a direct argument;
+  its owner's close hands it to the keeper (`hand_to_pin_holder`). The receiver itself is still not pinned.
+- A Future another owner keeps, found inside an owned value (made earlier and held by a fresh receiver, cold or
+  finished: `Holder(pending).later()`), is pinned there like the Futures the walk passes (`lend`'s frames loop, #1252
+  m2): owned by a region other than the keeper and the holder, or free and listed in a group (no program reaches the
+  latter today, as in the frames loop). Its owner's close hands it, with its outcome, to the keeper; a running one
+  would also survive on its own (detach). Fable's review of 1f35cb468 found the cold and finished cases.
+- The result edge (Fable's #1314 assessment, add-only): in a lent walk (`WalkInfo.lent`, set by `lend`) a finished
+  (DONE) Future reaches its result besides its retained arguments (`finished_result`), in `walk` and in `pin_stops`. A
+  child lent `spawn Caster(lamp).wrapped()` after it finished reads a `Shade(lamp)` whose only path to `lamp` was the
+  released receiver; `lamp` now stays with the child's keeper. In `pin_stops` a foreign Future is looked through as well
+  (its cache joins `own`, its result is pushed): a finished Future an outer group holds whose result reaches an inner
+  block's lamp, held by a fresh receiver (Fable's must-fix #3). Nothing goes earlier than before. Not taken: a failure's
+  payloads (error payloads are plain values, the checker refuses an object, so they reach nothing), a Future reaching
+  only its result once finished (#1314, rejected by Fable for 0.7.3), the regions' entries (Fable's F1314=2).
+- Runtime only: `lent.rs::pin_stops`, and the result edge in `walk`; the close and the frames loop are unchanged. The
+  retained-argument range (#931) is one helper, `retained_arguments`, read by `walk`, `lone_frame` and `pin_stops`;
+  `pin_stops` skips arrays of plain values as the walk does (`a_fresh_receivers_array_of_ints_costs_one_lent_step`).
+- Option A (owner's rule, 2026-12-04: no release with a known violation of a promised contract): std relied on the hole
+  (`HttpServerPeerWork(self.run())` reaches the peer, `HttpClientOpening(connecting)` the connecting state); with the
+  fix they are lent to the root or the discarding group. std is reworked separately so that the peer and the opening
+  belong to their task (section above); the runtime rule is not changed for it.
+- Timing: a value reached only through a fresh receiver or argument of a child still running when its owner closes now
+  lives to the group's close or the program's end instead of dying with the owner, as when the child borrows it
+  directly. A child that has finished keeps nothing (test `a_finished_child_with_a_fresh_receiver_…`).
+
 ## The shared HTTP client pool hands out a busy HTTP/1.1 conversation only at its limit (#1310, 2026-12-04)
 
 - `HttpSharedClientState.take` (the HTTP/2 and mixed clients, and every client through a proxy) skips a conversation
@@ -41,12 +110,11 @@ the session's memory; older rulings live in the commits and tickets named.
   `discarding group: cancelled after its close`); they were counted as detached at the close.
 - **std, both clients** (std/http/client.ok): the state owns `transports is DiscardingFutureGroup<bool>`, `close()`
   ends with `transports.cancel()`. A transport is made fresh in its start expression and belongs to its task
-  (`HttpClientTransport(made).run(HttpClientOpening(connecting).acquisition())`, the shared one also
-  `capacity.permit()`); it has no group, no reference to the state, operation, connecting, policy or clock; `run`
-  publishes `self` into `made` first. The opening is a fresh wrapper so that once it completes the task reaches the
-  connection, not the client's connecting and TLS settings (without it those went to the root at the client's close).
-  A failure to open is kept in the transport (`failed`) and rethrown by `acquisition()`/`admitted()`, so the task ends
-  quietly; `close()` while opening stops it through a watcher that cancels the opening group (`HttpClientHalt`).
+  (`HttpClientTransport(made).run()`, the shared one `.run(capacity.permit())`); it has no group, no reference to the
+  state, operation, connecting, policy or clock; `run` publishes `self` into `made` first. Superseded by #1313: the
+  fresh opening wrapper (`HttpClientOpening`) worked only through the hole #1313 closed; the opening is now a task of
+  its own that hands the connection over (section at the top). A failure to open is kept in the transport (`failed`)
+  and rethrown by `acquisition()`/`admitted()`, so the task ends quietly.
   `settle()` waits for the `ended` Event. The shared operation's `bookings` group is gone (an ownership cycle, #1311):
   `reserving` is awaited by `response` directly and named in an `Atomic` for `cancel()`.
 - **Devtrace (#1309, #1311, one implementation):** `identity reclaimed while owned: <name>` (`Resources::forget`) and
@@ -116,6 +184,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - Not taken: special-casing INPUTS or the keep walk for the object under construction (the defect was the lowering
   leaving an owned graph's root free, not the runtime's walks).
 - A failed constructor still destroys the unfinished object when some region owns it (long-standing; #1307).
+
 ## HTTP/2 receive credit is announced when what is held reaches what the peer has left (#1293, 2026-12-04; worker's fix, coordinator's brief: narrow fix once the cause is confirmed)
 
 - **Rule** (`Http2ReceiveFlow.return_credit`/`credit`, `Http2ReceivingSlot.hold`, std/http/internal/http2_receiving.ok):
@@ -156,6 +225,7 @@ the session's memory; older rulings live in the commits and tickets named.
   `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
   role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
   `FutureGroup<void>` would need syntax: the owner's.
+
 ## A race returns one outcome and destroys none (#1306, 2026-12-04; Fable's verdict (c), owner delegated)
 
 The contract stays and the runtime does not change. A losing origin of `Raced`/`FirstSuccessful` is still its own
@@ -220,11 +290,13 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   `code` or `code: rule`, `CertificateFailureCode` reads the part before ':'. The `CertificateFailure` enum is
   unchanged (a new variant or a detail field is API, the owner's). Accepting leaves without AKI is the owner's
   security-policy call.
+
 ## The formatter keeps the remainder's spelling (#1296, 2026-12-04; coordinator's brief)
 
 - `case _ { … }`, `case _: value;` and `else { … }` all name a match's remainder (Bible Appendix A); `okkama fmt`
   prints each as written, recorded in `MatchBody.else_case` (with `else_compact`), never rewrites one into
   another. The formatter's token-preservation check stays strict.
+
 ## A default value sees its generic object's type parameters (#1294, 2026-12-04; release defect, coordinator's task)
 
 - **Defaults may name `T`.** The Book (11.4) and the Bible (13.2) allow a default on any trailing parameter of an
@@ -266,6 +338,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
 - **#1288: documentation and diagnostic only.** Accepting `spawn local.action(…)` (the receiver borrowed for the
   task) is a language change and the owner's decision; not implemented. The diagnostic keeps its first clause and
   adds the bound form; language guide 3.10, style guide 7.2 and Bible 20.4 (example 20-started) show it.
+
 ## An HTTP/2 stream's holding ends with its response; the request does not ride along (#1291, 2026-12-04; Fable's ruling)
 
 - The client's `Http2StreamHolding` (the task that owns a stream's entry) is kept by the response body
@@ -319,6 +392,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   chain: no Surrounding runs (documented, not changed). A table served under another http table reports its own
   template, without the outer prefix (documented). `WebRequest(…)` gains an optional `route:` defaulting to
   `fallback`; Surrounding, ExceptionScope, AccessLog output and the WebApplication logger unchanged.
+
 ## An index or a key fallback takes the general fallback's right side (#1267, 2026-12-04; owner: into 0.7.3, as documented)
 
 - **One right side.** `xs[i] else …` and `m[k] else …` accept exactly what `maybe else …` accepts: a value,
@@ -331,6 +405,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   only on the missing path (lazy: the error, its arguments and their side effects exist only there). Control flow
   (`return`, `next`, `last`) is still not a fallback. Grammar appendix: `fallback = "throw" expression | expression`,
   used by both the general and the index fallback.
+
 ## A request log line carries the status on the wire (#1270, 2026-12-04; ruling by Fable; merge waits for the owner)
 
 - `http/internal/failure_response` holds the servers' tables: `Http1FailureStatus(failure, phase)` (0 head,
@@ -392,6 +467,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   records where each decoded scalar is spelled; an escape at its backslash); the end → the closing delimiter; a
   limit, or `endl`, → the whole literal. A literal is direct when its source text is exactly one string token
   whose value is the THIR constant.
+
 ## Lint `accessor`: the plain getter of style guide 1.2 (#1195, 2026-12-03; rule set by the coordinator's brief, details by me)
 
 - One finding, `accessor`, a note (see the last item), on the action's name: a public action (not `hidden`, not async, no parameters,
@@ -1416,12 +1492,14 @@ every declaration is open (#1005, owner decision).
   the program, as `+` and `join` do; `heap::length` stays the panic of last resort,
   caught only by `rt_exec` and `rt_native`. No `catch_unwind` per direct helper.
   Tests lower the limit per thread (`heap::MAX_LENGTH`, test builds only).
+
 ## A cut trace keeps its tail (#1034, 2026-11-26)
 
 - A failure trace past `TRACE_LIMIT` keeps the innermost `TRACE_LIMIT − TRACE_TAIL`
   activations and a ring of the 4096 outermost; the omitted ones are between the
   two. The renderers keep their `Fn(&[Site])` shape: the joined trace is rendered
   and one line after it counts the middle, for the root and for every cause.
+
 ## Argon2 memory is the provider's (#1026, 2026-11-26)
 
 - okkama-native never calls argon2's allocating entry points (`hash_password_into`,
@@ -1430,6 +1508,7 @@ every declaration is open (#1005, owner decision).
   checking mirror the crate's code over it (tests compare with the crate).
 - A crate whose `zeroize` feature a wrapper does not forward gets a direct
   dependency only to enable it (`ed25519` for `KeypairBytes`).
+
 ## Every new opcode bumps SPB (#1061, 2026-11-26)
 
 - `codec::VERSION` changes with every new instruction, operation-enum code or
@@ -1443,22 +1522,26 @@ every declaration is open (#1005, owner decision).
 
 - `Role::slot_name` returns `Option`, like the other lookups by index (`Module::role`, fields, enum cases): the
   printer must print a damaged module (#1003), so it never indexes; only code after `ir::verify` may unwrap.
+
 ## `^C` passes for `C` only on unwind edges (#1063, 2026-11-26)
 
 - The cleanup relaxation of OIR edge types (`^C` and `C` compatible) is for `block.unwind` targets only. The
   handler of `catch` and the `found` target of lookups also fill an implicit last parameter but are normal
   paths: a successor keeps its type there and its obligation is followed into the parameter.
+
 ## `blade new` writes only what it creates (#1039, 2026-11-26)
 
 - An existing `NAME` (any file or directory) is refused, like `cargo new`; an existing empty directory too.
   The name must pass `manifest::check_package_name`; the default output has one definition,
   `project::default_output`.
+
 ## A shift does not close type arguments (#1032, 2026-11-26)
 
 - `Name<…>` (#1004) is a type only when its closing `>` is a whole `>` token or the second half of a
   `>>`/`>>>` that a nested type closes too; a type closed by the first half of a shift would leave the
   other `>` comparing a type value, so the comparison reading wins (`Count < a >> 2` = `Count < (a >> 2)`).
   `>=` is not treated so: neither reading of `Count < a >= 2` is valid.
+
 ## undef stubs are checked by the SPB verifier (#1069, 2026-11-26)
 
 - A read of an `undef` stub is refused by the verifier, not checked by Sparrow: the JIT trusts the verifier's
@@ -1467,6 +1550,7 @@ every declaration is open (#1005, owner decision).
   bound on some arms and a `for` in value position: a `bool` guard false wherever the stub may remain, read by
   `br`. `obj.new`/`obj.init` may store stubs (a constructor whose `self` escapes early, #271, needs it: std/http
   breaks otherwise), so the heap is outside the rule.
+
 ## The register check refuses early writes (#1043, 2026-11-26)
 
 - An instruction's result and a terminator's edge value (the found value of `arr.lookup`/`map.lookup`, the
@@ -1478,6 +1562,7 @@ every declaration is open (#1005, owner decision).
   operands (#1006).
 - The current IR is OIR-2 in names and in its text (`oir 2 high`); "OIR-1 §N" stays where it cites a section
   of the OIR-1 specification (`okkama-docs/docs/compiler/OIR-1.md`), whose numbering the code still follows.
+
 ## One adopt for an awaited result; strict `--passes` (#1044, 2026-11-26)
 
 - The result of `await.take`, tracked as it is taken, then adopted by its binding: the adopt replaces the track
@@ -1488,6 +1573,7 @@ every declaration is open (#1005, owner decision).
 - `okkama ir --passes` refuses a name that selects nothing (usage error, as `--after`), through
   `lowering::unknown_passes`, the one list check; lowering warns once for `OKKAMA_IR_PASSES` or a list
   selected through the library and names which.
+
 ## Blade rebuilds by content, locks local paths from the project (#1040, 2026-11-26)
 
 - `blade run` decides by a stamp beside the output (`OUTPUT.blade-stamp`): SHA-256 of the input set (`.ok`
@@ -1799,6 +1885,7 @@ every declaration is open (#1005, owner decision).
   `cfg_attr(not(feature = "jit"), ignore = "#1122 …"/"#1121, #1122 …")`; the JIT's own tests (`jit/`,
   `ready_callees`, compile limits) are `cfg(feature = "jit")`; `interp_tests::engines` compares the interpreter
   with itself under GC stress when there is no JIT.
+
 ## The polling of a runtime is fixed at its first run (#1129, 2026-11-27, lead decision)
 
 - **Read at the same moment, not recompile.** Whether code polls the fuel cell is fixed when a runtime first runs
