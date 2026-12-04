@@ -1945,12 +1945,8 @@ main() is int {
     assert!(stderr.contains("Action \"tag\" on object \"Node\" was called before its construction completed"), "{stderr}");
 }
 
-/// #1307's async case (#1308): an object with an async destroy whose constructor fails after `self` escaped never
-/// existed either, so its failed construction reports the constructor's failure alone. The constructor's root
-/// unwinds synchronously and the runtime refuses the async destroy before the destroy's `$pending` prologue runs.
-#[test]
-#[ignore = "#1308"]
-fn a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure() {
+/// #1308: `program`'s `MAIN` replaced, run on the JIT and on the interpreter: (stdout, stderr, success) of each.
+fn async_destroy_runs(name: &str, main: &str) -> Vec<(String, String, bool)> {
     let program = r#"module app v1.0.0;
 import "io/stdout" take Stdout;
 enum Refused is Error = (no);
@@ -1960,17 +1956,48 @@ object Slow {
     has res is Res;
     has tag is int;
     Slow(ok is bool) { res = Res(n: 1); tag = Leaf(up: self).tag(); confirm ok else throw Refused.no; }
+    tag() is int { tag; }
     async destroy { Stdout().writeln("slow destroy"); }
 }
-async main() is int { let s = Slow(false); 0; }
-"#;
-    let dir = std::env::temp_dir().join(format!("tweed-failed-async-ctor-{}", std::process::id()));
+object User { User(); use(s is Slow) is int { s.tag(); } }
+MAIN
+"#
+    .replace("MAIN", main);
+    let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("main.ok");
     std::fs::write(&file, program).unwrap();
-    let output = tree::okkama().args(["run", file.to_str().unwrap()]).output().unwrap();
+    let runs = ["0", "1"].iter().map(|interpret| {
+        let output = tree::okkama().args(["run", file.to_str().unwrap()])
+            .env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+        (String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned(),
+            output.status.success())
+    }).collect();
     let _ = std::fs::remove_dir_all(&dir);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "res 1\n", "stderr: {stderr}");
-    assert!(stderr.contains("Refused.no") && !stderr.contains("Secondary cleanup failure"), "{stderr}");
+    runs
+}
+
+/// #1308 (#1307's async case): an object with an async destroy whose constructor fails after `self` escaped never
+/// existed either. The constructor's root unwinds synchronously, where an async destroy is refused before its body
+/// (and the #1307 prologue) could run; the runtime gives an object whose `$pending` is unbound no destroy at all, so
+/// the failure is the constructor's alone and its field closes. Both engines.
+#[test]
+fn a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure() {
+    for (stdout, stderr, success) in async_destroy_runs("failed-async-ctor", "async main() is int { let s = Slow(false); 0; }") {
+        assert!(!success);
+        assert_eq!(stdout, "res 1\n", "stderr: {stderr}");
+        assert!(stderr.contains("Refused.no") && !stderr.contains("Secondary cleanup failure")
+            && !stderr.contains("async destroy"), "{stderr}");
+    }
+}
+
+/// #1308's control: a completed object with an async destroy released by a synchronous scope (a synchronous callee
+/// that owns its fresh argument) is still refused: only an object that never existed has no destroy. Both engines.
+#[test]
+fn a_completed_object_with_an_async_destroy_is_still_refused_in_a_synchronous_scope() {
+    for (stdout, stderr, success) in async_destroy_runs("sync-async-destroy", "async main() is int { User().use(Slow(true)) - 1; }") {
+        assert!(!success, "{stdout}");
+        assert!(!stdout.contains("slow destroy"), "{stdout}");
+        assert!(stderr.contains("an object with an async destroy was released in a synchronous scope"), "{stderr}");
+    }
 }

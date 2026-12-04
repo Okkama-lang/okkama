@@ -10,8 +10,17 @@ the session's memory; older rulings live in the commits and tickets named.
   written: the object never existed; its fields close). It is the destroy-side twin of `check_constructed`, uses
   `obj.pending`, and covers whichever region closes the object. Objects without `$pending` keep identical IR.
 - Not taken: (a) the runtime reading `$pending` on every destroy path; (b) a new region op on the constructor's unwind.
-- Async destroys are refused by the runtime in the synchronous constructor unwind before the prologue runs (#1308,
-  open: needs (a) or (b), or acceptance).
+- Async destroys: superseded by #1308 below (the runtime skips them too).
+
+## An unfinished object has no destroy in the runtime either; `$pending` is a compiler–runtime convention (#1308, 2026-12-04; Fable's ruling, option (a) narrowed)
+
+- Sparrow finds the `bool` field named `$pending` per descriptor once at load (`failures::pending_fields`, beside
+  `descriptor_flags`; no SPB format change) and `destroy_one` returns before the async check when it is unbound: the
+  object never existed, so nothing is run, refused or awaited. The #1307 lowering prologue stays and covers the paths
+  that run the body directly (an async destroy handed to a settling close). The name is fixed at both ends
+  (`lowering::ctx::PENDING_FIELD`, `failures::pending_fields`); renaming it changes both.
+- A completed object with an async destroy released by a synchronous scope is still refused.
+- Not taken: (b) a region op on the constructor's unwind; (c) accepting a spurious cleanup failure.
 
 ## A constructor's early `self` belongs to the constructor's root (#1303, 2026-12-04; worker's fix, Fable reviews)
 

@@ -92,6 +92,10 @@ pub struct Resources {
     pub(crate) leaf_capable: Vec<bool>,
     /// Per descriptor (#1250): may an instance be a packet member (P1: not builtin, no `once` slot)?
     pub(crate) packable: Vec<bool>,
+    /// Per descriptor (#1308): the index of the hidden `bool` field `$pending`, which the compiler adds to an object
+    /// whose constructor hands out `self` and binds only when construction completes (#271). A compiler–runtime
+    /// convention by name (`lowering::ctx::PENDING_FIELD`): unbound, the object never existed and has no destroy.
+    pub(crate) pending: Vec<Option<u32>>,
     serial: u64,
     identities: HashMap<Word, Identity>,
     /// Work list, visited set and open containers of `resource_graph`, reused.
@@ -250,6 +254,7 @@ impl Resources {
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
             packable: program.objects.iter().map(|object| !object.builtin
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
+            pending: pending_fields(program),
             packets_on: crate::env_switch::enabled_or("SPARROW_CORE_PACKETS", true),
             packet_min: crate::env_switch::count("SPARROW_CORE_PACKET_MIN", PACKET_MIN_MAX).ok().flatten().unwrap_or(packets::PACKET_MIN).max(1),
             trace: std::env::var_os("SPARROW_TRACE_DESTROY")
@@ -265,6 +270,7 @@ impl Resources {
             && extended.inline.starts_with(&self.inline)
             && extended.leaf_capable.starts_with(&self.leaf_capable)
             && extended.packable.starts_with(&self.packable)
+            && extended.pending.starts_with(&self.pending)
     }
 
     /// #588: take an extended program's ownership metadata (checked by `metadata_prefix_of`); runtime state stays.
@@ -273,6 +279,7 @@ impl Resources {
         self.inline = extended.inline;
         self.leaf_capable = extended.leaf_capable;
         self.packable = extended.packable;
+        self.pending = extended.pending;
     }
 
     /// #909: machine code may count serials, write inline identities and destroy static resources itself when
@@ -306,6 +313,13 @@ impl Resources {
 
 /// Tweed #906: the children of a container that may hold an identity, in order.
 type StructureIndex = Box<[(Word, Repr)]>;
+
+/// #1308: per descriptor, the index of its `$pending` field (a `bool` named so by the compiler, #271), if any.
+fn pending_fields(program: &Program) -> Vec<Option<u32>> {
+    program.objects.iter().map(|object| object.fields.iter()
+        .position(|(name, ty)| name == "$pending" && matches!(program.ty(*ty), Some(Type::Bool)))
+        .map(|index| index as u32)).collect()
+}
 
 /// Closed-world reachability of destroy-bearing objects through declared
 /// types; a role reaches what the objects doing it reach.
@@ -1948,6 +1962,15 @@ impl Runtime {
         okkama_devtrace::count!("cleanup-count", "destroy_one");
         let descriptor = heap::payload(self.heap.header_of(object)) as usize;
         let Some(destroy) = self.loaded.program.objects[descriptor].destroy else { return DestroyStep::Next(primary) };
+        // #1308: an object whose construction never completed (`$pending` unbound) never existed: no destroy to run,
+        // refuse or await (Bible 12). The lowered destroy returns at once too (#1307); this also covers an async destroy
+        // released by a constructor's synchronous unwind, which is refused below before its body could run.
+        if let Some(field) = self.resources.pending[descriptor]
+            && self.heap.field(object, field as usize) == crate::word::unbound(Repr::Raw)
+        {
+            okkama_devtrace::count!("runtime", "destroy skipped: construction never completed");
+            return DestroyStep::Next(primary);
+        }
         if let Some(trace) = &mut self.resources.trace {
             use std::io::Write;
             let _ = writeln!(trace, "{} {serial}", self.loaded.program.objects[descriptor].name);
@@ -2200,7 +2223,11 @@ impl Runtime {
                     // roots it, shields cancellation and links failures exactly as on the general path.
                     return match self.destroy_one(ctx, object, serial, primary, true) {
                         DestroyStep::Async(primary) => Closed::Async(object, primary),
-                        _ => unreachable!("the selected destroy is async"),
+                        // #1308: an object whose construction never completed has nothing to await.
+                        DestroyStep::Next(primary) | DestroyStep::Stop(primary) => {
+                            self.region_clear(region);
+                            Closed::Done(primary)
+                        }
                     };
                 }
                 self.region_clear(region);

@@ -73,8 +73,12 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   had escaped, a region owned the object and its destroy ran anyway, on a half-built object: a destroy reading a field
   the constructor never bound trapped, or quietly added a secondary failure. The lowered `destroy` of an object whose
   constructor hands out `self` now returns at once while its construction is unfinished, the twin of the check that
-  refuses its actions; other objects' destroys are unchanged. An object with an async destroy still reports a
-  secondary cleanup failure there (#1308).
+  refuses its actions; other objects' destroys are unchanged.
+- **A failed constructor of an object with an async destroy reports its own failure alone (#1308).** A constructor
+  unwinds synchronously, where an async destroy is refused before its body runs, so the #1307 check never ran and the
+  failure carried a secondary "an object with an async destroy was released in a synchronous scope" for an object
+  that never existed. Sparrow now gives an object whose construction never completed no destroy at all, sync or
+  async; a completed object with an async destroy released by a synchronous scope is still refused.
 - **A constructor that makes a Future from `self` keeps its own group and resources (#1303).** Once a constructor
   uses `self` as a value, the object is built there (#279), but it was left without an owner until the constructor
   returned, while the field values it holds already belonged to the constructor. The first walk that took free values
