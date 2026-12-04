@@ -1,5 +1,26 @@
 # State (update at the end of every task)
 
+## #1326 large `@byte` written once + #1300 boundary in docs — fix/1326-byte-alloc, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1326 from release/074 67408a8ce; target t-0740-1326 (Miri t-0740-1326-miri). Heap:
+`allocate_bytes` builds a large array in `Box::new_uninit_slice` (header, zeroed last word, copy) and hands it to
+`adopt_large` (shared with `allocate`) only once whole; `allocate_zeroed_bytes` serves `bytes_reserve` (calloc for a
+large cell, `write_bytes` for a reused small one), whose preflight is now one allocation. Tests: heap
+`heap_bytes_1326_*` (every padding, dirty reuse, collector with stress on/off) and ext_values
+`ext_values_large_bytes_*` (bytes_new and a half-written reserve under stress; RANGE, budget STOPPED and a failure
+after the arrays leave nothing partial). Mutations (no copy, copy one byte short, small reserve not zeroed, padding
+not zeroed) fail them. Measurement `heap_bytes_1326_measure` (ignored, release): bytes_new 64 MiB 1.80–1.88 →
+1.30–1.31 ms, reserve 2.41–2.45 → 0.54 ms. docs/extensions.md "Async and threads" states the copy cost and the
+alternatives (#1300 stays In Progress until it is merged). Prototype design/1300-byte-copies kept, not merged.
+After Fable's review (accept with changes): T1 (one reserve fits a budget of 1.5 arrays, the second stops; the
+mutation back to preflight(len, 2) fails it), T2 (each budget stop in its own run), docs D1/D2, notes C1–C5, and
+`allocate_bytes` finds the size class once (cc9b57bb2). A/B base release/074 67408a8ce vs cc9b57bb2, A1 B1 B2 A2:
+ladder 01–11 (macOS, 5 runs) wall −1.0…+2.2%, instructions −0.23…+0.24%; micro (Docker, n 10^5, 5 runs, seeds 1/2,
+all INCONCLUSIVE at this n) ext-bytes −0.4/−1.1%, ext-async +2.8/+0.3%, async-await −6.4/−5.8% (ranges overlap),
+array-literal −3.3/+7.5%. The first round (f009ac552) had ext-bytes +1.9/+2.4%: the extra class_of, removed.
+Results in okkama-work/ext-1300 (ladder-1326, micro-1326, micro-1326-r2); toolchains, volumes and the base worktree
+removed.
+
 ## #1290/#1289 SDK parts in 0.7.4 — feature/1290-1289-sdk-074, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1290 from release/074 09bfbfb6c; target t-0740-1290. Cherry-picked 639067260 (Taken<T>,

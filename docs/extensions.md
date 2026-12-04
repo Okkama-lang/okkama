@@ -99,6 +99,33 @@ on the server, close the connection) and never reuse a connection left in the
 middle of a protocol exchange. An `execute` that ignores the flag still delays
 the cancelled Future until it returns.
 
+**`@byte` crosses the boundary by copy, on the VM thread** (#1300). ABI 1 has no
+byte view that outlives a callback and no constructor that adopts an extension's
+buffer. An async export therefore copies each `@byte` argument into its job in
+`prepare` and each `@byte` result into an Okkama array in `complete`, while no
+other task runs. On an Apple M2 Max that costs about 0.025 ms per MiB in either
+direction when the memory has been used before, and up to 0.09 ms per MiB when
+the pages are fresh (the first large call of a run; an extension's own copies on
+Linux, where glibc maps every block above 32 MiB anew). Other machines differ;
+the figures are for orientation. The 1 ms guideline is therefore exceeded from about
+12 MiB per call in the worst case and from about 40 MiB when warm; a 64 MiB
+argument or result holds the VM thread 1.5–6 ms, and timers and other tasks wait
+that long. An `@byte` that is not a flat byte array (built element by element)
+and `OKKAMA_EXT_CHECK=1` add one copy more. A sync export's `&[u8]` parameter is
+a borrowed view, without a copy, but the whole sync call runs on the VM thread.
+Inputs under a MiB cost tens of microseconds. For large data:
+
+- keep it native: a `native object` owns the buffer and the program passes the
+  object, not the bytes (an image package's decoded picture);
+- pass a path and let `execute` read the file;
+- do the steps in one call (decode, resize and encode in one job) so that only
+  the input and the small result cross;
+- exchange it in chunks of a few MiB (an `append` or `read_range` on a native
+  object), so that other tasks run between the calls.
+
+The ABI 1 host table has no such entry and stays as it is. Whether an optional
+addition brings a byte view kept for a job is an open design question (#1321).
+
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
 headroom (`OKKAMA_EXT_STACK`). `OKKAMA_DEV=runtime` reports sync calls over 1 ms.
 Independent runtimes can use the same library on different threads: protect
@@ -569,7 +596,9 @@ The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
-`@byte` arguments and results are copied at the boundary.
+`Vec<u8>` arguments, every argument of a `#[native(blocking)]` function and all
+`@byte` results are copied, on the VM thread; a sync `&[u8]` parameter is a view
+(see [Async and threads](#async-and-threads) for the cost and the alternatives).
 
 The macros read types by the last segment of their path, so these names are
 the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,

@@ -862,18 +862,24 @@ impl Heap {
     pub fn allocate(&mut self, words: usize) -> Word {
         okkama_devtrace::count!("runtime", "heap words allocated", words);
         let Some(class) = Self::class_of(words) else {
-            self.allocated += words * 8;
-            self.large_bytes += words * 8;
-            let held = self.held_bytes();
-            if let Some(watch) = &mut self.watch {
-                watch.grow(words * 8, held);
-            }
-            let mut memory = vec![0u64; words].into_boxed_slice();
-            let address = memory.as_mut_ptr() as Word;
-            self.large.push(memory);
-            return address;
+            return self.adopt_large(vec![0u64; words].into_boxed_slice());
         };
         self.allocate_class(class)
+    }
+
+    /// Count and keep a large object. Its words are initialised (in Rust's sense; `allocate`'s caller still writes
+    /// the header and its words): from here on the collector can see it.
+    fn adopt_large(&mut self, mut memory: Box<[u64]>) -> Word {
+        let bytes = memory.len() * 8;
+        self.allocated += bytes;
+        self.large_bytes += bytes;
+        let held = self.held_bytes();
+        if let Some(watch) = &mut self.watch {
+            watch.grow(bytes, held);
+        }
+        let address = memory.as_mut_ptr() as Word;
+        self.large.push(memory);
+        address
     }
 
     /// Size class of an object of `words` words, if it is not large.
@@ -2013,12 +2019,52 @@ impl Heap {
 
     /// A byte array (`@byte`): one byte per element after the header.
     pub fn allocate_bytes(&mut self, bytes: &[u8]) -> Word {
-        self.counted("bytes", 0, 1 + bytes.len().div_ceil(8));
-        let array = self.allocate(1 + bytes.len().div_ceil(8));
+        let words = 1 + bytes.len().div_ceil(8);
+        self.counted("bytes", 0, words);
+        let Some(class) = Self::class_of(words) else {
+            // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
+            // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
+            okkama_devtrace::count!("runtime", "heap words allocated", words);
+            let mut memory = Box::<[u64]>::new_uninit_slice(words);
+            memory[0].write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
+            // The padding after the last byte; the copy then overwrites the start of this word (a large array has
+            // more than one word).
+            memory[words - 1].write(0);
+            // SAFETY: bytes 8..8 + len lie inside the fresh allocation of `words` words, which `bytes` cannot alias.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), memory.as_mut_ptr().cast::<u8>().add(8), bytes.len()) };
+            // SAFETY: every word is initialised: word 0 is the header; words 1..words - 1 lie inside the copied bytes
+            // 8..8 + len (8 * (words - 1) <= 8 + len); the last word was zeroed before the copy wrote its start.
+            return self.adopt_large(unsafe { memory.assume_init() });
+        };
+        // As `allocate`, with the size class already known: the small path does the work it did before #1326.
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        let array = self.allocate_class(class);
         // SAFETY: room for the header and the bytes.
         unsafe {
             *(array as *mut u64) = header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED;
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), (array + 8) as *mut u8, bytes.len());
+        }
+        array
+    }
+
+    /// A byte array of `len` zero bytes, made in place (#1326: `bytes_reserve` no longer copies in a temporary
+    /// zeroed vector).
+    pub fn allocate_zeroed_bytes(&mut self, len: usize) -> Word {
+        let words = 1 + len.div_ceil(8);
+        self.counted("bytes", 0, words);
+        let header = header(ARRAY, Repr::Raw, length(len)) | PACKED;
+        if Self::class_of(words).is_none() {
+            okkama_devtrace::count!("runtime", "heap words allocated", words);
+            // Zeroed by the allocator, in one pass (fresh pages cost nothing until written).
+            let mut memory = vec![0u64; words].into_boxed_slice();
+            memory[0] = header;
+            return self.adopt_large(memory);
+        }
+        let array = self.allocate(words);
+        // SAFETY: a cell of `words` words; a reused small cell holds stale bytes, so they are zeroed.
+        unsafe {
+            *(array as *mut u64) = header;
+            std::ptr::write_bytes((array + 8) as *mut u64, 0, words - 1);
         }
         array
     }
@@ -2897,6 +2943,143 @@ mod tests {
             heap.allocate(64);
         }
         assert!(heap.allocated >= COLLECTION_FLOOR);
+    }
+
+    /// #1326: test bytes never 0 or 0xFF, so a byte the copy missed shows up whether it reads as fresh (zero) or
+    /// as the dirty buffer freed just before (0xFF).
+    fn pattern(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i % 250 + 1) as u8).collect()
+    }
+    /// Large arrays at every padding (0–7 bytes past a word) and a few MiB, after freeing a 0xFF buffer of the
+    /// same size so the allocator is likely to hand dirty memory back.
+    fn large_lengths() -> Vec<usize> {
+        let mut lengths: Vec<usize> = (0..8).map(|tail| SMALL_CLASS_LIMIT * 8 + tail).collect();
+        // Miri interprets about a thousand times slower: there, a large array just past the limit is enough. The
+        // large objects break its aliasing models (#1328), so run it without them: `MIRIFLAGS="-Zmiri-permissive-
+        // provenance -Zmiri-disable-stacked-borrows" cargo +nightly miri test -p sparrow-core --lib heap_bytes_1326`.
+        lengths.push(if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (3 << 20) + 5 });
+        lengths
+    }
+    /// Probabilistic for large lengths: whether the allocator hands this block back is its choice. A missed byte is
+    /// caught either way (the pattern has no 0 and no 0xFF); a padding left uninitialised is caught for sure only
+    /// under Miri. Small cells are reused deterministically (see `heap_bytes_1326_zeroed_bytes_are_zero`).
+    fn dirty(len: usize) {
+        drop(std::hint::black_box(vec![0xFFu8; (1 + len.div_ceil(8)) * 8]));
+    }
+    fn padding_is_zero(heap: &Heap, array: Word) -> bool {
+        let len = heap.array_length(array);
+        let words = 1 + len.div_ceil(8);
+        // SAFETY: the array's last word.
+        let last = unsafe { *((array as *const u64).add(words - 1)) };
+        len % 8 == 0 || last >> (len % 8 * 8) == 0
+    }
+
+    /// #1326: a large `@byte` made without zero-filling holds exactly the copied bytes and zero padding.
+    #[test]
+    fn heap_bytes_1326_large_copy_covers_every_byte() {
+        let mut heap = Heap::new(layouts());
+        for len in large_lengths() {
+            assert!(Heap::class_of(1 + len.div_ceil(8)).is_none(), "{len} is a large object");
+            let source = pattern(len);
+            dirty(len);
+            let before = heap.stats().large;
+            let array = heap.allocate_bytes(&source);
+            assert_eq!(heap.stats().large, before + 1);
+            assert!(heap.is_bytes(array));
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.bytes(array) == &source[..], "the bytes of a {len}-byte array");
+            assert!(padding_is_zero(&heap, array), "the padding of a {len}-byte array");
+        }
+    }
+
+    /// #1326: `allocate_zeroed_bytes` (bytes_reserve) gives zeroes, small cells reused from a dirty array included.
+    #[test]
+    fn heap_bytes_1326_zeroed_bytes_are_zero() {
+        for len in [0, 1, 7, 8, 9, 100, 1000] {
+            let mut heap = Heap::new(layouts());
+            let dirty: Vec<Word> = (0..64).map(|_| heap.allocate_bytes(&vec![0xFF; len])).collect();
+            heap.collect(|_| {});
+            let array = heap.allocate_zeroed_bytes(len);
+            assert!(dirty.contains(&array), "the {len}-byte array reuses a dirty cell");
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.is_bytes(array));
+            assert!(heap.bytes(array).iter().all(|&b| b == 0), "{len} zero bytes");
+            assert!(padding_is_zero(&heap, array));
+        }
+        let mut heap = Heap::new(layouts());
+        for len in large_lengths() {
+            dirty(len);
+            let array = heap.allocate_zeroed_bytes(len);
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.bytes(array).iter().all(|&b| b == 0), "{len} zero bytes");
+            assert!(padding_is_zero(&heap, array));
+        }
+    }
+
+    /// #1326: the collector only ever sees whole arrays: kept ones intact, dead ones freed, with stress on or off.
+    #[test]
+    fn heap_bytes_1326_collector_sees_whole_arrays() {
+        for stress in [false, true] {
+            let mut heap = Heap::new(layouts());
+            heap.set_stress(stress);
+            let len = if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (3 << 20) + 5 };
+            let source = pattern(len);
+            let kept = heap.allocate_bytes(&source);
+            heap.allocate_bytes(&pattern(len - 1));
+            let zeroed = heap.allocate_zeroed_bytes(len);
+            heap.allocate_zeroed_bytes(len + 1);
+            assert!(heap.needs_collection() || !stress);
+            heap.collect(|visit| { visit(kept, Repr::Ref); visit(zeroed, Repr::Ref); });
+            assert_eq!(heap.stats().large, 2);
+            assert!(heap.bytes(kept) == &source[..]);
+            assert!(heap.bytes(zeroed).iter().all(|&b| b == 0));
+            assert!(padding_is_zero(&heap, kept) && padding_is_zero(&heap, zeroed));
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 0);
+            assert_eq!(heap.stats().live_bytes, 0);
+        }
+    }
+
+    /// #1326 measurement, not a check: VM-thread time of a large `@byte` result (`bytes_new`) and of `bytes_reserve`,
+    /// the paths before the fix (zero-filled cell, then the copy; a temporary zeroed vector copied in) against the
+    /// fix, alternating, five times per size. `cargo test --release -p sparrow-core --lib heap_bytes_1326_measure
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn heap_bytes_1326_measure() {
+        use std::time::Instant;
+        fn before_new(heap: &mut Heap, bytes: &[u8]) -> Word {
+            let array = heap.allocate(1 + bytes.len().div_ceil(8));
+            // SAFETY: as allocate_bytes before #1326.
+            unsafe {
+                *(array as *mut u64) = header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED;
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), (array + 8) as *mut u8, bytes.len());
+            }
+            array
+        }
+        for mib in [1usize, 16, 64] {
+            let len = mib << 20;
+            let source = pattern(len);
+            let mut heap = Heap::new(layouts());
+            let mut times: [Vec<f64>; 4] = Default::default();
+            for _ in 0..5 {
+                let mut time = |slot: usize, heap: &mut Heap, f: &dyn Fn(&mut Heap) -> Word| {
+                    let start = Instant::now();
+                    std::hint::black_box(f(heap));
+                    times[slot].push(start.elapsed().as_secs_f64() * 1e3);
+                    heap.collect(|_| {});
+                };
+                time(0, &mut heap, &|h| before_new(h, &source));
+                time(1, &mut heap, &|h| h.allocate_bytes(&source));
+                time(2, &mut heap, &|h| before_new(h, &vec![0; len]));
+                time(3, &mut heap, &|h| h.allocate_zeroed_bytes(len));
+            }
+            for (name, mut t) in ["bytes_new before", "bytes_new after", "reserve before", "reserve after"].into_iter().zip(times) {
+                let first = t[0];
+                t.sort_by(f64::total_cmp);
+                println!("{mib:>3} MiB {name:<17} median {:>7.3} ms  min {:>7.3}  max {:>7.3}  first {:>7.3}", t[2], t[0], t[4], first);
+            }
+        }
     }
 
     fn layouts() -> Layouts {
