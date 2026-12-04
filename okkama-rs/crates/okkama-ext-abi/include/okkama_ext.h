@@ -90,7 +90,8 @@ extern const okk_extension okkama_extension;
  * Successful state_new transfers the payload: drop runs exactly once on this
  * runtime's VM thread at release, dead-cell sweep, or runtime teardown.
  * On failure state_new leaves payload ownership with the caller.
- * bytes charges collector pressure. States carry no language ownership token.
+ * bytes is the native memory the payload holds (at most UINT32_MAX): the host
+ * counts it until the payload drops. States carry no language ownership token.
  * state_get/release require the same type; a foreign type is a contract fault.
  * After release both set NativeFailure already_closed and return OKK_FAILED.
  * Unimplemented entries return OKK_UNSUPPORTED without changing outputs. */

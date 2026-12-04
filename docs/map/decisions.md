@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A live extension state's declared bytes are held memory until its payload drops (#1324, 2026-12-05; coordinator's brief for #1301, host fix by me)
+
+- `state_new`'s `bytes` go through `Heap::hold_native`: pressure (`external`) until the next collection, then part of
+  `held_bytes()` and of the threshold (`live + external_live + native`) while the payload lives. `free_native`
+  takes them out: still fresh, from the pressure (as `discharge_external`); otherwise from the threshold
+  (`threshold.saturating_sub(b).max(floor)`, exact, never under stress). The collector's path: `host::Heap::released`
+  closes dead states and returns their bytes; `Runtime::collect` calls `free_settled_native`.
+- The process scope (CLIs' `--max-memory`) keeps the 0.7.3 contract (extension memory outside it); counting
+  `native` there is a separate commit for the owner to take or drop (coordinator, 2026-12-05).
+- `needs_collection` is unchanged (no new term on the allocation path); no allocation per call.
+- The value is fixed at creation; growth needs a host call that ABI 1 lacks (#1321, owner).
+
 ## SDK lower bounds are tested, not guessed (#1325, 2026-12-05; by me under #1238)
 
 - A dependency's lower bound in the SDK's manifests must resolve and build with `-Z direct-minimal-versions`

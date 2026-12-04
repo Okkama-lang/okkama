@@ -1,6 +1,7 @@
 //! The SDK's conformance extension (#1238), built from the packaged crates against a released host: the CLI's
 //! Rust sample (okkama-cli/tests/extensions/rust) plus a blocking function that sees cancellation (#1257), the
-//! watcher's callback and future (#1289) and values given back when the host discards them (#1290).
+//! watcher's callback and future (#1289), values given back when the host discards them (#1290) and a state that
+//! declares its native memory (#1301).
 use okkama_ext::{native, state, extension, Cancel, Failure, Shared, Taken, BigInt};
 use std::{collections::BTreeMap, sync::atomic::{AtomicI64, Ordering}};
 
@@ -117,8 +118,15 @@ fn taken(value: Option<i64>) -> Taken<Option<i64>> {
     taken(value)
 }
 
+/// Native memory reserved, not written: the host counts its capacity (#1301).
+#[state(shared, bytes = held)] struct Buffer(Vec<u8>);
+impl Buffer { fn held(&self) -> usize { self.0.capacity() } }
+#[native] fn buffer(size: i64) -> Buffer { Buffer(Vec::with_capacity(size as usize)) }
+#[native] fn buffer_size(buffer: &Buffer) -> i64 { buffer.0.capacity() as i64 }
+#[native(release)] fn free_buffer(buffer: Shared<Buffer>) { drop(buffer); }
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
     image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async,
     wait_for_cancel, cancel_seen, wait_watched, wait_future, watch_fired, queue_fill, queue_size, given_back, take_now,
-    take_later], states: [Counter, Image]);
+    take_later, buffer, buffer_size, free_buffer], states: [Counter, Image, Buffer]);

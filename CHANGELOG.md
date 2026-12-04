@@ -8,6 +8,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Added
 
+- **Rust SDK: a state can declare the native memory it owns (#1301).** `#[state(bytes = method)]` (with or without
+  `shared`) names a `fn(&self) -> usize`; the SDK adds its value to the payload box's size in `state_new`, so a
+  `#[state(shared, bytes = held)] struct Image(Picture)` holding 200 MB of pixels is no longer reported as a few dozen
+  bytes. Another signature is a compile error. The value is read once, at creation (ABI 1 cannot report growth,
+  #1321), on the VM thread, and capped at `u32::MAX`, the host's limit; if it panics, a `Taken` state goes back to
+  its source (#1290). Additive inside ABI 1: such an extension loads on 0.7.3, whose
+  host counts the bytes only until the next collection (#1324).
 - **Rust SDK: blocking functions can see cancellation (#1257).** A `#[native(blocking)]` function may take
   `cancel: &Cancel` as its last parameter; `cancel.requested()` reads the host's `okk_cancel` flag, which turns true
   when the task is cancelled (a `Within`/`Before` limit too), the run times out or is interrupted, or the runtime
@@ -32,6 +39,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow: a live extension state's size stays counted (#1324).** The `bytes` an extension declares in
+  `state_new` were charged once, as pressure, and dropped out at the first collection: a live state declaring 64 MiB
+  left the runtime's held memory (`MemoryScope::Runtime`, the embedders' and the playground's memory budget) and the
+  collection threshold, so 100 dead 8 MiB states next to it took 101 collections instead of 13. Now a state's bytes
+  are pressure while fresh, then part of the held memory and the threshold until its payload drops (explicit release
+  or collection); a state released before the next collection no longer brings it closer. The CLIs' `--max-memory`
+  (the process allocator's reading) is unchanged. The allocation path is unchanged; ABI 1 too. Under a runtime's
+  own memory budget (embedders, the playground) a program that passed on 0.7.3 can now stop earlier: its live
+  states, and the ones it left to the collector until a collection finds them, count there; Fable's probe, four
+  unreleased states of 48 MiB under 64 MiB, stops at the second.
 - **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
   no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
   their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a

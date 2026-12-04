@@ -15,6 +15,43 @@
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
 //! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` notify through one watcher thread per extension.
 //! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
+//!
+//! A state declares the native memory it owns with `#[state(bytes = method)]` (also with `shared`), a method
+//! `fn(&self) -> usize`; the host counts it, with the payload's box, as the state's `bytes` while the state is
+//! alive (#1301). It is read once, when the state is created (ABI 1 cannot report growth), and cut to `u32::MAX`.
+//! The method runs on the VM thread (for a blocking function, in `complete`): keep it cheap, do not block or panic.
+//! A shared state stops counting at release even while a job still holds its `Arc`. Under a memory budget a state
+//! left to the collector counts until a collection, so release states explicitly.
+//!
+//! ```
+//! use okkama_ext::{extension, native, state};
+//!
+//! #[state(shared, bytes = held)]
+//! struct Picture { pixels: Vec<u8> }
+//! impl Picture { fn held(&self) -> usize { self.pixels.capacity() } }
+//!
+//! #[native]
+//! fn blank(width: i64, height: i64) -> Picture { Picture { pixels: vec![0; (width * height * 4) as usize] } }
+//!
+//! extension!("pictures", [blank], states: [Picture]);
+//! # fn main() {}
+//! ```
+//!
+//! Another signature does not compile:
+//!
+//! ```compile_fail,E0308
+//! use okkama_ext::{extension, native, state};
+//!
+//! #[state(bytes = held)]
+//! struct Picture { pixels: Vec<u8> }
+//! impl Picture { fn held(&self) -> u64 { self.pixels.capacity() as u64 } }
+//!
+//! #[native]
+//! fn blank() -> Picture { Picture { pixels: Vec::new() } }
+//!
+//! extension!("pictures", [blank], states: [Picture]);
+//! # fn main() {}
+//! ```
 
 pub use okkama_ext_macros::{extension, native, state};
 // ABI 1 is the SDK's implementation, not its API (#1238): extensions use the macros, and the C names stay in

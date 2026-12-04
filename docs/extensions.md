@@ -52,8 +52,14 @@ the host supplies `domain()` and `operation()`. Translate these codes into a
 package error enum in the `.ok` wrapper, as imagekit and std do. Exceptions,
 `longjmp`, and unwinding must never cross the C ABI.
 
-`state_new(type, payload, bytes)` transfers an opaque payload only on success;
-`bytes` contributes collector pressure. The state's drop callback runs once on
+`state_new(type, payload, bytes)` transfers an opaque payload only on success.
+`bytes` is the native memory the state holds, as the extension declares it: it
+brings the next collection closer, and until the payload drops it counts in
+what the runtime holds and in the collection threshold (#1324), so a runtime's
+own memory budget (`MemoryScope::Runtime`) sees it; the CLIs' `--max-memory`
+reads the process allocator and checks `bytes` only when the state is created.
+It is fixed at creation: ABI 1 has
+no call to report growth, and it is at most `u32::MAX`. The state's drop callback runs once on
 the VM thread, at explicit release, dead-cell collection, or runtime teardown.
 `state_get` and `state_release` after release fail with `already_closed`.
 The `native object` carries no language ownership token. Put it in an ordinary
@@ -538,6 +544,26 @@ that releases and moves the payload. `#[state(shared)]` uses Arc storage. Releas
 shared state with `#[native(release)]`, not a by-value T. Release shims always
 release after the function, including on failure or panic. Conflicting borrows
 fail with `state_borrowed`; shared mutable access requires a unique Arc.
+
+A state that owns native memory (pixels, buffers, caches) says how much with
+`#[state(bytes = method)]` or `#[state(shared, bytes = method)]`, a method
+`fn(&self) -> usize` (#1301); another signature does not compile. The SDK adds
+it to the payload box's size in `state_new`, so the host counts it as the
+state's `bytes` (C ABI 1 above) while the state lives. A state cannot declare
+more than 4 GiB: the SDK cuts the sum to `u32::MAX`, the limit of every ABI 1
+host. It is read once, at creation: ABI 1 has no
+call to report growth (#1321), so report the size the state will keep. Hosts
+before 0.7.4 count it only until the next collection (#1324).
+
+- The method runs on the VM thread when the state is created: in a
+  `#[native(blocking)]` function, in `complete`. Keep it cheap, and do not block
+  or panic there. A panic stops the run as any panic does; a `Taken` state goes
+  back to its source.
+- The host stops counting a `shared` state's bytes when the state is released,
+  even if a blocking job still holds its `Arc` and so its memory.
+- Under a memory budget, a state left to the collector counts until a
+  collection finds it dead, and the budget does not collect before it stops
+  the run. Release states explicitly (`destroy { release(state); }`).
 
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
