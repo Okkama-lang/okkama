@@ -515,7 +515,7 @@ impl Runtime {
 
     /// Deliver a cancellation to a suspended task: its innermost waiting
     /// frame resumes and its pending `await` raises Cancelled.
-    fn deliver_cancel(&mut self, task: Word) {
+    fn deliver_cancel(&mut self, ctx: *mut Ctx, task: Word) {
         let mut frame = task;
         loop {
             let awaited = get(frame, AWAITING);
@@ -540,7 +540,7 @@ impl Runtime {
                 set(task, FLAGS, get(task, FLAGS) | CANCEL_DELIVERED);
                 set(frame, FLAGS, get(frame, FLAGS) | DELIVER_NOW);
                 // The await receipt (draft 3 §4.1): this waiter stays to see its own child settle.
-                self.cancel_running(awaited);
+                self.cancel_running(ctx, awaited);
                 return;
             }
             break;
@@ -714,26 +714,55 @@ impl Runtime {
     }
 
     pub(crate) fn cancel(&mut self, ctx: *mut Ctx, future: Word) {
-        let _ = ctx;
         // A Future settles by its own rows: a cold one with its emergency failure (draft 3 §4.3).
         match get(future, STATE) {
             COLD => {
                 let failure = self.cancelled_failure();
                 self.settle(future, FAILURE_STATE, failure);
             }
-            RUNNING => self.cancel_running(future),
+            RUNNING => self.cancel_running(ctx, future),
             _ => {}
         }
     }
 
-    fn cancel_running(&mut self, future: Word) {
-        let flags = get(future, FLAGS);
-        if flags & CANCEL_REQUESTED == 0 {
-            set(future, FLAGS, flags | CANCEL_REQUESTED);
-            if get(future, AWAITING) != UNBOUND || Self::parked(future) {
-                self.deliver_cancel(future);
+    fn cancel_running(&mut self, ctx: *mut Ctx, future: Word) {
+        if get(future, FLAGS) & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        // #1304: a committed taking wait (a receive, a selection, a send whose message was taken) is finished at
+        // its commit, which came before this request: its driver publishes now, before the request is recorded,
+        // so the waiter's `await` takes the outcome and the request waits for its next `await` (#663).
+        if let Some(driver) = self.committed_taking_below(future) {
+            self.run_body(ctx, driver);
+            if get(future, STATE) != RUNNING {
+                return;
             }
         }
+        set(future, FLAGS, get(future, FLAGS) | CANCEL_REQUESTED);
+        if get(future, AWAITING) != UNBOUND || Self::parked(future) {
+            self.deliver_cancel(ctx, future);
+        }
+    }
+
+    /// The innermost frame of `future`'s await chain, walked as `deliver_cancel` walks it (a spawned or shielded
+    /// frame ends the walk: its own cancellation, if any, makes its own walk), when that frame is a committed
+    /// taking driver (#1304).
+    fn committed_taking_below(&self, future: Word) -> Option<Word> {
+        let mut frame = future;
+        loop {
+            let awaited = get(frame, AWAITING);
+            if awaited == UNBOUND
+                || heap::kind(self.heap.header_of(awaited)) != heap::FRAME
+                || get(awaited, STATE) != RUNNING
+            {
+                break;
+            }
+            if get(awaited, FLAGS) & (SPAWNED | SHIELDED) != 0 {
+                return None;
+            }
+            frame = awaited;
+        }
+        crate::drivers::committed_taking(self, frame).then_some(frame)
     }
 }
 

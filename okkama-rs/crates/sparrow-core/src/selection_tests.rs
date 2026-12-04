@@ -31,6 +31,13 @@ function f2 "receive" async intrinsic "okkama.channel.Receiving.item" [obj3] [] 
     params [r0]
     result t0
 }
+function f3 "task" async {
+    registers [t0]
+    params []
+    result t0
+    0: const r0, int 0
+    1: ret r0
+}
 "#;
 
 fn runtime() -> Box<Runtime> {
@@ -64,6 +71,10 @@ fn frame(r: &mut Runtime, function: usize, args: &[Word]) -> Word {
 
 fn run(r: &mut Runtime, f: Word) -> bool {
     r.ready.retain(|&queued| queued != f);
+    // As the scheduler: a frame that has settled meanwhile is not run again.
+    if tasks::get(f, tasks::STATE) != tasks::RUNNING {
+        return false;
+    }
     drive(r, std::ptr::null_mut(), f)
 }
 
@@ -507,5 +518,152 @@ fn selection_commit_survives_before_cancellation_during_timer_cleanup() {
 fn timeout_cancellation_during_timer_cleanup_still_cancels_ordinary_future() {
     for intrinsic in [Intrinsic::TimeoutWithin, Intrinsic::TimeoutBefore] {
         cancel_timeout_during_timer_cleanup(false, intrinsic);
+    }
+}
+
+// ---- #1304: taking waits are finished at the commit ----
+
+/// A task frame suspended at an `await` of `driver` (no scheduler: only the
+/// cancellation's bookkeeping is observed).
+fn awaiting(r: &mut Runtime, driver: Word) -> Word {
+    let task = frame(r, 3, &[]);
+    r.listen(driver, task);
+    tasks::set(task, tasks::AWAITING, driver);
+    task
+}
+
+#[test]
+fn a_committed_receive_publishes_before_its_task_is_cancelled() {
+    for capacity in [0, 1] {
+        let mut r = runtime();
+        let (a, channel) = endpoint(&mut r, capacity);
+        let receive = frame(&mut r, 2, &[a]);
+        assert!(run(&mut r, receive));
+        let task = awaiting(&mut r, receive);
+        let value = r.heap.int(5);
+        let sender = frame(&mut r, 1, &[a, value]);
+        assert!(!run(&mut r, sender));
+        assert!(!Runtime::parked(receive), "the sender committed the receive");
+        r.cancel(std::ptr::null_mut(), task);
+        // Published before the request: the task was woken by the receive,
+        // and its request waits for its next await (#663).
+        assert_eq!(tasks::get(receive, tasks::STATE), DONE, "capacity {capacity}");
+        assert_eq!(number(&r, tasks::get(receive, RESULT)), 5);
+        assert_eq!(tasks::get(task, tasks::AWAITING), UNBOUND);
+        assert!(r.ready.contains(&task));
+        assert_eq!(tasks::get(task, FLAGS) & DELIVER_NOW, 0);
+        assert!(r.cancel_requested(task));
+        assert!(channel.borrow().messages.is_empty() && channel.borrow().receivers.is_empty());
+    }
+}
+
+#[test]
+fn a_committed_selection_publishes_before_its_task_is_cancelled() {
+    let mut r = runtime();
+    let (a, _) = endpoint(&mut r, 0);
+    let (b, _) = endpoint(&mut r, 0);
+    let s = selector(&mut r, &[a, b]);
+    let selection = frame(&mut r, 0, &[s]);
+    assert!(run(&mut r, selection));
+    let task = awaiting(&mut r, selection);
+    let value = r.heap.int(7);
+    let sender = frame(&mut r, 1, &[b, value]);
+    assert!(!run(&mut r, sender));
+    r.cancel(std::ptr::null_mut(), task);
+    assert_eq!(outcome(&r, selection), (1, 7));
+    assert_eq!(tasks::get(task, tasks::AWAITING), UNBOUND);
+    assert_eq!(tasks::get(task, FLAGS) & DELIVER_NOW, 0);
+    // The selector is free again: the committed request has published.
+    let again = frame(&mut r, 0, &[s]);
+    assert!(run(&mut r, again));
+}
+
+#[test]
+fn a_sender_whose_message_was_taken_completes_before_its_task_is_cancelled() {
+    let mut r = runtime();
+    let (a, channel) = endpoint(&mut r, 0);
+    let value = r.heap.int(9);
+    let sender = frame(&mut r, 1, &[a, value]);
+    assert!(run(&mut r, sender));
+    let task = awaiting(&mut r, sender);
+    let receive = frame(&mut r, 2, &[a]);
+    assert!(!run(&mut r, receive));
+    assert_eq!(number(&r, tasks::get(receive, RESULT)), 9);
+    r.cancel(std::ptr::null_mut(), task);
+    assert_eq!(tasks::get(sender, tasks::STATE), DONE, "the send reports success");
+    assert_eq!(tasks::get(sender, RESULT), a);
+    assert_eq!(tasks::get(task, FLAGS) & DELIVER_NOW, 0);
+    assert!(channel.borrow().senders.is_empty());
+}
+
+#[test]
+fn an_uncommitted_receive_is_cancelled_and_the_next_value_goes_to_the_next_waiter() {
+    let mut r = runtime();
+    let (a, channel) = endpoint(&mut r, 0);
+    let receive = frame(&mut r, 2, &[a]);
+    assert!(run(&mut r, receive));
+    let task = awaiting(&mut r, receive);
+    r.cancel(std::ptr::null_mut(), task);
+    // Delivered to the parked receive: it withdraws and fails Cancelled.
+    assert_eq!(tasks::get(receive, FLAGS) & DELIVER_NOW, DELIVER_NOW);
+    assert!(!run(&mut r, receive));
+    assert!(r.is_cancelled(tasks::get(receive, tasks::FAILURE)));
+    assert!(channel.borrow().receivers.is_empty());
+    let next = frame(&mut r, 2, &[a]);
+    assert!(run(&mut r, next));
+    let value = r.heap.int(6);
+    let sender = frame(&mut r, 1, &[a, value]);
+    assert!(!run(&mut r, sender));
+    assert!(!run(&mut r, next));
+    assert_eq!(number(&r, tasks::get(next, RESULT)), 6);
+}
+
+#[test]
+fn a_committed_receive_wins_when_timeout_is_observed_before_origin_publication() {
+    let mut r = runtime();
+    let (a, _) = endpoint(&mut r, 0);
+    let origin = frame(&mut r, 2, &[a]);
+    assert!(run(&mut r, origin));
+    let value = r.heap.int(47);
+    let sender = frame(&mut r, 1, &[a, value]);
+    assert!(!run(&mut r, sender));
+    let timer = r.settled_new(1, DONE, a);
+    let bounded = frame(&mut r, 2, &[a]);
+    set_state(&mut r, bounded, Box::new(Collection {
+        strategy: Strategy::Timeout, started: true, entries: vec![origin, timer],
+        consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
+        ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
+        winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
+        external: None, finishing: false,
+    }));
+    consume(&mut r, std::ptr::null_mut(), bounded, 2, 1);
+    let c = collection(&mut r, bounded);
+    assert_eq!(c.winner.map(|w| number(&r, w)), Some(47), "the committed message survives the timer");
+    let c = collection(&mut r, bounded);
+    assert!(c.failures.is_empty());
+    assert_eq!(c.remaining, 0);
+}
+
+#[test]
+fn a_committed_receive_survives_cancellation_of_timeout_wrapper() {
+    let mut r = runtime();
+    let (a, _) = endpoint(&mut r, 0);
+    let origin = frame(&mut r, 2, &[a]);
+    assert!(run(&mut r, origin));
+    let value = r.heap.int(42);
+    let sender = frame(&mut r, 1, &[a, value]);
+    assert!(!run(&mut r, sender));
+    let timer = r.settled_new(1, DONE, a);
+    let bounded = frame(&mut r, 2, &[a]);
+    set_state(&mut r, bounded, Box::new(Collection {
+        strategy: Strategy::Timeout, started: true, entries: vec![origin, timer],
+        consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
+        ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
+        winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
+        external: None, finishing: false,
+    }));
+    match super::collect(&mut r, std::ptr::null_mut(), bounded, 2, Intrinsic::TimeoutWithin, true) {
+        Done(received) => assert_eq!(number(&r, received), 42),
+        other => panic!("committed receive lost through timeout wrapper: {other:?}"),
     }
 }

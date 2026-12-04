@@ -627,3 +627,120 @@ async test "a committed selection wins over a timer settled before publication" 
     ).outcome();
     test.is(before.value(), 47);
 }
+
+// #1304: a taking wait (a receive, a selection, the sender's half of the
+// hand-off) is finished at its commit. A task cancelled after the other side
+// committed, before the wait's driver published, takes the outcome at that
+// await; the cancellation waits for its next await.
+hidden object CancelledReceiver {
+    has channel is Channel<int>;
+    has got is Atomic<int>;
+
+    CancelledReceiver(:channel, :got);
+
+    async received() is void {
+        got.replace(await channel.receiving().item());
+    }
+
+    async selected() is void {
+        let selection is SelectedReceiving<int> = SelectedReceiving(
+            receivers: [channel.receiving()]
+        );
+        got.replace((await selection.item()).value());
+    }
+
+    async sent() is void {
+        await channel.sending().send(5);
+        got.replace(1);
+    }
+}
+
+async test "a committed receive survives its task's cancellation" {
+    for ([0, 1]) -> capacity {
+        let channel is Channel<int> = Channel(capacity: capacity);
+        let got = Atomic(0);
+        let task = spawn CancelledReceiver(channel: channel, got: got).received();
+        await channel.sending().send(5);
+        task.cancel();
+        let outcome = try {
+            await task;
+            "ran";
+        }
+        catch error is Cancelled {
+            "cancelled";
+        };
+        test.is(outcome + " " + got.value().string(), "ran 5");
+    }
+}
+
+async test "a committed selection survives its task's cancellation" {
+    let channel is Channel<int> = Channel(capacity: 0);
+    let got = Atomic(0);
+    let task = spawn CancelledReceiver(channel: channel, got: got).selected();
+    await channel.sending().send(5);
+    task.cancel();
+    let outcome = try {
+        await task;
+        "ran";
+    }
+    catch error is Cancelled {
+        "cancelled";
+    };
+    test.is(outcome + " " + got.value().string(), "ran 5");
+}
+
+async test "a sender cancelled after its message was taken reports success" {
+    let channel is Channel<int> = Channel(capacity: 0);
+    let got = Atomic(0);
+    let task = spawn CancelledReceiver(channel: channel, got: got).sent();
+    test.is(await channel.receiving().item(), 5);
+    task.cancel();
+    let outcome = try {
+        await task;
+        "ran";
+    }
+    catch error is Cancelled {
+        "cancelled";
+    };
+    test.is(outcome + " " + got.value().string(), "ran 1");
+}
+
+async test "an uncommitted receive is cancelled and the next value goes to the next waiter" {
+    let channel is Channel<int> = Channel(capacity: 0);
+    let got = Atomic(0);
+    let task = spawn CancelledReceiver(channel: channel, got: got).received();
+    task.cancel();
+    let outcome = try {
+        await task;
+        "ran";
+    }
+    catch error is Cancelled {
+        "cancelled";
+    };
+    test.is(outcome + " " + got.value().string(), "cancelled 0");
+    let waiting = spawn CancelledReceiver(channel: channel, got: got).received();
+    await channel.sending().send(6);
+    await waiting;
+    test.is(got.value(), 6);
+}
+
+async test "a committed plain receive wins over a timer settled before publication" {
+    let a is Channel<int> = Channel(capacity: 0);
+    let clock = SelectionSendingClock(output: a.sending());
+    test.is(
+        await Within(
+            origin: a.receiving().item(),
+            limit: Duration(seconds: 1.rat()),
+            clock: clock
+        ).outcome(),
+        47
+    );
+    test.is(
+        await Before(
+            origin: a.receiving().item(),
+            deadline: clock.monotonic_instant() + Duration(seconds: 1.rat()),
+            clock: clock
+        ).outcome(),
+        47
+    );
+}

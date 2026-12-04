@@ -79,6 +79,17 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
   of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
   has the same hole under task cancellation (#1304).
+- **A committed channel hand-off is finished at its commit (#1304).** A sender that hands a message to a parked
+  receive commits it: the message leaves the channel and the send completes. If the receiving task was cancelled
+  before the receive's driver published, its `await` raised `Cancelled` and the message was lost (a plain receive, a
+  selection, a buffered channel alike); a sender cancelled after its message was taken reported `Cancelled` too; and
+  under `Within`/`Before` a plain receive committed by the timer's own send lost to `TimedOut` (only a selection was
+  kept, #940). A taking wait (a channel receive, a selection, the sender's half of the hand-off) is now finished at
+  the commit: a cancellation that comes after it lets the `await` take the value or the send's success and waits for
+  the next `await`, and the committed origin of `Within`/`Before` wins over the timer. An uncommitted receive is still
+  cancelled, and the next value goes to the next waiter. Event, timer, barrier and group waits are unchanged (#663); a
+  lock guard or a permit granted to a task cancelled before it ran is dropped and gives its permit back, as before.
+  Bible 20.6.
 - **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
   the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
   it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the

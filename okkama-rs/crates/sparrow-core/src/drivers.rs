@@ -85,6 +85,24 @@ fn wait(frame: Word, extra: u64) {
     tasks::set(frame, RESUME, WAITING | (extra << 8));
 }
 
+/// A taking wait (#1304, Fable's ruling): its completion hands this waiter something exclusive from a shared
+/// source. A channel receive, a selection, and the sender's half of the same hand-off are taking. Event, timer,
+/// barrier, group waits and ordinary futures are not, nor lock and semaphore grants (a granted guard or permit
+/// that is dropped gives its permit back). A taking wait is finished at its commit, not at its driver's
+/// publication: what comes after the commit delivers the committed outcome and never puts it back.
+pub(crate) fn taking(runtime: &Runtime, frame: Word) -> bool {
+    matches!(
+        runtime.intrinsics[runtime.function_of(frame)],
+        Some(Intrinsic::Send | Intrinsic::Receive | Intrinsic::SelectionItem)
+    )
+}
+
+/// A taking driver whose wait the other side has committed (`complete_wait(…, COMPLETED, …)`) and that has not
+/// published yet. Its next run only publishes the committed outcome: no user code, safepoint or channel operation.
+pub(crate) fn committed_taking(runtime: &Runtime, frame: Word) -> bool {
+    taking(runtime, frame) && tasks::get(frame, tasks::STATE) == tasks::RUNNING && resume(frame) == COMPLETED
+}
+
 fn fail(runtime: &mut Runtime, kind: FailureKind) -> Step {
     Failed(runtime.failure_new(kind))
 }
@@ -999,7 +1017,7 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             runtime.listen(entry, frame);
         }
     }
-    if deliver && !timeout_committed_selection(runtime, ctx, frame, function) {
+    if deliver && !timeout_committed_taking(runtime, ctx, frame, function) {
         let failure = runtime.cancelled_failure();
         collection(runtime, frame).external = Some(failure);
         cancel_collection(runtime, ctx, frame);
@@ -1170,7 +1188,7 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
                 c.ready.retain(|&index| index != 0);
                 c.inbox.retain(|&entry| entry != origin);
             } else {
-                timeout_committed_selection(runtime, ctx, frame, function);
+                timeout_committed_taking(runtime, ctx, frame, function);
             }
         }
     }
@@ -1221,34 +1239,34 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     }
 }
 
-/// Preserve a timeout's directly selected origin before attempting cancellation.
-/// This only publishes a receive already committed by the channel: it never
-/// starts or polls an uncommitted origin, nor changes ordinary future races.
-fn timeout_committed_selection(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize) -> bool {
+/// Preserve a timeout's taking origin (a receive or a selection, #940, #1304) before attempting cancellation.
+/// This only publishes a hand-off the channel has already committed: it never starts or polls an uncommitted
+/// origin, nor changes races of origins that are not taking.
+fn timeout_committed_taking(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize) -> bool {
     let c = collection(runtime, frame);
     if c.strategy != Strategy::Timeout {
         return false;
     }
     let origin = c.entries[0];
-    if runtime.intrinsics[runtime.function_of(origin)] != Some(Intrinsic::SelectionItem) {
+    if !taking(runtime, origin) {
         return false;
     }
     let c = collection(runtime, frame);
     if c.consumed[0] {
         // The committed value remains irrevocable while the wrapper waits
-        // for its cancelled timer to finish cleanup (#940).
-        return c.winner.is_some();
+        // for its cancelled timer to finish cleanup (#940). Selections only
+        // until the owner rules on #1304's reversal of #940's control test.
+        return c.winner.is_some() && runtime.intrinsics[runtime.function_of(origin)] == Some(Intrinsic::SelectionItem);
     }
     if c.finishing {
         return false;
     }
-    let committed = tasks::get(origin, tasks::STATE) == DONE
-        || (tasks::get(origin, tasks::STATE) == tasks::RUNNING && resume(origin) == COMPLETED);
+    let committed = tasks::get(origin, tasks::STATE) == DONE || committed_taking(runtime, origin);
     if !committed {
         return false;
     }
     if tasks::get(origin, tasks::STATE) != DONE {
-        // The selection driver only publishes its committed outcome here;
+        // The taking driver only publishes its committed outcome here;
         // there is no user code, safepoint or further channel operation.
         drive(runtime, ctx, origin);
     }

@@ -380,7 +380,11 @@ The rest of a channel's contract is short:
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
 - cancelling a task blocked in `send` or `item()` ends its wait,
-  and the next value goes to the next waiter.
+  and the next value goes to the next waiter. A hand-off that the other side
+  has already committed is finished and not undone: the cancelled task's
+  `await` takes the value (or the send's success), the cancellation waits for
+  its next `await`, and under `Within` or `Before` the committed receive wins
+  over the deadline.
 
 There is no `try_send`, no `try_receive`, no `closed()`: a task that wants to
 know whether it can proceed waits, and the scheduler runs somebody else
