@@ -8,6 +8,18 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1315: the root closes when a spawned child's failure ends the run — fix/1315-root-on-failure, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1315 from release/073 5766f739a; target t-0730-1315 (dev); remove both with the
+worktree. Not pushed or merged. runtime.rs `run_function_with` (primary = shutdown's report, else the root Future's
+failure; drain and `close_root(ctx, primary)` on every path, primary rooted) and failures.rs `close_root` (takes the
+primary). Tests: tweed_ownership 5 `lent_at_failure` tests (JIT, GC stress, interpreter agree; SPARROW_TRACE_DESTROY
+census): child fails at shutdown / early, a failing root destroy after the child's and after `main`'s failure
+(secondary), the normal-exit control. Mutants caught: root not closed on failure (4 fail), primary not passed (2
+fail). Unchanged: tweed_ownership 67, future_outcomes 61, sparrow-core lib `root`, sparrow_failures, traces, t/ async
+files on 3 configs; base vs fix over every failing program of examples, the Bible's examples and conformance L03–L13
+on the JIT and the interpreter: 0 changed outputs.
+
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1310 from release/073 b62f3ccb2; Docker volumes okkama-gate-target-p-0730-1310 (debug

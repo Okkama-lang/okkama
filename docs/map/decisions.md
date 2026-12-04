@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The root closes on a failing exit too; its destroys' failures are secondaries (#1315, 2026-12-04; by Bible 11.4, 11.14, 20.9)
+
+- An async run's end (`run_function_with`): the primary failure is shutdown's report (a spawned task's unobserved
+  failure, §20.13), else the root Future's own failure. `drain_discarded` and `close_root(ctx, primary)` run on that
+  path as on a normal one (the root closes what it closes on a normal exit; a let-go member's failure stays on its
+  frame either way), and a destroy that fails is linked to the primary as a secondary (`region_close` with
+  `primary`). The primary is rooted across the close (shutdown let go of the spawned tasks). Exit status and the
+  report's first line stay the primary's. Before: a shutdown failure returned before `close_root` (the root's values
+  never destroyed), and a failing root destroy replaced `async main`'s own failure. `dev_left_owned_at_shutdown`
+  runs whenever the root closed (the engine did not stop the run).
+
 ## The shared HTTP client pool hands out a busy HTTP/1.1 conversation only at its limit (#1310, 2026-12-04)
 
 - `HttpSharedClientState.take` (the HTTP/2 and mixed clients, and every client through a proxy) skips a conversation
