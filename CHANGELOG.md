@@ -108,6 +108,26 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   (32 × 4 MiB: 25.0 → 2.2 s; 4 concurrent 4 MiB PUTs on one connection: ~2.3 s → ~0.17 s; a 4 MiB GET: ~830 →
   ~50–95 ms; Linux, loopback, two processes). HTTP/1.1 stays faster (~3 ms per 4 MiB): the rest is the HTTP/2
   stack's per-frame cost (#1305).
+- **A deadline that keeps a committed receive no longer swallows the cancellation (#1304).** When the task awaiting
+  a `Within` or `Before` was cancelled after the origin's receive had committed, the wrapper kept the value but the
+  task's cancellation counted as delivered, so the task ran on past its next `await` to the end (a selection since
+  #940, a plain receive with #1304). The wrapper now declines the cancellation and re-arms it: the `await` of the
+  wrapper takes the value and the task's next `await` raises `Cancelled` (Bible 20.5). The same holds when the
+  awaited future is a receive that was started in a group and then awaited, as std starts its reads (it was lost,
+  the awaiting task raised `Cancelled`); a spawned child with code of its own keeps the structured rule. Bible 20.7
+  now says that `Raced` and `FirstSuccessful` discard a losing origin's outcome, a message a losing receive had
+  already taken included; `SelectedReceiving` chooses among channels without losing one (#1306).
+- **A committed channel hand-off is finished at its commit (#1304).** A sender that hands a message to a parked
+  receive commits it: the message leaves the channel and the send completes. If the receiving task was cancelled
+  before the receive's driver published, its `await` raised `Cancelled` and the message was lost (a plain receive, a
+  selection, a buffered channel alike); a sender cancelled after its message was taken reported `Cancelled` too; and
+  under `Within`/`Before` a plain receive committed by the timer's own send lost to `TimedOut` (only a selection was
+  kept, #940). A taking wait (a channel receive, a selection, the sender's half of the hand-off) is now finished at
+  the commit: a cancellation that comes after it lets the `await` take the value or the send's success and waits for
+  the next `await`, and the committed origin of `Within`/`Before` wins over the timer. An uncommitted receive is still
+  cancelled, and the next value goes to the next waiter. Event, timer, barrier and group waits are unchanged (#663); a
+  lock guard or a permit granted to a task cancelled before it ran is dropped and gives its permit back, as before.
+  Bible 20.6.
 - **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
   the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
   it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the

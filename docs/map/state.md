@@ -86,6 +86,36 @@ Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule q
 argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
 lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
 (Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+## #1304: taking waits are finished at the commit — fix/1304-taking-waits, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1304 from release/073 b8efe03ba; targets okkama-work/t-0730-1304 (dev), t-0730-1304-rel
+(release); base binary for A/B from a detached worktree p-0730-1304-base (t-0730-1304-base), remove both. Not pushed or
+merged; Fable reviews next. Fable's ruling (decisions.md): `drivers.rs::taking`/`committed_taking`,
+`tasks.rs::cancel_running` + `committed_taking_below` (publish a committed taking driver before the request is
+recorded; `cancel_running`/`deliver_cancel` take ctx), `timeout_committed_taking` widened from SelectionItem. Tests:
+selection_tests (task cancel after commit: receive at capacity 0 and 1, selection, sender; uncommitted receive cancels
+and the next waiter gets the next value; plain receive wins over a timer observed first and over the wrapper's
+cancellation), std/async/channel.ok (the issue's three, capacity 1, sender, uncommitted, plain receive under Within and
+Before), lock.ok/semaphore.ok (a grant to a cancelled task gives its permit back; not taking). Mutants caught: taking
+off (9 Rust tests), cancel_running not driving (3). Green: std/async/*.ok under Full and GC stress, channel/lock/
+semaphore on plain, passes-off, gc-stress, interp, Full; t/lang async, awaited, void-results × 4 configs, plain and
+Full; sparrow-core lib selection/tasks/drivers, future_outcomes 50, tweed_ownership 44; Bible --check rc 0. Bible 20.6
+EN/RU one sentence (md rebuilt). Quick micro (release, A B B A ×5, n=10⁵, load ~15 from other lanes): async-lock-guard
+−1.1 %, async-within +1.7 %, async-channel-items +5.6 % (spreads 7–12 %; the hot paths are untouched, only
+`cancel_running` changed). Pending the owner: second commit reverses #940's control test (a consumed plain
+receive survives the wrapper's cancellation during timer cleanup; the control keeps a non-taking origin).
+Fable's review: accepted, one must-fix done in a third commit: a Within/Before that declines a delivered cancellation
+for its committed origin re-arms it (`Runtime::decline_cancel`, KEPT flag in `wake_waiter`), so the task takes the
+value and its next await raises. Tests: std/async/channel.ok "a cancellation after a committed receive stops the next
+await" (receive, selection, Within and Before over each), selection_tests
+`a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task`; mutants caught (no re-arm: "ran 105"; no KEPT:
+"cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU: Raced/FirstSuccessful discard a losing origin's outcome,
+use SelectedReceiving (#1306, commented). Fable's re-review: a spawned frame that is itself the committed taking
+driver (a receive started in a group, then awaited; probe c2) no longer ends the walk; tests channel.ok "group
+receive" form, "a spawned child with a committed receive keeps it and its parent is cancelled", selection_tests
+`a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled` (+ uncommitted: structured cancel);
+mutant (spawned exception off) caught in Rust and Okkama.
+
 ## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1302 from release/073 d33522975; targets okkama-work/t-0730-1302 (dev), t-0730-1302-rel

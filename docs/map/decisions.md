@@ -62,6 +62,32 @@ the session's memory; older rulings live in the commits and tickets named.
   `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
   role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
   `FutureGroup<void>` would need syntax: the owner's.
+## Taking waits are finished at the commit (#1304, 2026-12-04; Fable's ruling)
+
+Fable's review (2026-12-04): a driver that declines a delivered cancellation because it holds a committed taking
+outcome (Within/Before, `collect`'s `deliver` path) re-arms it: `Runtime::decline_cancel` marks the driver KEPT
+(`wake_waiter` keeps its waiter's AWAIT_SUSPENDED, so that await takes the outcome) and clears CANCEL_DELIVERED on
+the frame above whose request reached it; the task's next await raises. `Raced`/`FirstSuccessful` discarding a losing
+committed receive is their contract (Bible 20.7, #1306); behaviour change to the owner.
+Fable's re-review (2026-12-04): `committed_taking_below` stops at a spawned frame unless that frame is itself the
+committed taking driver (a receive started in a group, then awaited): the spawn flag is incidental, the wait finished
+at its commit. A spawned task with user code between keeps the structured rule (the child takes the value, the
+parent's await raises Cancelled once the child settled). KEPT is bit 4096; #1291's prototype renumbers its bit.
+
+A wait is *taking* when its completion hands this waiter something exclusive from a shared source: a channel
+receive, a selection, and the sender's half of the same hand-off (`drivers.rs::taking`: `Receive`, `SelectionItem`,
+`Send`). Event, timer, barrier, group waits and ordinary futures are not; lock guards and permits are not either,
+because a grant dropped with a cancelled acquire gives its permit back (checked: std/async/lock.ok, semaphore.ok).
+A taking wait is finished at its COMMIT (`complete_wait(…, COMPLETED, …)`), not at its driver's publication (Bible
+20.5, 20.6 "each value is received exactly once"). Deliver, never put back. Mechanism: `tasks.rs::cancel_running`,
+before it records the request, walks the await chain down as `deliver_cancel` does (a spawned or shielded frame ends
+the walk; `committed_taking_below`); a committed taking driver at the bottom (`drivers.rs::committed_taking`: RUNNING,
+resume COMPLETED) runs now and only publishes, so the waiter's `await` takes the outcome and #663's rule applies
+unchanged. `drivers.rs::timeout_committed_taking` (was `timeout_committed_selection`) keeps a committed taking origin
+under Within/Before. No std change; Bible 20.6 one sentence. #663 `cancel_before_settle` (Event.wait) and #940's
+selection tests unchanged. Reversal of #940's control (a plain receive consumed by the wrapper, the wrapper cancelled
+during timer cleanup: the value is now returned, not Cancelled) is a separate commit pending the OWNER's yes.
+
 ## Published means delivered; a cancellation before publication means never published (#1302, 2026-12-04; Fable's ruling)
 
 Both orderings are right, each for its own; they never conflict (publication and a cancellation request are ordered on
