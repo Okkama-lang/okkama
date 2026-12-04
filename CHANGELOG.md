@@ -39,11 +39,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
-- **Sparrow: a large `@byte` from an extension is written once (#1326).** `bytes_new` zero-filled a large array
-  before copying the extension's bytes over all of it, and `bytes_reserve` built a temporary zeroed vector and copied
-  it in (twice the memory at its peak, two passes). Now a large array is allocated uninitialised and the copy fills
-  it (the padding after the last byte is zeroed), and a reserved array is zeroed in place; the collector sees an
-  array only once it is whole. Measured on an M2 Max, VM-thread time, median of 5: `bytes_new` 64 MiB 1.80–1.88 →
+- **Sparrow: a large `@byte` is written once (#1326).** `bytes_new` zero-filled a large array before copying the
+  extension's bytes over all of it, and `bytes_reserve` built a temporary zeroed vector and copied it in (twice the
+  memory at its peak, two passes). Now every large `@byte` the runtime builds from a slice (an extension's result,
+  but also file reads, `+`, codecs, the worker wire) is allocated uninitialised and the copy fills it (the padding
+  after the last byte is zeroed), and a reserved array is zeroed in place; the collector sees an array only once it
+  is whole. Measured at the heap level on an M2 Max, release, median of 5: `bytes_new` 64 MiB 1.80–1.88 →
   1.30–1.31 ms (16 MiB 0.50–0.56 → 0.30–0.32), `bytes_reserve` 64 MiB 2.41–2.45 → 0.54 ms (16 MiB 0.80–0.84 → 0.13).
   ABI 1 is unchanged. docs/extensions.md now states what remains (#1300): ABI 1 copies `@byte` arguments and
   results of async exports on the VM thread, about 0.025 ms per MiB warm and up to 0.09 ms per MiB on fresh pages,

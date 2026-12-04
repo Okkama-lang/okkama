@@ -885,7 +885,8 @@ impl Heap {
         self.allocate_class(class)
     }
 
-    /// Count and keep a large object. Its words are initialised already: from here on the collector can see it.
+    /// Count and keep a large object. Its words are initialised (in Rust's sense; `allocate`'s caller still writes
+    /// the header and its words): from here on the collector can see it.
     fn adopt_large(&mut self, mut memory: Box<[u64]>) -> Word {
         let bytes = memory.len() * 8;
         self.allocated += bytes;
@@ -2971,10 +2972,15 @@ mod tests {
     /// same size so the allocator is likely to hand dirty memory back.
     fn large_lengths() -> Vec<usize> {
         let mut lengths: Vec<usize> = (0..8).map(|tail| SMALL_CLASS_LIMIT * 8 + tail).collect();
-        // Miri interprets about a thousand times slower: there, a large array just past the limit is enough.
+        // Miri interprets about a thousand times slower: there, a large array just past the limit is enough. The
+        // large objects break its aliasing models (#1328), so run it without them: `MIRIFLAGS="-Zmiri-permissive-
+        // provenance -Zmiri-disable-stacked-borrows" cargo +nightly miri test -p sparrow-core --lib heap_bytes_1326`.
         lengths.push(if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (3 << 20) + 5 });
         lengths
     }
+    /// Probabilistic for large lengths: whether the allocator hands this block back is its choice. A missed byte is
+    /// caught either way (the pattern has no 0 and no 0xFF); a padding left uninitialised is caught for sure only
+    /// under Miri. Small cells are reused deterministically (see `heap_bytes_1326_zeroed_bytes_are_zero`).
     fn dirty(len: usize) {
         drop(std::hint::black_box(vec![0xFFu8; (1 + len.div_ceil(8)) * 8]));
     }
