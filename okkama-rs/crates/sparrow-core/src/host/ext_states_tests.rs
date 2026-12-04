@@ -69,6 +69,9 @@ unsafe extern "C" fn probe(c: *mut okk_call, args: *const okk_slot, out: *mut ok
         }
     }
 }
+unsafe extern "C" fn sized(c: *mut okk_call, args: *const okk_slot, out: *mut okk_slot) -> u32 {
+    unsafe { new_state(c, &TYPES[0], (*args).bits as usize, out) }
+}
 unsafe extern "C" fn foreign(c: *mut okk_call, _: *const okk_slot, out: *mut okk_slot) -> u32 {
     unsafe { new_state(c, &FOREIGN, 64, out) }
 }
@@ -85,6 +88,7 @@ static EXPORTS: &[okk_export] = &[okk_export {
     export!(c"states@0::release/1", c"(State) -> void", release),
     export!(c"states@0::count/0", c"() -> int", count),
     export!(c"states@0::probe/1", c"(int) -> State", probe),
+    export!(c"states@0::sized/1", c"(int) -> State", sized),
 ];
 static DESCRIPTOR: okk_extension = okk_extension {
     abi: OKKAMA_EXT_ABI, size: std::mem::size_of::<okk_extension>() as u32,
@@ -115,7 +119,9 @@ function f1 "main" {
 fn collect(r: &mut Runtime, roots: &[Word]) {
     r.heap.collect(|visit| { for &word in roots { visit(word, Repr::Ref); } });
     let dead = r.heap.take_released();
-    r.host.as_mut().unwrap().released(&dead);
+    // As `Runtime::collect` does.
+    let native = r.host.as_mut().unwrap().released(&dead);
+    r.heap.free_settled_native(native);
 }
 #[test]
 fn ext_states_characterization_watched_arena_cell() {
@@ -165,6 +171,7 @@ fn source_runtime(body: &str) -> Box<Runtime> {
         native release(s is State) is void;
         native count() is int;
         native probe(mode is int) is State;
+        native sized(bytes is int) is State;
         object Wrapper {{
             has state is State;
             Wrapper(:state);
@@ -320,4 +327,117 @@ fn ext_states_descriptor_names_are_unique_short_names() {
     static BAD_DESCRIPTOR: okk_extension = okk_extension { states: BAD.as_ptr(), state_count: 1, ..DESCRIPTOR };
     assert!(unsafe { Extension::from_static(&DUPLICATE_DESCRIPTOR) }.unwrap_err().0.contains("duplicate extension state"));
     assert!(unsafe { Extension::from_static(&BAD_DESCRIPTOR) }.unwrap_err().0.contains("invalid extension state name"));
+}
+
+/// A runtime whose f0 creates a state declaring its argument as `bytes`, f1 releases one (#1324).
+fn sized_runtime() -> Box<Runtime> {
+    let p = okkama_sparrow::assemble(r#"sparrow 19
+module "states" "1"
+handle "states::State"
+type t0 handle 0
+type t1 int
+function f0 "sized" native "states@0::sized/1" {
+ registers [t1]
+ params [r0]
+ result t0
+}
+function f1 "release" native "states@0::release/1" {
+ registers [t0]
+ params [r0]
+ result void
+}
+"#).unwrap();
+    let limits = Limits { extensions: vec![unsafe { Extension::from_static(&DESCRIPTOR).unwrap() }], ..Default::default() };
+    Box::new(Runtime::with_limits(Loaded::new(p), limits).unwrap())
+}
+fn sized_state(r: &mut Runtime, bytes: usize) -> Result<Word, crate::natives::Refusal> {
+    let bytes = r.heap.int(bytes as i64);
+    crate::natives::call(r, 0, &[bytes]).map(|(cell, _)| cell)
+}
+const MIB: usize = 1 << 20;
+
+/// #1324: a live state's declared `bytes` stay in what the runtime holds and in the collection threshold across
+/// collections, as a payload's owned memory does; releasing the state, explicitly or by collection, takes them out.
+#[test]
+fn ext_states_live_state_bytes_stay_held_across_collections() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    DROPS.store(0, Ordering::SeqCst);
+    let mut r = sized_runtime();
+    let base = r.heap.held_bytes();
+    let cell = sized_state(&mut r, 64 * MIB).unwrap();
+    assert!(r.heap.held_bytes() >= base + 64 * MIB, "fresh: {}", r.heap.held_bytes());
+    collect(&mut r, &[cell]);
+    assert_eq!(DROPS.load(Ordering::SeqCst), 0);
+    let held = r.heap.held_bytes();
+    assert!(held >= 64 * MIB, "a live state's bytes are held after a collection: {held}");
+    assert!(held < 64 * MIB + 8 * MIB, "counted once: {held}");
+    // The threshold grows with it: half as much again is not yet due.
+    r.heap.charge_external(32 * MIB);
+    assert!(!r.heap.needs_collection(), "a live 64 MiB state raises the next threshold");
+    r.heap.discharge_external(32 * MIB);
+    // The runtime's memory budget sees it.
+    r.limits.memory_scope = crate::budget::MemoryScope::Runtime;
+    r.limits.memory = Some((held + MIB) as u64);
+    assert!(matches!(sized_state(&mut r, 2 * MIB), Err(crate::natives::Refusal::Exhausted(crate::budget::Exhausted::Memory))));
+    r.limits.memory = None;
+    // Explicit release takes its bytes out of both.
+    crate::natives::call(&mut r, 1, &[cell]).unwrap();
+    assert_eq!(DROPS.load(Ordering::SeqCst), 1);
+    assert!(r.heap.held_bytes() + 64 * MIB <= held + MIB, "released: {} of {held}", r.heap.held_bytes());
+    r.heap.charge_external(32 * MIB);
+    assert!(r.heap.needs_collection(), "a released state no longer raises the threshold");
+    r.heap.discharge_external(32 * MIB);
+    drop(r);
+}
+
+/// #1324: a state the collector reclaims takes its bytes out; one released in the cycle that made it too.
+#[test]
+fn ext_states_collected_and_fresh_released_states_leave_no_bytes() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    DROPS.store(0, Ordering::SeqCst);
+    let mut r = sized_runtime();
+    let base = r.heap.held_bytes();
+    let kept = sized_state(&mut r, 16 * MIB).unwrap();
+    collect(&mut r, &[kept]);
+    let held = r.heap.held_bytes();
+    // Made and released before any collection: out of the pressure and of what is held at once.
+    let fresh = sized_state(&mut r, 8 * MIB).unwrap();
+    crate::natives::call(&mut r, 1, &[fresh]).unwrap();
+    assert!(r.heap.held_bytes() < held + MIB, "fresh released: {} of {held}", r.heap.held_bytes());
+    let dead = sized_state(&mut r, 8 * MIB).unwrap();
+    let _ = dead;
+    collect(&mut r, &[kept]);
+    assert_eq!(DROPS.load(Ordering::SeqCst), 2);
+    assert!(r.heap.held_bytes() < held + MIB, "collected: {} of {held}", r.heap.held_bytes());
+    collect(&mut r, &[]);
+    assert_eq!(DROPS.load(Ordering::SeqCst), 3);
+    assert!(r.heap.held_bytes() < base + MIB, "all gone: {} of {base}", r.heap.held_bytes());
+    r.heap.charge_external(4 * MIB);
+    assert!(r.heap.needs_collection(), "no live state left raises the threshold");
+    drop(r);
+}
+
+/// #1324, through the runtime's own collections: dead states hand their bytes back when the collector drops them,
+/// and a live state's bytes keep the threshold proportional, so 100 dead 8 MiB states next to a live 64 MiB one
+/// take about one collection per 64 MiB of them rather than one each.
+#[test]
+fn ext_states_runtime_collections_release_dead_state_bytes() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    DROPS.store(0, Ordering::SeqCst);
+    let mut r = source_runtime("main() is int {
+        let kept = sized(bytes: 67108864);
+        for 0..100 -> n { sized(bytes: 8388608); }
+        confirm count() > 0;
+        release(kept);
+        count();
+    }");
+    let drops = r.run_entry(1 << 24).unwrap();
+    let collections = r.heap.stats().collections;
+    // `kept` is among the drops: released explicitly.
+    let collected = drops as usize - 1;
+    assert!(collected >= 80, "dead states dropped by collections: {collected}");
+    assert_eq!(r.heap.native_bytes(), (100 - collected) * 8 * MIB, "only the states not yet collected are held");
+    assert!((5..=30).contains(&collections), "collections: {collections}");
+    drop(r);
+    assert_eq!(DROPS.load(Ordering::SeqCst), 101);
 }

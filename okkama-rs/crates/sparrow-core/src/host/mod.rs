@@ -386,14 +386,18 @@ impl Heap {
     }
 
     /// Objects the collector released: drop their handles, then the JSON
-    /// nodes no live handle reaches.
-    pub(crate) fn released(&mut self, released: &[Word]) {
+    /// nodes no live handle reaches. Returns the native bytes the extension
+    /// states among them declared, for the heap to let go of (#1324).
+    pub(crate) fn released(&mut self, released: &[Word]) -> usize {
         let mut json = false;
+        let mut native = 0;
         for object in released {
             if let Some(id) = self.ids.remove(object) {
                 self.objects.remove(&id);
-                if let Ok(handle) = self.handles.get(id) {
-                    json |= matches!(handle, Handle::Json(_));
+                match self.handles.get_mut(id) {
+                    Ok(Handle::Json(_)) => json = true,
+                    Ok(Handle::External(state)) => native += state.close().map_or(0, |(bytes, _)| bytes),
+                    _ => {}
                 }
                 self.handles.release(id);
             }
@@ -414,6 +418,7 @@ impl Heap {
             }
             self.json_nodes.sweep();
         }
+        native
     }
 
     // ---- the value API providers use ----

@@ -7,16 +7,22 @@ pub(crate) struct External {
     ty: &'static okk_state_type,
     shape: usize,
     payload: Option<*mut c_void>,
+    /// The `bytes` of `state_new` and the heap's epoch then (#1324): held by the heap until the payload drops.
+    bytes: usize,
+    epoch: usize,
 }
 impl External {
-    fn close(&mut self) {
-        if let Some(payload) = self.payload.take() {
-            // Registration requires a non-unwinding callback; null is an opaque payload too.
-            unsafe { (self.ty.drop)(payload); }
-        }
+    /// Drop the payload once; the declared bytes and their epoch, for [`crate::heap::Heap::free_native`], if this
+    /// closed it.
+    pub(crate) fn close(&mut self) -> Option<(usize, usize)> {
+        let payload = self.payload.take()?;
+        // Registration requires a non-unwinding callback; null is an opaque payload too.
+        unsafe { (self.ty.drop)(payload); }
+        Some((self.bytes, self.epoch))
     }
 }
 impl Drop for External {
+    // Teardown: the heap goes with the runtime. A collection closes a dead state first (`host::Heap::released`).
     fn drop(&mut self) { self.close(); }
 }
 
@@ -57,17 +63,19 @@ pub(super) unsafe extern "C" fn state_new(c: *mut okk_call, ty: *const okk_state
             let (ty, shape) = c.state_type(ty)?;
             c.preflight(bytes, 1)?;
             // Finish all fallible host allocations before taking the foreign payload.
-            let id = c.host.handles.allocate(Handle::External(External { ty, shape: c.host.shape_index[&shape], payload: None }))
-                .map_err(|_| OKK_PANIC)?;
+            let external = External { ty, shape: c.host.shape_index[&shape], payload: None, bytes: 0, epoch: 0 };
+            let id = c.host.handles.allocate(Handle::External(external)).map_err(|_| OKK_PANIC)?;
             let word = c.host.handle_object(id);
             let token = c.token(c.host.slot(word, &shape), OKK_STATE)?;
-            c.host.core_mut().charge_external(bytes);
+            // #1324: held while the payload lives, not only as pressure until the next collection.
+            let epoch = c.host.core_mut().hold_native(bytes);
             if let Err(status) = c.reserve(0) {
-                c.host.core_mut().discharge_external(bytes);
+                c.host.core_mut().free_native(bytes, epoch);
                 return Err(status);
             }
             let Handle::External(state) = c.host.handles.get_mut(id).map_err(|_| OKK_PANIC)? else { return Err(OKK_PANIC); };
             state.payload = Some(payload);
+            (state.bytes, state.epoch) = (bytes, epoch);
             *out = token;
             Ok(())
         })();
@@ -95,7 +103,9 @@ pub(super) unsafe extern "C" fn state_release(c: *mut okk_call, value: okk_slot,
             let slot = c.state(value, ty)?;
             let Handle::External(state) = c.host.handles.get_mut(slot.bits).map_err(|_| OKK_BAD_SHAPE)? else { return Err(OKK_BAD_SHAPE); };
             // Keep the type tombstone until the watched cell dies.
-            state.close();
+            if let Some((bytes, epoch)) = state.close() {
+                c.host.core_mut().free_native(bytes, epoch);
+            }
             Ok(())
         })();
         match result { Ok(()) => OKK_OK, Err(s) => s }

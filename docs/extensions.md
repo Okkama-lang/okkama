@@ -52,8 +52,14 @@ the host supplies `domain()` and `operation()`. Translate these codes into a
 package error enum in the `.ok` wrapper, as imagekit and std do. Exceptions,
 `longjmp`, and unwinding must never cross the C ABI.
 
-`state_new(type, payload, bytes)` transfers an opaque payload only on success;
-`bytes` contributes collector pressure. The state's drop callback runs once on
+`state_new(type, payload, bytes)` transfers an opaque payload only on success.
+`bytes` is the native memory the state holds, as the extension declares it: it
+brings the next collection closer, and until the payload drops it counts in
+what the runtime holds and in the collection threshold (#1324), so a runtime's
+own memory budget (`MemoryScope::Runtime`) sees it; the CLIs' `--max-memory`
+reads the process allocator and checks `bytes` only when the state is created.
+It is fixed at creation: ABI 1 has
+no call to report growth, and it is at most `u32::MAX`. The state's drop callback runs once on
 the VM thread, at explicit release, dead-cell collection, or runtime teardown.
 `state_get` and `state_release` after release fail with `already_closed`.
 The `native object` carries no language ownership token. Put it in an ordinary

@@ -637,7 +637,9 @@ impl Runtime {
             self.states.remove(object);
         }
         if let Some(host) = &mut self.host {
-            host.released(&released);
+            // #1324: what the states that died here declared, all before this collection.
+            let native = host.released(&released);
+            self.heap.free_settled_native(native);
         }
         if let (Some(allocations), Some(started)) = (&mut self.heap.allocations, started) {
             allocations.around_nanos += started.elapsed().as_nanos() as u64;
