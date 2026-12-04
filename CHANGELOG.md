@@ -8,12 +8,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [0.7.3] — 2026-12-04
 
-0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling, and the fixes found while an
-external package (Prometheus, #1262) was written on 0.7.2. `okkama check` now catches an invalid literal Regex pattern
-before the program runs, with the runtime's own validator and words, and `okkama lint` notes an action that only
-hands out a field; both are advisory (`check` stays exit 0 for such a pattern, a lint note never fails `okkama
-lint`). The std web API gains one addition: a `Surrounding` learns which route matched. An index or a key fallback may
-`throw`, as the language guide documents. Build and run are unchanged.
+0.7.3 is an unstable release of the 0.7.x line (odd patch numbers are unstable): tooling, and fixes, many of them found
+while external packages (Prometheus, #1262, and the native ones) were written on 0.7.2. Tooling: `okkama check` catches
+an invalid literal Regex pattern before the program runs and `okkama lint` notes an action that only hands out a field,
+both advisory; `okkama run -t` refuses an argument after its files (exit 2). Language: a type parameter used only as a
+result is inferred as `void`, so a deadline fits a void action; an index or a key fallback may `throw`; a default value
+may name its object's type parameters. Runtime: a cancellation no longer loses a value that has settled or a message
+that was committed (#1302, #1304), and a constructor that hands out `self` keeps its group and resources and never
+destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns which route matched, a request log line
+carries the status the server answers, an HTTP/1.1 or HTTP/2 client request no longer keeps its body until the program
+ends, and HTTP/2 bodies no longer shrink to tiny frames. Programs that relied on the old behaviour should read the
+entries of #1270, #1280, #1295 and #1304.
 
 ### Added
 
@@ -187,7 +192,6 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   of an existing object, bind it first: `let run is async () is void = batch.run; spawn run();`". The language guide
   (3.10, with a runnable example), the style guide (7.2) and the Bible (20.4, example `20-started`, EN and RU) show
   the bound form. The language is unchanged: `spawn local.action(…)` is still refused.
-
 - **`WebTestClient` answers an endpoint's error as `HttpServer` does (#1269).** An error that leaves the route table
   and is not an `Exception` (an escaped `Exception` too, which the server does not know) used to reach the test as
   the error; it now comes back as the server's response, 500 with `Connection: close` and no body, which both take
@@ -214,16 +218,16 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
   PUTs peak at about 280 MiB, as 4 do; HTTP/2 is the next entry (#1291). `OKKAMA_DEV=runtime`
   counts the Futures left to the root by function (`future detached to the root: <function>`).
-- **An HTTP/2 client request no longer keeps its body until the program ends (#1291).** Over HTTP/2 each request
-  left its stream's task to the root, which keeps it until the program ends (Bible 20.9), and the task named the
-  request: 4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now ends with the response that keeps it: the
-  read that delivers the end of the body, the exchange when the answer is a head alone, and an exchange that fails or
-  times out before its response wait for a stream that is over, so nothing is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a
-  stream that ends after its response or never, cannot wait, but its task no longer names the request (32 unread
-  responses: 539 → 262 MiB). Known residue, kept until the program ends as on 0.7.2: one small task per abandoned
-  HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about 400 KB per connection (client and server
-  sides together); the full fix awaits a decision (#1291). `OKKAMA_DEV=runtime` reports `root reaches bytes at
-  shutdown`, the byte arrays the root's Futures keep alive.
+- **An HTTP/2 client request no longer keeps its body until the program ends (#1291).** Over HTTP/2 each request left
+  its stream's task to the root, which keeps it until the program ends (Bible 20.9), and the task named the request:
+  4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now ends with the response that keeps it: the read that
+  delivers the end of the body, the exchange when the answer is a head alone, and an exchange that fails or times out
+  before its response wait for a stream that is over, so nothing is left behind; the same 32 PUTs peak at about
+  250 MiB, as 4 do. A response left unread, or a stream that ends after its response or never, cannot wait, but its
+  task no longer names the request (32 unread responses: 539 → 262 MiB). Known residue, kept until the program ends as
+  on 0.7.2: one small task per abandoned HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about
+  400 KB per connection (client and server sides together); the full fix awaits a decision (#1291).
+  `OKKAMA_DEV=runtime` reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
 - **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
   or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
   reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
