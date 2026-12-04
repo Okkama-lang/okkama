@@ -1,0 +1,165 @@
+# The official CLI image (#1237): tools/docker/runtime repackages one published release archive, pinned in its
+# Dockerfile (version, archive SHA-256, tag revision).
+#
+# build    every push and pull request touching the image, and every manual run: builds linux/amd64 on an x86_64
+#          runner, checks that a wrong checksum fails the build, runs the smoke. Read-only; nothing is pushed.
+# publish  a manual run on main with `publish` set: pushes ghcr.io/okkama-lang/okkama:<version> once, with the
+#          repository's GITHUB_TOKEN and packages: write in this job only. No `latest`. If the tag already exists it
+#          is never overwritten: its labels are checked against the pin and it is smoked, and the job reports its
+#          digest without pushing. After a push the job pulls the exact digest and smokes it.
+name: Image
+
+on:
+  push:
+    paths: ["tools/docker/runtime/**", ".github/workflows/image.yml"]
+  pull_request:
+    paths: ["tools/docker/runtime/**", ".github/workflows/image.yml"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Push ghcr.io/okkama-lang/okkama:<pinned version> (main only; an existing tag is never overwritten)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and smoke (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.pin.outputs.version }}
+      revision: ${{ steps.pin.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pinned release
+        id: pin
+        run: |
+          pin() { sed -n "s/^ARG $1=//p" tools/docker/runtime/Dockerfile; }
+          version="$(pin OKKAMA_VERSION)"; sha256="$(pin OKKAMA_SHA256)"; revision="$(pin OKKAMA_REVISION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sha256" =~ ^[0-9a-f]{64}$ && "$revision" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "unreadable pin: '$version' '$sha256' '$revision'" >&2; exit 1; }
+          tagged="$(git ls-remote origin "refs/tags/v$version^{}" | cut -f1)"
+          [[ "$tagged" == "$revision" ]] || { echo "v$version is at '$tagged', pinned $revision" >&2; exit 1; }
+          echo "okkama $version, archive $sha256, revision $revision"
+          { echo "version=$version"; echo "revision=$revision"; } >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: |
+          docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false \
+            --build-arg CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" -t "okkama:${{ steps.pin.outputs.version }}" tools/docker/runtime
+          jq -r '"digest \(."containerimage.digest" // "?") config \(."containerimage.config.digest" // "?")"' "$RUNNER_TEMP/metadata.json"
+      - name: A wrong checksum fails the build
+        run: |
+          if docker buildx build --platform linux/amd64 --no-cache \
+               --build-arg OKKAMA_SHA256="$(printf '0%.0s' $(seq 64))" tools/docker/runtime; then
+            echo "built with a wrong checksum" >&2; exit 1
+          fi
+      - name: Smoke
+        run: |
+          cc -shared -fPIC -std=c11 -Wall -Wextra -Werror -DSAMPLE_ABI=1 \
+            -I okkama-rs/crates/okkama-runtime-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
+            -o "$RUNNER_TEMP/sample.so"
+          tools/docker/runtime/smoke.sh "okkama:${{ steps.pin.outputs.version }}" "${{ steps.pin.outputs.version }}" \
+            "$RUNNER_TEMP/sample.so"
+
+  publish:
+    name: Publish to GHCR (linux/amd64)
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: image-publish
+      cancel-in-progress: false
+    env:
+      REPOSITORY: ghcr.io/okkama-lang/okkama
+      VERSION: ${{ needs.build.outputs.version }}
+      REVISION: ${{ needs.build.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Extension sample for the smoke
+        run: |
+          cc -shared -fPIC -std=c11 -Wall -Wextra -Werror -DSAMPLE_ABI=1 \
+            -I okkama-rs/crates/okkama-runtime-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
+            -o "$RUNNER_TEMP/sample.so"
+      - name: Is the tag already published?
+        id: existing
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The registry's answer decides: 200 is published, 404 is absent, anything else stops the job. The token asks
+          # for push too, as the push itself does, so a repository that does not exist yet answers 404, not denied.
+          bearer="$(curl -fsS -u "$GITHUB_ACTOR:$TOKEN" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:okkama-lang/okkama:pull,push" | jq -r .token)"
+          [[ -n "$bearer" && "$bearer" != null ]] || { echo "no registry token" >&2; exit 1; }
+          code="$(curl -sS -o "$RUNNER_TEMP/manifest.json" -D "$RUNNER_TEMP/headers.txt" -w '%{http_code}' \
+            -H "Authorization: Bearer $bearer" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/okkama-lang/okkama/manifests/$VERSION")"
+          case "$code" in
+            200)
+              digest="$(tr -d '\r' < "$RUNNER_TEMP/headers.txt" | awk 'tolower($1) == "docker-content-digest:" { print $2 }')"
+              [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest in the registry's answer" >&2; exit 1; }
+              echo "$REPOSITORY:$VERSION is already published at $digest; it will not be overwritten"
+              { echo "exists=true"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT" ;;
+            404)
+              echo "$REPOSITORY:$VERSION is not published yet"
+              echo "exists=false" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "unexpected registry answer $code:" >&2; cat "$RUNNER_TEMP/manifest.json" >&2; exit 1 ;;
+          esac
+      - name: Build and smoke before the push
+        if: steps.existing.outputs.exists == 'false'
+        run: |
+          docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false \
+            --build-arg CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" -t "$REPOSITORY:$VERSION" tools/docker/runtime
+          tools/docker/runtime/smoke.sh "$REPOSITORY:$VERSION" "$VERSION" "$RUNNER_TEMP/sample.so"
+      - name: Push the version tag
+        id: push
+        if: steps.existing.outputs.exists == 'false'
+        run: |
+          docker push "$REPOSITORY:$VERSION"
+          digest="$(docker image inspect "$REPOSITORY:$VERSION" --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            | sed -n "s|^$REPOSITORY@||p" | head -1)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest after the push" >&2; exit 1; }
+          echo "pushed $REPOSITORY:$VERSION at $digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker image rm "$REPOSITORY:$VERSION"
+      - name: Pull the exact digest and check it
+        env:
+          DIGEST: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
+        run: |
+          ref="$REPOSITORY@$DIGEST"
+          docker pull --platform linux/amd64 "$ref"
+          label() { docker image inspect "$ref" --format "{{index .Config.Labels \"org.opencontainers.image.$1\"}}"; }
+          for pair in "version=$VERSION" "revision=$REVISION" "source=https://github.com/Okkama-lang/okkama" \
+                      "licenses=GPL-3.0-only"; do
+            got="$(label "${pair%%=*}")"
+            [[ "$got" == "${pair#*=}" ]] || { echo "label ${pair%%=*} is '$got', expected '${pair#*=}'" >&2; exit 1; }
+            echo "ok   label ${pair%%=*}: $got"
+          done
+          echo "ok   label created: $(label created)"
+          tools/docker/runtime/smoke.sh "$ref" "$VERSION" "$RUNNER_TEMP/sample.so"
+          {
+            echo "### $REPOSITORY:$VERSION"
+            echo
+            if [[ "${{ steps.existing.outputs.exists }}" == "true" ]]; then echo "Already published, not pushed."; else echo "Pushed by this run."; fi
+            echo
+            echo "- digest: \`$DIGEST\`"
+            echo "- pull: \`docker pull $ref\`"
+            echo "- revision: \`$REVISION\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "digest $DIGEST"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

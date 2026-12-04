@@ -1,0 +1,22 @@
+module app v1.0.0;
+
+// The image's JIT check (#1237): a hot recursive action, run with
+// SPARROW_CORE_STATS=1, so the smoke sees both the answer and the machine code
+// the JIT made for `Fibonacci.at`. Prints the 25th Fibonacci number.
+import "io/stdout" take Stdout;
+
+object Fibonacci {
+    Fibonacci();
+
+    at(n is int) is int {
+        if n < 2 {
+            return n;
+        }
+        self.at(n - 1) + self.at(n - 2);
+    }
+}
+
+main() is int {
+    Stdout() <- Fibonacci().at(25).string() <- endl;
+    0;
+}

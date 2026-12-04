@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **An official CLI image (#1237).** `ghcr.io/okkama-lang/okkama:0.7.3` runs Okkama without installing it:
+  `docker run --rm -v "$PWD:/work" ghcr.io/okkama-lang/okkama:0.7.3 run hello.ok`. It is the published v0.7.3 Linux
+  x86_64 archive, checked against its SHA-256, on `debian:trixie-slim` pinned by digest, as a non-root user
+  (uid 10001), linux/amd64 only and with no `latest` tag (tools/docker/runtime/README.md). The `Image` workflow builds
+  and smokes it on every change and publishes a version only from a manual run on main, never over an existing tag.
+
 ## [0.7.3] — 2026-12-04
 
 Okkama 0.7.3 continues the 0.7.x development series with tooling and runtime fixes; the first stable release is planned
