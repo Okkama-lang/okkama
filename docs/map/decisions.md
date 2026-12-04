@@ -107,13 +107,22 @@ the session's memory; older rulings live in the commits and tickets named.
   `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
   role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
   `FutureGroup<void>` would need syntax: the owner's.
+## A race returns one outcome and destroys none (#1306, 2026-12-04; Fable's verdict (c), owner delegated)
+
+The contract stays and the runtime does not change. A losing origin of `Raced`/`FirstSuccessful` is still its own
+future: `Cancelled` when the cancellation reached it first, its own outcome when it had finished; a receive that had
+taken its message is finished and holds it, and the race does not return it. Keep the origins and await the losers;
+`SelectedReceiving` takes exactly one. Rejected: a committed loser wins (breaks "first settled wins", one result
+slot), refusing a race over taking origins (not decidable at compile time, breaks the pool.ok pattern), a diagnostic
+(a race cannot know whether the futures are kept). "The loser's outcome is discarded" (20.7, CHANGELOG) was wrong.
+
 ## Taking waits are finished at the commit (#1304, 2026-12-04; Fable's ruling)
 
 Fable's review (2026-12-04): a driver that declines a delivered cancellation because it holds a committed taking
 outcome (Within/Before, `collect`'s `deliver` path) re-arms it: `Runtime::decline_cancel` marks the driver KEPT
 (`wake_waiter` keeps its waiter's AWAIT_SUSPENDED, so that await takes the outcome) and clears CANCEL_DELIVERED on
-the frame above whose request reached it; the task's next await raises. `Raced`/`FirstSuccessful` discarding a losing
-committed receive is their contract (Bible 20.7, #1306); behaviour change to the owner.
+the frame above whose request reached it; the task's next await raises. A losing committed receive of
+`Raced`/`FirstSuccessful` keeps its message in its own future; the race does not return it (Bible 20.7, #1306).
 Fable's re-review (2026-12-04): `committed_taking_below` stops at a spawned frame unless that frame is itself the
 committed taking driver (a receive started in a group, then awaited): the spawn flag is incidental, the wait finished
 at its commit. A spawned task with user code between keeps the structured rule (the child takes the value, the
