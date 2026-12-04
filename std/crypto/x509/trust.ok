@@ -360,7 +360,10 @@ test "certificate identities preserve nominal DNS and IP selection" {
 
 test "a verifier's code is read with or without the rule that failed" {
     test.is(CertificateFailureCode("expired").failure(), CertificateFailure.expired);
-    test.is(CertificateFailureCode("invalid_signature: detail").failure(), CertificateFailure.invalid_signature);
+    test.is(
+        CertificateFailureCode("invalid_signature: detail").failure(),
+        CertificateFailure.invalid_signature
+    );
     test.is(
         CertificateFailureCode("invalid_chain: the leaf has no authorityKeyIdentifier").failure(),
         CertificateFailure.invalid_chain
