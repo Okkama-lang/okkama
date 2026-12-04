@@ -104,23 +104,63 @@ its `tests/header.rs` compiles the C header against the Rust definitions.
 version and from the wire ABI's number (`OKKAMA_EXT_ABI`, which the host matches
 exactly). The three crates are released together. Before 1.0, a new wire ABI or
 a breaking change to the Rust API raises the minor version; anything else the
-patch version. MSRV is the workspace's `rust-version` (1.97), edition 2024. The
-crates are GPL-3.0-only, like the rest of the repository; they are not on
-crates.io yet (`publish = false`).
+patch version. MSRV is the workspace's `rust-version` (1.97), edition 2024.
+
+**Not published yet.** The crates are `publish = false` and are not on
+crates.io. Their manifests carry the repository's license field (GPL-3.0-only);
+the terms under which the SDK will be published, and the first publication
+itself, are still the owner's decision. Until then a project gets the SDK
+either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
+at a release tag) or from a registry that holds the packaged crates (below).
 
 | SDK | Wire ABI | Tested with released Okkama |
 |---|---|---|
+| 0.1.0 | 1 | 0.7.3, macOS arm64: the packaged crates from a local registry, the Blade walkthrough below (`blade build`, `blade run`, also with `OKKAMA_EXT_CHECK=1`, `okkama exec --ext`, `okkama ext declare`) |
 | 0.1.0 | 1 | 0.7.0 and 0.7.1, macOS arm64 (`okkama run --ext`, `okkama ext declare`) |
 
-ABI 1 has not changed since Okkama 0.6.8, which introduced it.
+ABI 1 has not changed since Okkama 0.6.8, which introduced it. Linux has not
+been checked with the packaged SDK yet.
 
-A project outside the repository needs nothing from it but the SDK: no
-`[patch]` and no vendored crates (`num-bigint` comes from crates.io). Until the
-first publication, point the dependency at a checkout:
+### From an empty project to a Blade package
+
+This is the path checked for SDK 0.1.0 with the released Okkama 0.7.3 and Rust
+1.97.1, outside any checkout of the repository, with an empty environment (its
+own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
+only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
+the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
+
+**Where `okkama-ext = "0.1.0"` comes from.** After publication, from
+crates.io. Before it, Cargo must find the packaged crates in a registry that
+replaces crates.io; the check used a Cargo
+[local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
+holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
+package`, leaves first) and the crates.io releases they depend on, with this in
+`$CARGO_HOME/config.toml`:
+
+```toml
+[source.crates-io]
+replace-with = "okkama-sdk-local"
+
+[source.okkama-sdk-local]
+local-registry = "/path/to/registry"
+```
+
+**1. Two empty projects:** the package `greet`, which carries the native code,
+and the application `hello`.
+
+```sh
+blade new greet
+blade new hello
+cd greet
+rm src/main.ok
+cargo new --lib --vcs none --name greet-native native
+```
+
+**2. The crate.** `greet/native/Cargo.toml`:
 
 ```toml
 [package]
-name = "small-extension"
+name = "greet-native"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -129,42 +169,212 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
-# after publication: okkama-ext = "0.1"
-
-[workspace]
+okkama-ext = "0.1.0"
 ```
 
-The in-repository examples (`examples/extensions/imagekit/native`) use relative
-paths and also patch `num-bigint` with the repository's faster copy; an
-extension does not need that. Keep the extension's own Cargo.lock; a build with
-`--offline --locked` needs its dependencies fetched first. `extension!` takes
-`states: [...]` even when empty. Here is a complete library:
+`greet/native/src/lib.rs`:
 
 ```rust
-use okkama_ext::{extension, native, state, Failure, Shared};
+//! A small extension on the packaged SDK: scalars, text, bytes, collections, big integers,
+//! a failure, and a shared state used by a blocking job.
+use okkama_ext::{BigInt, Failure, Shared, extension, native, state};
+use std::collections::BTreeMap;
+
+#[native]
+fn add(a: i64, b: i64) -> i64 { a.wrapping_add(b) }
+
+#[native]
+fn greeting(name: &str) -> Result<String, Failure> {
+    if name.is_empty() {
+        return Err(Failure::new("empty_name", "a greeting needs a name"));
+    }
+    Ok(format!("Hello, {name}!"))
+}
+
+#[native]
+fn square(value: BigInt) -> BigInt { &value * &value }
+
+#[native]
+fn reversed(bytes: &[u8]) -> Vec<u8> { bytes.iter().rev().copied().collect() }
+
+#[native]
+fn counts(words: Vec<String>) -> BTreeMap<String, i64> {
+    let mut counts = BTreeMap::new();
+    for word in words { *counts.entry(word).or_insert(0) += 1; }
+    counts
+}
+
+#[native]
+fn initial(text: &str) -> Option<char> { text.chars().next() }
 
 #[state(shared)]
 struct Text(String);
 
 #[native]
-fn create(value: &str) -> Result<Text, Failure> {
-    if value.len() > 4096 {
-        return Err(Failure::new("too_long", "at most 4096 UTF-8 bytes"));
-    }
-    Ok(Text(value.to_owned()))
-}
+fn text(value: &str) -> Text { Text(value.to_owned()) }
 
 #[native(blocking)]
-fn uppercase(text: Shared<Text>) -> String {
-    text.0.to_uppercase()
-}
+fn shout(text: Shared<Text>) -> String { text.0.to_uppercase() }
 
 #[native(release)]
 fn release(text: Shared<Text>) { drop(text); }
 
-extension!("small/native", [create, uppercase, release], states: [Text]);
+extension!("greet/native", [add, greeting, square, reversed, counts, initial, text, shout, release],
+    states: [Text]);
 ```
+
+The module name in `extension!` is the package's name and the file the
+declarations will live in (`greet/native` for `src/native.ok`). `extension!`
+takes `states: [...]` even when there are none.
+
+**3. Lock, build, declare.** `blade build` builds with `--locked`, so the
+package keeps its own `Cargo.lock`:
+
+```sh
+cd native
+cargo generate-lockfile
+cargo build --release --locked
+cd ..
+okkama ext declare native/target/release/libgreet_native.dylib > src/native.ok
+rm -rf native/target
+```
+
+On Linux the library is `libgreet_native.so`. `okkama ext declare` printed
+this `greet/src/native.ok`, used unedited:
+
+```okkama
+module greet/native;
+
+native object Text;
+
+native add(a is int, b is int) is int;
+
+native greeting(name is string) is string;
+
+native square(value is int) is int;
+
+native reversed(bytes is @byte) is @byte;
+
+native counts(words is @string) is %string:int;
+
+native initial(text is string) is Maybe<char>;
+
+native text(value is string) is Text;
+
+native async shout(text is Text) is string;
+
+native release(text is Text) is void;
+```
+
+**4. The package.** `greet/blade.toml`:
+
+```toml
+[module]
+name = "greet"
+version = "1.0.0"
+
+[native]
+crate = "native"
+```
+
+A wrapper owns the native state, `greet/src/greet.ok`:
+
+```okkama
+module greet/greet;
+
+import "native" take Text, text, shout, release;
+
+// Text kept in native memory; released when the owner goes out of scope.
+object Loud {
+    has state is Text;
+    // Copies the text into native storage.
+    Loud(value is string) { state = text(value); }
+    destroy { release(state); }
+    // The text in upper case, computed on the blocking pool.
+    async shouted() is string { await shout(state); }
+}
+```
+
+**5. The application.** `hello/blade.toml` depends on the package and allows
+its native code:
+
+```toml
+[module]
+name = "hello"
+version = "1.0.0"
+
+[build]
+entry = "src/main.ok"
+output = "target/hello.spb"
+
+[run]
+args = []
+env = {}
+
+[dependencies]
+greet = { path = "../greet", version = "1.0.0" }
+
+[native]
+allow = ["greet"]
+```
+
+`hello/src/main.ok`:
+
+```okkama
+module hello;
+
+import "io/stdout" take Stdout;
+import "pkg/greet/src/native" take add, greeting, square, reversed, counts, initial;
+import "pkg/greet/src/greet" take Loud;
+
+async main() is int {
+    let out = Stdout();
+    out.writeln(add(a: 2, b: 40));
+    out.writeln(greeting(name: "Okkama"));
+    out.writeln(square(value: 9223372036854775807));
+    confirm reversed(bytes: [byte(1), byte(2), byte(255)]) == [byte(255), byte(2), byte(1)];
+    let words = counts(words: ["a", "b", "a"]);
+    out.writeln(words["a"]);
+    out.writeln(initial(text: "") else '-');
+    out.writeln(initial(text: "Okkama") else '-');
+    out.writeln(await Loud(value: "async bird").shouted());
+    try { greeting(name: ""); }
+    catch failure is NativeFailure { out.writeln(failure.code() + ": " + failure.message()); }
+    0;
+}
+```
+
+**6. Build and run** in `hello`:
+
+```sh
+$ blade sync
++ greet 1.0.0
+greet 1.0.0 carries native code
+$ CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4 blade build
+built target/hello.spb
+$ blade run
+42
+Hello, Okkama!
+85070591730234615847396907784232501249
+2
+-
+O
+ASYNC BIRD
+empty_name: a greeting needs a name
+$ blade run --no-native
+RuntimeError: Native symbol "greet/native@0::add/2" is not registered
+```
+
+`blade build` also prints Cargo's progress; the library is
+`target/native/greet/extension.dylib`, which `okkama exec --ext
+target/native/greet/extension.dylib target/hello.spb` loads the same way. With
+`OKKAMA_EXT_CHECK=1` the output is the same.
+
+The in-repository examples (`examples/extensions/imagekit/native`) depend on
+the SDK by relative path and also patch `num-bigint` with the repository's
+faster copy; an extension needs neither.
+
+### Macros, states and types
 
 `#[native]` generates the descriptor and a shim with panic containment; exported
 functions remain ordinary Rust functions. Use unwinding builds: `panic = "abort"`
@@ -186,7 +396,8 @@ Use `Result<T, Failure>` for domain errors. An Okkama int outside i64 is
 
 ## Okkama declarations
 
-The corresponding module can be written by hand:
+`okkama ext declare` gives a skeleton; a module can also be written by hand. For
+a library exporting `create`, `uppercase` and `release` over a shared `Text`:
 
 ```okkama
 module small/native;
@@ -265,9 +476,10 @@ builds allowed cdylibs with `cargo build --release --locked` into
 `target/native/NAME`; its stamp covers package contents, tool versions and the
 library digest. `blade run` builds as needed and passes each library to
 `okkama exec --ext`. `blade run --no-native` skips native builds and loading.
-Set `CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4` for offline builds. Cargo path
-dependencies must remain valid from the installed `pkg/` tree; Blade does not
-rewrite them. Prebuilt extension distribution is not part of ABI 1.
+Set `CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4` for offline builds. Blade copies
+the package into `pkg/` and does not rewrite Cargo path dependencies, so a crate
+that depends on the SDK by version (as in the walkthrough above) builds the same
+from there; a path dependency must remain valid from the installed tree. Prebuilt extension distribution is not part of ABI 1.
 
 ## Limits and trust
 

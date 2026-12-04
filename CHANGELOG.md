@@ -14,9 +14,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   std native table stays internal, so the SDK (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) contains no
   compiler, Sparrow or other workspace crate and needs no vendored patch. The SDK has its own version, 0.1.0, apart
   from Okkama's and from the wire ABI's number; existing extensions build unchanged. A test compiles the C header
-  against the Rust definitions (sizes, offsets, constants, callback prototypes). An extension built outside the
-  repository loads in the released Okkama 0.7.0 and 0.7.1; docs/extensions.md gives the manifest and the tested
-  versions. Nothing is published to crates.io yet.
+  against the Rust definitions (sizes, offsets, constants, callback prototypes). The three crates package with
+  `cargo package` (leaves first) without path dependencies or patches. An extension that names the packaged SDK by
+  version only (`okkama-ext = "0.1.0"`, served from a local registry), built outside the repository and shipped in a
+  Blade package, builds and runs with the released Okkama 0.7.3 unchanged (macOS arm64; earlier builds loaded in
+  0.7.0 and 0.7.1), and the packages' own tests pass outside the workspace: the SDK's boundary test, which read the
+  sibling crates' manifests and so left the packaged okkama-ext's tests unbuildable, moved to the workspace.
+  docs/extensions.md walks from an empty project to a Blade package and lists the tested versions. Nothing is
+  published to crates.io yet.
 
 ## [0.7.3] — 2026-12-04
 
