@@ -117,15 +117,13 @@ impl Invocation {
 
 /// The runtime of one program.
 ///
-/// Layout rule (0.7.3 micro regression, #1320): `repr(C)` keeps the declared order, so the fields the per-op paths
-/// read (heap, program, JIT, interpreter, scheduler queues, async states, natives and intrinsics, limits, budget, stats)
-/// come first and keep their offsets when another field is added; `align(4096)` starts the runtime on a page of its
-/// own, so its size (which moves its place among mimalloc's blocks) does not move those fields' cache sets either. A
-/// new field goes into the cold part at the end unless an instruction, a call, an await or the collector reads it on
-/// every step. Without this, an unused 32-byte field cost map-miss, map-replace and map-merge-overlap ~20%, and the
-/// same field boxed (8 bytes) array-plus 28%.
+/// Layout rule (0.7.3 micro regression, #1320; docs/map/decisions.md): `repr(C)` keeps the declared order, so the hot
+/// fields (read per instruction, call, await or allocation) come first and keep their offsets when a field is added.
+/// A new field goes into the cold part at the end; a new hot field at the end of the hot part, with a micro A/B. A hot
+/// path never holds a `Runtime` by value (`worker::spawn` is out of line for this): on `ops::rt_exec`'s frame its size
+/// set the stack every generic instruction probed. `layout_tests` guards the order.
 #[derive(Debug)]
-#[repr(C, align(4096))]
+#[repr(C)]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,
@@ -1574,6 +1572,46 @@ pub(crate) fn held_objects(program: &okkama_sparrow::Program) -> Vec<bool> {
         }
     }
     held
+}
+
+/// The layout rule of `Runtime` (docs/map/decisions.md, 0.7.3 micro regression): a change here moves the fields the
+/// per-op paths read; re-measure the micro A/B (v0.7.2 against the candidate, both seeds) and then update the numbers.
+#[cfg(test)]
+mod layout_tests {
+    use super::Runtime;
+    use std::mem::offset_of;
+
+    #[test]
+    fn layout_runtime_keeps_the_hot_part_first() {
+        assert_eq!(offset_of!(Runtime, heap), 0, "the heap leads the hot part");
+        assert!(offset_of!(Runtime, loaded) < offset_of!(Runtime, resources), "the hot part keeps its declared order");
+        assert!(offset_of!(Runtime, interp) < offset_of!(Runtime, capacities), "the hot part ends before the cold one");
+    }
+
+    /// `ops::rt_exec` runs every generic instruction; a `Runtime` built by value on its frame (an emulated worker's,
+    /// through an inlined `worker::spawn`) made the runtime's size the cost of each call. The attribute is the guard.
+    #[test]
+    fn layout_worker_spawn_stays_out_of_rt_exec() {
+        let source = include_str!("worker.rs");
+        assert!(
+            source.contains("#[inline(never)]\n#[cold]\npub fn spawn("),
+            "worker::spawn must stay out of line: it builds a Runtime by value"
+        );
+    }
+
+    /// Pinned on macOS aarch64 in the test build (`Jit` has a test-only field, so they exceed a release build's by a
+    /// constant). Other targets are guarded only by the test above.
+    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn layout_runtime_hot_part_and_size_are_pinned() {
+        assert_eq!(offset_of!(Runtime, capacities), PINNED_COLD, "the hot part changed: re-measure the micro A/B");
+        assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
+    }
+
+    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_COLD: usize = 5920;
+    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_SIZE: usize = 6216;
 }
 
 #[cfg(test)]

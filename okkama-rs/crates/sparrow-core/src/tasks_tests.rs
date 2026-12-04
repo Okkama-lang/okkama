@@ -449,6 +449,22 @@ fn failed_tasks_keep_order_inline_and_spilled() {
     tasks.push(40);
     tasks.retain(|_| false);
     assert!(tasks.is_empty() && !tasks.contains(40));
+    // The first dropped: the next in order takes its place, the rest keep theirs; a kept first stays first.
+    for task in [8, 16, 24, 32] {
+        tasks.push(task);
+    }
+    tasks.retain(|task| task != 8 && task != 24);
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [16, 32]);
+    for task in [8, 16, 24] {
+        tasks.push(task);
+    }
+    tasks.retain(|task| task != 16);
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [8, 24]);
+    tasks.push(48);
+    tasks.retain(|task| task != 48);
+    assert!(tasks.is_empty());
+    tasks.push(56);
+    assert_eq!(tasks.into_iter().collect::<Vec<_>>(), [56]);
 }
 
 /// #1320: the delivery walk's record list keeps LIFO order across its inline part and its spill, and `contains`

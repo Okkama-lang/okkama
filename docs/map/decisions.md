@@ -4,22 +4,33 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## `Runtime` is `repr(C, align(4096))`: hot fields first, a new field goes to the cold end (0.7.3 micro regression, coordinator 2026-12-04)
+## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
 
-- Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap +18–23% on #1320 (05f0e7836), and the cause
-  was not its code but one unused 32-byte field of `Runtime` (d3896f905 plus the field alone: map-miss 176 → 211 ns).
-  rustc reorders a `repr(Rust)` struct, so a field anywhere moved the fields the per-op paths read; boxing it (8 bytes)
-  fixed the maps and cost array-plus +28.5%. With `repr(C)` alone a new field at the end still cost map-int-literal
-  +30% (the runtime's size moves it among mimalloc's blocks, so the hot fields change cache sets). Layout seeds
-  shuffle only functions, so the release A/B cannot tell this from a real cost.
-- Rule: `Runtime` is `#[repr(C, align(4096))]`. The hot set comes first in this order: heap, loaded program, JIT,
-  scratch vectors, invocations, constants, roots, globals, resources, scheduler queues (ready, spawned, running),
-  timers, async states, natives, external, intrinsics, held, host, io, stats, limits, poisoned, budget, interpreter.
-  Then the cold part: session capacities and values, the closure bridge switch, fatal, uncaught, `let_go_failures`,
-  `failed_tasks`, created, worker command, emulated workers. A new field goes to the cold end unless an instruction,
-  a call, an await or the collector reads it every step. Verified: a dummy 32-byte cold field moves no cell.
+- Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).
+  One unused 32-byte field of `Runtime` reproduced the maps' +20% (d3896f905 plus the field: map-miss 176 → 211 ns),
+  and every later layout attempt moved other cells (boxed: array-plus +28.5%; `align(4096)`: string-length +12%;
+  `align(16384)`: string-length +50%). The cause, from perf and the disassembly: `worker::spawn` →
+  `worker_emulated::work` builds a `Runtime` by value, and inlined into `ops::rt_exec` (every generic instruction)
+  it put a whole `Runtime` on that frame: 13 KB, probed page by page on each call, its size and alignment deciding
+  the frame and every local's place. `worker::spawn` is `#[inline(never)] #[cold]` now; `rt_exec`'s frame is 0x1a0
+  bytes, and a dummy 32-byte field moves no cell. Layout seeds shuffle only functions, so the release A/B could not
+  tell this from a real cost.
+- Rule 1: no hot function (instruction, call, await or allocation path) holds a `Runtime` by value, inlined or not:
+  a path that builds one (workers, sessions, tests' helpers) stays out of line. `layout_tests` checks
+  `worker::spawn`'s attribute.
+- Rule 2: `Runtime` is `#[repr(C)]` (no extra alignment): the hot part first, in this order: heap, loaded program,
+  JIT, scratch vectors, invocations, constants, roots, globals, resources, scheduler queues (ready, spawned, running),
+  timers, async states, natives, external, intrinsics, held, host, io, stats, limits, poisoned, budget, interpreter;
+  then the cold part: session capacities and values, the closure bridge switch, fatal, uncaught, `let_go_failures`,
+  `failed_tasks`, created, worker command, emulated workers. Hot means read per instruction, call, await or
+  allocation; once per collection, at setup or at shutdown is cold. A new field goes to the cold end; a new hot field
+  at the end of the hot part, with a micro A/B. Growth of the inline hot sub-structs (`Heap` at offset 0, `Loaded`,
+  `Jit`, `Resources`, `Io`, `Limits`, `Budget`) shifts the hot fields after them: measure it the same way.
+  `runtime::layout_tests` pins the order and, on macOS aarch64 with the JIT, the cold part's offset and the size.
 - #1320's bookkeeping stays as ruled; its hot-path cost was allocations (a `Vec` per failed task, two per delivery):
-  the first task inline, the walk's lists on the stack, insert and walk out of line. Details: state.md.
+  the first task inline, the walk's lists on the stack, insert and walk out of line. A bare-`Cancelled` shortcut
+  (skip the map) is not exact: a record gains secondaries after `publish` (a group's `wait` links members' failures
+  into the first, a region close links destroy failures into its primary), so it was not taken. Details: state.md.
 
 ## A task's failure counts as received on delivery, not when waiting starts (#1320, owner's ruling 2026-12-04)
 

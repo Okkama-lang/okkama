@@ -75,11 +75,12 @@ impl FailedTasks {
         self.first.is_none()
     }
 
-    /// Keep the tasks `keep` accepts, in order.
+    /// Keep the tasks `keep` accepts, in order, in place (`prune_spawned` runs it on every collection).
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(Word) -> bool) {
-        let tasks: Vec<Word> = std::mem::take(self).into_iter().filter(|&task| keep(task)).collect();
-        for task in tasks {
-            self.push(task);
+        let drop_first = self.first.is_some_and(|task| !keep(task));
+        self.more.retain(|&task| keep(task));
+        if drop_first {
+            self.first = (!self.more.is_empty()).then(|| self.more.remove(0));
         }
     }
 }
