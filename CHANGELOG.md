@@ -39,6 +39,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow heap: pages and large objects are raw blocks (#1328).** The heap kept them as `Box<[u64]>` and addressed
+  their cells by integer words taken from the box before it moved into its page or into the list of large objects;
+  under Rust's aliasing models a moved or reborrowed box invalidates those addresses, and Miri (Stacked and Tree
+  Borrows) reported undefined behaviour in 46 of the 57 heap tests. No miscompilation was seen, but the compiler was
+  free to make one. A `Block` is a raw allocation with `Layout::array::<u64>`, addressed only by its exposed address
+  and freed by its drop; #1326's uninitialised and zeroed `@byte` paths are kept, and accounting and layouts are
+  unchanged. The heap tests now pass under Miri with both models (the slow ones and the one that builds a JIT are
+  skipped there), and a new CI Miri job runs them.
 - **Sparrow: a large `@byte` is written once (#1326).** `bytes_new` zero-filled a large array before copying the
   extension's bytes over all of it, and `bytes_reserve` built a temporary zeroed vector and copied it in (twice the
   memory at its peak, two passes). Now every large `@byte` the runtime builds from a slice (an extension's result,

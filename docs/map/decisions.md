@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Heap memory addressed by words is a raw block, never a Box (#1328, 2026-12-05; coordinator's brief, Fable's finding in the #1326 review)
+
+- Pages and large objects are `Block`s: `(base, words)` from `alloc`/`alloc_zeroed` with `Layout::array::<u64>`,
+  the address exposed once (`as Word`), every access through integer addresses, freed by `Drop`. Builder buffers
+  were already raw (`builder_large`); `take_large_buffer` hands one over with `Block::from_raw`. A `Box` must not
+  own heap memory that integer words point into: its retag on a move or reborrow invalidates them (Miri SB/TB).
+- Pages were not named in the ticket but are the same defect, and nearly every heap test hit them first; fixed in
+  the same branch (own commit).
+- Miri runs the heap with `-Zmiri-permissive-provenance` (the heap, the collector and JIT code are integer-address
+  by design) and the aliasing models on: `heap::` under Stacked Borrows, `heap_blocks_1328` and `heap_bytes_1326`
+  under Tree Borrows, CI job `sparrow-heap` in miri.yml. Tests that take minutes under Miri or build a Runtime
+  (JIT) carry `cfg_attr(miri, ignore)`.
+
 ## `@byte` across ABI 1: copies stay, cheaper; the limit is documented (#1300/#1326, 2026-12-05; coordinator and owner on the #1300 design note)
 
 - ABI 1 has no zero-copy path: its contract ends views at callback return and copies constructor inputs, and an
