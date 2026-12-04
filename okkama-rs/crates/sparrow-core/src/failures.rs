@@ -1328,6 +1328,11 @@ impl Runtime {
                     for index in self.retained_arguments(function).rev() {
                         pending.push((self.heap.field(object, index), layout[index]));
                     }
+                    // #1313: a child lent a finished Future reads its result, which may reach what only its
+                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it too.
+                    if whole.as_ref().is_some_and(|info| info.lent) {
+                        pending.extend(self.finished_result(object));
+                    }
                     continue;
                 }
                 _ if self.resources.structure.contains_key(&object) => {
@@ -1624,6 +1629,15 @@ impl Runtime {
         let layout = &self.heap.layouts().frames[function];
         let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
         end - self.loaded.program.functions[function].params.len()..end
+    }
+
+    /// #1313: the result of Future `frame` once it has finished with one (DONE), with its representation; a lent
+    /// walk reads it. A failure's payloads are plain values (error payloads hold no object), so they reach nothing.
+    pub(super) fn finished_result(&self, frame: Word) -> Option<(Word, Repr)> {
+        (crate::tasks::get(frame, crate::tasks::STATE) == crate::tasks::DONE).then(|| {
+            let repr = self.heap.layouts().frames[self.function_of(frame)][1];
+            (crate::tasks::get(frame, crate::tasks::RESULT), repr)
+        })
     }
 
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline

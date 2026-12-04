@@ -17,9 +17,15 @@ the session's memory; older rulings live in the commits and tickets named.
   m2): owned by a region other than the keeper and the holder, or free and listed in a group (no program reaches the
   latter today, as in the frames loop). Its owner's close hands it, with its outcome, to the keeper; a running one
   would also survive on its own (detach). Fable's review of 1f35cb468 found the cold and finished cases.
-- Runtime only: `lent.rs::pin_stops`; the walk, the close and the frames loop are unchanged. The retained-argument range
-  (#931) is one helper, `retained_arguments`, read by `walk`, `lone_frame` and `pin_stops`; `pin_stops` skips arrays of
-  plain values as the walk does (`a_fresh_receivers_array_of_ints_costs_one_lent_step`).
+- The result edge (Fable's #1314 assessment, add-only): in a lent walk (`WalkInfo.lent`, set by `lend`) a finished
+  (DONE) Future reaches its result besides its retained arguments (`finished_result`), in `walk` and in `pin_stops`.
+  A child lent `spawn Caster(lamp).wrapped()` after it finished reads a `Shade(lamp)` whose only path to `lamp` was the
+  released receiver; `lamp` now stays with the child's keeper. Nothing goes earlier than before. Not taken: a failure's
+  payloads (error payloads are plain values, the checker refuses an object, so they reach nothing), a Future reaching
+  only its result once finished (#1314, rejected by Fable for 0.7.3), the regions' entries (Fable's F1314=2).
+- Runtime only: `lent.rs::pin_stops`, and the result edge in `walk`; the close and the frames loop are unchanged. The
+  retained-argument range (#931) is one helper, `retained_arguments`, read by `walk`, `lone_frame` and `pin_stops`;
+  `pin_stops` skips arrays of plain values as the walk does (`a_fresh_receivers_array_of_ints_costs_one_lent_step`).
 - Option A (owner's rule, 2026-12-04: no release with a known violation of a promised contract): std relied on the hole
   (`HttpServerPeerWork(self.run())` reaches the peer, `HttpClientOpening(connecting)` the connecting state); with the
   fix they are lent to the root or the discarding group. std is reworked separately so that the peer and the opening
