@@ -57,6 +57,7 @@ impl Runtime {
     pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word, futures: bool) {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
+        info.lent = true;
         let found = self.walk(roots, Some(region), None, Some(&mut info));
         let discarding = self.discarding_packet(keeper);
         for child in found {
@@ -193,6 +194,8 @@ impl Runtime {
                     for index in self.retained_arguments(function) {
                         pending.push((self.heap.field(object, index), layout[index]));
                     }
+                    // And its result once it has finished, as a lent walk reads it.
+                    pending.extend(self.finished_result(object));
                 }
                 continue;
             }

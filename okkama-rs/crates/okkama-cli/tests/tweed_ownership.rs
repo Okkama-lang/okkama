@@ -373,6 +373,68 @@ fn a_spawned_task_awaits_a_finished_future_of_the_spawner_through_its_fresh_rece
 }
 
 #[test]
+fn a_group_child_reads_the_result_of_a_finished_future_whose_receiver_held_the_lamp() {
+    // #1313 (the result edge): `pending` has finished; its receiver `Caster(lamp)` is gone, and only its result
+    // reaches `lamp`. The child reads that result after `lend` ended: the lamp stays with the group.
+    through_a_fresh_receiver(
+        "result-group",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = spawn Caster(lamp).wrapped();\n        \
+         group.start(ShadeReader().later(pending, gate, done));",
+        RESULT_READ,
+    );
+}
+
+#[test]
+fn a_spawned_task_reads_the_result_of_a_finished_future_whose_receiver_held_the_lamp() {
+    // #1313: the result-edge twin of the group case, for a task detached to the root.
+    through_a_fresh_receiver(
+        "result-spawn",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = spawn Caster(lamp).wrapped();\n        \
+         let task = spawn ShadeReader().later(pending, gate, done);",
+        RESULT_READ,
+    );
+}
+
+#[test]
+fn a_group_child_reads_through_its_fresh_receiver_the_result_of_a_finished_future_of_the_starter() {
+    // #1313: the same finished Future held by the child's fresh receiver: the Future is pinned, and its owner's close
+    // hands it to the group with what its result reaches.
+    through_a_fresh_receiver(
+        "result-held-group",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = spawn Caster(lamp).wrapped();\n        \
+         group.start(ShadeHolder(pending).later(gate, done));",
+        RESULT_READ,
+    );
+}
+
+#[test]
+fn a_spawned_task_reads_through_its_fresh_receiver_the_result_of_a_finished_future_of_the_spawner() {
+    // #1313: the fresh-receiver twin for a task detached to the root.
+    through_a_fresh_receiver(
+        "result-held-spawn",
+        "let lamp = Lamp(name: \"lent\");\n        let pending = spawn Caster(lamp).wrapped();\n        \
+         let task = spawn ShadeHolder(pending).later(gate, done);",
+        RESULT_READ,
+    );
+}
+
+#[test]
+fn a_group_child_reads_the_result_of_a_finished_future_its_fresh_receiver_owns() {
+    // #1313: the finished Future is fresh, owned by the child's receiver; the child's own inputs are looked through,
+    // and that Future's result reaches the lamp. The Future and its shade are the child's: they end with it.
+    through_a_fresh_receiver(
+        "result-owned",
+        "let lamp = Lamp(name: \"lent\");\n        \
+         group.start(ShadeHolder(spawn Caster(lamp).wrapped()).later(gate, done));",
+        "lend ends\nreads shade of lent\nshade ends\nmain ends\noff: lent\n",
+    );
+}
+
+/// What a child reading a finished Future's shade of `lamp` after `lend` ends prints: the shade and the lamp close
+/// after the child, with what keeps the Future, newest first.
+const RESULT_READ: &str = "lend ends\nreads shade of lent\nmain ends\nshade ends\noff: lent\n";
+
+#[test]
 fn a_finished_child_with_a_fresh_receiver_keeps_nothing_past_its_starters_end() {
     // #1313, the other side: a child that has ended reads nothing more, so the lamp closes with `lend`'s scope.
     through_a_fresh_receiver(
@@ -396,6 +458,38 @@ object Lamp {
     Lamp(:name);
     label() is string { name; }
     destroy { Stdout().writeln("off: " + name); }
+}
+object Shade {
+    has lamp is Lamp;
+    Shade(lamp is Lamp) { self.lamp = lamp; }
+    label() is string { "shade of " + lamp.label(); }
+    destroy { Stdout().writeln("shade ends"); }
+}
+object Caster {
+    has lamp is Lamp;
+    Caster(lamp is Lamp) { self.lamp = lamp; }
+    async wrapped() is Shade { Shade(lamp); }
+}
+object ShadeReader {
+    ShadeReader();
+    async later(pending is Future<Shade>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("reads " + got.label());
+        done.set();
+        1;
+    }
+}
+object ShadeHolder {
+    has pending is Future<Shade>;
+    ShadeHolder(pending is Future<Shade>) { self.pending = pending; }
+    async later(gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("reads " + got.label());
+        done.set();
+        1;
+    }
 }
 object Reader {
     has lamp is Lamp;

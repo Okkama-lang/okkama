@@ -26,12 +26,15 @@ read/write path touched.
 Option A (owner's rule: no release with a known contract violation); the runtime part here, std's rework by another
 worker, Fable reviews the whole. Worktree okkama-work/p-0730-1313; target t-0730-1313 (dev); remove both with the
 worktree. Branch: 65d1a8113 (fix), 1f35cb468 (CHANGELOG, state), merge of release/073 5766f739a (#1309, #1310), then
-Fable's review items (foreign Future pins, `retained_arguments`, plain arrays skipped). Not pushed or merged.
+Fable's review items (foreign Future pins, `retained_arguments`, plain arrays skipped), then the result edge of a
+finished Future in lent walks (Fable's #1314 assessment; #1314 itself not done). Not pushed or merged.
 Runtime only, `sparrow-core/src/lent.rs::pin_stops` (decisions.md). Tests: tweed_ownership `through_a_fresh_receiver`
-(9: group, inner block, spawn, a Future in the receiver, cold and finished foreign Futures for group and spawn,
-finished child as control; each with OKKAMA_VERIFY_OWNERSHIP=1 and GC stress 0/1) and
-`a_fresh_receivers_array_of_ints_costs_one_lent_step`; mutations caught. Red alone, green with std's rework (fix/1313-http-std,
-section above): cli `http_clients_leave_nothing_to_the_root` and `an_http_clients_clock_and_resolver_end_with_its_scope`.
+(14: group, inner block, spawn, a Future in the receiver, cold and finished foreign Futures for group and spawn, the
+result of a finished Future direct and held for group and spawn and owned by the receiver, finished child as control;
+each with OKKAMA_VERIFY_OWNERSHIP=1 and GC stress 0/1) and
+`a_fresh_receivers_array_of_ints_costs_one_lent_step`; mutations caught. Red alone, green with std's rework
+(fix/1313-http-std, section above): cli `http_clients_leave_nothing_to_the_root` and
+`an_http_clients_clock_and_resolver_end_with_its_scope`.
 
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 

@@ -89,6 +89,9 @@ pub(super) struct WalkInfo {
     pub(super) frames: Vec<Word>,
     /// No Future, builder, growing buffer, in-place payload or unbound reference field on the way.
     pub(super) plain: bool,
+    /// #1313: a lent walk (`lend`): a finished Future reaches its result besides its retained arguments, since the
+    /// child that awaits it reads the result after the Future's own inputs are gone.
+    pub(super) lent: bool,
 }
 
 impl WalkInfo {

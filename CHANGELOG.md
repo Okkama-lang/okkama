@@ -79,8 +79,10 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   `group.start(Reader(lamp).later(gate))` or `spawn Reader(lamp).later(gate)`, reached `lamp` only through that
   receiver, so `lamp` was destroyed with the starter's scope and the child then read a destroyed value (the same on
   0.6.9). A Future of the starter held by such a receiver, not yet run or already finished, was destroyed the same way
-  before the child awaited it. Both now stay as when the child is given them directly: until the group closes, or the
-  program ends for a spawned task. The receiver still ends with the child; a child that has finished keeps nothing.
+  before the child awaited it, and so was what a finished Future's result reached only through its own receiver
+  (`spawn Caster(lamp).wrapped()` handed to a child). All of them now stay as when the child is given them directly:
+  until the group closes, or the program ends for a spawned task. The receiver still ends with the child; a child that
+  has finished keeps nothing.
 - **A constructor that fails after `self` escaped no longer destroys the unfinished object (#1307).** The Bible
   (12, `12-partial`) says the object never existed, so its own `destroy` does not run; its fields close. Once `self`
   had escaped, a region owned the object and its destroy ran anyway, on a half-built object: a destroy reading a field
