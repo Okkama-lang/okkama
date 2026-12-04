@@ -430,6 +430,44 @@ fn a_group_child_reads_the_result_of_a_finished_future_its_fresh_receiver_owns()
     );
 }
 
+#[test]
+fn a_group_child_reads_the_result_of_an_outer_groups_finished_future_reaching_an_inner_blocks_lamp() {
+    // #1313: `pending` belongs to `lend`'s group `outer` once the block closes; its result reaches the block's lamp.
+    // The child given `pending` directly keeps the lamp; so does one whose fresh receiver holds it (the next twins).
+    through_a_fresh_receiver("outer-direct-group", &outer_result("group.start(ShadeReader().later(pending, gate, done));"),
+        RESULT_READ);
+}
+
+#[test]
+fn a_group_child_reads_through_its_fresh_receiver_the_result_of_an_outer_groups_finished_future() {
+    // #1313: the Future the receiver holds is another owner's and finished: its result is looked through too.
+    through_a_fresh_receiver("outer-held-group", &outer_result("group.start(ShadeHolder(pending).later(gate, done));"),
+        RESULT_READ);
+}
+
+#[test]
+fn a_spawned_task_reads_the_result_of_an_outer_groups_finished_future_reaching_an_inner_blocks_lamp() {
+    // #1313: the direct twin for a task detached to the root.
+    through_a_fresh_receiver("outer-direct-spawn",
+        &outer_result("let task = spawn ShadeReader().later(pending, gate, done);"), RESULT_READ);
+}
+
+#[test]
+fn a_spawned_task_reads_through_its_fresh_receiver_the_result_of_an_outer_groups_finished_future() {
+    // #1313: the fresh-receiver twin for a task detached to the root.
+    through_a_fresh_receiver("outer-held-spawn",
+        &outer_result("let task = spawn ShadeHolder(pending).later(gate, done);"), RESULT_READ);
+}
+
+/// #1313: an inner block of `lend` makes a lamp and `pending` (`Caster(lamp).wrapped()`, finished once started), hands
+/// `pending` to `lend`'s group `outer` and starts the child with `start`.
+fn outer_result(start: &str) -> String {
+    format!(
+        "let outer is FutureGroup<Shade> = FutureGroup();\n        {{\n            let lamp = Lamp(name: \"lent\");\n            \
+         let pending = Caster(lamp).wrapped();\n            outer.start(pending);\n            {start}\n        }}"
+    )
+}
+
 /// What a child reading a finished Future's shade of `lamp` after `lend` ends prints: the shade and the lamp close
 /// after the child, with what keeps the Future, newest first.
 const RESULT_READ: &str = "lend ends\nreads shade of lent\nmain ends\nshade ends\noff: lent\n";

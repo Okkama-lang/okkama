@@ -18,9 +18,11 @@ the session's memory; older rulings live in the commits and tickets named.
   latter today, as in the frames loop). Its owner's close hands it, with its outcome, to the keeper; a running one
   would also survive on its own (detach). Fable's review of 1f35cb468 found the cold and finished cases.
 - The result edge (Fable's #1314 assessment, add-only): in a lent walk (`WalkInfo.lent`, set by `lend`) a finished
-  (DONE) Future reaches its result besides its retained arguments (`finished_result`), in `walk` and in `pin_stops`.
-  A child lent `spawn Caster(lamp).wrapped()` after it finished reads a `Shade(lamp)` whose only path to `lamp` was the
-  released receiver; `lamp` now stays with the child's keeper. Nothing goes earlier than before. Not taken: a failure's
+  (DONE) Future reaches its result besides its retained arguments (`finished_result`), in `walk` and in `pin_stops`. A
+  child lent `spawn Caster(lamp).wrapped()` after it finished reads a `Shade(lamp)` whose only path to `lamp` was the
+  released receiver; `lamp` now stays with the child's keeper. In `pin_stops` a foreign Future is looked through as well
+  (its cache joins `own`, its result is pushed): a finished Future an outer group holds whose result reaches an inner
+  block's lamp, held by a fresh receiver (Fable's must-fix #3). Nothing goes earlier than before. Not taken: a failure's
   payloads (error payloads are plain values, the checker refuses an object, so they reach nothing), a Future reaching
   only its result once finished (#1314, rejected by Fable for 0.7.3), the regions' entries (Fable's F1314=2).
 - Runtime only: `lent.rs::pin_stops`, and the result edge in `walk`; the close and the frames loop are unchanged. The
