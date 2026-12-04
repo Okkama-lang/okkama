@@ -78,12 +78,13 @@ const COMPLETING: u64 = 512;
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
 pub const SELECTING: u64 = 2048;
+// Bits 4096 and 8192 are left for #1304 (`KEPT`, 4096, on fix/1304-taking-waits).
 /// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
 /// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
-pub(crate) const DISCARDING_MEMBER: u64 = 4096;
+pub(crate) const DISCARDING_MEMBER: u64 = 16384;
 /// #1291: let go by its discarding group (unlisted; closed when the group's packet owned it). A running group wait
 /// treats it as settled.
-pub(crate) const DISCARDED: u64 = 8192;
+pub(crate) const DISCARDED: u64 = 32768;
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
