@@ -2039,7 +2039,7 @@ impl Heap {
     pub fn allocate_bytes(&mut self, bytes: &[u8]) -> Word {
         let words = 1 + bytes.len().div_ceil(8);
         self.counted("bytes", 0, words);
-        if Self::class_of(words).is_none() {
+        let Some(class) = Self::class_of(words) else {
             // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
             // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
             okkama_devtrace::count!("runtime", "heap words allocated", words);
@@ -2053,8 +2053,10 @@ impl Heap {
             // SAFETY: every word is initialised: word 0 is the header; words 1..words - 1 lie inside the copied bytes
             // 8..8 + len (8 * (words - 1) <= 8 + len); the last word was zeroed before the copy wrote its start.
             return self.adopt_large(unsafe { memory.assume_init() });
-        }
-        let array = self.allocate(words);
+        };
+        // As `allocate`, with the size class already known: the small path does the work it did before #1326.
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        let array = self.allocate_class(class);
         // SAFETY: room for the header and the bytes.
         unsafe {
             *(array as *mut u64) = header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED;
