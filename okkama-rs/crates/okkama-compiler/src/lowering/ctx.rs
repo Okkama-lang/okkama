@@ -22,6 +22,10 @@ use crate::syntax::ast;
 
 /// Скрытое последнее поле объекта, чей конструктор отдаёт `self`: `true`,
 /// пока создание не завершено (#271).
+///
+/// A compiler–runtime convention by name (#1308): Sparrow finds this `bool` field per descriptor at load
+/// (`failures::pending_fields`) and runs no destroy, sync or async, of an object whose `$pending` is unbound. Renaming
+/// it changes both ends.
 pub(super) const PENDING_FIELD: &str = "$pending";
 
 /// Специализация объекта в OIR.

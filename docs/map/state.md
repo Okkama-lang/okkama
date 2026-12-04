@@ -8,6 +8,17 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1308: an unfinished object's async destroy adds no cleanup failure — fix/1308-pending-async-destroy, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1308 from release/073 83d960ee6; targets t-0730-1303 (release, now this branch),
+t-0730-1303-test (dev). Not pushed or merged. Fable's ruling (decisions.md): `Resources.pending` (per descriptor, from
+the field name at load), checked first in `destroy_one`; the single-async-close path maps a skipped destroy to Done.
+Tests: tweed_ownership `a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure` (un-ignored:
+Refused alone, `res 1`) and control `a_completed_object_with_an_async_destroy_is_still_refused_in_a_synchronous_scope`
+(a sync callee owning a fresh argument), each on the JIT and with SPARROW_CORE_INTERPRET=1; tweed_ownership 49 plain and
+Full. Mutant (no skip) fails the first. t/ 162 files on 4 configs (persistence 06/07 timed out once under load, green
+on rerun) and Full green.
+
 ## #1307: a failed constructor's object is never destroyed — fix/1307-pending-destroy, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1307 from fix/1303-ctor-future-self ceda23a40; targets t-0730-1303 (release, now this
@@ -20,9 +31,8 @@ t/lang/constructor-failed.ok 6 checks (failed node, completed control newest fir
 own destroy, a keeper's object not destroyed, async failed/completed). Mutant (no prologue) caught by both Rust tests
 and t checks 1, 3, 4. Green: t/ 162 files on 4 configs and Full; tweed_ownership 47 (plain, Full), lowering_ownership
 32 and future_outcomes 50 (Full); Bible 12-partial, 12-escape, 12-objects, 20-keeps. Gap #1308 (Hotfixes TBD): an
-async destroy is refused by the runtime in the constructor's synchronous unwind before the prologue runs, so a
-secondary "async destroy released in a synchronous scope" failure remains; ignored test
-`a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure`.
+async destroy is refused by the runtime in the constructor's synchronous unwind before the prologue runs (fixed by
+#1308 above).
 
 ## #1303: a constructor's early `self` belongs to its root — fix/1303-ctor-future-self, local (2026-12-04)
 
