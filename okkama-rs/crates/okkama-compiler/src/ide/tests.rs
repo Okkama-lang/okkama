@@ -1255,3 +1255,25 @@ fn answers_come_from_the_last_analysed_inspection() {
     answers.record(&std::rc::Rc::from(changed.as_str()), &std::rc::Rc::new(inspection));
     assert_eq!(&**answers.answering().unwrap().0, changed);
 }
+
+/// #1295: a local holding a specialization inferred as void hovers with it.
+#[test]
+fn a_void_specialization_hovers_as_void() {
+    let text = r#"module app v1.0.0;
+object W { W() {} async run() is void {} }
+object Relay<T> {
+    has origin is Future<T>;
+    Relay(:origin);
+}
+main() is int {
+    let relay = Relay(origin: W().run());
+    let origin = W().run();
+    0;
+}
+"#;
+    let inspection = inspect(text);
+    let relay = at(&inspection, text, "relay =", 0, 1);
+    assert!(relay.hover.contains("let relay is Relay<void>"), "{}", relay.hover);
+    let origin = at(&inspection, text, "origin =", 0, 1);
+    assert!(origin.hover.contains("let origin is Future<void>"), "{}", origin.hover);
+}

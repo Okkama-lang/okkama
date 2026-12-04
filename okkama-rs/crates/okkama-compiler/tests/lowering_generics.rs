@@ -162,3 +162,71 @@ fn a_default_closure_resolves_types_in_its_declaring_module() {
         assert!(text.contains(expected), "{expected} in\n{text}");
     }
 }
+
+/// #1295: a parameter used only as a result is inferred as void from a void future or action, and each
+/// specialization lowers on its own: `Future<T>` becomes `Future<void>`, a result `is T` none, and a generic
+/// caller passes void on (`Outer<void>` builds `Relay<void>`).
+#[test]
+fn void_results_lower_per_specialization() {
+    let module = lower(
+        "module app v1.0.0; object W { W() {} async run() is void {} async get() is int { 1; } } \
+         object Relay<T> { has origin is Future<T>; Relay(:origin); future() is Future<T> { origin; } } \
+         object Outer<U> { has relay is Relay<U>; Outer(origin is Future<U>) { self.relay = Relay(origin: origin); } \
+         future() is Future<U> { relay.future(); } } \
+         object Runner<T> { has work is async () is T; Runner(:work); started() is Future<T> { let work = self.work; work(); } } \
+         enum Late is Error = (late); \
+         object Bounded<T> { has origin is Future<T>; Bounded(:origin); async outcome() is T { throw Late.late; } } \
+         async main() is int { await Relay(origin: W().run()).future(); await Outer(origin: W().run()).future(); \
+         await Bounded(origin: W().run()).outcome(); let n = await Bounded(origin: W().get()).outcome(); \
+         await Runner(work: W().run).started(); \
+         await Relay(origin: W().get()).future() + await Outer(origin: W().get()).future() + await Runner(work: W().get).started(); }",
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    ir::verify(&module).expect("valid IR");
+    let names: Vec<&str> = module.objects.iter().map(|object| object.name.as_str()).collect();
+    for expected in ["Relay<void>", "Relay<int>", "Outer<void>", "Outer<int>", "Runner<void>", "Runner<int>"] {
+        assert!(names.contains(&expected), "{expected} in {names:?}");
+    }
+    let text = module.to_string();
+    for expected in [
+        "func @Relay<void>.future(%0: Relay<void>) -> future<void>",
+        "func @Relay<int>.future(%0: Relay<int>) -> future<int>",
+        "func @Outer<void>.future(%0: Outer<void>) -> future<void>",
+        "func @Runner<void>.started(%0: Runner<void>) -> future<void>",
+        "func @Bounded<void>.outcome(%0: Bounded<void>) -> void [method Bounded<void>, async]",
+        "func @Bounded<int>.outcome(%0: Bounded<int>) -> int [method Bounded<int>, async]",
+    ] {
+        assert!(text.contains(expected), "{expected} in\n{text}");
+    }
+}
+
+/// #1295: a FutureGroup's children share one value type, so `start` refuses a void future and says why.
+#[test]
+fn a_future_group_refuses_a_void_child_and_says_why() {
+    let scope = "module async/scope v1.0.0; \
+        role Supervising<T> { start(origin is Future<T>) is void; } \
+        object FutureGroup<T> does Supervising<T> { FutureGroup() {} start(origin is Future<T>) is void {} }";
+    for body in [
+        "let group is FutureGroup<int> = FutureGroup(); group.start(W().run());",
+        "let group is Supervising<int> = FutureGroup(); group.start(W().run());",
+    ] {
+        let text = format!(
+            "module app v1.0.0; import \"async/scope\" take FutureGroup, Supervising; \
+             object W {{ W() {{}} async run() is void {{}} }} main() is int {{ {body} 0; }}"
+        );
+        let source = SourceFile::new("main.ok", text).expect("small source");
+        let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+        let error = okkama_compiler::lowering::lower_linked(
+            &prune::strip_test_items(program),
+            source.name(),
+            &mut Modules(vec![("async/scope", scope)]),
+        )
+        .expect_err("a void child is refused");
+        let shown = format!("{error:?}");
+        assert!(
+            shown.contains("accepts (Future<void>)")
+                && shown.contains("FutureGroup and FutureScope do not supervise void futures"),
+            "{body}: {shown}"
+        );
+    }
+}

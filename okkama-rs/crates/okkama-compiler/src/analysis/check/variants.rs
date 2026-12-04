@@ -123,7 +123,11 @@ impl Checker<'_, '_> {
             self.error(span, message);
             return Self::poisoned(span);
         }
-        let Some(types): Option<Vec<Ty>> = inference.bindings.into_iter().collect() else {
+        // `void` stands only for an object's result (#1295): a variant's
+        // parameter is not inferred from a void future or action.
+        let Some(types): Option<Vec<Ty>> =
+            inference.bindings.into_iter().map(|binding| binding.filter(|ty| *ty != Ty::Void)).collect()
+        else {
             self.error(span, format!("Cannot infer type arguments for {}.{}; provide an expected type or explicit type arguments", decl.name, name.text));
             return Self::poisoned(span);
         };

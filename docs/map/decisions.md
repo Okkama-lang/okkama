@@ -4,6 +4,25 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)
+
+- **Rule** (Bible 17.3, Book 25.2): a type parameter may stand for `void` when its object uses it only as a result
+  (the argument of `Future<…>`, an action's or action type's result, or a bare argument of another generic object
+  whose own parameter is used only so). It is inferred as `void` from a void future or a void action. Owner's limits:
+  no explicit `<void>`, no `FutureGroup<void>`, `void` is not a value type. Any other use (field, parameter, local,
+  element, key, `Maybe<T>`, role done, bound, any T-typed expression in a body, `await origin` returned as the result
+  included) refuses `void` at the specialization, naming the parameter and the use. Forwarding (`await origin` as
+  the result) is not admitted in 0.7.3.
+- **Shape.** `Ty::Void` is an internal marker, only ever a bare type argument: `Ty::subst` turns `Future<T>` into
+  `Future(None)`, `Ty::subst_result` a result `is T` into none (call.rs results, registry role actions, lowering's
+  `ir_result`). Two unify arms in check/generics.rs. `ParamInfo.value` (beside `key`, #242) holds the first value
+  use: declarations in `Registry::note_declared_value_uses` (start of `check_bodies`), bodies in `Checker::finish`
+  (locals and every expression type, `Ty::value_params`); `check_key_arguments` follows bare arguments through
+  `key_uses` (`follow_value_uses`) and reports. A variant's parameter is never inferred as `void` (variants.rs).
+- **FutureGroup/FutureScope**: children stay one value type; `start` with a void future says so (call.rs
+  `void_children`). A `FutureScope` whose body returns nothing (R = void) is admitted by the rule and runs (t/).
+  `FutureGroup<void>` would need syntax: the owner's.
+
 ## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
 
 - #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an

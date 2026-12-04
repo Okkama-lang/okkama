@@ -163,6 +163,19 @@ impl Checker<'_, '_> {
         out
     }
 
+    /// Why `start` on a FutureGroup or its role refuses a void future
+    /// (#1295): a group's children share one value type, and a group of
+    /// void futures cannot be written.
+    fn void_children(&self, module: usize, owner: &str, action: &str, call: &CallArgs) -> &'static str {
+        let void = call.values.iter().any(|arg| Self::ty_of(&arg.value).taken() == Ty::Future(None));
+        let group = matches!(owner, "FutureGroup" | "Supervising") && self.reg.modules[module].name == "async/scope";
+        if void && group && action == "start" {
+            "\nFutureGroup and FutureScope do not supervise void futures: their children share one value type (#1295); give the action a result, or bound it alone with Within or Before"
+        } else {
+            ""
+        }
+    }
+
     /// The argument types of a call for a message, the spread last as
     /// `@T...`: it is often the argument that did not fit (#959).
     pub(super) fn type_list(&self, call: &CallArgs) -> String {
@@ -1600,11 +1613,13 @@ impl Checker<'_, '_> {
                         tied.into_iter().map(|index| &plain[index]).collect(),
                     )
                 } else {
+                    let info = &self.reg.objects[object.0];
                     format!(
-                        "No action \"{}\" on object \"{object_name}\" accepts ({}){}",
+                        "No action \"{}\" on object \"{object_name}\" accepts ({}){}{}",
                         name.text,
                         self.type_list(&call),
-                        self.available(&name.text, &plain.iter().collect::<Vec<_>>())
+                        self.available(&name.text, &plain.iter().collect::<Vec<_>>()),
+                        self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
                 self.error(span, message);
@@ -1627,7 +1642,7 @@ impl Checker<'_, '_> {
             .copied()
             .zip(type_args.iter().cloned())
             .collect();
-        let result = info.result.as_ref().map(|ty| ty.subst(&env));
+        let result = Ty::subst_result(info.result.as_ref(), &env);
         let is_async = info.is_async;
         let diverges = call.diverges || target.diverges;
         let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
@@ -1682,11 +1697,13 @@ impl Checker<'_, '_> {
                         tied.into_iter().map(|index| &plain[index]).collect(),
                     )
                 } else {
+                    let info = &self.reg.roles[role.0];
                     format!(
-                        "No action \"{}\" on role \"{role_name}\" accepts ({}){}",
+                        "No action \"{}\" on role \"{role_name}\" accepts ({}){}{}",
                         name.text,
                         self.type_list(&call),
-                        self.available(&name.text, &plain.iter().collect::<Vec<_>>())
+                        self.available(&name.text, &plain.iter().collect::<Vec<_>>()),
+                        self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
                 self.error(span, message);
@@ -1701,7 +1718,7 @@ impl Checker<'_, '_> {
             .copied()
             .zip(role_args.iter().cloned())
             .collect();
-        let result = info.methods[slot].result.as_ref().map(|ty| ty.subst(&env));
+        let result = Ty::subst_result(info.methods[slot].result.as_ref(), &env);
         let is_async = info.methods[slot].is_async;
         let diverges = call.diverges || target.diverges;
         let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
@@ -2041,7 +2058,7 @@ impl Checker<'_, '_> {
                     ActionTy {
                         is_async: method.is_async,
                         params: method.params.iter().map(|(_, ty)| ty.subst(&env)).collect(),
-                        result: method.result.as_ref().map(|ty| ty.subst(&env)),
+                        result: Ty::subst_result(method.result.as_ref(), &env),
                     },
                     method.hidden,
                 )

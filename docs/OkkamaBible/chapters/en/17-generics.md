@@ -222,6 +222,49 @@ The key's type `(Job) is int` meets the parameter `key is (T) is K`, giving
 result, and the same call needed `let quickest is SortedBy<Job, int> = …`
 (#214).
 
+### A parameter that stands for a result: `void`
+
+`void` is a result marker, not a type (Section 13.1), so no equation can give
+`T = void` from a value. A future and an action are different: an async action
+declared `is void` gives a `Future<void>`, and a void action has no result.
+Since 0.7.3 a parameter may stand for `void` when its object uses it only as a
+result (#1295):
+
+> A type parameter may stand for `void` when its object or role uses it only
+> as a result: as the argument of `Future<…>`, as the result of an action or
+> of an action type, or as the argument of another generic type that uses its
+> own parameter only so. Such a parameter is inferred as `void` from a void
+> future or a void action. `void` is still not a type of values and cannot be
+> written as a type argument. Any other use of the parameter (a field, a
+> parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression
+> of type `T` in a body) makes `void` an error at the specialization.
+
+{{example:17-void-result}}
+
+`Logged(origin: ledger.flush())` meets `origin is Future<T>` with a
+`Future<void>` and is a `Logged<void>`; `started()` hands on a `Future<void>`,
+and awaiting it gives no value, as awaiting any void action does. The same
+object built from `ledger.total()` is a `Logged<int>`, in the same program.
+This is what lets `Within` and `Before` put a deadline on `commit()`, `close()`
+or `flush()` (Section 20.7). A void future and an `int` one at once
+(`Pair(a: job.run(), b: job.count())`) is the usual conflict:
+`Generic parameter "T" for object "Pair" cannot be both void and int`.
+
+Any use of `T` as a value refuses `void` at the construction, and the error
+names the parameter and the use:
+
+{{example:17-void-rejected}}
+
+The uses are found in the declaration and in every body of the object.
+`let x = await origin;` uses `T` as a value, and so does `await origin;` as an
+action's final expression, because the expression has the type `T`. A
+parameter passed on to another generic object follows that object: in
+`Wrap<U> { has inner is Kept<U>; }`, `U` cannot be void either, and the error
+says `it is passed on as "T" of "Kept"`. A variant's parameter is never
+inferred as void, and `FutureGroup` and `FutureScope` do not supervise void
+futures: their children share one value type, and `FutureGroup<void>` cannot
+be written (Section 20.7).
+
 ### No explicit specialization
 
 There is no syntax to specialize at the call: `Box<int>(value: 7)` is an error
@@ -470,6 +513,8 @@ that disagree.
   arguments (`<T = int>`), no higher-kinded parameters.
 - **No call-site specialization.** `Box<int>(…)` is not valid source; the
   specialization comes from the arguments or from a declared target.
+- **`void` only by inference, only for a result.** `Box<void>` cannot be
+  written, and a parameter used as a value is never `void` (Section 17.3).
 - **Polymorphic recursion requiring unbounded specializations is rejected.**
 
 {{example:17-grow-rejected}}

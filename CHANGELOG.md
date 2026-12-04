@@ -48,6 +48,21 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   pass no `Surrounding`, and a table served under another http table reports its own template, without the outer
   prefix. `WebRequest(…)` takes an optional `route:` (default `WebRoute.fallback`); `AccessLog` and the
   `WebApplication` logger write what they wrote before.
+- **A deadline on a void action: a type parameter used only as a result is inferred as `void` (#1295).**
+  `Within(origin: txn.commit(), limit: …, clock: …).outcome()` over an `async commit() is void` was
+  `Cannot infer generic parameter "T" for object "Within"`; it is now a `Within<void>`, its `outcome()` is a void
+  action, the action's own failure arrives as itself, and the limit cancels it, runs its cleanup and throws
+  `TimedOut`; `Before` likewise. The rule (owner's approval of the reviewer's option (a), Bible 17.3): a parameter
+  that its object uses only as the argument of `Future<…>`, as an action's or action type's result, or as such a
+  parameter of another generic object is inferred as `void` from a void future or a void action; any other use (a
+  field, a parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression of type `T` in a body,
+  `let x = await origin;` included, or passing it to an object that uses it so) refuses `void` at the construction,
+  naming the parameter and the use (`Generic parameter "T" for object "Kept" cannot be void: field "latest" has type
+  Maybe<T>, and void stands only for a result`). `void` stays a result marker: `Within<void>` cannot be written, a
+  variant's parameter is never `void`, and a void future and an `int` one at once is the usual conflict. User
+  generics that pass a `Future<T>` on, and `FutureScope` with a body that returns nothing, gain the same.
+  `FutureGroup` and `FutureScope` children stay one value type: `start` with a void future now says so. Compiler only
+  (analysis and the specialization's result in lowering); no syntax or runtime change.
 
 ### Fixed
 

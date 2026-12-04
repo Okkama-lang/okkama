@@ -2708,3 +2708,90 @@ fn an_index_fallback_that_throws_has_the_elements_type() {
         assert_eq!(check(body), [expected], "{body}");
     }
 }
+
+/// #1295 (owner's approval of Fable's option (a)): a type parameter used only as a result — the argument of
+/// `Future<…>`, an action's result, an argument of another object that uses its own parameter only so — is
+/// inferred as void from a void future or a void action. Awaiting it still produces no value.
+#[test]
+fn a_parameter_used_only_as_a_result_is_inferred_as_void() {
+    let declarations = "object W { W() {} async run() is void {} async get() is int { 1; } } \
+        object Bounded<T> { has origin is Future<T>; Bounded(:origin); async outcome() is T { throw Late.late; } } \
+        enum Late is Error = (late); \
+        object Relay<T> { has origin is Future<T>; Relay(:origin); limited() is Bounded<T> { Bounded(origin: origin); } } \
+        object Outer<U> { has relay is Relay<U>; Outer(origin is Future<U>) { self.relay = Relay(origin: origin); } \
+        limited() is Bounded<U> { relay.limited(); } } \
+        object Runner<T> { has work is async () is T; Runner(:work); started() is Future<T> { let work = self.work; work(); } }";
+    let entry = "async main() is int { await Bounded(origin: W().run()).outcome(); \
+        await Relay(origin: W().run()).limited().outcome(); await Outer(origin: W().run()).limited().outcome(); \
+        await Runner(work: W().run).started(); \
+        let n = await Bounded(origin: W().get()).outcome() + await Outer(origin: W().get()).limited().outcome(); n; }";
+    assert_eq!(messages(&format!("{declarations} {entry}")), Vec::<String>::new());
+    assert_eq!(
+        messages(&format!("{declarations} async main() is int {{ let x = await Bounded(origin: W().run()).outcome(); 0; }}")),
+        ["Await of an async void action cannot be used as a value.", "Expression does not produce a value"]
+    );
+}
+
+/// #1295: any other use of the parameter makes void an error at the specialization, naming the parameter and
+/// the use; a value type and void at once is the usual conflict; a variant's parameter is never void.
+#[test]
+fn void_is_refused_where_the_parameter_stands_for_a_value() {
+    let job = "object W { W() {} async run() is void {} async get() is int { 1; } }";
+    let make = "async main() is int { let h = H(origin: W().run()); 0; }";
+    let refused = |uses: &str| format!("Generic parameter \"T\" for object \"H\" cannot be void: {uses}, and void stands only for a result");
+    for (declaration, uses) in [
+        ("object H<T> { has origin is Future<T>; has kept is T; H(origin is Future<T>) { self.origin = origin; } }",
+          "field \"kept\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); H(origin is Future<T>, kept is T) { self.origin = origin; } }",
+          "constructor parameter \"kept\" has type T"),
+        ("object H<T> { has origin is Future<T>; has kept is Maybe<T> = Maybe<T>.none; H(:origin); }", "field \"kept\" has type Maybe<T>"),
+        ("object H<T> { has origin is Future<T>; has all is @T = []; H(:origin); }", "field \"all\" has type @T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); put(x is T) is void {} }", "parameter \"x\" of action \"put\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); all() is @T { []; } }", "action \"all\" returns @T"),
+        ("role Same<T> { same(other is T) is bool; } object H<T: Same<T>> { has origin is Future<T>; H(:origin); }",
+          "\"T\" has the bound Same<T>"),
+        ("role Kept<T> { kept() is Future<T>; } object H<T> does Kept<T> { has origin is Future<T>; H(:origin); \
+          kept() is Future<T> { origin; } }", "it does Kept<T>"),
+        ("object H<T> { has origin is Future<T>; H(:origin); async go() is T { let x = await origin; x; } }",
+          "local \"x\" in action \"go\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); async go() is T { await origin; } }",
+          "an expression in action \"go\" has type T"),
+    ] {
+        let found = messages(&format!("{job} {declaration} {make}"));
+        let expected = refused(uses);
+        assert!(found.contains(&expected), "{declaration}\nwants {expected}\ngot {found:?}");
+    }
+    // Said once: a void argument is not also checked against the bound.
+    assert_eq!(
+        messages(&format!("{job} role Same<T> {{ same(other is T) is bool; }} \
+            object H<T: Same<T>> {{ has origin is Future<T>; H(:origin); }} {make}")),
+        [refused("\"T\" has the bound Same<T>")]
+    );
+    // Passed on: the parameter of a generic caller stands for a value through the one it is passed to.
+    let found = messages(&format!(
+        "{job} object Inner<T> {{ has origin is Future<T>; has all is @T = []; Inner(:origin); }} \
+         object H<U> {{ has inner is Inner<U>; H(origin is Future<U>) {{ self.inner = Inner(origin: origin); }} }} {make}"
+    ));
+    assert_eq!(
+        found,
+        ["Generic parameter \"U\" for object \"H\" cannot be void: it is passed on as \"T\" of \"Inner\", where field \"all\" \
+          has type @T, and void stands only for a result"]
+    );
+    assert_eq!(
+        messages(&format!(
+            "{job} object P<T> {{ has a is Future<T>; has b is Future<T>; P(:a, :b); }} \
+             async main() is int {{ let p = P(a: W().run(), b: W().get()); 0; }}"
+        )),
+        ["Generic parameter \"T\" for object \"P\" cannot be both void and int"]
+    );
+    assert_eq!(
+        messages(&format!(
+            "{job} object P<T> {{ has a is Future<T>; P(:a); }} async main() is int {{ let p is P<int> = P(a: W().run()); 0; }}"
+        )),
+        ["Generic parameter \"T\" for object \"P\" cannot be both int and void"]
+    );
+    assert_eq!(
+        messages(&format!("{job} enum E<T> = (held(f is Future<T>), empty); async main() is int {{ let e = E.held(W().run()); 0; }}")),
+        ["Cannot infer type arguments for E.held; provide an expected type or explicit type arguments"]
+    );
+}
