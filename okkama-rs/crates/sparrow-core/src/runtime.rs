@@ -154,8 +154,9 @@ pub struct Runtime {
     pub(crate) let_go_failures: Vec<(Word, Word)>,
     /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
     /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
-    /// record carries without scanning `spawned`.
-    pub(crate) failed_tasks: crate::word::FastMap<Word, Vec<Word>>,
+    /// record carries without scanning `spawned`. Boxed: inline, its 32 bytes moved every later field of `Runtime`
+    /// and cost the synchronous map cells of the micro suite ~20% (0.7.3 release A/B); a pointer did not.
+    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).

@@ -51,6 +51,47 @@ pub enum Held {
     Inputs,
 }
 
+/// #1320: the tasks whose failure one record is (`Runtime::failed_tasks`): nearly always one, kept inline, so a
+/// failing spawned task allocates nothing for it (a `Vec` per failure cost the `cancel` cell ~10%, 0.7.3).
+#[derive(Debug, Default)]
+pub(crate) struct FailedTasks {
+    first: Option<Word>,
+    more: Vec<Word>,
+}
+
+impl FailedTasks {
+    pub(crate) fn push(&mut self, task: Word) {
+        match self.first {
+            None => self.first = Some(task),
+            Some(_) => self.more.push(task),
+        }
+    }
+
+    pub(crate) fn contains(&self, task: Word) -> bool {
+        self.first == Some(task) || self.more.contains(&task)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.first.is_none()
+    }
+
+    /// Keep the tasks `keep` accepts, in order.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Word) -> bool) {
+        let tasks: Vec<Word> = std::mem::take(self).into_iter().filter(|&task| keep(task)).collect();
+        for task in tasks {
+            self.push(task);
+        }
+    }
+}
+
+impl IntoIterator for FailedTasks {
+    type Item = Word;
+    type IntoIter = std::iter::Chain<std::option::IntoIter<Word>, std::vec::IntoIter<Word>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.first.into_iter().chain(self.more)
+    }
+}
+
 const SPAWNED: u64 = 1;
 /// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
 /// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
@@ -750,7 +791,7 @@ impl Runtime {
         let alive: std::collections::HashSet<Word> =
             self.spawned.iter().copied().chain(self.let_go_failures.iter().map(|&(frame, _)| frame)).collect();
         self.failed_tasks.retain(|_, tasks| {
-            tasks.retain(|task| alive.contains(task));
+            tasks.retain(|task| alive.contains(&task));
             !tasks.is_empty()
         });
     }
@@ -767,29 +808,35 @@ impl Runtime {
     /// #1320: `failure`, the outcome of `future`, was delivered: an `await` returned it, or a collector consumed it.
     /// `future` is delivered, and so is every spawned or let-go task whose own failure the record carries (it, its
     /// causes and secondaries): what a wrapper (`Within`, a collection, a group's `wait()`) threw or attached. The
-    /// walk costs the record's size: the tasks are found in `failed_tasks`, never by scanning `spawned`.
+    /// walk costs the record's size: the tasks are found in `failed_tasks`, never by scanning `spawned`. A record
+    /// with no cause and no secondary (the common case, a plain cancellation) is delivered without allocating.
     pub(crate) fn delivered(&mut self, future: Word, failure: Word) {
         Self::observe(future);
         if self.failed_tasks.is_empty() {
             return;
         }
+        // `seen` holds every record whose links were followed, so a cycle of causes and secondaries ends; a record
+        // without links adds nothing, and meeting it again finds its tasks already taken.
         let mut seen: Vec<Word> = Vec::new();
-        let mut pending = vec![failure];
-        while let Some(next) = pending.pop() {
-            if seen.contains(&next) {
+        let mut pending: Vec<Word> = Vec::new();
+        let mut next = Some(failure);
+        while let Some(record_word) = next.take().or_else(|| pending.pop()) {
+            if seen.contains(&record_word) {
                 continue;
             }
-            seen.push(next);
-            if let Some(tasks) = self.failed_tasks.remove(&next) {
+            if let Some(tasks) = self.failed_tasks.remove(&record_word) {
                 for task in tasks {
-                    // Only while `next` is still the task's failure: a let-go close may have given it a new one, and
-                    // the old record's address may since belong to another failure.
-                    if get(task, FAILURE) == next {
+                    // Only while `record_word` is still the task's failure: a let-go close may have given it a new
+                    // one, and the old record's address may since belong to another failure.
+                    if get(task, FAILURE) == record_word {
                         Self::observe(task);
                     }
                 }
             }
-            if let Some(record) = self.failure(next) {
+            if let Some(record) = self.failure(record_word)
+                && (record.cause.is_some() || !record.secondary.is_empty())
+            {
+                seen.push(record_word);
                 pending.extend(record.cause);
                 pending.extend(record.secondary.iter().copied());
             }

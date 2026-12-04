@@ -432,3 +432,21 @@ mod complete_action {
         assert_eq!(plain.held(frame, Held::Inputs), UNBOUND);
     }
 }
+
+/// #1320: a record's task list keeps its first task inline and the rest in order; `retain` keeps the order and may
+/// empty it; `contains` sees both parts (`let_go_failed` relies on it to list a member once).
+#[test]
+fn failed_tasks_keep_order_inline_and_spilled() {
+    let mut tasks = super::FailedTasks::default();
+    assert!(tasks.is_empty());
+    for task in [8, 16, 24] {
+        tasks.push(task);
+    }
+    assert!(!tasks.is_empty() && tasks.contains(8) && tasks.contains(24) && !tasks.contains(32));
+    tasks.retain(|task| task != 8);
+    assert!(tasks.contains(16) && !tasks.contains(8));
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [16, 24]);
+    tasks.push(40);
+    tasks.retain(|_| false);
+    assert!(tasks.is_empty() && !tasks.contains(40));
+}
