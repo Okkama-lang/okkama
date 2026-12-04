@@ -37,6 +37,10 @@ Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B 
 - Micro A/B (21 cells: ladder async, HTTP; n=10^5, A1 B1 B2 A2, seeds 1/2; results in the scratchpad, not in
   okkama-docs): geomean +0.1%; nearly every cell INCONCLUSIVE (another worker's container ran meanwhile);
   async-future-group +11% (samples overlap: 353–1006 base, 359–616 proto), channel −11%: rerun on a quiet machine.
+- Quiet micro A/B against release/073 765ed19f0 (tip 440aa246d; 21 cells, n=10^5, 3 × A1 B1 B2 A2, 6 campaigns a
+  side): geomean −0.2%; async-future-group −1.5%, channel +0.7% (ranges overlap: no effect); http2-session-exchange
+  +1.9% with ranges apart (106.6–107.5 µs vs 108.6–109.9 µs: the holding's extra start in the session's group).
+  HTTP/1.1 10^5 RSS, 3 runs alternating: base 224/244/234, prototype 229/230/236 MiB (no difference).
 - Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
   h2 server per-stream root residue).
 
