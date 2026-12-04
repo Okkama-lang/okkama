@@ -381,7 +381,8 @@ struct Marker<'a> {
 #[derive(Debug)]
 struct Page {
     class: usize,
-    memory: Box<[u64]>,
+    /// #1328: a raw block, not a `Box`: its cells are addressed by integer `Word`s.
+    memory: Block,
     /// Stable identity (indices shift when empty pages are freed).
     id: u32,
     /// #538: the page held no live cell at the last sweep, which left these free cells. While no allocation
@@ -989,7 +990,7 @@ impl Heap {
             watch.grow(PAGE_BYTES, held);
         }
         let size = CELL_WORDS[class];
-        let mut memory = vec![0u64; PAGE_WORDS - PAGE_WORDS % size].into_boxed_slice();
+        let mut memory = Block::new(PAGE_WORDS - PAGE_WORDS % size, true);
         let base = memory.as_mut_ptr() as Word;
         debug_assert_eq!(self.free[class], 0, "a page is added when the list is empty");
         self.free[class] = thread(base, memory.len(), size);
