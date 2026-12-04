@@ -119,11 +119,13 @@ impl Invocation {
 ///
 /// Layout rule (0.7.3 micro regression, #1320): `repr(C)` keeps the declared order, so the fields the per-op paths
 /// read (heap, program, JIT, interpreter, scheduler queues, async states, natives and intrinsics, limits, budget, stats)
-/// come first and keep their offsets when another field is added. A new field goes into the cold part at the end
-/// unless an instruction, a call, an await or the collector reads it on every step. Without it, an unused 32-byte field
-/// moved rustc's field order and cost map-miss, map-replace and map-merge-overlap ~20%; an 8-byte one array-plus 28%.
+/// come first and keep their offsets when another field is added; `align(4096)` starts the runtime on a page of its
+/// own, so its size (which moves its place among mimalloc's blocks) does not move those fields' cache sets either. A
+/// new field goes into the cold part at the end unless an instruction, a call, an await or the collector reads it on
+/// every step. Without this, an unused 32-byte field cost map-miss, map-replace and map-merge-overlap ~20%, and the
+/// same field boxed (8 bytes) array-plus 28%.
 #[derive(Debug)]
-#[repr(C)]
+#[repr(C, align(4096))]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,

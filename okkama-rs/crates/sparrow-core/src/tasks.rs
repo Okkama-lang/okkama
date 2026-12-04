@@ -92,6 +92,38 @@ impl IntoIterator for FailedTasks {
     }
 }
 
+/// #1320: a short list of failure records for `deliver_records`, on the stack up to eight, then on the heap.
+#[derive(Default)]
+struct Records {
+    inline: [Word; 8],
+    len: usize,
+    spill: Vec<Word>,
+}
+
+impl Records {
+    fn push(&mut self, record: Word) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = record;
+            self.len += 1;
+        } else {
+            self.spill.push(record);
+        }
+    }
+
+    fn pop(&mut self) -> Option<Word> {
+        self.spill.pop().or_else(|| {
+            (self.len > 0).then(|| {
+                self.len -= 1;
+                self.inline[self.len]
+            })
+        })
+    }
+
+    fn contains(&self, record: Word) -> bool {
+        self.inline[..self.len].contains(&record) || self.spill.contains(&record)
+    }
+}
+
 const SPAWNED: u64 = 1;
 /// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
 /// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
@@ -292,6 +324,13 @@ impl Runtime {
         self.publish(frame, state, value);
     }
 
+    /// #1320: `frame`, a spawned task, failed with `failure`: findable by its record until delivered. Out of line, so
+    /// `publish` stays small on the paths that settle a Future without failing.
+    #[inline(never)]
+    fn note_failed_task(&mut self, frame: Word, failure: Word) {
+        self.failed_tasks.entry(failure).or_default().push(frame);
+    }
+
     /// Settle a Future whose outcome is already owned: its waiters see it now.
     fn publish(&mut self, frame: Word, state: u64, value: Word) {
         // #1252: a child that has ended reads nothing it borrowed any more.
@@ -305,7 +344,7 @@ impl Runtime {
             set(frame, FAILURE, value);
             // #1320: a spawned task's failure, findable by its record until delivered.
             if get(frame, FLAGS) & SPAWNED != 0 {
-                self.failed_tasks.entry(value).or_default().push(frame);
+                self.note_failed_task(frame, value);
             }
         }
         let waiters = get(frame, WAITER);
@@ -810,18 +849,26 @@ impl Runtime {
     /// causes and secondaries): what a wrapper (`Within`, a collection, a group's `wait()`) threw or attached. The
     /// walk costs the record's size: the tasks are found in `failed_tasks`, never by scanning `spawned`. A record
     /// with no cause and no secondary (the common case, a plain cancellation) is delivered without allocating.
+    #[inline]
     pub(crate) fn delivered(&mut self, future: Word, failure: Word) {
         Self::observe(future);
-        if self.failed_tasks.is_empty() {
-            return;
+        if !self.failed_tasks.is_empty() {
+            self.deliver_records(failure);
         }
+    }
+
+    /// `delivered`'s walk, out of line: the await paths that call `delivered` stay small (0.7.3: inlined into
+    /// `await_future`, the walk cost every `await` of the `cancel` cell its frame).
+    #[inline(never)]
+    fn deliver_records(&mut self, failure: Word) {
         // `seen` holds every record whose links were followed, so a cycle of causes and secondaries ends; a record
-        // without links adds nothing, and meeting it again finds its tasks already taken.
-        let mut seen: Vec<Word> = Vec::new();
-        let mut pending: Vec<Word> = Vec::new();
-        let mut next = Some(failure);
-        while let Some(record_word) = next.take().or_else(|| pending.pop()) {
-            if seen.contains(&record_word) {
+        // without links adds nothing, and meeting it again finds its tasks already taken. Both lists stay on the
+        // stack for a record with a few links (a cancellation with its cause): no allocation per delivery.
+        let mut seen = Records::default();
+        let mut pending = Records::default();
+        pending.push(failure);
+        while let Some(record_word) = pending.pop() {
+            if seen.contains(record_word) {
                 continue;
             }
             if let Some(tasks) = self.failed_tasks.remove(&record_word) {
@@ -837,8 +884,9 @@ impl Runtime {
                 && (record.cause.is_some() || !record.secondary.is_empty())
             {
                 seen.push(record_word);
-                pending.extend(record.cause);
-                pending.extend(record.secondary.iter().copied());
+                for &link in record.cause.iter().chain(&record.secondary) {
+                    pending.push(link);
+                }
             }
         }
     }

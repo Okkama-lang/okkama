@@ -4,16 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## `Runtime` is `repr(C)`: hot fields first, a new field goes to the cold end (0.7.3 micro regression, coordinator 2026-12-04)
+## `Runtime` is `repr(C, align(4096))`: hot fields first, a new field goes to the cold end (0.7.3 micro regression, coordinator 2026-12-04)
 
-- The 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap +18–23% on #1320 (05f0e7836); the cause was not
-  its code but one unused 32-byte field in `Runtime`: rustc reorders a `repr(Rust)` struct, so a field anywhere moved
-  the fields the per-op paths read. Boxing it (8 bytes) fixed the maps and cost array-plus +28.5%. Layout seeds only
-  shuffle functions, so the release A/B cannot tell this from a real cost.
-- Rule: `Runtime` is `#[repr(C)]`, the per-op fields first (heap, program, JIT, interpreter, scheduler queues, async
-  states, natives and intrinsics, limits, budget, stats), then the cold ones (setup, shutdown, diagnostics, rare async
-  bookkeeping such as `let_go_failures` and `failed_tasks`). A new field goes to the cold end unless an instruction,
-  a call, an await or the collector reads it every step. Details: state.md, fix/073-micro-regression.
+- Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap +18–23% on #1320 (05f0e7836), and the cause
+  was not its code but one unused 32-byte field of `Runtime` (d3896f905 plus the field alone: map-miss 176 → 211 ns).
+  rustc reorders a `repr(Rust)` struct, so a field anywhere moved the fields the per-op paths read; boxing it (8 bytes)
+  fixed the maps and cost array-plus +28.5%. With `repr(C)` alone a new field at the end still cost map-int-literal
+  +30% (the runtime's size moves it among mimalloc's blocks, so the hot fields change cache sets). Layout seeds
+  shuffle only functions, so the release A/B cannot tell this from a real cost.
+- Rule: `Runtime` is `#[repr(C, align(4096))]`. The hot set comes first in this order: heap, loaded program, JIT,
+  scratch vectors, invocations, constants, roots, globals, resources, scheduler queues (ready, spawned, running),
+  timers, async states, natives, external, intrinsics, held, host, io, stats, limits, poisoned, budget, interpreter.
+  Then the cold part: session capacities and values, the closure bridge switch, fatal, uncaught, `let_go_failures`,
+  `failed_tasks`, created, worker command, emulated workers. A new field goes to the cold end unless an instruction,
+  a call, an await or the collector reads it every step. Verified: a dummy 32-byte cold field moves no cell.
+- #1320's bookkeeping stays as ruled; its hot-path cost was allocations (a `Vec` per failed task, two per delivery):
+  the first task inline, the walk's lists on the stack, insert and walk out of line. Details: state.md.
 
 ## A task's failure counts as received on delivery, not when waiting starts (#1320, owner's ruling 2026-12-04)
 

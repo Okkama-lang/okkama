@@ -450,3 +450,18 @@ fn failed_tasks_keep_order_inline_and_spilled() {
     tasks.retain(|_| false);
     assert!(tasks.is_empty() && !tasks.contains(40));
 }
+
+/// #1320: the delivery walk's record list keeps LIFO order across its inline part and its spill, and `contains`
+/// sees both (the walk's cycle guard).
+#[test]
+fn delivery_records_spill_past_the_inline_part_in_order() {
+    let mut records = super::Records::default();
+    assert_eq!(records.pop(), None);
+    for record in 1..=10 {
+        records.push(record * 8);
+    }
+    assert!(records.contains(8) && records.contains(80) && !records.contains(88));
+    let popped: Vec<_> = std::iter::from_fn(|| records.pop()).collect();
+    assert_eq!(popped, (1..=10).rev().map(|record| record * 8).collect::<Vec<_>>());
+    assert!(!records.contains(8));
+}
