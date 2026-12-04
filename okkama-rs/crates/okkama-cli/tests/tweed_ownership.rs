@@ -1920,3 +1920,94 @@ async main() is int {
 "#);
     assert_eq!(output, "done finished\nowner closes\ndestroy finished\ndone running\nmain ends\ndestroy running\n");
 }
+
+/// #1303: a constructor that stores a Future made from a collaborator built from `self`
+/// (`continuing = Helper(self).run();`, the HTTP/2 server stream's shape). `program` with `BODY` replaced, run under
+/// `OKKAMA_DEV=runtime`: its stdout and the devtrace summary.
+fn constructor_self_future(name: &str, body: &str) -> (String, String) {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+object Res { has name is string; Res(:name); label() is string { name; } destroy { Stdout().writeln("destroy " + name); } }
+object Stream {
+    has group is FutureGroup<bool>;
+    has gate is Event;
+    has res is Res;
+    has continuing is Future<bool>;
+    Stream(gate is Event) {
+        self.gate = gate;
+        group = FutureGroup();
+        res = Res(name: "res");
+        continuing = Helper(self).run();
+    }
+    start() is void { group.start(self.run()); }
+    async run() is bool { await gate.wait(); Stdout().writeln("child reads " + res.label()); true; }
+    async settled() is bool { await group.wait(); true; }
+}
+object Helper {
+    has stream is Stream;
+    Helper(stream is Stream) { self.stream = stream; }
+    async run() is bool { true; }
+}
+async main() is int {
+    let gate = Event();
+    BODY
+    Stdout().writeln("main ends");
+    0;
+}
+"#
+    .replace("BODY", body);
+    let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    let output = tree::okkama()
+        .args(["run", file.to_str().unwrap()])
+        .env("OKKAMA_DEV", "runtime")
+        .env("OKKAMA_DEV_OUT", dir.join("dev"))
+        .output()
+        .unwrap();
+    let summary = std::fs::read_to_string(dir.join("dev/summary.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    (String::from_utf8_lossy(&output.stdout).into_owned(), summary)
+}
+
+/// #1303: the object keeps its own FutureGroup, so a child started in it settles with the group: nothing goes to the
+/// root, and the resource is destroyed once, when the scope that owns the object ends. Before #1303 the new Future's
+/// inputs took the object, the constructor's root closed the group (dead), and every start was an orphan (#817)
+/// that went to the root.
+#[test]
+fn a_constructor_storing_a_future_made_from_self_keeps_its_group() {
+    let (stdout, summary) = constructor_self_future("ctor-self-future", r#"{
+        let entry = Stream(gate);
+        entry.start();
+        gate.set();
+        await entry.settled();
+        Stdout().writeln("settled");
+    }"#);
+    assert_eq!(stdout, "child reads res\nsettled\ndestroy res\nmain ends\n");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+    assert!(!summary.contains("root entries at shutdown"), "{summary}");
+}
+
+/// #1303: a child still running when the scope that owns the object ends keeps what it borrows (Bible 20.9): the
+/// running child goes to the root then, with the resource, which the root destroys after main. Before #1303 the
+/// child was an orphan from its start and the owner's close destroyed the resource while the child could still read
+/// it.
+#[test]
+fn a_running_child_of_a_constructor_made_group_keeps_the_objects_resource() {
+    let (stdout, summary) = constructor_self_future("ctor-self-future-running", r#"{
+        let entry = Stream(gate);
+        entry.start();
+        Stdout().writeln("scope ends");
+    }
+    gate.set();
+    await SystemClock().wait(Duration(seconds: rat(1, 100)));"#);
+    assert_eq!(stdout, "scope ends\nchild reads res\nmain ends\ndestroy res\n");
+    assert!(summary.contains("future detached to the root: Stream.run"), "{summary}");
+}

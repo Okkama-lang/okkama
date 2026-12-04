@@ -40,6 +40,31 @@ Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B 
 - Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
   h2 server per-stream root residue).
 
+## #1303: a constructor's early `self` belongs to its root — fix/1303-ctor-future-self, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1303 from release/073 b8efe03ba (base worktree p-0730-1303-base, detached at b8efe03ba);
+targets okkama-work/t-0730-1303 (release), t-0730-1303-base (release), t-0730-1303-test (dev); Docker volumes
+okkama-gate-target-p-0730-1303(-base) (gate okkama for the HTTP/2 loopback probe; remove with the worktrees). Not pushed
+or merged; Fable reviews next. Cause: `constructed_self` (lowering/body/mod.rs) built the object with `obj.new` and left
+it free while its fields were adopted by the root; the first adopting walk (a Future's INPUTS via `Helper(self)`, a
+spawn, a callee storing it) took it, the root's `leave keep %self` stopped at it and closed the fields (group set
+`Dead` → every start an orphan, #817; resources destroyed while a child reads them). Fix: the root adopts the object
+right after `obj.new`. Tests: lowering_ownership `a_constructors_early_self_belongs_to_its_root_region`; tweed_ownership
+`a_constructor_storing_a_future_made_from_self_keeps_its_group` (devtrace: no detach, no root entries),
+`a_running_child_of_a_constructor_made_group_keeps_the_objects_resource`; t/lang/constructor-self-futures.ok 5 checks
+(field, local, nested, spawned in the constructor, started later in the own group; all 5 fail on base). Mutant (no
+adopt) fails all three Rust tests. Green: t/ 160 files on sparrow, passes-off, gc-stress, interp and sparrow with Full;
+lowering_ownership 31, future_outcomes 50 (Full), tweed_ownership 46 (plain and Full), ownership_census, linearity_std;
+Bible 12-escape/12-partial/12-objects/20-keeps. HTTP/2 server (Docker, one process, h2 over TLS, 8/40 requests):
+`Http2ServerStream.run` to the root 8/40 before and after (now at `headers()`'s close, where `entry` is held only by
+the `Atomic` `active`, #1271's rule; std's part is #1291), root entries 9/41 → 25/121 (the running stream keeps the
+entry and its group per Bible 20.9 instead of their being closed under it), root bytes 128/575 unchanged, live heap
+after the last collection (n=40) 333344 → 334760 mean. Finding #1307 (Hotfixes TBD): a constructor that fails after
+`self` escaped runs the unfinished object's destroy (long-standing, base too).
+Fable accepted (no must-fix). Should-fix (second commit): t/lang/constructor-self-lent.ok pins the non-Future
+shapes Fable found (a node lending self to a temporary, then binding a field, was destroyed as its constructor returned;
+a Pair of such nodes before its first call): 2 checks, both fail on base; green on 4 configs and Full.
+
 ## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1295 from release/073 d33522975; targets okkama-work/t-0730-1295 (dev, release) and
