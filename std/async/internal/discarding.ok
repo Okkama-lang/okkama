@@ -1,8 +1,8 @@
 module async/internal/discarding v1.0.0;
 
 // A group of futures that lets go of a child when it finishes, for std's
-// long-lived owners: an HTTP server's connections, an HTTP/2 server's streams
-// and an HTTP/2 session's holdings (#1291).
+// long-lived owners: an HTTP server's connections, an HTTP/2 server's streams,
+// an HTTP/2 session's holdings (#1291) and an HTTP client's connections (#1309).
 //
 // Internal to std; programs do not import it.
 //
@@ -13,7 +13,11 @@ module async/internal/discarding v1.0.0;
 // `wait()` reports them as `FutureGroup` does; a failure of the result's
 // destroy is the child's. A child cancelled by the group's own `cancel()` is
 // let go like a finished one. A child still running when the group closes is
-// kept to the end of the program, as for any group. Three limits:
+// kept to the end of the program, as for any group, unless the group's own
+// `cancel()` came first (also from its owner's destroy, after the close): such
+// a child is let go when it ends with a success or that cancellation (#1309);
+// a failure stays and is reported at the end, and what the child borrowed from
+// the closing scope stays to the end of the program. Three limits:
 //
 // - The scope that made the child keeps it while that scope is open: a
 //   finished child bound there (or a temporary of an open block) is only

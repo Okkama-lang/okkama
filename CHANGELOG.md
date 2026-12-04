@@ -17,7 +17,8 @@ may name its object's type parameters. Runtime: a cancellation no longer loses a
 that was committed (#1302, #1304), and a constructor that hands out `self` keeps its group and resources and never
 destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns which route matched, a request log line
 carries the status the server answers, an HTTP/1.1 or HTTP/2 client request no longer keeps its body until the program
-ends, nor a server its finished connections and HTTP/2 streams, and HTTP/2 bodies no longer shrink to tiny frames.
+ends, nor a server its finished connections and HTTP/2 streams, nor a client its connections, and HTTP/2 bodies no
+longer shrink to tiny frames.
 Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295 and #1304.
 
 ### Added
@@ -241,10 +242,20 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   it is now let go as soon as it finishes, instead of staying until the program ends. So are the HTTP/2 server's
   streams and every server connection, HTTP/1.1 too: one HTTP/2 connection carrying 10^5 requests peaks at 250 MiB
   instead of 2172 MiB, and the server's root entries at shutdown for 8 and 40 requests fall from 25 and 121 to none. A
-  failure of that work is still reported when the server or session closes. What remains: each `HttpClient` still
-  leaves its connection's transport task to the root, one per client (not per request), which #1309 tracks. The cost
-  is within noise on the micro A/B (geomean −0.2%), except one HTTP/2 session exchange, +1.9%. `OKKAMA_DEV=runtime`
-  reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
+  failure of that work is still reported when the server or session closes. A client's connections follow in the next
+  entry (#1309). The cost is within noise on the micro A/B (geomean −0.2%), except one HTTP/2 session exchange, +1.9%.
+  `OKKAMA_DEV=runtime` reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
+- **An HTTP client's connections end with the client (#1309).** Each `HttpClient`, HTTP/1.1, HTTP/2 or both, left
+  its connection's work to the root, which kept it until the program ended (Bible 20.9) with what it reached, among
+  it the client's TLS settings (about 160 KB per client). A connection is now let go when it ends: when the pool
+  drops it, when the client is closed, or when the client leaves its scope without `close()`; its work stops on the
+  scheduler's next turns. Six clients a round, closed or left, over HTTP/1.1 and h2c leave nothing at shutdown
+  instead of 2 root entries per HTTP/1.1 client, and a client's own clock and resolver are destroyed with its scope.
+  A connection that fails to open still fails the request that waited for it, as before. Behind it, a group of
+  std's own lets go of a child it cancelled once the child ends, instead of keeping it to the end of the program; a
+  failure there is still reported at the end. `OKKAMA_DEV=runtime` names what the root keeps
+  (`root entry at shutdown: <type>`) and identities whose owner never closed (`identity reclaimed while owned`,
+  `identity left owned at shutdown`).
 - **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
   or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
   reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
@@ -255,6 +266,16 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   type argument is still reported once, at its declaration; one that fits there but not at a call (a synchronous
   action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
   instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
+
+### Known limitations
+
+- An object that owns a `FutureGroup` is never destroyed when a Future that reaches the object (one of its own actions,
+  or an action given the object) is started in that group from outside the object and the object is then returned or
+  kept past the scope that started it: when that scope closes, the group's child carries the object into the group,
+  which the object itself owns, so nothing closes either (#1311; an unread channel message that holds its own channel's
+  capability likewise, #1312). Their `destroy` does not run, not even when the program ends; a failure of the child is
+  still reported. The same on 0.7.2 and earlier; the fix awaits a decision. To avoid it, start the Future from an action
+  of the object itself (`op.launch()` whose body calls `group.start(self.run())`), which keeps the object with its caller.
 
 ## [0.7.2] — 2026-12-03
 

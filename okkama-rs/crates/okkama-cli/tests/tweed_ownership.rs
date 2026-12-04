@@ -2040,6 +2040,247 @@ async main() is int {
     assert_eq!(output, "done finished\nowner closes\ndestroy finished\ndone running\nmain ends\ndestroy running\n");
 }
 
+/// #1309 (Fable's ruling): the program of the `lingering_*` tests. A discarding group's owner starts one worker of
+/// `SHAPE` and closes in the same turn: `group.cancel()` first (`close`), never (`uncancelled`), or from its destroy,
+/// which runs after the scope closed the group (`dropped`). `plain` puts the worker in a `FutureGroup` instead.
+const LINGERING: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Broken is Error = (cleanup);
+object Res { has name is string; Res(:name); name() is string { name; } destroy { Stdout().writeln("destroyed " + name); } }
+object Failing { Failing(); destroy { throw Broken.cleanup; } }
+object Worker {
+    has stopped is Event;
+    has mark is Res;
+    Worker(stopped is Event) { self.stopped = stopped; mark = Res(name: "worker"); }
+    async quiet() is bool { await stopped.wait(); true; }
+    async failing() is bool { let held = Failing(); await stopped.wait(); true; }
+    async throwing() is bool {
+        try { await stopped.wait(); } catch e is Cancelled { throw Broken.cleanup; }
+        true;
+    }
+    async borrowing(lamp is Res) is bool { await stopped.wait(); Stdout().writeln("read " + lamp.name()); true; }
+}
+object Owner {
+    has stopped is Event;
+    has lamp is Res;
+    has group is DiscardingFutureGroup<bool>;
+    has plain is FutureGroup<bool>;
+    has dropping is bool;
+    Owner(dropping is bool) {
+        self.dropping = dropping;
+        stopped = Event();
+        lamp = Res(name: "lamp");
+        group = DiscardingFutureGroup();
+        plain = FutureGroup();
+    }
+    start(worker is string) is void {
+        if worker == "quiet" { group.start(Worker(stopped).quiet()); }
+        else if worker == "failing" { group.start(Worker(stopped).failing()); }
+        else if worker == "throwing" { group.start(Worker(stopped).throwing()); }
+        else if worker == "borrowing" { group.start(Worker(stopped).borrowing(lamp)); }
+        else if worker == "self-cancelled" { let work = Worker(stopped).quiet(); group.start(work); work.cancel(); }
+        else { plain.start(Worker(stopped).quiet()); }
+    }
+    cancel() is void { group.cancel(); plain.cancel(); }
+    destroy { if dropping { self.cancel(); } }
+}
+object Round {
+    Round();
+    async one() is int {
+        let owner = Owner(dropping: "CLOSE" == "dropped");
+        owner.start("WORKER");
+        if "CLOSE" == "close" { owner.cancel(); }
+        1;
+    }
+}
+async main() is int {
+    await Round().one();
+    Stdout().writeln("round ends");
+    PAUSE
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Runs `LINGERING` for `worker` and `close`, plainly and under collector stress (`SPARROW_CORE_GC_STRESS`), under
+/// `OKKAMA_DEV=runtime`: the exit status, stdout, stderr and the devtrace summary of each run; both runs must agree.
+/// `main` pauses after the round, so the worker ends before the program does.
+fn lingering(worker: &str, close: &str) -> (i32, String, String, String) {
+    lingering_with(worker, close, "await SystemClock().wait(Duration(seconds: rat(1, 200)));")
+}
+
+/// `lingering` with `pause` after the round (empty: the worker ends while shutdown settles the tasks).
+fn lingering_with(worker: &str, close: &str, pause: &str) -> (i32, String, String, String) {
+    let program = LINGERING.replace("WORKER", worker).replace("CLOSE", close).replace("PAUSE", pause);
+    let mut runs = Vec::new();
+    for stress in ["0", "1"] {
+        // Two tests run the same worker and close with different pauses: the directory names the pause too.
+        let kind = if pause.is_empty() { "at-shutdown" } else { "paused" };
+        let dir = std::env::temp_dir()
+            .join(format!("tweed-lingering-{worker}-{close}-{kind}-{stress}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, &program).unwrap();
+        let output = tree::okkama()
+            .args(["run", file.to_str().unwrap()])
+            .env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", dir.join("dev"))
+            .env("SPARROW_CORE_GC_STRESS", stress)
+            .output()
+            .unwrap();
+        let summary = std::fs::read_to_string(dir.join("dev/summary.txt")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        runs.push((
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+            summary,
+        ));
+    }
+    let stressed = runs.pop().unwrap();
+    let plain = runs.pop().unwrap();
+    assert_eq!((plain.0, &plain.1), (stressed.0, &stressed.1), "under collector stress: {}", stressed.2);
+    for counter in ["root entries at shutdown", "discarding group: member let go after its close"] {
+        assert_eq!(devtrace_count(&plain.3, counter), devtrace_count(&stressed.3, counter), "{counter}: {}", stressed.3);
+    }
+    plain
+}
+
+/// A devtrace summary's counter, 0 when absent.
+fn devtrace_count(summary: &str, name: &str) -> u64 {
+    summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0)
+}
+
+/// #1309, the twin of `a_discarding_groups_running_child_at_its_close_goes_to_the_root` with `cancel()`: a member its
+/// discarding group cancelled, still unwinding when the owner closes, goes to the root only until it ends: it is let
+/// go then (its worker destroyed before `main ends`), not counted as detached, and the root keeps nothing at shutdown.
+#[test]
+fn a_discarding_groups_cancelled_child_leaves_the_root_when_it_ends() {
+    let (status, stdout, stderr, summary) = lingering("quiet", "close");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "destroyed lamp\nround ends\ndestroyed worker\nmain ends\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "future detached to the root"), 0, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
+}
+
+/// #1309: a cancelled member that ends only while shutdown settles the tasks leaves the root before the root closes:
+/// the root keeps nothing at shutdown.
+#[test]
+fn a_cancelled_discarding_child_ending_at_shutdown_leaves_the_root_first() {
+    let (status, stdout, stderr, summary) = lingering_with("quiet", "close", "");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "destroyed lamp\nround ends\nmain ends\ndestroyed worker\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
+}
+
+/// #1309: an owner whose destroy cancels its discarding group (a client left in its scope) cancels it after the scope
+/// has closed the group, so its member went to the root first: the cancellation marks it as well, and it is let go
+/// when it ends.
+#[test]
+fn a_discarding_group_cancelled_by_its_owners_destroy_lets_its_child_go() {
+    let (status, stdout, stderr, summary) = lingering("quiet", "dropped");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "destroyed lamp\nround ends\ndestroyed worker\nmain ends\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: cancelled after its close"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
+}
+
+/// #1309: the dropped twin of `a_cancelled_discarding_child_that_fails_stays_with_the_root_and_is_reported`: a member
+/// cancelled by its owner's destroy that ends with its own failure stays with the root and is reported (exit 1).
+#[test]
+fn a_dropped_owners_cancelled_child_that_fails_stays_with_the_root_and_is_reported() {
+    let (status, stdout, stderr, summary) = lingering("throwing", "dropped");
+    assert_eq!(status, 1, "{stdout}");
+    assert!(stderr.contains("Broken.cleanup"), "{stderr}");
+    assert!(stdout.ends_with("main ends\n"), "{stdout}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+}
+
+/// #1309: the dropped twin of `a_cancelled_discarding_childs_borrowed_value_stays_with_the_root`: what the member
+/// borrows stays with the root to the end; the member is let go when it ends.
+#[test]
+fn a_dropped_owners_cancelled_childs_borrowed_value_stays_with_the_root() {
+    let (status, stdout, stderr, summary) = lingering("borrowing", "dropped");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "round ends\ndestroyed worker\nmain ends\ndestroyed lamp\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.borrowing"), 1);
+}
+
+/// #1309, §20.9 unchanged without `cancel()`: the running member goes to the root, which keeps it (and destroys its
+/// worker) at the end of the program.
+#[test]
+fn an_uncancelled_discarding_groups_running_child_stays_with_the_root() {
+    let (status, stdout, stderr, summary) = lingering("quiet", "uncancelled");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "destroyed lamp\nround ends\nmain ends\ndestroyed worker\n");
+    assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+}
+
+/// #1309: only the group's own `cancel()` counts: a member cancelled on its own, still unwinding when its uncancelled
+/// group closes, stays with the root to the end of the program as before.
+#[test]
+fn a_member_cancelled_on_its_own_stays_with_the_root() {
+    let (status, _, stderr, summary) = lingering("self-cancelled", "uncancelled");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+    assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+}
+
+/// #1309: a cancelled member that ends with its own failure is not let go: it stays with the root, which reports the
+/// failure at the end of the program (exit 1).
+#[test]
+fn a_cancelled_discarding_child_that_fails_stays_with_the_root_and_is_reported() {
+    let (status, stdout, stderr, summary) = lingering("throwing", "close");
+    assert_eq!(status, 1, "{stdout}");
+    assert!(stderr.contains("Broken.cleanup"), "{stderr}");
+    assert!(stdout.ends_with("main ends\n"), "{stdout}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+}
+
+/// #1309: a cancelled member whose cleanup fails while it unwinds (a secondary failure) is not let go either.
+#[test]
+fn a_cancelled_discarding_child_whose_cleanup_fails_stays_with_the_root() {
+    let (_, stdout, _, summary) = lingering("failing", "close");
+    assert!(stdout.ends_with("main ends\n"), "{stdout}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+}
+
+/// #1309, §20.9: what a cancelled member borrows from the closing scope stays with the root: the member is let go
+/// when it ends, the borrowed lamp is destroyed after `main ends`.
+#[test]
+fn a_cancelled_discarding_childs_borrowed_value_stays_with_the_root() {
+    let (status, stdout, stderr, summary) = lingering("borrowing", "close");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "round ends\ndestroyed worker\nmain ends\ndestroyed lamp\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.borrowing"), 1);
+}
+
+/// #1309: the rule is the discarding kind's: a `FutureGroup` cancelled before its owner closes still leaves its
+/// running child to the root until the end of the program.
+#[test]
+fn a_cancelled_future_groups_running_child_still_goes_to_the_root() {
+    let (status, stdout, stderr, summary) = lingering("plain", "close");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "destroyed lamp\nround ends\ndestroyed worker\nmain ends\n");
+    assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+}
+
 /// #1303: a constructor that stores a Future made from a collaborator built from `self`
 /// (`continuing = Helper(self).run();`, the HTTP/2 server stream's shape). `program` with `BODY` replaced, run under
 /// `OKKAMA_DEV=runtime`: its stdout and the devtrace summary.
