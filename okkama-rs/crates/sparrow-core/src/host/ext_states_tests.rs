@@ -404,6 +404,10 @@ fn ext_states_collected_and_fresh_released_states_leave_no_bytes() {
     let fresh = sized_state(&mut r, 8 * MIB).unwrap();
     crate::natives::call(&mut r, 1, &[fresh]).unwrap();
     assert!(r.heap.held_bytes() < held + MIB, "fresh released: {} of {held}", r.heap.held_bytes());
+    // Its pressure went with it, and the live 16 MiB still set the threshold.
+    r.heap.charge_external(12 * MIB);
+    assert!(!r.heap.needs_collection(), "12 MiB of pressure under a 16 MiB threshold");
+    r.heap.discharge_external(12 * MIB);
     let dead = sized_state(&mut r, 8 * MIB).unwrap();
     let _ = dead;
     collect(&mut r, &[kept]);
@@ -440,4 +444,24 @@ fn ext_states_runtime_collections_release_dead_state_bytes() {
     assert!((5..=30).contains(&collections), "collections: {collections}");
     drop(r);
     assert_eq!(DROPS.load(Ordering::SeqCst), 101);
+}
+
+/// #1324: `state_new` refused after the bytes were held (the host's own cell took a new page past the budget) lets
+/// go of them: nothing is held, nothing presses, and the payload stays the extension's.
+#[test]
+fn ext_states_refused_after_holding_leaves_no_bytes() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    DROPS.store(0, Ordering::SeqCst);
+    let mut r = sized_runtime();
+    let (pages, held) = (r.heap.stats().pages, r.heap.held_bytes());
+    r.limits.memory_scope = crate::budget::MemoryScope::Runtime;
+    // Exactly what the preflight asks for (`bytes` + 64): the handle's cell needs one page more.
+    r.limits.memory = Some((held + 8 * MIB + 64) as u64);
+    assert!(matches!(sized_state(&mut r, 8 * MIB), Err(crate::natives::Refusal::Exhausted(crate::budget::Exhausted::Memory))));
+    assert_eq!(r.heap.stats().pages, pages + 1, "refused by the page the cell took, after the preflight");
+    // The payload stayed the extension's (`new_state` frees it on a refusal): the host's drop callback never ran.
+    assert_eq!((r.heap.native_bytes(), r.heap.held_bytes(), DROPS.load(Ordering::SeqCst)), (0, held + crate::heap::PAGE_BYTES, 0));
+    r.limits.memory = None;
+    assert!(!r.heap.needs_collection(), "its bytes press no more");
+    drop(r);
 }

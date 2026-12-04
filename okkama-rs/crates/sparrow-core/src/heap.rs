@@ -848,7 +848,9 @@ impl Heap {
 
     pub fn set_stress(&mut self, on: bool) {
         self.stress = on;
-        self.threshold = if on { 0 } else { (self.live + self.external_live + self.native).max(COLLECTION_FLOOR) };
+        // As a collection sets it: fresh native memory is still pressure, not part of the live heap.
+        let live = self.live + self.external_live + self.native - self.native_fresh;
+        self.threshold = if on { 0 } else { live.max(COLLECTION_FLOOR) };
     }
 
     /// Report the death of `object` through [`Heap::take_released`].
@@ -3900,10 +3902,15 @@ mod tests {
         heap.free_native(2 * MIB, fresh);
         assert_eq!((heap.held_bytes(), heap.native_bytes(), heap.external), (empty, 0, 0), "freed while fresh");
         let epoch = heap.hold_native(64 * MIB);
+        assert_eq!(heap.held_bytes(), empty + 64 * MIB, "fresh: held once, as pressure");
         assert!(heap.needs_collection(), "fresh: pressure");
         heap.collect(|_| {});
         assert_eq!(heap.held_bytes(), heap.stats().pages * PAGE_BYTES + 64 * MIB, "held, once");
         assert_eq!(heap.threshold, 64 * MIB);
+        // Made and freed between two collections: out of the pressure, the threshold untouched.
+        let between = heap.hold_native(8 * MIB);
+        heap.free_native(8 * MIB, between);
+        assert_eq!((heap.external, heap.threshold, heap.native_bytes()), (0, 64 * MIB, 64 * MIB));
         heap.collect(|_| {});
         assert_eq!(heap.threshold, 64 * MIB, "stable across collections");
         heap.free_native(64 * MIB, epoch);
@@ -3914,7 +3921,15 @@ mod tests {
         heap.collect(|_| {});
         heap.free_settled_native(MIB);
         assert_eq!(heap.threshold, 0, "stress keeps collecting at every safepoint");
+        // Stress off sets the threshold a collection would: live native memory in, fresh out.
+        heap.hold_native(16 * MIB);
+        heap.collect(|_| {});
+        let fresh = heap.hold_native(16 * MIB);
         heap.set_stress(false);
+        assert_eq!(heap.threshold, 16 * MIB);
+        heap.free_native(16 * MIB, fresh);
+        heap.free_settled_native(16 * MIB);
+        assert_eq!((heap.native_bytes(), heap.threshold), (0, COLLECTION_FLOOR));
     }
 
     /// #332: a payload is charged once — its contents, its struct and its

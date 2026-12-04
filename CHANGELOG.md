@@ -45,7 +45,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   collection threshold, so 100 dead 8 MiB states next to it took 101 collections instead of 13. Now a state's bytes
   are pressure while fresh, then part of the held memory and the threshold until its payload drops (explicit release
   or collection); a state released before the next collection no longer brings it closer. The CLIs' `--max-memory`
-  (the process allocator's reading) is unchanged. The allocation path is unchanged; ABI 1 too.
+  (the process allocator's reading) is unchanged. The allocation path is unchanged; ABI 1 too. Under a runtime's
+  own memory budget (embedders, the playground) a program that passed on 0.7.3 can now stop earlier: its live
+  states, and the ones it left to the collector until a collection finds them, count there; Fable's probe, four
+  unreleased states of 48 MiB under 64 MiB, stops at the second.
 - **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
   no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
   their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a
