@@ -123,8 +123,9 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   wrapper takes the value and the task's next `await` raises `Cancelled` (Bible 20.5). The same holds when the
   awaited future is a receive that was started in a group and then awaited, as std starts its reads (it was lost,
   the awaiting task raised `Cancelled`); a spawned child with code of its own keeps the structured rule. Bible 20.7
-  now says that `Raced` and `FirstSuccessful` discard a losing origin's outcome, a message a losing receive had
-  already taken included; `SelectedReceiving` chooses among channels without losing one (#1306).
+  now says that a losing origin of `Raced` or `FirstSuccessful` keeps its outcome in its own future and the race
+  does not return it: a losing receive that had already taken a message holds it, so keep the losing receives and
+  `await` them; `SelectedReceiving` takes exactly one message and leaves the others in their channels (#1306).
 - **A committed channel hand-off is finished at its commit (#1304).** A sender that hands a message to a parked
   receive commits it: the message leaves the channel and the send completes. If the receiving task was cancelled
   before the receive's driver published, its `await` raised `Cancelled` and the message was lost (a plain receive, a
