@@ -1,7 +1,8 @@
 //! #1257: a `#[native(blocking)]` function that takes `cancel: &Cancel` last sees the host's `okk_cancel` flag turn
 //! true while it runs. A stand-in host flag drives the shims through the descriptor (integer arguments need no host
 //! table); the exported signature leaves the parameter out.
-use okkama_ext::{extension, native, okk_call, okk_cancel, okk_export, okk_slot, Cancel, OKK_INT, OKK_OK};
+use okkama_ext::{extension, native, Cancel};
+use okkama_ext_abi::{okk_call, okk_cancel, okk_export, okk_slot, OKK_INT, OKK_OK};
 use std::{ffi::{c_void, CStr}, ptr, sync::atomic::{AtomicU32, Ordering}, thread, time::{Duration, Instant}};
 
 /// Polls until the host asks it to stop or `limit_ms` pass: 1 when asked, 0 at the limit.

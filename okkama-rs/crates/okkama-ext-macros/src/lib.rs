@@ -213,7 +213,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     } else { quote!() };
     let (body, callback) = if !blocking {
         (quote! {
-            pub unsafe extern "C" fn sync(__okk_raw: *mut ::okkama_ext::okk_call, __okk_a: *const ::okkama_ext::okk_slot, __okk_out: *mut ::okkama_ext::okk_slot) -> u32 {
+            pub unsafe extern "C" fn sync(__okk_raw: *mut ::okkama_ext::__private::abi::okk_call, __okk_a: *const ::okkama_ext::__private::abi::okk_slot, __okk_out: *mut ::okkama_ext::__private::abi::okk_slot) -> u32 {
                 ::okkama_ext::__private::guard(|| {
                     let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
                     #sync_body
@@ -224,7 +224,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     } else {
         (quote! {
             type __OkkWork = ::okkama_ext::__private::Job<(#(#types,)*), #stored_result>;
-            unsafe extern "C" fn prepare(__okk_raw: *mut ::okkama_ext::okk_call, __okk_a: *const ::okkama_ext::okk_slot, __okk_out: *mut *mut ::std::ffi::c_void) -> u32 {
+            unsafe extern "C" fn prepare(__okk_raw: *mut ::okkama_ext::__private::abi::okk_call, __okk_a: *const ::okkama_ext::__private::abi::okk_slot, __okk_out: *mut *mut ::std::ffi::c_void) -> u32 {
                 unsafe { *__okk_out = ::std::ptr::null_mut(); }
                 ::okkama_ext::__private::guard(|| {
                     let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
@@ -233,7 +233,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                     ::core::result::Result::Ok(())
                 })
             }
-            unsafe extern "C" fn run(__okk_ptr: *mut ::std::ffi::c_void, __okk_cancel_raw: *const ::okkama_ext::okk_cancel) {
+            unsafe extern "C" fn run(__okk_ptr: *mut ::std::ffi::c_void, __okk_cancel_raw: *const ::okkama_ext::__private::abi::okk_cancel) {
                 let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
                 #lend_cancel
                 __okk_work.result = ::core::option::Option::Some(::okkama_ext::__private::execute(|| {
@@ -242,11 +242,11 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                     #store_result
                 }));
             }
-            unsafe extern "C" fn complete(__okk_raw: *mut ::okkama_ext::okk_call, __okk_ptr: *mut ::std::ffi::c_void, __okk_out: *mut ::okkama_ext::okk_slot) -> u32 {
+            unsafe extern "C" fn complete(__okk_raw: *mut ::okkama_ext::__private::abi::okk_call, __okk_ptr: *mut ::std::ffi::c_void, __okk_out: *mut ::okkama_ext::__private::abi::okk_slot) -> u32 {
                 ::okkama_ext::__private::guard(|| {
                     let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
                     let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
-                    let __okk_result = __okk_work.result.take().ok_or(::okkama_ext::OKK_PANIC)??;
+                    let __okk_result = __okk_work.result.take().ok_or(::okkama_ext::__private::abi::OKK_PANIC)??;
                     unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
                     ::core::result::Result::Ok(())
                 })
@@ -257,7 +257,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                     ::core::result::Result::Ok(())
                 });
             }
-            pub static ASYNC: ::okkama_ext::okk_async = ::okkama_ext::okk_async { prepare, execute: run, complete, drop: cleanup };
+            pub static ASYNC: ::okkama_ext::__private::abi::okk_async = ::okkama_ext::__private::abi::okk_async { prepare, execute: run, complete, drop: cleanup };
         }, quote!(sync: ::core::option::Option::None, r#async: &#shim::ASYNC))
     };
     Ok(quote! {
@@ -276,7 +276,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         #[allow(unused_macros)]
         macro_rules! #export {
             ($module:literal) => {
-                ::okkama_ext::okk_export {
+                ::okkama_ext::__private::abi::okk_export {
                     symbol: ::core::concat!($module, #suffix).as_ptr().cast(),
                     signature: #sig.as_ptr().cast(), params: #params.as_ptr().cast(), #callback
                 }
@@ -306,10 +306,10 @@ fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
         impl #name { #[doc(hidden)] const __OKK_SHARED: bool = #shared; }
         impl ::okkama_ext::__private::Read for #name {
             #by_value
-            fn read(__okk_c: &::okkama_ext::__private::Call, __okk_s: ::okkama_ext::okk_slot) -> ::core::result::Result<Self, u32> { __okk_c.take(__okk_s) }
+            fn read(__okk_c: &::okkama_ext::__private::Call, __okk_s: ::okkama_ext::__private::abi::okk_slot) -> ::core::result::Result<Self, u32> { __okk_c.take(__okk_s) }
         }
         impl ::okkama_ext::__private::Write for #name {
-            fn write(self, __okk_c: &::okkama_ext::__private::Call) -> ::core::result::Result<::okkama_ext::okk_slot, u32> { __okk_c.state(self) }
+            fn write(self, __okk_c: &::okkama_ext::__private::Call) -> ::core::result::Result<::okkama_ext::__private::abi::okk_slot, u32> { __okk_c.state(self) }
         }
     })
 }
@@ -341,22 +341,22 @@ pub fn extension(input: TokenStream) -> TokenStream {
     let mut descriptors = Vec::new(); let mut implementations = Vec::new();
     for (i, state) in states.iter().enumerate() {
         let name = syn::LitByteStr::new(format!("{state}\0").as_bytes(), state.span());
-        descriptors.push(quote!(::okkama_ext::okk_state_type { name: #name.as_ptr().cast(), drop: ::okkama_ext::__private::drop_state::<#state> }));
+        descriptors.push(quote!(::okkama_ext::__private::abi::okk_state_type { name: #name.as_ptr().cast(), drop: ::okkama_ext::__private::drop_state::<#state> }));
         implementations.push(quote! {
             unsafe impl ::okkama_ext::__private::State for #state {
                 const SHARED: bool = Self::__OKK_SHARED;
-                fn descriptor() -> &'static ::okkama_ext::okk_state_type { &__OKK_STATES[#i] }
+                fn descriptor() -> &'static ::okkama_ext::__private::abi::okk_state_type { &__OKK_STATES[#i] }
             }
         });
     }
     quote! {
         #(#implementations)*
-        static __OKK_STATES: [::okkama_ext::okk_state_type; #state_count] = [#(#descriptors),*];
-        static __OKK_EXPORTS: [::okkama_ext::okk_export; #count] = [#(#exports!(#module)),*];
+        static __OKK_STATES: [::okkama_ext::__private::abi::okk_state_type; #state_count] = [#(#descriptors),*];
+        static __OKK_EXPORTS: [::okkama_ext::__private::abi::okk_export; #count] = [#(#exports!(#module)),*];
         #[unsafe(no_mangle)]
-        pub static okkama_extension: ::okkama_ext::okk_extension = ::okkama_ext::okk_extension {
-            abi: ::okkama_ext::OKKAMA_EXT_ABI,
-            size: ::std::mem::size_of::<::okkama_ext::okk_extension>() as u32,
+        pub static okkama_extension: ::okkama_ext::__private::abi::okk_extension = ::okkama_ext::__private::abi::okk_extension {
+            abi: ::okkama_ext::__private::abi::OKKAMA_EXT_ABI,
+            size: ::std::mem::size_of::<::okkama_ext::__private::abi::okk_extension>() as u32,
             name: ::core::concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
             states: __OKK_STATES.as_ptr(), state_count: #state_count as u32,
         };

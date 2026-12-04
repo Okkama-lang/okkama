@@ -52,25 +52,25 @@ impl<T: ?Sized> Clash for T {}
 #[native] fn call_value(call: &mut Call) -> i64 { call.0 }
 #[native(blocking)] fn work_value(work: Shared<Work>) -> i64 { work.0 }
 #[native(release)] fn close_work(work: Shared<Work>) { std::mem::drop(work); }
-#[native(release)] fn close_job(job: &Job) {}
+#[native(release)] fn close_job(job: &Job) { let _ = job; }
 
 extension!("names/native", [execute, guard, job, status, view, drop_state, sync, prepare, run, complete, cleanup, drop,
     read, write, take, blocking_execute, r#box, text_copy, bytes_copy, new_job, job_value, call_value, work_value, close_work, close_job],
     states: [Job, Call, Work]);
 
-fn export(name: &str) -> &'static okkama_ext::okk_export {
+fn export(name: &str) -> &'static okkama_ext_abi::okk_export {
     __OKK_EXPORTS.iter()
         .find(|e| unsafe { CStr::from_ptr(e.symbol) }.to_str().unwrap() == format!("names/native@0::{name}/1"))
         .unwrap_or_else(|| panic!("no export {name}"))
 }
 /// Integer reads and writes never touch the host table, so a call without one is enough here.
 fn call_sync(name: &str, value: i64) -> i64 {
-    let mut call = okkama_ext::okk_call { host: ptr::null() };
-    let mut slot = okkama_ext::okk_slot::default();
-    let argument = okkama_ext::okk_slot { bits: value as u64, kind: okkama_ext::OKK_INT };
+    let mut call = okkama_ext_abi::okk_call { host: ptr::null() };
+    let mut slot = okkama_ext_abi::okk_slot::default();
+    let argument = okkama_ext_abi::okk_slot { bits: value as u64, kind: okkama_ext_abi::OKK_INT };
     let status = unsafe { export(name).sync.unwrap()(&mut call, &argument, &mut slot) };
-    assert_eq!(status, okkama_ext::OKK_OK, "{name}");
-    assert_eq!(slot.kind, okkama_ext::OKK_INT, "{name}");
+    assert_eq!(status, okkama_ext_abi::OKK_OK, "{name}");
+    assert_eq!(slot.kind, okkama_ext_abi::OKK_INT, "{name}");
     slot.bits as i64
 }
 
@@ -85,13 +85,13 @@ fn sync_natives_named_like_sdk_helpers_run() {
 #[test]
 fn a_blocking_native_runs_its_job() {
     let shims = unsafe { &*export("blocking_execute").r#async };
-    let mut call = okkama_ext::okk_call { host: ptr::null() };
-    let argument = okkama_ext::okk_slot { bits: 4, kind: okkama_ext::OKK_INT };
+    let mut call = okkama_ext_abi::okk_call { host: ptr::null() };
+    let argument = okkama_ext_abi::okk_slot { bits: 4, kind: okkama_ext_abi::OKK_INT };
     let mut job = ptr::null_mut();
-    assert_eq!(unsafe { (shims.prepare)(&mut call, &argument, &mut job) }, okkama_ext::OKK_OK);
+    assert_eq!(unsafe { (shims.prepare)(&mut call, &argument, &mut job) }, okkama_ext_abi::OKK_OK);
     unsafe { (shims.execute)(job, ptr::null()) };
-    let mut slot = okkama_ext::okk_slot::default();
-    assert_eq!(unsafe { (shims.complete)(&mut call, job, &mut slot) }, okkama_ext::OKK_OK);
+    let mut slot = okkama_ext_abi::okk_slot::default();
+    assert_eq!(unsafe { (shims.complete)(&mut call, job, &mut slot) }, okkama_ext_abi::OKK_OK);
     unsafe { (shims.drop)(job) };
     assert_eq!(slot.bits as i64, 50);
     // The user's `Read`, `Write` and `Result` stay usable beside the generated code.

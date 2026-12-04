@@ -15,7 +15,9 @@
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
 
 pub use okkama_ext_macros::{extension, native, state};
-pub use okkama_ext_abi::*;
+// ABI 1 is the SDK's implementation, not its API (#1238): extensions use the macros, and the C names stay in
+// okkama-ext-abi, so its releases do not widen or break okkama-ext's.
+use okkama_ext_abi::*;
 pub use num_bigint::BigInt;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -57,6 +59,9 @@ impl std::fmt::Debug for Cancel {
         f.debug_struct("Cancel").field("requested", &self.requested()).finish()
     }
 }
+
+// This SDK speaks ABI 1 only; a new wire ABI is a new SDK minor version (docs/extensions.md, Versions).
+const _: () = assert!(OKKAMA_EXT_ABI == 1);
 
 #[doc(hidden)]
 pub mod __private;
