@@ -51,6 +51,13 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
+  the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
+  it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
+  `NativeFailure` a diagnostic shows under "Caused by") now names the rule, for example "invalid_chain: the leaf has
+  no authorityKeyIdentifier (strict RFC 5280 profile)", and so does every other strict, CA and path refusal; the
+  `CertificateFailure` value is unchanged. `crypto/x509/trust` documents the strict profile and the OpenSSL recipe.
+  Whether to accept such leaves is a security-policy question for the owner; verification is unchanged.
 - **The HTTP client's body limit and compression documented as they behave (#1297, documentation).**
   `HttpLimits.body_bytes()` said "Bytes in a body read whole", and `okkama man http/client` that a body is read
   whole within the body limit "or piece by piece with reading()", as if `reading()` were unbounded. It is not, as the

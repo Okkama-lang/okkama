@@ -8,6 +8,23 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1297–#1299 (ClickHouse findings) — fix/1297-1299-std, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1297 from release/073 7458e5548; targets okkama-work/t-0730-1297 (dev),
+t-0730-1297-rel (release), Docker volume okkama-gate-target-p-0730-1297 (Linux release for the loopback repro;
+remove with the worktree). Not pushed or merged; one commit per ticket.
+#1298 (43ce40d01): net/failure overview → checked `okkama` fence (doctest compiles it; the old 4-field pattern fails
+it); a scan of `Enum.variant(…)` in std comments vs declarations found only that one (+ smtp prose).
+#1297 (48de535ac, docs only): loopback repro in Docker, body_bytes 1 MiB, 3 MiB answers: gzip →
+CompressionLimitExceeded; identity chunked → Http1LimitExceeded after 1048576 bytes; identity Content-Length →
+Http1LimitExceeded at the head. So the limit is cumulative for every body (contract), not only compressed ones (the
+issue's "uncompressed reads to the end" does not hold on 0.7.3 HTTP/1.1). Behaviour options wait for the owner.
+#1299: native x509 refusals carry the rule (`invalid_chain: the leaf has no authorityKeyIdentifier …`), shown under
+"Caused by"; trust.ok documents the strict profile, CertificateFailureCode reads the code before ':'. Fixtures
+okkama-runtime-core/tests/x509-search/strict (gen.sh). Tests: x509 `a_strict_refusal_names_the_rule_it_broke`
+(+ 5 module tests), trust.ok `a verifier's code is read …`; conformance L12.x509-path-search-budget output identical.
+Mutants caught: AKI check off, plain message, no prefix parsing. Verification policy unchanged (owner).
+
 ## #1296: `fmt` keeps `case _ { … }` — fix/1296-fmt-case-remainder, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1296 from release/073 97b182b72; targets okkama-work/t-0730-1296 (dev) and

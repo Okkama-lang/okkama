@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
+
+- #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an
+  answer the client decodes (okkama-docs http1-body-reading: cumulative; http-client §Compressed answers). Only the
+  std comments were wrong. Open for the owner: a separate (or no) limit for `reading()`, a ratio guard against
+  decompression bombs, and whether `br, gzip` is offered by default.
+- #1298: a module overview's first code block is the man SYNOPSIS; write it as a checked `okkama` fence so `run -t`
+  compiles it (not an indented block).
+- #1299: the strict RFC 5280 profile (OpenSSL `X509_STRICT` below the anchor) stays; a refusal's native message is
+  `code` or `code: rule`, `CertificateFailureCode` reads the part before ':'. The `CertificateFailure` enum is
+  unchanged (a new variant or a detail field is API, the owner's). Accepting leaves without AKI is the owner's
+  security-policy call.
 ## The formatter keeps the remainder's spelling (#1296, 2026-12-04; coordinator's brief)
 
 - `case _ { … }`, `case _: value;` and `else { … }` all name a match's remainder (Bible Appendix A); `okkama fmt`
