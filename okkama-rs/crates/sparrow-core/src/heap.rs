@@ -2971,7 +2971,7 @@ mod tests {
         let words = 1 + len.div_ceil(8);
         // SAFETY: the array's last word.
         let last = unsafe { *((array as *const u64).add(words - 1)) };
-        len % 8 == 0 || last >> (len % 8 * 8) == 0
+        len.is_multiple_of(8) || last >> (len % 8 * 8) == 0
     }
 
     /// #1326: a large `@byte` made without zero-filling holds exactly the copied bytes and zero padding.
@@ -4110,7 +4110,7 @@ mod tests {
         let epoch = heap.hold_native(64 * MIB);
         heap.collect(|visit| visit(kept, Repr::Ref));
         let owned = heap.stats().external_live_bytes;
-        assert!(owned >= 8 * COLLECTION_FLOOR && owned < 9 * COLLECTION_FLOOR, "{owned}");
+        assert!((8 * COLLECTION_FLOOR..9 * COLLECTION_FLOOR).contains(&owned), "{owned}");
         let pages = heap.stats().pages * PAGE_BYTES;
         heap.settle_native(64 * MIB);
         assert!(heap.live > 0);
