@@ -21,6 +21,9 @@ the session's memory; older rulings live in the commits and tickets named.
   earlier; under `Runtime` nothing changes (Fable's review, harmless and more exact).
 - The large heap objects break Miri's aliasing models (address taken before the Box moves into `large`), before and
   after #1326: #1328, not this change.
+- Speed evidence (2026-12-05): ladder 01–11 and micro ext-bytes/ext-async/async-await/array-literal A/B against
+  release/074, seeds 1/2: no cell moved beyond noise on both seeds after `allocate_bytes` stopped checking the size
+  class twice (state.md). No `#[inline(never)]` on `adopt_large` (not needed).
 - Not taken: parallel copies (host or SDK) and SDK buffer pools (≤ 1.5×, threads and RSS for it).
 - docs/extensions.md states the cost per MiB, the sizes past 1 ms and the alternatives; #1300 stays open until it
   is merged. Prototype with all variants: design/1300-byte-copies 0e5573c3f, not merged, kept.
