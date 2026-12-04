@@ -3917,6 +3917,45 @@ mod tests {
         assert_eq!((heap.external, heap.external_live, heap.threshold), (0, 0, COLLECTION_FLOOR));
     }
 
+    /// #1324: settled native bytes join the Rust memory live objects own without replacing it, leave exactly
+    /// their own share, and the threshold is the whole live heap: cells, owned memory and native bytes.
+    #[test]
+    fn declared_native_memory_sits_beside_owned_memory() {
+        const MIB: usize = 1 << 20;
+        let mut heap = Heap::new(layouts());
+        let kept = heap.allocate_payload(Box::new(Owning(8 * COLLECTION_FLOOR)));
+        let epoch = heap.hold_native(64 * MIB);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        let owned = heap.stats().external_live_bytes;
+        assert!(owned >= 8 * COLLECTION_FLOOR && owned < 9 * COLLECTION_FLOOR, "{owned}");
+        let pages = heap.stats().pages * PAGE_BYTES;
+        heap.settle_native(64 * MIB);
+        assert!(heap.live > 0);
+        assert_eq!(heap.stats().external_live_bytes, owned + 64 * MIB);
+        assert_eq!(heap.held_bytes(), pages + owned + 64 * MIB);
+        assert_eq!(heap.threshold, heap.live + owned + 64 * MIB);
+        // Another state made and freed fresh; the next collection settles the same total again.
+        let fresh = heap.hold_native(16 * MIB);
+        heap.free_native(16 * MIB, fresh);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        heap.settle_native(64 * MIB);
+        assert_eq!(heap.stats().external_live_bytes, owned + 64 * MIB);
+        heap.free_native(64 * MIB, epoch);
+        assert_eq!(heap.stats().external_live_bytes, owned);
+        assert_eq!(heap.threshold, heap.live + owned);
+        assert_eq!(heap.held_bytes(), heap.stats().pages * PAGE_BYTES + owned);
+        // Under stress: the same shares, the threshold stays 0.
+        heap.set_stress(true);
+        let stressed = heap.hold_native(MIB);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        heap.settle_native(MIB);
+        assert_eq!((heap.stats().external_live_bytes, heap.threshold), (owned + MIB, 0));
+        heap.free_native(MIB, stressed);
+        assert_eq!((heap.stats().external_live_bytes, heap.threshold), (owned, 0));
+        heap.set_stress(false);
+        assert_eq!(heap.threshold, heap.live + owned);
+    }
+
     /// #332: a payload is charged once — its contents, its struct and its
     /// box — as `payload_bytes` estimates it alive; one that takes over a
     /// builder's contents is charged only for the struct and box.

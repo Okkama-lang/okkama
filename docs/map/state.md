@@ -79,8 +79,16 @@ history before the rebase and the split: backup/1301-pre-rebase, backup/1301-reb
   at 5920/6216 unchanged. Side effect gone: the empty-page reserve is sized before settling, without `native`.
   Mutants killed there: fields back in `Heap` (layout guard), `epoch = 0`, fresh branch at epoch 0, no free on the
   `reserve(0)` refusal, no settle in `Runtime::collect`, dead states not subtracted in `released`, no threshold
-  reset on a settled free, threshold reset ignoring stress. d1df455c8 needs a rebase onto this (the process scope
-  would read the host's total).
+  reset on a settled free, threshold reset ignoring stress. Fable accepted 9a3ecba6c (CI 47431958926 green); his
+  four surviving mutants (`settle_native` assigning, a settled free subtracting twice with saturation,
+  `reset_threshold` without `live`, settling before `released()` in `Runtime::collect`) fail since fix/1324-tests.
+- d1df455c8 (process scope, the owner's call) does not carry over mechanically: its `watch.grow(…, self.native)`
+  calls are in the heap, which has no such field and cannot reach the host; `memory_used()` cannot read
+  `runtime.host` in `state_new`'s preflight, which runs inside a callback while `with_host` has taken it; its probe
+  hunk conflicts with the rewritten test; a new `Runtime` field moves `PINNED_SIZE`. Options (Fable): add the host's
+  total in `Call::preflight`/`reserve` (the host is at hand) and read `runtime.host` at polls; for the heap's probe,
+  move `Watch::limit` by the declared bytes in the Process scope or drop the probe and keep polls and preflight; or
+  re-measure micro A/B and move the pin.
 - Growth after creation needs ABI 2 (#1321).
 
 ## #1238 Rust extension SDK for 0.7.4 — feature/1238-sdk-074, merged into release/074 (2026-12-05)
