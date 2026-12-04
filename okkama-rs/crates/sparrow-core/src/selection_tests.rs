@@ -703,3 +703,34 @@ fn a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task() {
     // Declined: the request stays for the task's next await (Bible 20.5).
     assert!(r.cancel_requested(task), "a declined cancellation is re-armed");
 }
+
+#[test]
+fn a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled() {
+    for commit in [true, false] {
+        let mut r = runtime();
+        let (a, channel) = endpoint(&mut r, 0);
+        // Started as a group starts it, then awaited: the awaited future is the receive itself.
+        let receive = r.future_new(2, &[a]);
+        r.spawn(std::ptr::null_mut(), receive);
+        assert!(Runtime::parked(receive));
+        let task = awaiting(&mut r, receive);
+        if commit {
+            let value = r.heap.int(5);
+            let sender = frame(&mut r, 1, &[a, value]);
+            assert!(!run(&mut r, sender));
+        }
+        r.cancel(std::ptr::null_mut(), task);
+        if commit {
+            assert_eq!(number(&r, tasks::get(receive, RESULT)), 5);
+            assert_eq!(tasks::get(task, tasks::AWAITING), UNBOUND);
+            assert_eq!(tasks::get(task, FLAGS) & DELIVER_NOW, 0);
+            assert!(r.cancel_requested(task), "the request waits for the next await");
+        } else {
+            // Structured await: the uncommitted receive is cancelled with its sole awaiter.
+            assert_eq!(tasks::get(task, FLAGS) & DELIVER_NOW, DELIVER_NOW);
+            assert!(!run(&mut r, receive));
+            assert!(r.is_cancelled(tasks::get(receive, tasks::FAILURE)));
+            assert!(channel.borrow().receivers.is_empty());
+        }
+    }
+}

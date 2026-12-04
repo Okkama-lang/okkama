@@ -1,6 +1,7 @@
 module async/channel v1.0.0;
 
 import "async/atomic" take Atomic;
+import "async/scope" take FutureGroup;
 import "async/timeout" take Within, Before, TimedOut;
 import "time/clock" take SystemClock, Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
@@ -745,6 +746,14 @@ hidden object NextAwaitReceiver {
         else if form == "selection" {
             (await selection.item()).value();
         }
+        else if form == "group receive" {
+            // A receive started in a group, then awaited, as std starts its
+            // reads: the awaited future is the committed receive itself.
+            let group is FutureGroup<int> = FutureGroup();
+            let pending = channel.receiving().item();
+            group.start(pending);
+            await pending;
+        }
         else if form == "Within receive" {
             await Within(origin: channel.receiving().item(), limit: limit, clock: clock).outcome();
         }
@@ -776,6 +785,7 @@ async test "a cancellation after a committed receive stops the next await" {
     for ([
         "receive",
         "selection",
+        "group receive",
         "Within receive",
         "Within selection",
         "Before receive",
@@ -795,6 +805,44 @@ async test "a cancellation after a committed receive stops the next await" {
         };
         test.is(form + ": " + outcome + " " + got.value().string(), form + ": cancelled 5");
     }
+}
+
+// A spawned child with code of its own between the task and the receive
+// keeps the structured rule: the child takes the committed value, and the
+// cancelled task's await of the child raises Cancelled once it has settled.
+hidden object ChildReceiver {
+    has channel is Channel<int>;
+    has got is Atomic<int>;
+
+    ChildReceiver(:channel, :got);
+
+    async child() is int {
+        let value = await channel.receiving().item();
+        got.replace(value);
+        value;
+    }
+
+    async parent() is void {
+        let start is async () is int = self.child;
+        let child = spawn start();
+        got.replace((await child) + 100);
+    }
+}
+
+async test "a spawned child with a committed receive keeps it and its parent is cancelled" {
+    let channel is Channel<int> = Channel(capacity: 0);
+    let got = Atomic(0);
+    let task = spawn ChildReceiver(channel: channel, got: got).parent();
+    await channel.sending().send(5);
+    task.cancel();
+    let outcome = try {
+        await task;
+        "ran";
+    }
+    catch error is Cancelled {
+        "cancelled";
+    };
+    test.is(outcome + " " + got.value().string(), "cancelled 5");
 }
 
 async test "a committed plain receive wins over a timer settled before publication" {

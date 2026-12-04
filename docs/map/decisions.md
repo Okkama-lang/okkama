@@ -32,6 +32,10 @@ outcome (Within/Before, `collect`'s `deliver` path) re-arms it: `Runtime::declin
 (`wake_waiter` keeps its waiter's AWAIT_SUSPENDED, so that await takes the outcome) and clears CANCEL_DELIVERED on
 the frame above whose request reached it; the task's next await raises. `Raced`/`FirstSuccessful` discarding a losing
 committed receive is their contract (Bible 20.7, #1306); behaviour change to the owner.
+Fable's re-review (2026-12-04): `committed_taking_below` stops at a spawned frame unless that frame is itself the
+committed taking driver (a receive started in a group, then awaited): the spawn flag is incidental, the wait finished
+at its commit. A spawned task with user code between keeps the structured rule (the child takes the value, the
+parent's await raises Cancelled once the child settled). KEPT is bit 4096; #1291's prototype renumbers its bit.
 
 A wait is *taking* when its completion hands this waiter something exclusive from a shared source: a channel
 receive, a selection, and the sender's half of the same hand-off (`drivers.rs::taking`: `Receive`, `SelectionItem`,

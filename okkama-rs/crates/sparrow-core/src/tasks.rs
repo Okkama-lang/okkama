@@ -776,9 +776,10 @@ impl Runtime {
         }
     }
 
-    /// The innermost frame of `future`'s await chain, walked as `deliver_cancel` walks it (a spawned or shielded
-    /// frame ends the walk: its own cancellation, if any, makes its own walk), when that frame is a committed
-    /// taking driver (#1304).
+    /// The innermost frame of `future`'s await chain, walked as `deliver_cancel` walks it, when that frame is a
+    /// committed taking driver (#1304). A spawned or shielded frame ends the walk (its own cancellation, if any,
+    /// makes its own walk), except a spawned frame that is itself the committed taking driver (a receive started in
+    /// a group, then awaited): its wait finished at the commit, whoever started it.
     fn committed_taking_below(&self, future: Word) -> Option<Word> {
         let mut frame = future;
         loop {
@@ -789,8 +790,12 @@ impl Runtime {
             {
                 break;
             }
-            if get(awaited, FLAGS) & (SPAWNED | SHIELDED) != 0 {
+            let flags = get(awaited, FLAGS);
+            if flags & SHIELDED != 0 {
                 return None;
+            }
+            if flags & SPAWNED != 0 {
+                return crate::drivers::committed_taking(self, awaited).then_some(awaited);
             }
             frame = awaited;
         }

@@ -53,8 +53,11 @@ value and its next await raises. Tests: std/async/channel.ok "a cancellation aft
 await" (receive, selection, Within and Before over each), selection_tests
 `a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task`; mutants caught (no re-arm: "ran 105"; no KEPT:
 "cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU: Raced/FirstSuccessful discard a losing origin's outcome,
-use SelectedReceiving (#1306, commented). Open for Fable: a task awaiting a *spawned* committed receive as its sole
-awaiter (structured await) still raises Cancelled at that await.
+use SelectedReceiving (#1306, commented). Fable's re-review: a spawned frame that is itself the committed taking
+driver (a receive started in a group, then awaited; probe c2) no longer ends the walk; tests channel.ok "group
+receive" form, "a spawned child with a committed receive keeps it and its parent is cancelled", selection_tests
+`a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled` (+ uncommitted: structured cancel);
+mutant (spawned exception off) caught in Rust and Okkama.
 
 ## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
 
