@@ -255,6 +255,9 @@ impl std::fmt::Display for NativeFailure {
 impl std::error::Error for NativeFailure {}
 
 #[cfg(test)]
+mod sdk_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

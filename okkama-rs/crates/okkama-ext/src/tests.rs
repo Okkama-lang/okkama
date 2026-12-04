@@ -257,26 +257,3 @@ fn sdk_release_runs_after_success_failure_panic_and_invalid_arguments() {
     assert_eq!(DROPS.load(Ordering::SeqCst), 5);
     assert_eq!(IMAGE_DROPS.load(Ordering::SeqCst), 3);
 }
-
-/// #1238: the SDK stays a closed set: okkama-ext, its macros and the ABI crate, over crates.io dependencies only;
-/// no compiler, Sparrow or other workspace crate, so it builds and publishes on its own.
-#[test]
-fn sdk_dependencies_stay_outside_the_workspace() {
-    fn dependencies(manifest: &str) -> Vec<String> {
-        let mut section = false;
-        let mut names = Vec::new();
-        for line in manifest.lines().map(str::trim) {
-            if line.starts_with('[') { section = line == "[dependencies]"; continue; }
-            if section && !line.is_empty() && !line.starts_with('#') {
-                names.push(line.split([' ', '=']).next().unwrap().to_owned());
-            }
-        }
-        names.sort();
-        names
-    }
-    assert_eq!(dependencies(include_str!("../Cargo.toml")), ["num-bigint", "okkama-ext-abi", "okkama-ext-macros"]);
-    assert_eq!(dependencies(include_str!("../../okkama-ext-macros/Cargo.toml")), ["proc-macro2", "quote", "syn"]);
-    assert_eq!(dependencies(include_str!("../../okkama-ext-abi/Cargo.toml")), Vec::<String>::new());
-    let abi = include_str!("../../okkama-ext-abi/Cargo.toml");
-    assert!(!abi.contains("[dev-dependencies]") && !abi.contains("[build-dependencies]"), "okkama-ext-abi has no dependencies");
-}
