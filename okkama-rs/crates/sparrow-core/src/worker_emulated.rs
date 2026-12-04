@@ -108,6 +108,9 @@ pub fn spawn(runtime: &mut Runtime, ctx: *mut Ctx, entry: Word, arguments: &[Wor
 
 /// The worker's run: a fresh runtime of the same program on the parent's engine and budgets, the arguments decoded
 /// into it, its output captured. `limit` is the parent's stack limit, which the worker's run keeps.
+// Out of line: it holds a `Runtime` by value (`Result<Runtime, Error>`), which must never land on a hot frame (see
+// `worker::spawn`, docs/map/decisions.md).
+#[inline(never)]
 fn work(parent: &Runtime, limit: u64, function: usize, types: &[TypeRef], result: Option<TypeRef>, request: &[u8]) -> Report {
     let report = |outcome, stdout, stderr| Report { outcome, stdout, stderr, result, started: false };
     let mut runtime = match Runtime::with_limits(parent.loaded.clone(), parent.limits.clone()) {

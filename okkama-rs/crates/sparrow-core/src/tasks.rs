@@ -862,31 +862,46 @@ impl Runtime {
     /// `await_future`, the walk cost every `await` of the `cancel` cell its frame).
     #[inline(never)]
     fn deliver_records(&mut self, failure: Word) {
+        // The common record has no cause and no secondary (a plain cancellation): its own tasks, and nothing to walk.
+        self.deliver_tasks_of(failure);
+        let mut pending = Records::default();
+        match self.failure(failure) {
+            Some(record) if record.cause.is_some() || !record.secondary.is_empty() => {
+                for &link in record.cause.iter().chain(&record.secondary) {
+                    pending.push(link);
+                }
+            }
+            _ => return,
+        }
         // `seen` holds every record whose links were followed, so a cycle of causes and secondaries ends; a record
         // without links adds nothing, and meeting it again finds its tasks already taken. Both lists stay on the
         // stack for a record with a few links (a cancellation with its cause): no allocation per delivery.
         let mut seen = Records::default();
-        let mut pending = Records::default();
-        pending.push(failure);
+        seen.push(failure);
         while let Some(record_word) = pending.pop() {
             if seen.contains(record_word) {
                 continue;
             }
-            if let Some(tasks) = self.failed_tasks.remove(&record_word) {
-                for task in tasks {
-                    // Only while `record_word` is still the task's failure: a let-go close may have given it a new
-                    // one, and the old record's address may since belong to another failure.
-                    if get(task, FAILURE) == record_word {
-                        Self::observe(task);
-                    }
-                }
-            }
+            self.deliver_tasks_of(record_word);
             if let Some(record) = self.failure(record_word)
                 && (record.cause.is_some() || !record.secondary.is_empty())
             {
                 seen.push(record_word);
                 for &link in record.cause.iter().chain(&record.secondary) {
                     pending.push(link);
+                }
+            }
+        }
+    }
+
+    /// The tasks noted under `record` are delivered: each still failing with it is marked.
+    fn deliver_tasks_of(&mut self, record: Word) {
+        if let Some(tasks) = self.failed_tasks.remove(&record) {
+            for task in tasks {
+                // Only while `record` is still the task's failure: a let-go close may have given it a new one, and
+                // the old record's address may since belong to another failure.
+                if get(task, FAILURE) == record {
+                    Self::observe(task);
                 }
             }
         }

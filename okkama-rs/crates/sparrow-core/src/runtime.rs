@@ -1599,18 +1599,19 @@ mod layout_tests {
         );
     }
 
-    /// Pinned on macOS aarch64 in the test build (`Jit` has a test-only field, so they exceed a release build's by a
-    /// constant). Other targets are guarded only by the test above.
-    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    /// Pinned on macOS aarch64 with the default features (`jit`, and `host`: `Io` has host fields) in the test build
+    /// (`Jit` has a test-only field, so they exceed a release build's by a constant). Other targets and feature sets
+    /// are guarded only by the test above.
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     #[test]
     fn layout_runtime_hot_part_and_size_are_pinned() {
         assert_eq!(offset_of!(Runtime, capacities), PINNED_COLD, "the hot part changed: re-measure the micro A/B");
         assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
     }
 
-    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5920;
-    #[cfg(all(feature = "jit", target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_SIZE: usize = 6216;
 }
 

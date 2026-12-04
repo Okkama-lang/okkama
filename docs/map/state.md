@@ -20,8 +20,11 @@ pushed or merged. Bisect (release toolchain, seed 1) put map-merge-overlap, map-
 `ops::rt_exec`'s frame through an inlined `worker::spawn`, so `Runtime`'s size set every generic instruction's stack
 probing; plus, for cancel, #1320's allocations per failed task. Fix: `worker::spawn` out of line, `Runtime`
 `repr(C)` hot part first and cold part last, `FailedTasks` inline first task and in-place retain, the delivery walk
-on the stack and out of line; `runtime::layout_tests`. string-rest's +7% in 84a86e391 was the same mechanism.
-Reviewed by Fable (c173685f0, accept). A/B: commit messages and the report to the coordinator.
+on the stack and out of line, a linkless record skips them; ArrayDiff scans up to eight removed keys;
+`runtime::layout_tests`, `bench/micro/frame-check.sh`, `t/op/array-minus.ok`. string-rest's +7% in 84a86e391 was the
+same mechanism. Reviewed by Fable (c173685f0, aa01ffe76: accept). A/B: commit messages and the report to the
+coordinator; map-merge-overlap's remaining few % is codegen only (same runtime counters, ops/maps unchanged since
+v0.7.2).
 
 ## #1320: a task's failure counts as received on delivery — fix/1320-undelivered-failure, local (2026-12-04)
 
