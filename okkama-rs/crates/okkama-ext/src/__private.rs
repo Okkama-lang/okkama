@@ -181,6 +181,8 @@ impl<T: Write> Write for Result<T, Failure> {
 pub unsafe trait State: Sized + 'static {
     const SHARED: bool;
     fn descriptor() -> &'static okk_state_type;
+    /// Native memory the value owns beyond its box, from `#[state(bytes = method)]` (#1301).
+    fn native_bytes(&self) -> usize { 0 }
 }
 /// # Safety
 /// The state macro sets `State::SHARED` and stores an Arc of a Send + Sync value.
@@ -223,11 +225,13 @@ impl Call {
     pub fn state<T: State>(&self, value: T) -> Result<okk_slot, u32> { self.state_kept(value).map_err(|(s, _)| s) }
     /// #1290: as `state`, but a refused `state_new` hands the value back instead of dropping it.
     pub fn state_kept<T: State>(&self, value: T) -> Result<okk_slot, (u32, T)> {
+        // #1301: the box and what the value says it owns, once, as the host's ABI 1 takes it (at most u32::MAX).
+        let bytes = std::mem::size_of::<Payload<T>>().saturating_add(value.native_bytes()).min(u32::MAX as usize);
         let payload = Box::new(if T::SHARED { Payload::Shared(RefCell::new(Some(Arc::new(value)))) }
             else { Payload::Plain(RefCell::new(Some(value))) });
         let ptr = Box::into_raw(payload);
         let mut out = okk_slot::default();
-        let s = unsafe { (self.host().state_new)(self.raw, T::descriptor(), ptr.cast(), std::mem::size_of::<Payload<T>>(), &mut out) };
+        let s = unsafe { (self.host().state_new)(self.raw, T::descriptor(), ptr.cast(), bytes, &mut out) };
         if s != OKK_OK {
             // A refusal leaves the payload with the caller, unshared: the Arc is still the only one.
             let value = match *unsafe { Box::from_raw(ptr) } {

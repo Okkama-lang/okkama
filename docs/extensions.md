@@ -545,6 +545,16 @@ shared state with `#[native(release)]`, not a by-value T. Release shims always
 release after the function, including on failure or panic. Conflicting borrows
 fail with `state_borrowed`; shared mutable access requires a unique Arc.
 
+A state that owns native memory (pixels, buffers, caches) says how much with
+`#[state(bytes = method)]` or `#[state(shared, bytes = method)]`, a method
+`fn(&self) -> usize` (#1301); another signature does not compile. The SDK adds
+it to the payload box's size in `state_new`, so the host counts it as the
+state's `bytes` (C ABI 1 above) while the state lives. A state cannot declare
+more than 4 GiB: the SDK cuts the sum to `u32::MAX`, the limit of every ABI 1
+host. It is read once, at creation: ABI 1 has no
+call to report growth (#1321), so report the size the state will keep. Hosts
+before 0.7.4 count it only until the next collection (#1324).
+
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is

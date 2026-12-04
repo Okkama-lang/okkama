@@ -10,11 +10,13 @@ struct Fake {
     state_status: u32,
     text_status: u32,
     states: Vec<(*const okk_state_type, *mut c_void)>,
+    /// `bytes` of each `state_new`, in order.
+    declared: Vec<usize>,
     text: String,
 }
 impl Fake {
     fn new() -> Self { Self { call: okk_call { host: &HOST }, failure: None, fail_status: OKK_OK,
-        state_status: OKK_OK, text_status: OKK_OK, states: Vec::new(), text: "owned input".into() } }
+        state_status: OKK_OK, text_status: OKK_OK, states: Vec::new(), declared: Vec::new(), text: "owned input".into() } }
     fn raw(&mut self) -> *mut okk_call { (self as *mut Self).cast() }
     fn invoke(&mut self, index: usize, args: &[okk_slot]) -> (u32, okk_slot) {
         let mut out = okk_slot::default();
@@ -36,8 +38,9 @@ unsafe extern "C" fn fail(c: *mut okk_call, code: *const u8, cn: usize, msg: *co
         unsafe { std::str::from_utf8(std::slice::from_raw_parts(msg, mn)).unwrap().into() }));
     c.fail_status
 }
-unsafe extern "C" fn state_new(c: *mut okk_call, ty: *const okk_state_type, payload: *mut c_void, _: usize, out: *mut okk_slot) -> u32 {
+unsafe extern "C" fn state_new(c: *mut okk_call, ty: *const okk_state_type, payload: *mut c_void, bytes: usize, out: *mut okk_slot) -> u32 {
     let c = unsafe { fake(c) };
+    c.declared.push(bytes);
     if c.state_status != OKK_OK { return c.state_status; }
     let slot = okk_slot { kind: OKK_STATE, bits: c.states.len() as u64 };
     c.states.push((ty, payload));
@@ -131,8 +134,15 @@ fn put_back(value: String) { GIVEN_BACK.fetch_add(1, Ordering::SeqCst); SOURCE.l
 #[native] fn take_now() -> Taken<String> { Taken::new(pop().unwrap(), put_back) }
 #[native(blocking)] fn take_counter() -> Taken<Counter> { Taken::new(Counter(7), |c| COUNTERS_BACK.lock().unwrap().push(c)) }
 #[native(blocking)] fn take_then_panic() -> Taken<String> { let _taken = Taken::new(pop().unwrap(), put_back); panic!("after taking"); }
+/// #1301: states that report the native memory they own.
+#[state(bytes = held)] struct Picture(Vec<u8>);
+impl Picture { fn held(&self) -> usize { self.0.capacity() } }
+#[state(bytes = held, shared)] struct Frame(Vec<u8>);
+impl Frame { fn held(&self) -> usize { if self.0.is_empty() { usize::MAX } else { self.0.capacity() } } }
+#[native] fn picture(size: i64) -> Picture { Picture(Vec::with_capacity(size as usize)) }
+#[native(blocking)] fn frame(size: i64) -> Frame { Frame(vec![1; size as usize]) }
 extension!("sdk/test", [sum, refusal, panicking, create, release, alias, read, image, blocking, async_panic, types, nonfinite, close_image, mutate_image, make_counter,
-    take_text, take_waiting, take_or_fail, take_now, take_counter, take_then_panic], states: [Counter, Image]);
+    take_text, take_waiting, take_or_fail, take_now, take_counter, take_then_panic, picture, frame], states: [Counter, Image, Picture, Frame]);
 
 #[test]
 fn sdk_signatures_and_parameter_names_are_static() {
@@ -436,4 +446,28 @@ mod taken {
         assert_eq!(text(__OKK_EXPORTS[NOW].signature), "() -> string");
         assert_eq!(text(__OKK_EXPORTS[COUNTER].signature), "async () -> Counter");
     }
+}
+
+/// #1301: `state_new` gets the payload box plus what `#[state(bytes = method)]` reports, from sync and blocking
+/// natives and for Box and Arc storage; a state without it, the box alone; past u32::MAX, the host's ABI 1 limit.
+#[test]
+fn sdk_states_declare_their_native_memory() {
+    // A Counter drops here: keep the drop counts of the other tests exact.
+    let _lock = LOCK.lock().unwrap();
+    let mut c = Fake::new();
+    let int = |bits| okk_slot { bits, kind: OKK_INT };
+    assert_eq!(c.invoke(21, &[int(1 << 20)]).0, OKK_OK);
+    assert_eq!(c.invoke(3, &[]).0, OKK_OK);
+    let callbacks = unsafe { &*__OKK_EXPORTS[22].r#async };
+    for size in [4096, 0] {
+        let mut job = ptr::null_mut();
+        assert_eq!(unsafe { (callbacks.prepare)(c.raw(), [int(size)].as_ptr(), &mut job) }, OKK_OK);
+        let mut out = okk_slot::default();
+        unsafe { (callbacks.execute)(job, ptr::null()); }
+        assert_eq!(unsafe { (callbacks.complete)(c.raw(), job, &mut out) }, OKK_OK);
+        unsafe { (callbacks.drop)(job); }
+    }
+    let boxed = |n: usize| size_of::<__private::Payload<Picture>>() + n;
+    assert_eq!(c.declared, [boxed(1 << 20), size_of::<__private::Payload<Counter>>(),
+        size_of::<__private::Payload<Frame>>() + 4096, u32::MAX as usize]);
 }

@@ -321,11 +321,33 @@ pub fn state(attr: TokenStream, item: TokenStream) -> TokenStream {
     let attr: Tokens = attr.into();
     expand_state(attr, s).unwrap_or_else(syn::Error::into_compile_error).into()
 }
+/// `#[state]`'s options: `shared`, and `bytes = method` (#1301), in any order, each at most once.
+fn state_options(attr: Tokens) -> syn::Result<(bool, Option<syn::Ident>)> {
+    use syn::parse::Parser;
+    const EXPECTED: &str = "expected #[state], #[state(shared)] or #[state(bytes = method)], or both";
+    let (mut shared, mut bytes) = (false, None);
+    for option in Punctuated::<syn::Meta, Token![,]>::parse_terminated.parse2(attr)? {
+        match &option {
+            syn::Meta::Path(p) if p.is_ident("shared") && !shared => shared = true,
+            syn::Meta::NameValue(v) if v.path.is_ident("bytes") && bytes.is_none() => match &v.value {
+                syn::Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => bytes = p.path.get_ident().cloned(),
+                value => return Err(error(value, "expected `bytes = method`, a method `fn(&self) -> usize` of the state")),
+            },
+            _ => return Err(error(option, EXPECTED)),
+        }
+    }
+    Ok((shared, bytes))
+}
 fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
     if !s.generics.params.is_empty() { return Err(error(&s.generics, "state types cannot be generic")); }
-    let shared = if attr.is_empty() { false } else if attr.to_string() == "shared" { true }
-        else { return Err(error(attr, "expected #[state] or #[state(shared)]")); };
+    let (shared, bytes) = state_options(attr)?;
     let name = &s.ident;
+    // The method is coerced to `fn(&Self) -> usize`: another signature is a type error at its name.
+    let native_bytes = match bytes {
+        Some(method) => quote::quote_spanned!(method.span() =>
+            let __okk_bytes: fn(&Self) -> usize = Self::#method; __okk_bytes(self)),
+        None => quote!(0),
+    };
     let by_value = if shared {
         quote!(const BY_VALUE: () = ::core::panic!("by-value shared state is unsupported; use #[native(release)] with Shared<T>" );)
     } else { quote!() };
@@ -333,7 +355,10 @@ fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
     Ok(quote! {
         #s
         #check
-        impl #name { #[doc(hidden)] const __OKK_SHARED: bool = #shared; }
+        impl #name {
+            #[doc(hidden)] const __OKK_SHARED: bool = #shared;
+            #[doc(hidden)] fn __okk_native_bytes(&self) -> usize { #native_bytes }
+        }
         impl ::okkama_ext::__private::Read for #name {
             #by_value
             fn read(__okk_c: &::okkama_ext::__private::Call, __okk_s: ::okkama_ext::__private::abi::okk_slot) -> ::core::result::Result<Self, u32> { __okk_c.take(__okk_s) }
@@ -382,6 +407,7 @@ fn expand_extension(Extension { module, functions, states }: Extension) -> proc_
             unsafe impl ::okkama_ext::__private::State for #state {
                 const SHARED: bool = Self::__OKK_SHARED;
                 fn descriptor() -> &'static ::okkama_ext::__private::abi::okk_state_type { &__OKK_STATES[#i] }
+                fn native_bytes(&self) -> usize { Self::__okk_native_bytes(self) }
             }
         });
     }
@@ -525,5 +551,35 @@ mod taken_tests {
         assert_eq!(expand_native(quote!(), syn::parse_quote!(fn f() -> Result<Taken<i64>, String> { todo!() })).unwrap_err().to_string(),
             "native errors must be Failure");
         assert!(expand_native(quote!(), syn::parse_quote!(fn f() -> Taken<i64, bool> { todo!() })).is_err());
+    }
+}
+
+#[cfg(test)]
+mod bytes_tests {
+    use super::*;
+    /// #1301: `bytes = method` names a `fn(&self) -> usize` that the state's size adds; without it the size is the box.
+    #[test]
+    fn bytes_names_a_method_coerced_to_its_signature() {
+        for attr in [quote!(bytes = held), quote!(shared, bytes = held), quote!(bytes = held, shared)] {
+            let state = expand_state(attr.clone(), syn::parse_quote!(struct Image(Vec<u8>);)).unwrap().to_string();
+            assert!(state.contains("let __okk_bytes : fn (& Self) -> usize = Self :: held ; __okk_bytes (self)"), "{state}");
+            assert_eq!(state.contains("SharedState for Image"), attr.to_string().contains("shared"), "{state}");
+        }
+        let plain = expand_state(quote!(shared), syn::parse_quote!(struct Image;)).unwrap().to_string();
+        assert!(plain.contains("fn __okk_native_bytes (& self) -> usize { 0 }"), "{plain}");
+        let listed = expand_extension(syn::parse_quote!("pictures", [], states: [Image])).to_string();
+        assert!(listed.contains("fn native_bytes (& self) -> usize { Self :: __okk_native_bytes (self) }"), "{listed}");
+    }
+    #[test]
+    fn bytes_takes_one_method_name() {
+        let message = |attr: Tokens| expand_state(attr, syn::parse_quote!(struct Image;)).unwrap_err().to_string();
+        let bad_value = "expected `bytes = method`, a method `fn(&self) -> usize` of the state";
+        assert_eq!(message(quote!(bytes = 4096)), bad_value);
+        assert_eq!(message(quote!(bytes = Image::held)), bad_value);
+        assert_eq!(message(quote!(bytes = |s| 0)), bad_value);
+        let expected = "expected #[state], #[state(shared)] or #[state(bytes = method)], or both";
+        for attr in [quote!(bytes), quote!(bytes = a, bytes = b), quote!(shared, shared), quote!(size = held), quote!(owned)] {
+            assert_eq!(message(attr.clone()), expected, "{attr}");
+        }
     }
 }
