@@ -15,6 +15,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
   of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
   a request, the outcome is unknown, the host discards the result.
+- **Rust SDK: cancellation as a callback, a descriptor or a future (#1289).** `cancel.on_cancel(f)` (a guard),
+  `cancel.fd()` (unix, readable on the request, for `poll(2)`) and `cancel.wait()` (a future for any executor) are
+  served by one watcher thread per extension that polls registered calls every 2 ms and sleeps while there are none,
+  instead of a helper thread per call. Registrations end before the function returns. Latency ≤ one tick (median
+  1.2 ms); a registration costs ~0.2 µs. With Okkama 0.7.2, `Within(100 ms)` around a read that never returns
+  settles after 102–105 ms, also for 32 concurrent calls (one watcher thread). No new dependency, ABI 1 unchanged.
 - **Rust SDK: a value taken from a source goes back when the host discards it (#1290).** A function that pulls (a
   consumer poll, a queue pop, a stream read) returns `Taken::new(value, give_back)` (or `Result<Taken<T>, Failure>`);
   the SDK calls `give_back(value)` exactly when the value did not reach the program: the host discarded the result

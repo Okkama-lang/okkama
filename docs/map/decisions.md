@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Waitable cancellation: SDK watcher now, host push is the owner's call (#1289, 2026-12-04; Fable)
+
+- Now (ABI 1, released hosts): one shared watcher per extension inside the SDK, polling only registered calls, tick
+  2 ms; `on_cancel` guard, unix `fd()`, runtime-agnostic `wait()`; deregistration before execute returns is enforced
+  by `Cancel`'s Drop in the shim. A waitable cancel cannot be negotiated inside ABI 1 from the extension side
+  (`okk_host`/`okk_cancel` carry no size/version).
+- **Owner decision pending, no host change now.** A) optional exports the host looks up (a wake function and a
+  capabilities call): layouts and the ABI number stay, old hosts ignore them, the SDK falls back to its watcher; cost:
+  a host-thread callback into the extension, and pushing on run timeout/interrupt needs host work. B) ABI 2 with a
+  subscribe call or an fd on `okk_cancel`: cleaner, the host serves both ABIs. Fable recommends the helper now and A
+  later if measurements ask (the helper API stays the same). Nothing is blocked (watcher latency ≤ 2.4 ms).
+
 ## Pull results the host discards: `Taken<T>` (#1290, 2026-12-04; contract by Fable, compatible SDK change)
 
 - The signal is ABI 1's: the job's `drop` runs once, after `complete` or instead of it, so a value still in the job

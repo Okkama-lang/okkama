@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1289 SDK: one cancellation watcher per extension — done locally, not pushed (2026-12-04)
+
+Same worktree/branch as #1290 (p-1290, fix/1290-1289-sdk). okkama-ext/src/watch.rs: `Cancel` gets a lazy
+`OnceLock<Arc<Entry>>`; its Drop (end of the shim's `run`) closes the entry, so the watcher never reads a flag after
+execute returns, even with a leaked guard. One thread "okkama-ext-cancel" per extension, condvar-parked while
+nothing is registered, `CANCEL_TICK` 2 ms; flag read only under the entry lock while `raw` is set. API:
+`on_cancel` → `CancelGuard`, `fd()` → `CancelFd` (std::io::pipe, unix), `wait()` → `CancelWait` (Waker-based, no
+tokio dependency, so `sdk_dependencies_stay_outside_the_workspace` holds); hidden `__private::watcher_{threads,
+ticks,registered}`. Tests okkama-ext/tests/cancel_watch.rs (callback once/never after guard/inline when already
+requested; 64 concurrent calls → 1 thread, idle → no ticks; leaked guard deregistered before execute returns, flag
+reads stop; fd readable via poll(2); future woken; ignored `measure_*`). Mutation (Cancel's Drop not closing) fails
+them. Measured (release): latency median 1.2 ms, max 2.4 ms; register+deregister 0.17–0.23 µs; unused Cancel 4 ns.
+v0.7.2 external: Within(100 ms) over a never-returning read (callback shutdown or poll on fd) 102–105 ms, 32
+concurrent ~103 ms, one watcher thread. Owner options A/B for a host push recorded in decisions.
+
 ## #1290 SDK: `Taken<T>` gives back what the host discards — done locally, not pushed (2026-12-04)
 
 Worktree okkama-work/p-1290, branch fix/1290-1289-sdk from fix/1257-blocking-cancel d79ec7cc4; targets

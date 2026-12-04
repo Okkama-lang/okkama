@@ -447,6 +447,40 @@ no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
+**Being told instead of polling** (#1289). ABI 1's flag can only be polled. A
+function blocked in a syscall (a socket read, `connect`) does not see it until
+the syscall returns. Instead of a helper thread per call, register with the
+extension's one watcher thread, which polls the flags of registered calls
+every `CANCEL_TICK` (2 ms) and sleeps while none is registered:
+
+```rust
+// `Conn`, `request` and `io_failure` stand for the extension's own code.
+#[native(blocking)]
+fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
+    let socket = conn.socket.try_clone().map_err(io_failure)?;
+    let _guard = cancel.on_cancel(move || { let _ = socket.shutdown(Shutdown::Both); });
+    conn.request(key).map_err(io_failure)  // the read fails at once when the socket is shut down
+}
+```
+
+- `cancel.on_cancel(f)` returns a guard. `f` runs once on the watcher thread
+  (or at once if cancellation was already requested). Keep it short, and do
+  not register on the same `Cancel` from it. After the guard is dropped, `f`
+  has run or never will.
+- `cancel.fd()` (unix) returns a descriptor that becomes readable on the
+  request. `poll(2)` it together with the call's sockets.
+- `cancel.wait()` returns a future that resolves on the request. It works in
+  any executor (`tokio::select!` inside `block_on`); the SDK depends on no runtime.
+
+All registrations end before the function returns, even a leaked guard's,
+because the borrow of the host's flag ends there. Latency is at most one tick
+(median 1.2 ms, max 2.4 ms measured). A registration costs about 0.2 µs and
+an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of 100 ms around a read
+that would block for good returns after 102–105 ms, for one call and for 32
+concurrent ones, with one watcher thread. A host that pushes the request
+instead of being polled needs an ABI addition (see docs/map/decisions.md);
+these calls would stay the same.
+
 **Values taken from a source** (#1290). A function that *takes* something (a
 consumer poll, a queue pop, a stream read) has already moved the source's
 position when it returns. If the host then discards the result, the value would

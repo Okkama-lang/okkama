@@ -13,6 +13,7 @@
 //! a status. Compile extensions with unwinding enabled (`panic = "abort"` aborts).
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
+//! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` notify through one watcher thread per extension.
 //! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
 
 pub use okkama_ext_macros::{extension, native, state};
@@ -46,7 +47,15 @@ impl<T> std::ops::Deref for Shared<T> {
 /// discards its result, so the operation's outcome is unknown to the caller. Stop waiting, make remote state
 /// definite if you can (cancel the statement, close the connection) and return. The borrow lasts for the call:
 /// threads that poll it (it is `Sync`) must be joined before the function returns.
-pub struct Cancel { raw: *const okk_cancel }
+///
+/// To be *told* instead of polling (#1289), register with the extension's one watcher thread: `on_cancel` (a
+/// callback guard), `fd` (a descriptor for `poll(2)`, unix) or `wait` (a future for any async runtime). Each fires
+/// within [`CANCEL_TICK`] of the request; all registrations end when the function returns.
+pub struct Cancel { raw: *const okk_cancel, watch: std::sync::OnceLock<Arc<watch::Entry>> }
+impl Drop for Cancel {
+    // The call ends: the watcher stops reading the host's flag before execute returns.
+    fn drop(&mut self) { if let Some(entry) = self.watch.get() { entry.close(); } }
+}
 // The host's flag is read with atomics from any thread while execute runs (okkama_ext.h).
 unsafe impl Sync for Cancel {}
 impl Cancel {
@@ -96,6 +105,11 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
         f.debug_struct("Taken").field("value", &self.value).finish_non_exhaustive()
     }
 }
+
+mod watch;
+#[cfg(unix)]
+pub use watch::CancelFd;
+pub use watch::{CancelGuard, CancelWait, TICK as CANCEL_TICK};
 
 #[doc(hidden)]
 pub mod __private;
