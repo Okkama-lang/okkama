@@ -147,6 +147,18 @@ Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule q
 argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
 lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
 (Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+## #1306: a losing receive keeps its message in its own future — fix/1306-race-docs, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1306 from release/073 b62f3ccb2; target okkama-work/t-0730-1306 (release); remove both.
+Not pushed or merged. Fable's verdict (c): docs and tests only. Bible 20.7 EN/RU last item (md rebuilt, --check rc 0),
+std/async/collect.ok header (example checked in a scratch program) and Raced/FirstSuccessful comments, channel.ok's
+SelectedReceiving comment, CHANGELOG #1304 entry, decisions.md. Tests in std/async/channel.ok (26, plain and Full):
+Raced over rendezvous, FirstSuccessful over buffers (FIFO), an uncommitted loser (Cancelled, receivers' order), a stop
+winning over a receive committed before the decision, direct and wrapped (1007), each with the sender spawned before
+the race and parked behind the race's stop. Mutants: no `committed_taking_below` → wrapped red; no `!c.finishing` →
+T1, T2 (and T4, T5) red; no `receivers.retain` → green (equivalent: `pop_parked` skips frames that are not parked),
+red with the skip removed too; T4 direct red only when the cancellation is also delivered to a committed receive.
+
 ## #1304: taking waits are finished at the commit — fix/1304-taking-waits, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1304 from release/073 b8efe03ba; targets okkama-work/t-0730-1304 (dev), t-0730-1304-rel
@@ -170,10 +182,11 @@ for its committed origin re-arms it (`Runtime::decline_cancel`, KEPT flag in `wa
 value and its next await raises. Tests: std/async/channel.ok "a cancellation after a committed receive stops the next
 await" (receive, selection, Within and Before over each), selection_tests
 `a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task`; mutants caught (no re-arm: "ran 105"; no KEPT:
-"cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU: Raced/FirstSuccessful discard a losing origin's outcome,
-use SelectedReceiving (#1306, commented). Fable's re-review: a spawned frame that is itself the committed taking
-driver (a receive started in a group, then awaited; probe c2) no longer ends the walk; tests channel.ok "group
-receive" form, "a spawned child with a committed receive keeps it and its parent is cancelled", selection_tests
+"cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU (corrected by #1306): a losing origin of
+Raced/FirstSuccessful keeps its outcome in its own future, the race does not return it; SelectedReceiving takes one.
+Fable's re-review: a spawned frame that is itself the committed taking driver (a receive started in a group, then
+awaited; probe c2) no longer ends the walk; tests channel.ok "group receive" form,
+"a spawned child with a committed receive keeps it and its parent is cancelled", selection_tests
 `a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled` (+ uncommitted: structured cancel);
 mutant (spawned exception off) caught in Rust and Okkama.
 

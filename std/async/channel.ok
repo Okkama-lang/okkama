@@ -1,6 +1,8 @@
 module async/channel v1.0.0;
 
 import "async/atomic" take Atomic;
+import "async/collect" take Raced, FirstSuccessful;
+import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Within, Before, TimedOut;
 import "time/clock" take SystemClock, Timing, Instant, MonotonicInstant;
@@ -156,6 +158,8 @@ enum ChannelClosed is Error = (closed);
 // One item() may run at a time. Cancellation before commit withdraws all
 // alternatives; a committed receive wins over later cancellation. Within and
 // Before compose with item() for timeouts and await its cancellation cleanup.
+// `Raced` over `item()` futures is not a selection: every ready channel gives
+// up a message, and the losers keep theirs in their own futures (async/collect).
 object SelectedReceiving<T> {
     has receivers is @Receiving<T>;
 
@@ -864,4 +868,164 @@ async test "a committed plain receive wins over a timer settled before publicati
         ).outcome(),
         47
     );
+}
+
+// #1306: a race returns one outcome and destroys none. A losing receive that
+// had taken its message is finished and holds it in its own future; a losing
+// receive that had taken nothing is cancelled and leaves its channel's order.
+async test "a losing rendezvous receive keeps its message in its own future (Raced)" {
+    let a is Channel<int> = Channel(capacity: 0);
+    let b is Channel<int> = Channel(capacity: 0);
+    let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
+    let raced = spawn Raced(origins: origins).winner();
+    await a.sending().send(1);
+    await b.sending().send(2);
+    test.is(await raced, 1);
+    test.is(await origins[1], 2);
+    test.is(await origins[0], 1);
+}
+
+async test "a losing buffered receive keeps its message and the channel stays FIFO (FirstSuccessful)" {
+    let a is Channel<int> = Channel(capacity: 2);
+    let b is Channel<int> = Channel(capacity: 2);
+    await a.sending().send(1);
+    await b.sending().send(2);
+    await b.sending().send(3);
+    let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
+    test.is(await FirstSuccessful(origins: origins).outcome(), 1);
+    test.is(await origins[1], 2);
+    test.is(await b.receiving().item(), 3);
+}
+
+// Lets every task spawned so far run to its next suspension: the caller
+// parks on a rendezvous that a task spawned after them takes.
+hidden object SchedulerTurn {
+    SchedulerTurn();
+
+    async run() is void {
+        let tick is Channel<int> = Channel(capacity: 0);
+        let got = Atomic(0);
+        let ticker = spawn CancelledReceiver(channel: tick, got: got).received();
+        await tick.sending().send(0);
+        await ticker;
+    }
+}
+
+async test "an uncommitted losing receive is cancelled and leaves the receivers' order" {
+    let a is Channel<int> = Channel(capacity: 0);
+    let b is Channel<int> = Channel(capacity: 2);
+    let got = Atomic(0);
+    let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
+    let raced = spawn Raced(origins: origins).winner();
+    // The race's receive on b parks first, the other receiver behind it.
+    let other = spawn CancelledReceiver(channel: b, got: got).received();
+    await SchedulerTurn().run();
+    await a.sending().send(1);
+    test.is(await raced, 1);
+    let loser = try {
+        (await origins[1]).string();
+    }
+    catch error is Cancelled {
+        "cancelled";
+    };
+    test.is(loser, "cancelled");
+    await b.sending().send(5);
+    await other;
+    test.is(got.value(), 5);
+    await b.sending().send(2);
+    await b.sending().send(3);
+    test.is(await b.receiving().item(), 2);
+    test.is(await b.receiving().item(), 3);
+}
+
+// A sender released by the same event as the race's stop origin.
+hidden object GatedSender {
+    has gate is Event;
+    has output is Sending<int>;
+
+    GatedSender(:gate, :output);
+
+    async run() is int {
+        await gate.wait();
+        await output.send(7);
+        0;
+    }
+}
+
+hidden object RaceStop {
+    has event is Event;
+
+    RaceStop(:event);
+
+    async value() is int {
+        await event.wait();
+        -1;
+    }
+}
+
+hidden object WrappedReceive {
+    has input is Receiving<int>;
+
+    WrappedReceive(:input);
+
+    async value() is int {
+        let value = await input.item();
+        value + 1000;
+    }
+}
+
+// A race of a stop event and a receive whose sender waits on the same event:
+// "winner held sender". Spawned before the race, the sender hands its message
+// over as the race starts the receive. Parked behind the race's stop origin,
+// the sender commits the receive after the stop settled and before the race
+// is decided, so the race cancels a receive that has already taken its message.
+hidden object StopRace {
+    has wrapped is bool;
+
+    StopRace(:wrapped);
+
+    async outcome(sender_first is bool) is string {
+        let channel is Channel<int> = Channel(capacity: 0);
+        let stop = Event();
+        let origins is @Future<int> = if wrapped {
+            [RaceStop(event: stop).value(), WrappedReceive(input: channel.receiving()).value()];
+        }
+        else {
+            [RaceStop(event: stop).value(), channel.receiving().item()];
+        };
+        if sender_first {
+            let sender = spawn GatedSender(gate: stop, output: channel.sending()).run();
+            let raced = spawn Raced(origins: origins).winner();
+            stop.set();
+            await self.report(await raced, origins[1], sender);
+        }
+        else {
+            let raced = spawn Raced(origins: origins).winner();
+            await SchedulerTurn().run();
+            let sender = spawn GatedSender(gate: stop, output: channel.sending()).run();
+            await SchedulerTurn().run();
+            stop.set();
+            await self.report(await raced, origins[1], sender);
+        };
+    }
+
+    async report(winner is int, receive is Future<int>, sender is Future<int>) is string {
+        let held = try {
+            (await receive).string();
+        }
+        catch error is Cancelled {
+            "cancelled";
+        };
+        winner.string() + " " + held + " " + (await sender).string();
+    }
+}
+
+async test "a stop event wins over a receive that committed before the decision and the receive keeps it" {
+    test.is(await StopRace(wrapped: false).outcome(true), "-1 7 0");
+    test.is(await StopRace(wrapped: false).outcome(false), "-1 7 0");
+}
+
+async test "a receive inside a user's async action that committed before a stop keeps its result" {
+    test.is(await StopRace(wrapped: true).outcome(true), "-1 1007 0");
+    test.is(await StopRace(wrapped: true).outcome(false), "-1 1007 0");
 }
