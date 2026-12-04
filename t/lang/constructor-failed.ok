@@ -1,0 +1,224 @@
+module t v1.0.0;
+
+// t/lang: #1307 — a constructor that fails after `self` escaped. The object
+// never existed, so its own destroy does not run (Bible 12, example
+// 12-partial), whichever region owns the unfinished object; the fields it had
+// bound close on their own, newest first, and a collaborator kept in a field
+// runs its own destroy. A destroy that reads a field the constructor never
+// bound does not run either (before #1307 it ran: a trap on the unbound field,
+// or a destroy of a half-built object). A completed object's destroy runs
+// once; an object a keeper still names after the failure is not destroyed.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Refused is Error = (no);
+
+object Res {
+    has name is string;
+    has log is Atomic<string>;
+
+    Res(name is string, log is Atomic<string>) {
+        self.name = name;
+        self.log = log;
+    }
+
+    number() is int {
+        name.length();
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + name + " ");
+    }
+}
+
+object Leaf {
+    has up is Node;
+
+    Leaf(:up);
+
+    tag() is int {
+        1;
+    }
+}
+
+// Lends self to a temporary, then fails or binds `later`.
+object Node {
+    has log is Atomic<string>;
+    has res is Res;
+    has tag is int;
+    has later is Res;
+
+    Node(ok is bool, log is Atomic<string>) {
+        self.log = log;
+        res = Res("1", log);
+        tag = Leaf(up: self).tag();
+        confirm ok else throw Refused.no;
+        later = Res("2", log);
+    }
+
+    tag() is int {
+        tag;
+    }
+
+    // Notes that it runs, then reads a field bound after the failure point.
+    destroy {
+        log.replace(log.value() + "node ");
+        log.replace(log.value() + "later" + later.number().string() + " ");
+    }
+}
+
+// Keeps a collaborator with a destroy of its own in a field.
+object Owned {
+    has up is Holder;
+    has log is Atomic<string>;
+
+    Owned(up is Holder, log is Atomic<string>) {
+        self.up = up;
+        self.log = log;
+    }
+
+    destroy {
+        log.replace(log.value() + "owned ");
+    }
+}
+
+object Holder {
+    has log is Atomic<string>;
+    has res is Res;
+    has owned is Owned;
+
+    Holder(ok is bool, log is Atomic<string>) {
+        self.log = log;
+        res = Res("h", log);
+        owned = Owned(self, log);
+        confirm ok else throw Refused.no;
+    }
+
+    destroy {
+        log.replace(log.value() + "holder ");
+    }
+}
+
+// Hands self to a keeper that outlives the failed construction (a call
+// through it is refused: tweed_ownership checks that, a refusal ends the run).
+object Keeper {
+    has kept is Kept;
+
+    Keeper(:kept);
+}
+
+object Kept {
+    has log is Atomic<string>;
+    has res is Res;
+    has tag is int;
+
+    Kept(ok is bool, log is Atomic<string>, keepers is Atomic<@Keeper>) {
+        self.log = log;
+        res = Res("k", log);
+        keepers.replace([Keeper(kept: self)]);
+        confirm ok else throw Refused.no;
+        tag = 5;
+    }
+
+    tag() is int {
+        tag;
+    }
+
+    destroy {
+        log.replace(log.value() + "kept ");
+    }
+}
+
+// An async destroy.
+object Slow {
+    has log is Atomic<string>;
+    has res is Res;
+    has tag is int;
+
+    Slow(ok is bool, log is Atomic<string>) {
+        self.log = log;
+        res = Res("s", log);
+        tag = SlowLeaf(up: self).tag();
+        confirm ok else throw Refused.no;
+    }
+
+    async destroy {
+        log.replace(log.value() + "slow ");
+    }
+}
+
+object SlowLeaf {
+    has up is Slow;
+
+    SlowLeaf(:up);
+
+    tag() is int {
+        1;
+    }
+}
+
+object Run {
+    Run();
+
+    node(ok is bool) is string {
+        let log = Atomic("");
+        let outcome = try {
+            let node = Node(ok, log);
+            "built" + node.tag().string();
+        }
+        catch e is Refused {
+            "refused";
+        };
+        log.value() + outcome;
+    }
+
+    holder() is string {
+        let log = Atomic("");
+        let outcome = try {
+            let holder = Holder(false, log);
+            "built";
+        }
+        catch e is Refused {
+            "refused";
+        };
+        log.value() + outcome;
+    }
+
+    kept() is string {
+        let log = Atomic("");
+        let empty is @Keeper = [];
+        let keepers = Atomic(empty);
+        let outcome = try {
+            let kept = Kept(false, log, keepers);
+            "built";
+        }
+        catch e is Refused {
+            "refused";
+        };
+        log.value() + outcome + " " + keepers.value().size().string();
+    }
+
+    async slow(ok is bool) is string {
+        let log = Atomic("");
+        let outcome = try {
+            let slow = Slow(ok, log);
+            "built";
+        }
+        catch e is Refused {
+            "refused";
+        };
+        log.value() + outcome;
+    }
+}
+
+async main() is int {
+    let t = Tap(6);
+    let run = Run();
+    t = t.is(run.node(false), "c1 refused", "a failed constructor's object is not destroyed; its field is");
+    t = t.is(run.node(true), "c2 node later1 c1 built1", "a completed object's destroy runs once, fields newest first");
+    t = t.is(run.holder(), "owned ch refused", "a collaborator kept in a field runs its own destroy");
+    t = t.is(run.kept(), "ck refused 1", "an object a keeper still names after the failure is not destroyed");
+    t = t.is(await run.slow(false), "cs refused", "an async destroy of a failed constructor's object does not run");
+    t = t.is(await run.slow(true), "slow cs built", "an async destroy of a completed object runs");
+    t.done();
+}
