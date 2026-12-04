@@ -2720,3 +2720,136 @@ async main() is int { User().use(Slow()) - 1; }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1317 (Fable's review): the live group's path. `Owner` keeps its discarding group to the end of `main`; its member
+/// ends with an `Outcome` whose destroy fails as the group lets it go. `main` then `WAIT`s.
+const LIVE_LET_GO: &str = r#"module app v1.0.0;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Broken is Error = (cleanup);
+object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
+object Worker {
+    Worker();
+    async run() is Outcome { await SystemClock().wait(Duration(seconds: rat(1, 1000))); Outcome(); }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    Owner() { group = DiscardingFutureGroup(); }
+    start() is void { group.start(Worker().run()); }
+    async settle() is void { await group.wait(); }
+}
+async main() is int {
+    let owner = Owner();
+    owner.start();
+    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    WAIT
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1317: a live group's member whose outcome's destroy fails as the group lets it go, nobody calling `wait()`:
+/// the run fails with it on every engine and under collector stress (which used to drop the finished frame first).
+#[test]
+fn a_live_groups_let_go_member_with_a_failing_destroy_fails_the_run() {
+    let (status, stdout, stderr, _, _) = three_engines("live-let-go-none", &LIVE_LET_GO.replace("WAIT", ""));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1317: `wait()` reports that failure in the member's place; handled there, it is not the run's (exit 0), and
+/// unhandled it is reported once.
+#[test]
+fn a_live_groups_let_go_failure_that_wait_reports_is_not_reported_again() {
+    let caught = "try { await owner.settle(); } catch e is Broken { Stdout().writeln(\"caught by wait\"); }";
+    let (status, stdout, stderr, _, _) = three_engines("live-let-go-caught", &LIVE_LET_GO.replace("WAIT", caught));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "outcome destroyed\ncaught by wait\nmain ends\n", "{stderr}");
+    let (status, stdout, stderr, _, _) =
+        three_engines("live-let-go-thrown", &LIVE_LET_GO.replace("WAIT", "await owner.settle();"));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1317 (Fable's review): a lingering member's Future lent to a spawned `Reader`, which awaits it after the root let
+/// it go and its outcome's destroy failed; the reader `READS` it.
+const LENT_LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Broken is Error = (cleanup);
+object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
+object Worker {
+    has stopped is Event;
+    Worker(:stopped);
+    async run() is Outcome {
+        try { await stopped.wait(); } catch e is Cancelled {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        Outcome();
+    }
+}
+object Reader {
+    Reader();
+    async reads(work is Future<Outcome>, gate is Event) is int {
+        await gate.wait();
+        READS
+        1;
+    }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    has stopped is Event;
+    Owner() { group = DiscardingFutureGroup(); stopped = Event(); }
+    add(work is Future<Outcome>) is void { group.start(work); }
+    cancel() is void { group.cancel(); }
+    stop() is Event { stopped; }
+}
+object Round {
+    Round();
+    async one(gate is Event) is int {
+        let owner = Owner();
+        let work = Worker(stopped: owner.stop()).run();
+        owner.add(work);
+        owner.cancel();
+        let reader = spawn Reader().reads(work, gate);
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    await Round().one(gate);
+    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    gate.set();
+    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1317 (Fable's review): a let-go failure delivered to an awaiter that handles it is that awaiter's, as an
+/// awaited spawned task's failure is: the run ends normally.
+#[test]
+fn a_let_go_failure_an_awaiter_handles_is_not_the_runs() {
+    let reads = "try { await work; } catch e is Broken { Stdout().writeln(\"caught\"); }";
+    let (status, stdout, stderr, _, _) = three_engines("lent-let-go-caught", &LENT_LET_GO.replace("READS", reads));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "outcome destroyed\ncaught\nmain ends\n", "{stderr}");
+}
+
+/// #1317 (Fable's review): rethrown by the awaiter, it fails the run once, through the awaiter's failure: never as a
+/// secondary of itself.
+#[test]
+fn a_let_go_failure_an_awaiter_rethrows_is_reported_once() {
+    let (status, stdout, stderr, _, _) =
+        three_engines("lent-let-go-thrown", &LENT_LET_GO.replace("READS", "await work;"));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}

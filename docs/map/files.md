@@ -120,21 +120,21 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1232 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 819 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 4216 lines
+## ownership-runtime — 4 files, 4219 lines
 
 - `sparrow-core/src/failures.rs` 2838 — Failures, resource regions and the text of a failure that reaches the top.
 - `sparrow-core/src/lent.rs` 138 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 346 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
-- `sparrow-core/src/tasks.rs` 894 — Stackless async: the heap frame of an async call is also its Future.
+- `sparrow-core/src/tasks.rs` 897 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 80 files, 42558 lines
+## sparrow — 80 files, 42562 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
 - `sparrow-core/src/clock.rs` 171 — Sparrow's clocks (#1124): the monotonic `Instant` of timers and statistics, the wall and monotonic clocks of
 - `sparrow-core/src/code_memory.rs` 207 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 499 — Load-time contracts of intrinsics: what the core assumes about the SPB
-- `sparrow-core/src/discarding.rs` 298 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
+- `sparrow-core/src/discarding.rs` 302 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1328 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/ext.rs` 328 — Trusted extension loading, descriptor validation and signature binding.
 - `sparrow-core/src/heap.rs` 3080 — Non-moving precise heap (decision R1). Every object starts with a header:

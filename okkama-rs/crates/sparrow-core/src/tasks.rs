@@ -743,6 +743,11 @@ impl Runtime {
         set(future, FLAGS, get(future, FLAGS) | OBSERVED);
     }
 
+    /// Has someone awaited `future` (its failure is theirs, not the run's)?
+    pub(crate) fn observed(future: Word) -> bool {
+        get(future, FLAGS) & OBSERVED != 0
+    }
+
     /// After the root: cancel running spawned tasks and wait for them; an
     /// unobserved failure of a spawned task (not a cancellation) is reported.
     pub fn shutdown(&mut self, ctx: *mut Ctx) -> Option<Word> {

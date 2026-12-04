@@ -11,11 +11,14 @@ smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257
 ## #1317, #1319 and #1315's missing tests — fix/1317-lingering-failure, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1317 from release/073 4350663de; target t-0730-1317 (dev); remove both with the
-worktree. Not pushed or merged. #1317: a LINGERING member's failed result destroy (`let_go_past_close`) was reported
-only through shutdown's search of `spawned`: `prune_spawned` dropped the frame while it was DONE (GC stress: exit 0),
-and at shutdown the drain runs after that search (always exit 0). Now the frame is marked observed and the failure
-goes to `Runtime::let_go_failures` (a GC root), folded at the run's end after the drain: primary when there is none,
-else a secondary. #1319: the destroy trace writes `destroy refused: <Type> <serial>` for an async destroy a
+worktree. Not pushed or merged. #1317: a let-go member's failed result destroy (`let_go_past_close`, and the live
+group's `let_go` after Fable's review) was reported only through shutdown's search of `spawned`: `prune_spawned`
+dropped the frame while it was DONE (GC stress: exit 0), and at shutdown the drain runs after that search (always
+exit 0). Now `let_go_failed` takes the member out of `spawned` and records (member, failure) in
+`Runtime::let_go_failures` (GC roots), folded at the run's end after the drain unless the member was awaited since:
+primary when there is none, else a secondary. Review tests: `a_live_groups_let_go_*` 2,
+`a_let_go_failure_an_awaiter_{handles,rethrows}_*`; mutants caught: live path not recorded, no observed check,
+member left in `spawned`. #1319: the destroy trace writes `destroy refused: <Type> <serial>` for an async destroy a
 synchronous scope refuses (LLM-GUIDE §3). Tests (tweed_ownership, three engines): `let_go_*` 4 (both timings, main's
 and a child's failure as primary), `a_lingering_member_ending_at_shutdown_is_let_go_on_a_failing_exit_too`,
 `a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail` (primary not asserted: #1318),

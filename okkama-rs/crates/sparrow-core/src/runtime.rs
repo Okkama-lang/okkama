@@ -149,9 +149,9 @@ pub struct Runtime {
     pub ready: std::collections::VecDeque<Word>,
     pub spawned: Vec<Word>,
     pub running: Vec<Word>,
-    /// #1317: failures of the result's destroy of members the root let go (`let_go_past_close`), in order, to report
-    /// at the end of the run (roots).
-    pub(crate) let_go_failures: Vec<Word>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).
@@ -566,7 +566,7 @@ impl Runtime {
         // #1291: members discarding groups have yet to let go.
         kept.extend(self.resources.discarded.iter().copied());
         // #1317: let-go failures still to report.
-        kept.extend(self.let_go_failures.iter().copied());
+        kept.extend(self.let_go_failures.iter().flat_map(|&(frame, failure)| [frame, failure]));
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
@@ -1253,8 +1253,9 @@ impl Runtime {
             }
             // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
             // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
-            for failure in std::mem::take(&mut self.let_go_failures) {
-                if ctx.status == OK {
+            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
+            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+                if ctx.status == OK && !Self::observed(frame) {
                     primary = Some(match primary {
                         Some(primary) => self.failure_link(primary, failure, true),
                         None => failure,

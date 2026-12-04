@@ -6,9 +6,13 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## A let-go member's failed result destroy is reported at the run's end (#1317, 2026-12-04; by #1309's rule)
 
-- `let_go_past_close` records the failure in `Runtime::let_go_failures` and marks the frame observed; the run's end
-  folds the list after the drain, in order: the primary when shutdown and `main` gave none, else secondaries of it.
-  Independent of the collector (`prune_spawned`), the engine and whether the member ends before or at shutdown.
+- Both let-go paths (`let_go`, a live group; `let_go_past_close`, a lingering member) record (member, failure) in
+  `Runtime::let_go_failures` (`let_go_failed`) and take the member out of `spawned`, so shutdown's search never sees
+  it. The run's end folds the list after the drain, in order: the primary when shutdown and `main` gave none, else
+  secondaries of it, skipping a member someone awaited since (`observed`: a `wait()` or an `await` delivered the
+  failure, handled or rethrown, as for an awaited spawned task). Independent of the collector (`prune_spawned`), the
+  engine and whether the member ends before or at shutdown (Fable's review: the live path, a self-linked secondary
+  and a handled failure reported again, all fixed this way).
 - `SPARROW_TRACE_DESTROY`: a refused async destroy is `destroy refused: <Type> <serial>`, not a destroy (#1319).
 
 ## The root closes on a failing exit too; its destroys' failures are secondaries (#1315, 2026-12-04; by Bible 11.4, 11.14, 20.9)

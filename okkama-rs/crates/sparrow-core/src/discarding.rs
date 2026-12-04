@@ -172,11 +172,13 @@ impl Runtime {
             }
         }
         if let Some(failure) = failure {
-            // The result's destroy failed: that is the child's failure, reported by `wait()` in its place.
+            // The result's destroy failed: that is the child's failure, reported by `wait()` in its place, or at the
+            // run's end when nobody awaits it (#1317).
             okkama_devtrace::count!("runtime", "discarding group: a result's destroy failed");
             tasks::set(frame, tasks::RESULT, UNBOUND);
             tasks::set(frame, tasks::FAILURE, failure);
             tasks::set(frame, tasks::STATE, tasks::FAILURE_STATE);
+            self.let_go_failed(frame, failure);
             return;
         }
         for (group, _) in leaving {
@@ -200,6 +202,14 @@ impl Runtime {
             self.loaded.program.functions[self.function_of(frame)].symbol
         ));
         self.count(|_| LET_GO_STAT.to_string());
+    }
+
+    /// #1317: a member's result destroy failed as its group let it go. The run's end reports the failure unless
+    /// someone awaits the member first (`let_go_failures`), not shutdown's search of the spawned tasks: that may have
+    /// dropped the frame while it was DONE (`prune_spawned`), or have run already (a member ending at shutdown).
+    fn let_go_failed(&mut self, frame: Word, failure: Word) {
+        self.spawned.retain(|&task| task != frame);
+        self.let_go_failures.push((frame, failure));
     }
 
     /// #1309: a group closing after its own `cancel()` marks `child`, a member still unwinding that cancellation, so
@@ -255,15 +265,12 @@ impl Runtime {
             return;
         }
         if let Some(failure) = failure {
-            // The outcome's destroy failed: the child's failure, back with the root. #1317: the run's end reports
-            // it (`let_go_failures`), not shutdown's search of the spawned tasks, which may have dropped the frame
-            // while it was DONE (`prune_spawned`) or have run already.
+            // The outcome's destroy failed: the child's failure, back with the root, which reports it at the end.
             okkama_devtrace::count!("runtime", "discarding group: a result's destroy failed");
             tasks::set(frame, tasks::RESULT, UNBOUND);
             tasks::set(frame, tasks::FAILURE, failure);
             tasks::set(frame, tasks::STATE, tasks::FAILURE_STATE);
-            Self::observe(frame);
-            self.let_go_failures.push(failure);
+            self.let_go_failed(frame, failure);
             self.set_owner(frame, Owner::Region(root));
             self.region_push(root, frame);
             return;
