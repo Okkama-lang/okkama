@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Official CLI image (#1237; owner through Alex 2026-12-02 and 2026-12-05)
+
+- The image repackages a published release archive and nothing else: `ADD --checksum` with the SHA-256 pinned in the
+  Dockerfile, which must equal the release's `.sha256` asset; install.sh into /opt/okkama; CA bundle only; uid 10001,
+  entrypoint okkama, workdir /work; base pinned by digest. tools/docker/Dockerfile stays the contributor image.
+- Base: debian:trixie-slim. Alpine was measured, not chosen (2026-12-02): a dynamic musl build of v0.6.11 needs no
+  code change and passes smoke, JIT, `--ext` and ICU collation as non-root, but the release has no musl archive, and
+  adding one changes the release process (package.sh platform, packages.yml job). Open for Alex.
+- First public image (2026-12-05): `0.7.3` only, linux/amd64, from the v0.7.3 archive; no `latest`, SDK/RC, Alpine or
+  arm64. Version, checksum and tag revision are pinned in the Dockerfile; a new version is a pull request.
+- Publication is the `publish` job of the `Image` workflow: manual, main only, packages: write in that job only,
+  the repository's GITHUB_TOKEN (no PAT, no organisation settings changed). A published tag is never overwritten:
+  an existing one is only checked (labels, smoke) and its digest reported. Package visibility is a package-admin
+  step in the UI when the token cannot change it.
+
 ## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
 
 - Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).

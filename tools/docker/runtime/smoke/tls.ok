@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+// The image's TLS check (#1237): GET the page in the first argument with the
+// default client, which trusts the system's roots. Prints the status code.
+import "http/client" take HttpClient;
+import "cli/arguments" take ProcessArguments;
+import "io/stdout" take Stdout;
+
+async main() is int {
+    let client = HttpClient();
+    let answer = await client.get(ProcessArguments().strings()[0]);
+    let code = answer::Head::code;
+    client.close();
+    Stdout().writeln(code.string());
+    0;
+}

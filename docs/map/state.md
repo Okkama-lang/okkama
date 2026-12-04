@@ -1,5 +1,21 @@
 # State (update at the end of every task)
 
+## #1237: official CLI image 0.7.3 (feature/1237-ghcr-073, from main 51678609f = v0.7.3) — PR, then publish
+
+**Goal:** `ghcr.io/okkama-lang/okkama:0.7.3` only (owner's go through Alex, 2026-12-05): Debian slim, linux/amd64,
+from the published v0.7.3 Linux x86_64 archive; no `latest`, SDK, Alpine or arm64. Worktree okkama-work/p-1237-ghcr.
+**Built:** tools/docker/runtime (Dockerfile, smoke.sh, smoke/tls.ok, smoke/jit.ok, README), carried over from the
+build-only feature/1237-runtime-image (65864888e, never pushed to GHCR) and pinned to 0.7.3: archive SHA-256
+e93a96fc…7b612 (= the release's .sha256 asset), revision 51678609f (v0.7.3^{}), trixie-slim by digest (unchanged
+since 0.6.11), OCI labels incl. created, LICENSE/README in /usr/share/doc/okkama, the CA bundle's copyright in
+/usr/share/doc/ca-certificates. Workflow `Image`: `build` read-only on push/PR/dispatch (pin vs tag, wrong checksum
+fails, smoke on x86_64); `publish` only on a manual main run with `publish=true`, packages: write in that job only,
+GITHUB_TOKEN; an existing tag is checked (labels, smoke, digest) and never overwritten; after a push the digest is
+pulled and smoked. **Smoke (local, emulated amd64):** platform, x86_64, 10001:10001, labels, `okkama 0.7.3`, license,
+hello, collections, JIT (Fibonacci.at 2312 bytes of machine code), TLS 200, `--ext` C sample; 201 MB unpacked.
+**Next:** PR to main (Alex merges), then `gh workflow run image.yml --ref main -f publish=true`, package visibility
+(public needs a package admin in the UI if the token cannot), anonymous pull and smoke by digest, then #1237 Done.
+
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
 Final candidate after the first one (ea8bf5be1, superseded, never released): beyond #1221 and #1195 it holds
