@@ -1010,3 +1010,32 @@ fn a_constructors_early_self_belongs_to_its_root_region() {
         InstKind::Call { args, .. } if args.contains(&built))).expect("Helper(self)");
     assert!(adopted < first_use, "{module}");
 }
+
+/// #1307: the destroy of an object whose constructor hands out `self` (it has `$pending`) starts with a test of
+/// `$pending` that returns at once, before its root region opens: an object whose construction failed never existed
+/// (Bible 12). An object without `$pending` keeps its destroy as before, with no such test.
+#[test]
+fn a_pending_objects_destroy_returns_while_construction_is_unfinished() {
+    let module = module(&format!("{RES}
+        object Leaf {{ has up is Node; Leaf(:up); tag() is int {{ 1; }} }}
+        object Node {{ has res is Res; has tag is int; Node() {{ res = Res(n: 1); tag = Leaf(up: self).tag(); }}
+            destroy {{ confirm tag > 0; }} }}
+        object Slow {{ has res is Res; has tag is int; Slow() {{ res = Res(n: 1); tag = SlowLeaf(up: self).tag(); }}
+            async destroy {{ confirm tag > 0; }} }}
+        object SlowLeaf {{ has up is Slow; SlowLeaf(:up); tag() is int {{ 1; }} }}
+        async main() is int {{ let n = Node(); let s = Slow(); 0; }}"));
+    for symbol in ["Node.destroy", "Slow.destroy"] {
+        let destroy = function(&module, symbol);
+        let entry = &destroy.blocks[0];
+        let Some(pending) = entry.insts.iter().find_map(|inst| match inst.kind {
+            InstKind::ObjPending { .. } => inst.result, _ => None,
+        }) else { panic!("{symbol}: {module}") };
+        assert!(!entry.insts.iter().any(|inst| matches!(inst.kind, InstKind::RegionEnter)), "{symbol}: {module}");
+        let TermKind::Cond { condition, then_target, .. } = &entry.term.kind else { panic!("{symbol}: {module}") };
+        assert_eq!(*condition, pending, "{symbol}: {module}");
+        let skip = &destroy.blocks[then_target.block.0];
+        assert!(skip.insts.is_empty() && matches!(skip.term.kind, TermKind::Ret(None)), "{symbol}: {module}");
+    }
+    let plain = function(&module, "Res.destroy");
+    assert_eq!(count(plain, |kind| matches!(kind, InstKind::ObjPending { .. })), 0, "{module}");
+}

@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A failed constructor's object is never destroyed (#1307, 2026-12-04; Fable's ruling, option (c))
+
+- The lowered `destroy` of an object that has `$pending` returns at once while `$pending` is unbound (Bible 12 as
+  written: the object never existed; its fields close). It is the destroy-side twin of `check_constructed`, uses
+  `obj.pending`, and covers whichever region closes the object. Objects without `$pending` keep identical IR.
+- Not taken: (a) the runtime reading `$pending` on every destroy path; (b) a new region op on the constructor's unwind.
+- Async destroys are refused by the runtime in the synchronous constructor unwind before the prologue runs (#1308,
+  open: needs (a) or (b), or acceptance).
+
 ## A constructor's early `self` belongs to the constructor's root (#1303, 2026-12-04; worker's fix, Fable reviews)
 
 - Once a constructor uses `self` as a value (#279), the object built by `obj.new` is adopted by the constructor's root
