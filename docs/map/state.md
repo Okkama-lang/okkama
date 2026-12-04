@@ -21,7 +21,9 @@ decisions.md. After: 1 536 DATA, 1 024 WINDOW_UPDATEs; steady 4 MiB PUT 650–76
 GET 4 MiB ~830 → 50–95, 32 × 4 MiB 25.0 → 2.2 s, 4 concurrent PUTs 2.3 s → 0.17 s; curl (nghttp2) interop PUT/GET
 unchanged (~43/~22 ms). Tests: http2_receiving 3 (5 mutants caught), http2_session, http2_server, http2_tls,
 http2_settings, client, client_protocols, server green; http2_receiving/session/server with OKKAMA_VERIFY_OWNERSHIP=1;
-micro check.py http2-* 35/35. Remaining per-frame cost (~100 µs per DATA frame per side): #1305 (Hotfixes TBD).
+micro check.py http2-* 35/35; micro A/B (one release binary, std A/B, A1 B1 B2 A2, n=10^5, 5 runs): receive-ledger
+7.62 → 6.15 µs, receiving-bodies 402 → 335 ns (noisy), session-response/session-exchange/conversation/input-run/
+body-reading within ±3 % (inconclusive spread). Remaining per-frame cost (~100 µs per DATA frame per side): #1305 (Hotfixes TBD).
 
 ## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
 
