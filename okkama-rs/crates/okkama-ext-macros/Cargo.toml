@@ -17,5 +17,6 @@ proc-macro = true
 
 [dependencies]
 syn = { version = "2.0.119", features = ["full"] }
-quote = "1"
-proc-macro2 = "1"
+# Lower bounds are syn 2.0.119's own (checked with `cargo +nightly update -Z direct-minimal-versions`, #1238).
+quote = "1.0.35"
+proc-macro2 = "1.0.91"

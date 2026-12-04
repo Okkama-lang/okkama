@@ -18,7 +18,11 @@
 
 It also checks that docs/extensions.md shows every file of tools/sdk/fixtures/guide verbatim.
 
-usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH]
+With --minimal-versions (needs a nightly toolchain and crates.io): each unpacked package resolved with
+`cargo +nightly update -Z direct-minimal-versions` (the two leaves patched in, since they are not on crates.io yet)
+and built with --all-targets, so the lower bounds the manifests state are true.
+
+usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH] [--minimal-versions]
 OUT must not exist. --toolchain (repeatable) builds the consumers with each rustup toolchain (default: cargo on
 PATH). Needs network access to crates.io for step 2 only.
 """
@@ -259,6 +263,20 @@ def blade_walkthrough(guide_library_crate, blade, okkama, work, env):
         sys.exit("blade run --no-native: unexpected refusal")
 
 
+def minimal_versions(crates, out):
+    root = out / "minimal-versions"
+    root.mkdir()
+    unpacked = {crate.name: unpack(crate, root) for crate in crates}
+    (root / ".cargo").mkdir()
+    patch = "".join(f'{path.name.rsplit("-", 1)[0]} = {{ path = "{path}" }}\n' for path in unpacked.values()
+                    if not path.name.startswith("okkama-ext-0"))
+    (root / ".cargo/config.toml").write_text("# The SDK's leaves are not on crates.io yet.\n[patch.crates-io]\n" + patch)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"))
+    for path in unpacked.values():
+        run(["cargo", "+nightly", "update", "-Z", "direct-minimal-versions"], cwd=path, env=env)
+        run(["cargo", "+nightly", "build", "--all-targets"], cwd=path, env=env)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
@@ -266,6 +284,7 @@ def main():
     parser.add_argument("--toolchain", action="append", default=[])
     parser.add_argument("--okkama")
     parser.add_argument("--blade")
+    parser.add_argument("--minimal-versions", action="store_true")
     args = parser.parse_args()
     out = args.out.resolve()
     if out.exists():
@@ -280,6 +299,9 @@ def main():
     log("guide: docs/extensions.md shows every file of tools/sdk/fixtures/guide")
     log("# 1. package")
     crates = package(commit, out / "pkg")
+    if args.minimal_versions:
+        log("# 1b. direct minimal versions (nightly)")
+        minimal_versions(crates, out / "pkg")
     log("# 2. local registry")
     registry(crates, out)
     fixtures = HERE / "fixtures"
