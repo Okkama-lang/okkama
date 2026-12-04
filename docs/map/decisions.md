@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A let-go member's failed result destroy is reported at the run's end (#1317, 2026-12-04; by #1309's rule)
+
+- `let_go_past_close` records the failure in `Runtime::let_go_failures` and marks the frame observed; the run's end
+  folds the list after the drain, in order: the primary when shutdown and `main` gave none, else secondaries of it.
+  Independent of the collector (`prune_spawned`), the engine and whether the member ends before or at shutdown.
+- `SPARROW_TRACE_DESTROY`: a refused async destroy is `destroy refused: <Type> <serial>`, not a destroy (#1319).
+
 ## The root closes on a failing exit too; its destroys' failures are secondaries (#1315, 2026-12-04; by Bible 11.4, 11.14, 20.9)
 
 - An async run's end (`run_function_with`): the primary failure is shutdown's report (a spawned task's unobserved

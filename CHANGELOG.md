@@ -74,6 +74,9 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Fixed
 
+- **A failing `destroy` of the result of a cancelled HTTP connection task the standard library lets go is always
+  reported (#1317)**: exit 1 with it, or a secondary failure of the run's own, also at shutdown and under GC stress.
+- **`SPARROW_TRACE_DESTROY` marks a refused async destroy as `destroy refused:` instead of a destroy (#1319).**
 - **A value lent to a spawned child is destroyed when the program ends with a failure (#1315).** When a spawned
   child's unobserved failure ended the run, the values the end of the program keeps (Bible 20.9: what a child still
   running borrows) were never destroyed: their `destroy` did not run, against chapter 11's exactly once. They are now

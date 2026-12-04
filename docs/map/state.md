@@ -8,17 +8,31 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
-## #1315: the root closes when a spawned child's failure ends the run — fix/1315-root-on-failure, local (2026-12-04)
+## #1317, #1319 and #1315's missing tests — fix/1317-lingering-failure, local (2026-12-04)
 
-Worktree okkama-work/p-0730-1315 from release/073 5766f739a; target t-0730-1315 (dev); remove both with the
-worktree. Not pushed or merged. runtime.rs `run_function_with` (primary = shutdown's report, else the root Future's
-failure; drain and `close_root(ctx, primary)` on every path, primary rooted) and failures.rs `close_root` (takes the
-primary). Tests: tweed_ownership 5 `lent_at_failure` tests (JIT, GC stress, interpreter agree; SPARROW_TRACE_DESTROY
-census): child fails at shutdown / early, a failing root destroy after the child's and after `main`'s failure
-(secondary), the normal-exit control. Mutants caught: root not closed on failure (4 fail), primary not passed (2
-fail). Unchanged: tweed_ownership 67, future_outcomes 61, sparrow-core lib `root`, sparrow_failures, traces, t/ async
-files on 3 configs; base vs fix over every failing program of examples, the Bible's examples and conformance L03–L13
-on the JIT and the interpreter: 0 changed outputs.
+Worktree okkama-work/p-0730-1317 from release/073 4350663de; target t-0730-1317 (dev); remove both with the
+worktree. Not pushed or merged. #1317: a LINGERING member's failed result destroy (`let_go_past_close`) was reported
+only through shutdown's search of `spawned`: `prune_spawned` dropped the frame while it was DONE (GC stress: exit 0),
+and at shutdown the drain runs after that search (always exit 0). Now the frame is marked observed and the failure
+goes to `Runtime::let_go_failures` (a GC root), folded at the run's end after the drain: primary when there is none,
+else a secondary. #1319: the destroy trace writes `destroy refused: <Type> <serial>` for an async destroy a
+synchronous scope refuses (LLM-GUIDE §3). Tests (tweed_ownership, three engines): `let_go_*` 4 (both timings, main's
+and a child's failure as primary), `a_lingering_member_ending_at_shutdown_is_let_go_on_a_failing_exit_too`,
+`a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail` (primary not asserted: #1318),
+`the_destroy_trace_marks_a_refused_async_destroy_apart`. Mutants caught: failure not recorded, frame not observed,
+never a secondary, drain only on a normal exit, refused not marked. Unchanged: tweed_ownership 74, future_outcomes
+61, sparrow-core lib `packet`/`root`, sparrow_failures, traces, cli `root` (5), t/ async files on 3 configs.
+
+## #1315: the root closes when a spawned child's failure ends the run — merged into release/073 4350663de (2026-12-04)
+
+Worktree okkama-work/p-0730-1315 (removed) from release/073 5766f739a. runtime.rs `run_function_with` (primary =
+shutdown's report, else the root Future's failure; drain and `close_root(ctx, primary)` on every path, primary
+rooted) and failures.rs `close_root` (takes the primary). Tests: tweed_ownership 5 `lent_at_failure` tests (JIT, GC
+stress, interpreter agree; SPARROW_TRACE_DESTROY census): child fails at shutdown / early, a failing root destroy
+after the child's and after `main`'s failure (secondary), the normal-exit control. Mutants caught: root not closed
+on failure (4 fail), primary not passed (2 fail). Unchanged: tweed_ownership 67, future_outcomes 61, sparrow-core
+lib `root`, sparrow_failures, traces, t/ async files on 3 configs; base vs fix over every failing program of
+examples, the Bible's examples and conformance L03–L13 on the JIT and the interpreter: 0 changed outputs.
 
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 

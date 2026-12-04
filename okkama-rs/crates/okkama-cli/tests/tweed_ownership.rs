@@ -2418,19 +2418,23 @@ async main() is int {
 /// stderr, the destroy trace and the devtrace summary. The three runs must agree on all but the summary.
 fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
     let program = LENT_AT_FAILURE.replace("CHILD", child).replace("FAILING", &failing.to_string()).replace("END", end);
+    three_engines(&format!("lent-at-failure-{child}-{failing}-{}", end.len()), &program)
+}
+
+/// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
+/// names its directory.
+fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
     let mut runs = Vec::new();
     for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
     {
         // One directory for the three runs, so that the report's paths agree.
-        let dir = std::env::temp_dir().join(format!(
-            "tweed-lent-at-failure-{child}-{failing}-{}-{}", end.len(), std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
-        std::fs::write(&file, &program).unwrap();
+        std::fs::write(&file, program).unwrap();
         let trace = dir.join("destroys.txt");
         let output = tree::okkama()
             .args(["run", file.to_str().unwrap()])
@@ -2525,4 +2529,194 @@ fn a_value_lent_to_a_quiet_spawned_child_is_destroyed_once_at_a_normal_end() {
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "lend ends\nmain ends\noff: lent\n");
     assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1315 (Fable's review): when `main` and a spawned child both fail, the root still closes: the lent lamp is
+/// destroyed exactly once and its failing destroy is one secondary failure. Which of the two failures is primary is
+/// #1318's (an owner's decision), so this test does not say.
+#[test]
+fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
+    let (status, stdout, stderr, destroyed, _) =
+        lent_at_failure("at_shutdown", true, "throw Refused.because(\"main gives up\");");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because("), "{stderr}");
+    assert_eq!(stderr.matches("Secondary cleanup failure:\n  Broken: Broken.cleanup\n").count(), 1, "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1317 and #1315: the program of the `let_go_*` tests. `Round` starts a worker in std's internal discarding group
+/// and cancels it, so the worker lingers at the root (#1309) until it ends with an `Outcome`; the outcome's destroy
+/// fails when `SPOILED`. `PAUSE` lets it end before `main` does (else it ends while shutdown settles the tasks);
+/// `CHILD` may start a spawned child that fails when shutdown cancels it; `main` ends with `END`.
+const LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (cleanup);
+object Outcome {
+    has spoiled is bool;
+    Outcome(:spoiled);
+    destroy {
+        Stdout().writeln("outcome destroyed");
+        if spoiled { throw Broken.cleanup; }
+    }
+}
+object Worker {
+    has stopped is Event;
+    has spoiled is bool;
+    Worker(:stopped, :spoiled);
+    async run() is Outcome {
+        try { await stopped.wait(); } catch e is Cancelled {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        Outcome(spoiled: spoiled);
+    }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    has stopped is Event;
+    Owner() { group = DiscardingFutureGroup(); stopped = Event(); }
+    start(spoiled is bool) is void { group.start(Worker(stopped: stopped, spoiled: spoiled).run()); }
+    cancel() is void { group.cancel(); }
+}
+object Round {
+    Round();
+    async one(spoiled is bool) is int { let owner = Owner(); owner.start(spoiled); owner.cancel(); 1; }
+}
+object Child {
+    Child();
+    async fails(gate is Event) is int {
+        try { await gate.wait(); } catch e is Cancelled { throw Refused.because("child"); }
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    CHILD
+    await Round().one(SPOILED);
+    Stdout().writeln("round ends");
+    PAUSE
+    Stdout().writeln("main ends");
+    END
+}
+"#;
+
+/// `LET_GO` with its outcome `spoiled`, the worker ending `early` (before `main` ends) or at shutdown, a failing
+/// spawned `child`, and `main`'s `end`, on the three engines.
+fn let_go(spoiled: bool, early: bool, child: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
+    let pause = if early { "await SystemClock().wait(Duration(seconds: rat(1, 50)));" } else { "" };
+    let spawn = if child { "let child = spawn Child().fails(gate);" } else { "" };
+    let program = LET_GO.replace("SPOILED", &spoiled.to_string()).replace("PAUSE", pause).replace("CHILD", spawn)
+        .replace("END", end);
+    three_engines(&format!("let-go-{spoiled}-{early}-{child}-{}", end.len()), &program)
+}
+
+/// The outcome's destroy ran exactly once.
+fn assert_outcome_destroyed_once(destroyed: &[String]) {
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Outcome ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1317: a lingering member whose outcome's destroy fails when it ends before `main` does fails the run, on every
+/// engine and under collector stress (which used to drop the finished frame from the spawned tasks first: exit 0).
+#[test]
+fn a_let_go_members_failing_destroy_before_shutdown_fails_the_run() {
+    let (status, stdout, stderr, destroyed, _) = let_go(true, true, false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "round ends\noutcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+    assert_outcome_destroyed_once(&destroyed);
+}
+
+/// #1317: the same when the member ends while shutdown settles the tasks (it used to be lost: exit 0).
+#[test]
+fn a_let_go_members_failing_destroy_at_shutdown_fails_the_run() {
+    let (status, stdout, stderr, destroyed, summary) = let_go(true, false, false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
+    assert_outcome_destroyed_once(&destroyed);
+    assert_eq!(devtrace_count(&summary, "discarding group: a result's destroy failed"), 1, "{summary}");
+}
+
+/// #1317: on a failing exit the let-go failure is a secondary of `main`'s failure, at shutdown and before it.
+#[test]
+fn a_let_go_members_failing_destroy_is_a_secondary_of_mains_failure() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, false, "throw Refused.because(\"main\");");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(
+            "Refused: Refused.because(\"main\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+        ), "early {early}: {stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+    }
+}
+
+/// #1317: and a secondary of a spawned child's unobserved failure (§20.13).
+#[test]
+fn a_let_go_members_failing_destroy_is_a_secondary_of_a_spawned_childs_failure() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "0;");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(
+            "Refused: Refused.because(\"child\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+        ), "early {early}: {stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+    }
+}
+
+/// #1315 (Fable's review): on a failing exit shutdown's drain still lets a lingering member go before the root
+/// closes, as on a normal exit: it is let go (not closed by the root), its outcome destroyed once.
+#[test]
+fn a_lingering_member_ending_at_shutdown_is_let_go_on_a_failing_exit_too() {
+    for (child, end) in [(false, "throw Refused.because(\"main\");"), (true, "0;")] {
+        let (status, stdout, stderr, destroyed, summary) = let_go(false, false, child, end);
+        assert_eq!(status, 1, "{stdout}");
+        assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
+        assert!(stderr.starts_with("Refused: Refused.because(") && !stderr.contains("Secondary"), "{stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+        assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.run"), 1,
+            "child {child}: {summary}");
+        assert_eq!(devtrace_count(&summary, "root entry at shutdown: Worker.run"), 0, "child {child}: {summary}");
+    }
+}
+
+/// #1319: `SPARROW_TRACE_DESTROY` marks an async destroy a synchronous scope refuses (its body never runs) as
+/// `destroy refused:`, so a census does not count it as destroyed; the synchronous destroy of its field is a plain
+/// line. Both engines.
+#[test]
+fn the_destroy_trace_marks_a_refused_async_destroy_apart() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+object Res { has n is int; Res(:n); destroy { Stdout().writeln("res " + n.string()); } }
+object Slow {
+    has res is Res;
+    Slow() { res = Res(n: 1); }
+    async destroy { Stdout().writeln("slow destroy"); }
+}
+object User { User(); use(s is Slow) is int { 1; } }
+async main() is int { User().use(Slow()) - 1; }
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-refused-trace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    for interpret in ["0", "1"] {
+        let trace = dir.join(format!("destroys-{interpret}.txt"));
+        let output = tree::okkama().args(["run", file.to_str().unwrap()])
+            .env("SPARROW_TRACE_DESTROY", &trace).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!output.status.success() && !stdout.contains("slow destroy"), "{stdout}");
+        assert!(stderr.contains("an object with an async destroy was released in a synchronous scope"), "{stderr}");
+        let lines: Vec<String> = std::fs::read_to_string(&trace).unwrap().lines().map(str::to_string).collect();
+        assert_eq!(lines.iter().filter(|line| line.starts_with("destroy refused: Slow ")).count(), 1, "{lines:?}");
+        assert!(!lines.iter().any(|line| line.starts_with("Slow ")), "{lines:?}");
+        assert_eq!(lines.iter().filter(|line| line.starts_with("Res ")).count(), 1, "{lines:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -140,7 +140,8 @@ pub struct Resources {
     /// for `identity reclaimed while owned` and `identity left owned at shutdown`. Empty unless the category is on.
     dev_names: HashMap<Word, String>,
     /// `SPARROW_TRACE_DESTROY=FILE`: one line per destroyed identity, type and
-    /// creation serial, the oracle for static ownership (#555).
+    /// creation serial, the oracle for static ownership (#555); a refused async destroy is `destroy refused: ` and
+    /// the same (#1319).
     trace: Option<std::fs::File>,
     /// #1250 kept packets, by token (`packets.rs`); the collector reads them as ephemerons.
     pub(crate) packets: HashMap<Word, packets::Packet>,
@@ -1999,7 +2000,10 @@ impl Runtime {
         }
         if let Some(trace) = &mut self.resources.trace {
             use std::io::Write;
-            let _ = writeln!(trace, "{} {serial}", self.loaded.program.objects[descriptor].name);
+            // #1319: an async destroy a synchronous scope refuses (below) never runs: marked apart from a destroy.
+            let refused = !awaits && self.loaded.program.functions[destroy.0 as usize].is_async;
+            let mark = if refused { "destroy refused: " } else { "" };
+            let _ = writeln!(trace, "{mark}{} {serial}", self.loaded.program.objects[descriptor].name);
         }
         if self.loaded.program.functions[destroy.0 as usize].is_async {
             if awaits {
