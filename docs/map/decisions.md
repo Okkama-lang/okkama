@@ -4,6 +4,31 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A task's failure counts as received on delivery, not when waiting starts (#1320, owner's ruling 2026-12-04)
+
+- Replaces the old rule that a Future was `OBSERVED` as soon as something started waiting for it (`await`,
+  `driver_await`, a group `wait()`'s seal, a collection's, timeout's or completion stream's start): a waiter
+  cancelled before delivery left the failure unreported (exit 0). Ruling: a background task's failure delivered to no
+  one is reported (exit 1); a delivered or handled one is not repeated; #1318's order stands.
+- `OBSERVED` now means delivered. Set by `Runtime::delivered` when an `await` returns the failure (both engines,
+  `await_future`): the awaited Future, and every spawned or let-go task whose failure the record carries (itself,
+  cause, secondaries: what a wrapper such as `Within`, a collection or a group's `wait()` threw or attached), always,
+  for a spawned wrapper too. A collector passing a failure over by design delivers it the same way, through nested
+  wrappers: a race's loser settling after the winner, `FirstSuccessful`'s failures before its success (`consume`).
+  A failure that reached Okkama code as a secondary of a caught one is handled (Bible 11.14; coordinator and Fable).
+- The tasks are found through `Runtime::failed_tasks` (failure record → spawned or let-go tasks that failed with it,
+  filled by `publish` and `let_go_failed`, emptied on delivery, pruned with `spawned`): the walk costs the record's
+  size, never a scan of `spawned` (Fable's review: 2000 caught failures × 3 awaits with 5000 sleeping tasks, debug,
+  base 410 ms, fix 411 ms; the first version scanned `spawned` and took 770 ms). A task is marked only while the
+  record is still its failure (`get(task, FAILURE) == next`): a let-go close may give it a new one, and the old
+  record's address may be reused (defence; no deterministic test).
+- One record, one delivery: tasks that rethrew the same record (relays of one Future) are all delivered when it
+  reaches any `await`; the others are not reported (exit 0; before #1320 the unawaited relay was reported).
+  Test `delivery_a_record_delivered_through_one_task_is_delivered_for_every_task_that_carries_it`.
+- Reported (`undelivered`, shutdown and `prune_spawned`): a spawned task failed, not delivered, and not a plain
+  cancellation; a `Cancelled` carrying a secondary (a cleanup failed while it unwound) is reported.
+- Bible 10.x ("A failure is never lost") and 20.13 say a failure must reach someone (EN, RU).
+
 ## When a task's failure ends the run, main's failure is its secondary (#1318, owner's ruling 2026-12-04)
 
 - Replaces the order recorded under #1315 below, where shutdown's report alone was the primary and `main`'s own
@@ -17,8 +42,8 @@ the session's memory; older rulings live in the commits and tickets named.
 - Both let-go paths (`let_go`, a live group; `let_go_past_close`, a lingering member) record (member, failure) in
   `Runtime::let_go_failures` (`let_go_failed`) and take the member out of `spawned`, so shutdown's search never sees
   it. The run's end folds the list after the drain, in order: the primary when shutdown and `main` gave none, else
-  secondaries of it, skipping a member someone awaited since (`observed`: a `wait()` or an `await` delivered the
-  failure, handled or rethrown, as for an awaited spawned task). Independent of the collector (`prune_spawned`), the
+  secondaries of it, skipping a member whose failure was delivered since (`observed`, #1320: an `await` returned it,
+  handled or rethrown, as for an awaited spawned task). Independent of the collector (`prune_spawned`), the
   engine and whether the member ends before or at shutdown (Fable's review: the live path, a self-linked secondary
   and a handled failure reported again, all fixed this way).
 - `SPARROW_TRACE_DESTROY`: a refused async destroy is `destroy refused: <Type> <serial>`, not a destroy (#1319).

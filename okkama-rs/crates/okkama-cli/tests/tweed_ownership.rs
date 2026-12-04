@@ -2842,13 +2842,15 @@ fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>
     plain
 }
 
-/// The exactly-once census over a destroy trace: every traced identity once, and the lent lamp among them.
-fn assert_lamp_destroyed_once(destroyed: &[String]) {
+/// The exactly-once census over a destroy trace: every traced identity once, and the lent lamp among them; and the
+/// lamp's destroy body actually ran once (its line on stdout), not only its trace line.
+fn assert_lamp_destroyed_once(destroyed: &[String], stdout: &str) {
     let mut identities = destroyed.to_vec();
     identities.sort();
     identities.dedup();
     assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 1, "{destroyed:?}");
+    assert_eq!(stdout.lines().filter(|line| *line == "off: lent").count(), 1, "the destroy body ran: {stdout}");
 }
 
 /// #1315, Bible 11.4 and 20.9: a program that ends with the failure of a spawned child still closes the root, so the
@@ -2861,7 +2863,7 @@ fn a_value_lent_to_a_spawned_child_is_destroyed_once_when_the_childs_failure_end
     assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
     assert!(stderr.starts_with("Refused: Refused.because(\"cancelled reading lent\")\n"), "{stderr}");
     assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
     assert_eq!(devtrace_count(&summary, "root entry at shutdown: Lamp"), 1, "{summary}");
 }
 
@@ -2873,7 +2875,7 @@ fn a_value_lent_to_a_spawned_child_that_failed_early_is_destroyed_once_at_the_en
     assert_eq!(stdout, "lend ends\nfails reading lent\nmain ends\noff: lent\n", "{stderr}");
     assert!(stderr.starts_with("Refused: Refused.because(\"read lent\")\n"), "{stderr}");
     assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1315, Bible 11.14: a destroy that fails while the root closes on that path is a secondary failure, reported
@@ -2887,7 +2889,7 @@ fn a_root_destroy_failing_after_a_spawned_childs_failure_is_a_secondary_failure(
         "Refused: Refused.because(\"cancelled reading lent\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
     ), "{stderr}");
     assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1315: the same rule when `main` itself fails and the child stops quietly: `main`'s failure is primary, the
@@ -2901,7 +2903,7 @@ fn a_root_destroy_failing_after_mains_failure_is_a_secondary_failure() {
     assert!(stderr.starts_with(
         "Refused: Refused.because(\"main gives up\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
     ), "{stderr}");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1315's control: a run that ends normally closes the root as before, the lamp destroyed once after `main ends`.
@@ -2910,7 +2912,7 @@ fn a_value_lent_to_a_quiet_spawned_child_is_destroyed_once_at_a_normal_end() {
     let (status, stdout, stderr, destroyed, _) = lent_at_failure("quiet", false, "0;");
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "lend ends\nmain ends\noff: lent\n");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1315 (Fable's review) and #1318 (owner, 2026-12-04): when `main` and a spawned child both fail, the root still
@@ -2929,7 +2931,7 @@ fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
     )), "{stderr}");
     assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
     assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
-    assert_lamp_destroyed_once(&destroyed);
+    assert_lamp_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1317 and #1315: the program of the `let_go_*` tests. `Round` starts a worker in std's internal discarding group
@@ -3013,9 +3015,10 @@ fn let_go(spoiled: bool, early: bool, child: bool, end: &str) -> (i32, String, S
     three_engines(&format!("let-go-{spoiled}-{early}-{child}-{}", end.len()), &program)
 }
 
-/// The outcome's destroy ran exactly once.
-fn assert_outcome_destroyed_once(destroyed: &[String]) {
+/// The outcome's destroy ran exactly once: one trace line, and its body's line on stdout once.
+fn assert_outcome_destroyed_once(destroyed: &[String], stdout: &str) {
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Outcome ")).count(), 1, "{destroyed:?}");
+    assert_eq!(stdout.lines().filter(|line| *line == "outcome destroyed").count(), 1, "the destroy body ran: {stdout}");
 }
 
 /// #1317: a lingering member whose outcome's destroy fails when it ends before `main` does fails the run, on every
@@ -3026,7 +3029,7 @@ fn a_let_go_members_failing_destroy_before_shutdown_fails_the_run() {
     assert_eq!(status, 1, "{stdout}");
     assert_eq!(stdout, "round ends\noutcome destroyed\nmain ends\n", "{stderr}");
     assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
-    assert_outcome_destroyed_once(&destroyed);
+    assert_outcome_destroyed_once(&destroyed, &stdout);
 }
 
 /// #1317: the same when the member ends while shutdown settles the tasks (it used to be lost: exit 0).
@@ -3036,7 +3039,7 @@ fn a_let_go_members_failing_destroy_at_shutdown_fails_the_run() {
     assert_eq!(status, 1, "{stdout}");
     assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
     assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
-    assert_outcome_destroyed_once(&destroyed);
+    assert_outcome_destroyed_once(&destroyed, &stdout);
     assert_eq!(devtrace_count(&summary, "discarding group: a result's destroy failed"), 1, "{summary}");
 }
 
@@ -3044,12 +3047,12 @@ fn a_let_go_members_failing_destroy_at_shutdown_fails_the_run() {
 #[test]
 fn a_let_go_members_failing_destroy_is_a_secondary_of_mains_failure() {
     for early in [false, true] {
-        let (status, _, stderr, destroyed, _) = let_go(true, early, false, "throw Refused.because(\"main\");");
+        let (status, stdout, stderr, destroyed, _) = let_go(true, early, false, "throw Refused.because(\"main\");");
         assert_eq!(status, 1, "{stderr}");
         assert!(stderr.starts_with(
             "Refused: Refused.because(\"main\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
         ), "early {early}: {stderr}");
-        assert_outcome_destroyed_once(&destroyed);
+        assert_outcome_destroyed_once(&destroyed, &stdout);
     }
 }
 
@@ -3057,12 +3060,12 @@ fn a_let_go_members_failing_destroy_is_a_secondary_of_mains_failure() {
 #[test]
 fn a_let_go_members_failing_destroy_is_a_secondary_of_a_spawned_childs_failure() {
     for early in [false, true] {
-        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "0;");
+        let (status, stdout, stderr, destroyed, _) = let_go(true, early, true, "0;");
         assert_eq!(status, 1, "{stderr}");
         assert!(stderr.starts_with(
             "Refused: Refused.because(\"child\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
         ), "early {early}: {stderr}");
-        assert_outcome_destroyed_once(&destroyed);
+        assert_outcome_destroyed_once(&destroyed, &stdout);
     }
 }
 
@@ -3075,7 +3078,7 @@ fn a_lingering_member_ending_at_shutdown_is_let_go_on_a_failing_exit_too() {
         assert_eq!(status, 1, "{stdout}");
         assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
         assert!(stderr.starts_with("Refused: Refused.because(") && !stderr.contains("Secondary"), "{stderr}");
-        assert_outcome_destroyed_once(&destroyed);
+        assert_outcome_destroyed_once(&destroyed, &stdout);
         assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.run"), 1,
             "child {child}: {summary}");
         assert_eq!(devtrace_count(&summary, "root entry at shutdown: Worker.run"), 0, "child {child}: {summary}");
@@ -3109,7 +3112,9 @@ async main() is int { User().use(Slow()) - 1; }
             .env("SPARROW_TRACE_DESTROY", &trace).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        // The refused destroy's body never ran; the field's ran once.
         assert!(!output.status.success() && !stdout.contains("slow destroy"), "{stdout}");
+        assert_eq!(stdout.lines().filter(|line| *line == "res 1").count(), 1, "{stdout}");
         assert!(stderr.contains("an object with an async destroy was released in a synchronous scope"), "{stderr}");
         let lines: Vec<String> = std::fs::read_to_string(&trace).unwrap().lines().map(str::to_string).collect();
         assert_eq!(lines.iter().filter(|line| line.starts_with("destroy refused: Slow ")).count(), 1, "{lines:?}");
@@ -3376,7 +3381,7 @@ fn ending_with_a_tasks_failure_alone_is_unchanged() {
 #[test]
 fn ending_with_a_tasks_and_mains_failure_and_a_let_go_failure_reports_each_once() {
     for early in [false, true] {
-        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "throw Refused.because(\"main\");");
+        let (status, stdout, stderr, destroyed, _) = let_go(true, early, true, "throw Refused.because(\"main\");");
         assert_eq!(status, 1, "{stderr}");
         assert!(stderr.starts_with(concat!(
             "Refused: Refused.because(\"child\")\n",
@@ -3385,6 +3390,291 @@ fn ending_with_a_tasks_and_mains_failure_and_a_let_go_failure_reports_each_once(
             "  --> ",
         )), "early {early}: {stderr}");
         assert_once(&stderr, &["\"child\"", "\"main\"", "Broken.cleanup"]);
-        assert_outcome_destroyed_once(&destroyed);
+        assert_outcome_destroyed_once(&destroyed, &stdout);
     }
+}
+
+/// #1320 (owner, 2026-12-04): the program of the `delivery_*` tests. A spawned `Job` fails when it is cancelled; a
+/// spawned `Waiter` awaits it with `WAITS`; `main` then runs `MAIN` and ends with `END`.
+const DELIVERY: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+enum Refused is Error = (because(reason is string));
+object Job {
+    Job();
+    async fails(gate is Event) is int {
+        try { await gate.wait(); } catch e is Cancelled {
+            Stdout().writeln("job fails");
+            throw Refused.because("job");
+        }
+        1;
+    }
+}
+object Waiter {
+    Waiter();
+    async waits(job is Future<int>) is int {
+        WAITS
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    let job = spawn Job().fails(gate);
+    let waiter = spawn Waiter().waits(job);
+    MAIN
+    Stdout().writeln("main ends");
+    END
+}
+"#;
+
+fn delivery(name: &str, waits: &str, main: &str, end: &str) -> (i32, String, String) {
+    let program = DELIVERY.replace("WAITS", waits).replace("MAIN", main).replace("END", end);
+    let (status, stdout, stderr, _, _) = three_engines(&format!("delivery-{name}"), &program);
+    (status, stdout, stderr)
+}
+
+/// The cancellation of the only waiter, caught: the job's failure reaches no one.
+const CANCEL_THE_WAITER: &str =
+    "waiter.cancel(); try { await waiter; } catch e is Cancelled { Stdout().writeln(\"waiter cancelled\"); }";
+
+/// #1320: every waiter of a task is cancelled before its failure is delivered (the job fails while it unwinds the
+/// cancellation its sole awaiter passed on): the failure reached no one, so the run reports it (exit 1). It used to
+/// count as observed when the waiter started waiting (exit 0).
+#[test]
+fn delivery_a_failure_whose_waiters_were_all_cancelled_is_reported() {
+    let (status, stdout, stderr) = delivery("cancelled", "await job;", CANCEL_THE_WAITER, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "job fails\nwaiter cancelled\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"job\")\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1320: delivered and caught, the failure is the waiter's: no report, exit 0.
+#[test]
+fn delivery_a_failure_delivered_and_caught_is_not_reported() {
+    let waits = "try { await job; } catch e is Refused { Stdout().writeln(\"caught\"); }";
+    let (status, stdout, stderr) = delivery("caught", waits, "gate.set(); job.cancel(); await waiter;", "0;");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "job fails\ncaught\nmain ends\n", "{stderr}");
+    assert!(!stderr.contains("Refused"), "{stderr}");
+}
+
+/// #1320: delivered and rethrown by a waiter nobody awaits, the failure is reported exactly once (the waiter's).
+#[test]
+fn delivery_a_failure_delivered_and_rethrown_is_reported_once() {
+    let (status, stdout, stderr) = delivery("rethrown", "await job;", "job.cancel(); gate.set();", "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"job\")\n") && !stderr.contains("Secondary"), "{stderr}");
+    let head = stderr.split("\n  --> ").next().unwrap_or_default();
+    assert_eq!(head.matches("Refused.because").count(), 1, "{stderr}");
+}
+
+/// #1320 with #1318: `main` fails too: the undelivered task failure is primary, `main`'s its secondary, each once.
+#[test]
+fn delivery_an_undelivered_failure_and_mains_follow_1318s_order() {
+    let (status, _, stderr) =
+        delivery("main-fails", "await job;", CANCEL_THE_WAITER, "throw Refused.because(\"main\");");
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"job\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main\")\n",
+        "  --> ",
+    )), "{stderr}");
+}
+
+/// #1320: the program of the group `delivery_*` tests. `Owner`'s group (`GROUP`, a `FutureGroup` or std's internal
+/// discarding group) holds a `Member` that, cancelled, ends with `ENDS`; a spawned `Settler` awaits the group's
+/// `wait()` and is cancelled; `main` then runs `MAIN`.
+const GROUP_DELIVERY: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "async/internal/discarding" take DiscardingFutureGroup;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (cleanup);
+object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
+object Member {
+    Member();
+    async runs(gate is Event) is Outcome {
+        try { await gate.wait(); } catch e is Cancelled { ENDS }
+        Outcome();
+    }
+}
+object Owner {
+    has group is GROUP<Outcome>;
+    Owner() { group = GROUP(); }
+    start(gate is Event) is void { group.start(Member().runs(gate)); }
+    async settle() is void { await group.wait(); }
+}
+object Settler { Settler(); async settle(owner is Owner) is void { await owner.settle(); } }
+async main() is int {
+    let gate = Event();
+    let owner = Owner();
+    owner.start(gate);
+    let settling = spawn Settler().settle(owner);
+    settling.cancel();
+    MAIN
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+fn group_delivery(name: &str, group: &str, ends: &str, main: &str) -> (i32, String, String) {
+    let program = GROUP_DELIVERY.replace("GROUP", group).replace("ENDS", ends).replace("MAIN", main);
+    let (status, stdout, stderr, _, _) = three_engines(&format!("group-delivery-{name}"), &program);
+    (status, stdout, stderr)
+}
+
+/// #1320: a group's `wait()` is cancelled (its waiter is never awaited), then a member fails while it unwinds that
+/// cancellation: the wait carries the failure as a secondary of its cancellation to a waiter no one awaits, so the
+/// run reports it (it used to count as observed when `wait()` sealed the group: exit 0).
+#[test]
+fn delivery_a_member_failing_after_its_groups_wait_was_cancelled_is_reported() {
+    let fails = "Stdout().writeln(\"member fails\"); throw Refused.because(\"member\");";
+    let (status, stdout, stderr) = group_delivery("member", "FutureGroup", fails, "");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "main ends\nmember fails\n", "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Cancelled: Operation was cancelled\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"member\")\n",
+    )), "{stderr}");
+    // Delivered to `main` as a secondary of the cancellation it catches, the failure is handled (Bible 11.14).
+    let caught = "try { await settling; } catch e is Cancelled { Stdout().writeln(\"wait cancelled\"); }";
+    let (status, stdout, stderr) = group_delivery("member-caught", "FutureGroup", fails, caught);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "member fails\nwait cancelled\nmain ends\n", "{stderr}");
+}
+
+/// #1320 with #1317: a member of std's internal discarding group, let go with a failing destroy of its outcome after
+/// the group's `wait()` was cancelled: reported once, the outcome destroyed once (its body ran).
+#[test]
+fn delivery_a_let_go_failure_after_a_cancelled_wait_is_reported() {
+    let (status, stdout, stderr) = group_delivery("let-go", "DiscardingFutureGroup", "", "");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout.lines().filter(|line| *line == "outcome destroyed").count(), 1, "{stdout}");
+    let head = stderr.split("\n  --> ").next().unwrap_or_default();
+    assert_eq!(head.matches("Broken: Broken.cleanup").count(), 1, "{stderr}");
+}
+
+/// #1320: a collector that passes over a failure by design has it delivered: a race's loser that failed after the
+/// winner settled, and `FirstSuccessful`'s failures before its success, are not reported (exit 0, as before).
+#[test]
+fn delivery_failures_a_collector_passes_over_are_not_reported() {
+    let program = r#"module app v1.0.0;
+import "async/collect" take Raced, FirstSuccessful;
+import "io/stdout" take Stdout;
+enum Broken is Error = (broken);
+object Source {
+    Source();
+    async value(v is int) is int { v; }
+    async broken() is int { throw Broken.broken; }
+}
+async main() is int {
+    let race is @Future<int> = [Source().value(2), Source().broken()];
+    Stdout().writeln("winner " + (await Raced(origins: race).winner()).string());
+    let mixed is @Future<int> = [Source().broken(), Source().value(3)];
+    Stdout().writeln("first success " + (await FirstSuccessful(origins: mixed).outcome()).string());
+    0;
+}
+"#;
+    let (status, stdout, stderr, _, _) = three_engines("delivery-collectors", program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "winner 2\nfirst success 3\n", "{stderr}");
+}
+
+/// #1320 (Fable's review): the program of the wrapper `delivery_*` tests. `Source.broken()` fails at once; `bounded`
+/// makes a `Within` around it; `main` runs `MAIN`.
+const WRAPPED: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/collect" take AllFutures, Raced, FirstSuccessful;
+import "async/scope" take FutureGroup;
+import "async/timeout" take Within;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+enum Refused is Error = (because(reason is string));
+object Source {
+    Source();
+    async value(v is int) is int { v; }
+    async broken() is int { throw Refused.because("origin"); }
+}
+object Wrap {
+    Wrap();
+    bounded() is Within<int> {
+        Within(origin: Source().broken(), limit: Duration(seconds: rat(10, 1)), clock: SystemClock());
+    }
+}
+async main() is int {
+    MAIN
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+fn wrapped(name: &str, main: &str) -> (i32, String, String) {
+    let (status, stdout, stderr, _, _) = three_engines(&format!("wrapped-{name}"), &WRAPPED.replace("MAIN", main));
+    (status, stdout, stderr)
+}
+
+/// #1320 (Fable's review): a spawned wrapper (`Within`, `AllFutures`, a wrapper started in a group) whose origin's
+/// failure `main` awaits and catches: delivered through the wrapper to the origin too, so not reported (exit 0).
+#[test]
+fn delivery_a_spawned_wrappers_caught_failure_is_not_reported() {
+    let cases = [
+        ("within", "let w = spawn Wrap().bounded().outcome();
+            try { await w; } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+        ("all", "let origins is @Future<int> = [Source().value(1), Source().broken()];
+            let w = spawn AllFutures(origins: origins).results();
+            try { await w; } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+        ("group", "let group is FutureGroup<int> = FutureGroup();
+            group.start(Wrap().bounded().outcome());
+            try { await group.wait(); } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+    ];
+    for (name, main) in cases {
+        let (status, stdout, stderr) = wrapped(name, main);
+        assert_eq!(status, 0, "{name}: {stderr}");
+        assert_eq!(stdout, "caught\nmain ends\n", "{name}: {stderr}");
+    }
+}
+
+/// #1320 (Fable's review): a collector passing over a nested wrapper's failure delivers the origin's too: a race
+/// lost by a `Within` and `FirstSuccessful` past one are not reported (exit 0).
+#[test]
+fn delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin() {
+    let cases = [
+        ("race", "let race is @Future<int> = [Source().value(2), Wrap().bounded().outcome()];
+            Stdout().writeln(\"winner \" + (await Raced(origins: race).winner()).string());"),
+        ("first", "let mixed is @Future<int> = [Wrap().bounded().outcome(), Source().value(3)];
+            Stdout().writeln(\"winner \" + (await FirstSuccessful(origins: mixed).outcome()).string());"),
+    ];
+    for (name, main) in cases {
+        let (status, stdout, stderr) = wrapped(name, main);
+        assert_eq!(status, 0, "{name}: {stderr}");
+        assert!(stdout.starts_with("winner ") && stdout.ends_with("main ends\n"), "{name}: {stdout}");
+    }
+}
+
+/// #1320 (coordinator and Fable): two spawned relays rethrow the same record (both awaited one Future that is not
+/// spawned). Delivered through the first, the record is delivered: the second is not reported (exit 0). Before #1320
+/// the second relay was reported (exit 1).
+#[test]
+fn delivery_a_record_delivered_through_one_task_is_delivered_for_every_task_that_carries_it() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+enum Refused is Error = (because(reason is string));
+object Source { Source(); async broken(gate is Event) is int { await gate.wait(); throw Refused.because("shared"); } }
+object Relay { Relay(); async relays(origin is Future<int>) is int { await origin; } }
+async main() is int {
+    let gate = Event();
+    let origin = Source().broken(gate);
+    let first = spawn Relay().relays(origin);
+    let second = spawn Relay().relays(origin);
+    gate.set();
+    try { await first; } catch e is Refused { Stdout().writeln("caught"); }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+    let (status, stdout, stderr, _, _) = three_engines("delivery-shared-record", program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "caught\nmain ends\n", "{stderr}");
 }

@@ -8,6 +8,30 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1320: a task's failure counts as received on delivery — fix/1320-undelivered-failure, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1320 from release/073 d3896f905 (#1315, #1317, #1318, #1319 merged); target t-0730-1320
+(dev); remove both with the worktree. Not pushed or merged. Owner's ruling (decisions.md): `OBSERVED` means
+delivered. tasks.rs: `delivered` (an `await` returned the failure: the Future and every spawned or let-go task its
+record carries), `undelivered` (shutdown and `prune_spawned`; a `Cancelled` with a secondary is reported);
+drivers.rs: no mark at a group `wait()`'s seal or a collection's, timeout's or stream's start, a collector's
+passed-over failures delivered in `consume`. Tests (tweed_ownership, three engines): `delivery_*` 7 (waiters
+cancelled first, caught, rethrown once, with main's failure per #1318, a group `wait()` cancelled, a let-go member
+after a cancelled wait, collectors' passed-over failures); the exactly-once helpers of #1315/#1317 also count the
+destroy bodies' stdout lines, the #1319 test the field's. Mutants caught: no delivery at await, observed at await
+start, a cancellation with a secondary quiet, a race loser or FirstSuccessful's failures not delivered, no chain.
+Base (d3896f905) vs fix over every program of examples, the Bible's examples, t/ and conformance L03–L13 (cases run
+in place, cleaned between runs), JIT and interpreter: 0 changed outputs, no `.expected` or case.json touched. std
+async (all modules), http server/client/http2_server green; tweed_ownership 108, future_outcomes 61. Bible 10 and
+20.13 (EN, RU); md, HTML, PDF rebuilt, `--check` of chapters 10 and 20 green. Fable's review (two regressions, one
+root): a spawned wrapper's caught failure was reported (the walk skipped a spawned Future's lone record) and a
+collector passing over a nested wrapper left its origin unmarked; now the walk always runs through `failed_tasks`
+(no scan of `spawned`) and `consume` calls `delivered`. Tests
+`delivery_a_spawned_wrappers_caught_failure_is_not_reported` (Within, AllFutures, group-started),
+`delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin` (Raced, FirstSuccessful); mutants caught:
+the spawned shortcut, entry-only marks in both `consume` sites, no walk, a let-go failure missing from the map. Cost
+scenario 410 → 411 ms (debug).
+
 ## #1318: main's failure follows a task's as a secondary — fix/1318-main-secondary, local (2026-12-04)
 
 Branch on fix/1317-lingering-failure 44c4b8a3d (Fable's review of #1317, then its early-ending tests made to wait

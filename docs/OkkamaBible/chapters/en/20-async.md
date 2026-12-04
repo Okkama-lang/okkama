@@ -867,10 +867,13 @@ a value, and thrown at every `await` of that future, where an ordinary
 `main` finishes normally, but the run exits with status 1 and prints the
 payment's failure on stderr: `Refused: Refused.because("card expired")`. When
 `async main` returns, the scheduler cancels the spawned tasks still running,
-waits for their cleanup, and then looks for a spawned task that failed and
-was never awaited. The first one found in spawn order fails the run. A
+waits for their cleanup, and then looks for a spawned task whose failure
+reached no one. A failure reaches a task when its `await` returns it, or a
+collector such as a group's `wait()` throws it or attaches it; starting to
+wait is not enough, so a task whose waiters were all cancelled before it
+failed is still reported. The first one found in spawn order fails the run. A
 failure cancelled away is not one of them: `Cancelled` is what the scheduler
-asked for. When `main` has failed as well, its failure is not lost: the
+asked for, unless a cleanup failed on the way. When `main` has failed as well, its failure is not lost: the
 task's failure comes first, and `main`'s own failure, with the failures of
 its cleanup, follows it as a secondary (Section 11.14).
 

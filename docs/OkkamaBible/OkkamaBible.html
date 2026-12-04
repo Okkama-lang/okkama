@@ -7726,11 +7726,11 @@ gave up on slow.example</code></pre>
 failure.</p>
 <ul>
 <li><strong>A failure is never lost.</strong> If a spawned task fails
-and no one awaits it, the run itself fails: the report is printed and
-the process exits with status 1, even when <code>main</code> returned 0.
-A forgotten task cannot hide an error. This is a deliberate choice, and
-the conformance suite pins it
-(<code>L08.shutdown.unobserved-failure</code>).</li>
+and its failure reaches no one (no <code>await</code> returns it), the
+run itself fails: the report is printed and the process exits with
+status 1, even when <code>main</code> returned 0. A forgotten task
+cannot hide an error. This is a deliberate choice, and the conformance
+suite pins it (<code>L08.shutdown.unobserved-failure</code>).</li>
 <li><strong>Cancellation is a failure value of its own.</strong> When
 the work a task awaited is cancelled, the task sees
 <code>Cancelled</code>, which does <code>Error</code> and can be caught.
@@ -19890,9 +19890,13 @@ and prints the payment's failure on stderr:
 <code>Refused: Refused.because("card expired")</code>. When
 <code>async main</code> returns, the scheduler cancels the spawned tasks
 still running, waits for their cleanup, and then looks for a spawned
-task that failed and was never awaited. The first one found in spawn
-order fails the run. A failure cancelled away is not one of them:
-<code>Cancelled</code> is what the scheduler asked for. When
+task whose failure reached no one. A failure reaches a task when its
+<code>await</code> returns it, or a collector such as a group's
+<code>wait()</code> throws it or attaches it; starting to wait is not
+enough, so a task whose waiters were all cancelled before it failed is
+still reported. The first one found in spawn order fails the run. A
+failure cancelled away is not one of them: <code>Cancelled</code> is
+what the scheduler asked for, unless a cleanup failed on the way. When
 <code>main</code> has failed as well, its failure is not lost: the
 task's failure comes first, and <code>main</code>'s own failure, with
 the failures of its cleanup, follows it as a secondary (Section

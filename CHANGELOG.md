@@ -19,7 +19,10 @@ destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns
 carries the status the server answers, an HTTP/1.1 or HTTP/2 client request no longer keeps its body until the program
 ends, nor a server its finished connections and HTTP/2 streams, nor a client its connections, and HTTP/2 bodies no
 longer shrink to tiny frames.
-Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295 and #1304.
+Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295, #1304 and #1320 (a spawned
+task's failure that reached no one now fails the run: every waiter was cancelled first, or a failed completion taken
+from `FutureCompletions` was never awaited; and a failure that reached someone is not reported again for another task
+that rethrew the same failure).
 
 ### Added
 
@@ -74,6 +77,9 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Fixed
 
+- **A spawned task's failure is reported unless it reached someone (#1320)**: it counted as received when a waiter
+  started waiting, so a task whose waiters were all cancelled first failed silently (exit 0), and so did a cancelled
+  task whose cleanup failed; now the run exits 1 with it.
 - **When a task's failure ends the run, `main`'s own failure is no longer lost (#1318)**: it follows the task's, with
   its cleanup failures, as a secondary (Bible 20.13); the exit status and the first line are unchanged.
 - **A failing `destroy` of the result of a task that std's internal discarding group lets go is reported once,
