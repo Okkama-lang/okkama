@@ -3082,6 +3082,56 @@ mod tests {
         }
     }
 
+    /// #1328: every kind of heap block (pages of several classes; large objects from `allocate`, from
+    /// `allocate_bytes` uninitialised, from `allocate_zeroed_bytes` and from a finished builder's buffer) is written,
+    /// marked, unmarked, swept and freed through integer addresses only. Small enough for Miri, which this test is for:
+    /// `MIRIFLAGS="-Zmiri-permissive-provenance" cargo +nightly miri test -p sparrow-core --lib heap_blocks_1328` (Stacked
+    /// Borrows; add `-Zmiri-tree-borrows` for Tree Borrows). Natively it checks the same contents and counts.
+    #[test]
+    fn heap_blocks_1328_are_addressed_only_by_words() {
+        for stress in [false, true] {
+            let mut heap = Heap::new(layouts());
+            heap.set_stress(stress);
+            // Pages: objects, texts and small arrays of several size classes.
+            let seven = heap.int(7);
+            let mut kept = Vec::new();
+            for n in 0..40 {
+                let node = heap.object_new(0, &[UNBOUND, seven]);
+                let text = heap.allocate_text(&format!("t{n}"));
+                let small = heap.allocate_array(Repr::Int, &vec![word::small(n).unwrap(); 1 + n as usize % 9]);
+                if n % 4 == 0 {
+                    kept.extend([node, text, small]);
+                }
+            }
+            // Large objects, one of each origin.
+            let count = SMALL_CLASS_LIMIT + 3;
+            let ints: Vec<Word> = (0..count as i64).map(|n| word::small(n).unwrap()).collect();
+            let array = heap.allocate_array(Repr::Int, &ints);
+            let bytes: Vec<u8> = (0..count * 8 + 5).map(|i| (i % 250 + 1) as u8).collect();
+            let copied = heap.allocate_bytes(&bytes);
+            let zeroed = heap.allocate_zeroed_bytes(count * 8 + 3);
+            let builder = heap.allocate_builder(Repr::Int, count);
+            heap.builder_fill(builder, count, |n| word::small(n as i64).unwrap());
+            let finished = heap.builder_finish(builder, false);
+            heap.allocate_bytes(&bytes); // dead at once
+            assert_eq!(heap.stats().large, 5);
+            kept.extend([array, copied, zeroed, finished]);
+            for _ in 0..2 {
+                heap.collect(|visit| kept.iter().for_each(|&word| visit(word, Repr::Ref)));
+                assert_eq!(heap.stats().large, 4);
+                assert!(heap.elements(array) == ints && heap.elements(finished) == ints);
+                assert!(heap.bytes(copied) == &bytes[..]);
+                assert!(heap.bytes(zeroed).iter().all(|&byte| byte == 0));
+                assert_eq!(heap.text(kept[1]), "t0");
+                assert_eq!(heap.integer(heap.field(kept[0], 1)), Integer::Small(7));
+                assert!(kept.iter().all(|&word| heap.header_of(word) & MARK == 0), "marks cleared");
+            }
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 0);
+            assert_eq!(heap.stats().live_bytes, 0);
+        }
+    }
+
     /// #1326: the collector only ever sees whole arrays: kept ones intact, dead ones freed, with stress on or off.
     #[test]
     fn heap_bytes_1326_collector_sees_whole_arrays() {
@@ -3159,6 +3209,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn gc_layout_descriptors_preserve_every_non_raw_index_and_repr() {
         // Exhaust every short layout, including empty, all-Raw and dense ones.
         for length in 0..=6 {
@@ -3412,6 +3463,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn marking_a_million_node_chain_does_not_recurse() {
         let mut heap = Heap::new(layouts());
         let mut head = UNBOUND;
@@ -3431,6 +3483,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn repeated_garbage_reuses_free_cells_and_memory_stays_bounded() {
         let mut heap = Heap::new(layouts());
         let kept = heap.allocate_text("kept across every collection 🙂");
@@ -3451,6 +3504,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn reused_cells_bring_a_collection_and_the_heap_stops_growing() {
         // #522: garbage of heap cells alone, nothing charged as Rust memory.
         // Before, only new pages counted, so every cycle first reused all
@@ -3477,6 +3531,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn empty_pages_after_a_burst_are_released() {
         // #435: a burst keeps many objects alive, then they all die. The heap
         // keeps only the pages the next cycle can fill, not its high water.
@@ -3698,6 +3753,7 @@ mod tests {
     /// #538: a page found empty by a sweep is kept without a walk by the next one, as long as no allocation
     /// took its chain; a page whose chain was taken is walked again, and its survivors stay intact.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn an_idle_empty_page_is_not_walked_until_an_allocation_takes_its_chain() {
         let mut heap = Heap::new(layouts());
         for i in 0..20_000 {
@@ -3772,6 +3828,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn payload_436_cell_layout_census_and_reinitialization() {
         assert_eq!(std::mem::offset_of!(PayloadCell, header), 0);
         assert!(align_of::<PayloadCell>() <= align_of::<u64>());
@@ -3803,6 +3860,7 @@ mod tests {
     /// #1114: a page whose one live cell is its first, a middle or its last keeps it, unmarked and intact, cycle
     /// after cycle, while the allocator hands out every other cell of the page exactly once.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn a_survivor_anywhere_in_a_page_keeps_it_1114() {
         let cells = PAGE_WORDS / 2;
         for keep in [0, cells / 2, cells - 1] {
@@ -3923,6 +3981,7 @@ mod tests {
     /// digit-by-digit reference gives: every length up to 41 digits (whole steps of four and remainders), carries
     /// that run through all-ones digits, and both signs.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn bigint_addition_matches_a_reference_1148() {
         use num_bigint::{BigInt, BigUint, Sign};
         fn reference(a: &[u64], b: &[u64]) -> Vec<u64> {
@@ -4253,6 +4312,7 @@ mod tests {
     /// a replacement copies one path and leaves every older version as it
     /// was, and a version survives a collection through its nodes alone.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn tries_replace_one_path_and_keep_old_versions() {
         let mut heap = Heap::new(layouts());
         for n in [64usize, 65, 1056, 1057, 33_000] {

@@ -1,5 +1,9 @@
 # The native bridge's shared values under Miri (#43): drops,
 # reference counts and value lifetimes without undefined behaviour.
+# And Sparrow's heap (#1328): pages and large objects are raw blocks addressed by
+# integer words, checked under Stacked and Tree Borrows. The heap, its collector and
+# the JIT's code all work on integer addresses, so int-to-pointer casts are the design:
+# -Zmiri-permissive-provenance accepts them (exposed provenance), the aliasing models stay on.
 #
 # Miri interprets the code about a thousand times slower than it runs, so the
 # tests take smaller sizes there (`scaled` in heap.rs). It runs when the runtime core changes, every night and
@@ -11,11 +15,15 @@ on:
     branches: [develop]
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
+      - "okkama-rs/crates/sparrow-core/src/heap.rs"
+      - "okkama-rs/crates/sparrow-core/src/builders_1171_tests.rs"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   pull_request:
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
+      - "okkama-rs/crates/sparrow-core/src/heap.rs"
+      - "okkama-rs/crates/sparrow-core/src/builders_1171_tests.rs"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   schedule:
@@ -41,3 +49,24 @@ jobs:
       - name: Miri
         working-directory: okkama-rs
         run: "cargo +nightly miri test --locked -p okkama-runtime-core --lib -- heap::"
+
+  sparrow-heap:
+    name: Miri (Sparrow heap blocks, #1328)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install nightly --profile minimal --component miri && cargo +nightly miri setup
+      # Tests that take minutes under Miri, or build a Runtime (its JIT cannot run there), carry
+      # cfg_attr(miri, ignore); everything else in heap:: runs.
+      - name: Miri, Stacked Borrows (heap::)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance
+        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap::"
+      - name: Miri, Tree Borrows (heap blocks and large byte arrays)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance -Zmiri-tree-borrows
+        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap_blocks_1328 heap_bytes_1326"
