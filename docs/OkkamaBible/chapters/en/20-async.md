@@ -430,7 +430,9 @@ owns them all. `async/collect` and `async/timeout` provide them:
   cleanup awaited before the failure is thrown.
 - `Within(origin:, limit:, clock:).outcome()` gives the courier 20 milliseconds.
   When time wins, the courier's request is cancelled and its cleanup runs
-  (`courier: request withdrawn`) before `TimedOut` is thrown. `Before` is the
+  (`courier: request withdrawn`) before `TimedOut` is thrown. Time wins only
+  over a courier that has not finished: one that settled in the same turn as
+  the timer keeps its value or its failure, as in Section 20.5. `Before` is the
   same with a deadline computed once and shared by several operations.
 
 A deadline on an action that returns nothing, such as `flush()`, `commit()` or

@@ -29,6 +29,27 @@ Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule q
 argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
 lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
 (Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1302 from release/073 d33522975; targets okkama-work/t-0730-1302 (dev), t-0730-1302-rel
+(release), t-0730-1302-probe (the #1302 soak extension built from a `git archive` of fix/1290-1289-sdk b1e17ffed, and
+the micro extension). Not pushed or merged. Fable's R1/R2 (decisions.md): `drivers.rs::consume` (a settled origin
+wins over the timer), `drivers.rs::native_io` + `tasks.rs::cancel_requested` (a cancellation requested before
+publication withdraws the result). Tests: std/testing/time.ok (ManualClock; async/timeout and async/channel cannot
+import testing/time: module cycle through testing/check → diff) "an origin that settles with its timer wins over
+Within and Before" (value; failure), "a channel receive that settles with its timer wins over Within", "an origin
+still running when its timer settles is cancelled"; sparrow-core ext_async_tests
+`ext_async_cancellation_before_publication_drops_the_job_without_complete` (on the future and on the awaiting task:
+complete 0, drop 1, Cancelled) and `ext_async_cancellation_after_publication_keeps_the_value` (complete 1, drop after
+it). Mutants caught: R1 off (2 std tests), R2 off, `cancel_requested` without the waiter walk (task case). Green:
+testing/time, async/timeout, async/channel on sparrow, passes-off, gc-stress, interp and OKKAMA_VERIFY_OWNERSHIP=1;
+t/lang 27 files × 4 configs + Full; sparrow-core lib selection/tasks/drivers/ext_async, future_outcomes (50),
+tweed_ownership (44); Bible ch. 20 examples. Soak (#1302's 400-pull probe, SDK give-back): base 2 of 3 Within runs lose
+one published value; fixed 12 + 12 runs (Within, cancel) 400/400, none published but not received. Quick local micro
+(release build, A B B A ×3, n=10⁵): async cells within their spreads (ext-async +1.8 % at 12 %). Bible 20.7 EN/RU:
+time wins only over an origin that has not settled (md rebuilt; HTML/PDF at release). Finding #1304 (Hotfixes TBD):
+a committed channel receive is lost under task cancellation (plain, selection, buffered) and a plain receive
+committed by a timer under Within.
 
 ## #1297–#1299 (ClickHouse findings) — fix/1297-1299-std, local (2026-12-04)
 

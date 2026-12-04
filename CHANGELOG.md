@@ -68,6 +68,17 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **A settled await keeps its value under `Within`, `Before` and cancellation (#1302).** Bible 20.5 says a value that
+  arrived is not discarded, but two orderings dropped one. Under `Within`/`Before`, when the timer's notification was
+  queued just before the origin's, the outcome was `TimedOut` although the origin had already settled; now an origin
+  that has settled wins, with its value or its failure, whatever it is (until now only a channel selection, #940). And a
+  native async call (an extension's job or a builtin request) whose result was ready but not yet published could be
+  published after a cancellation was requested, by a `Within` that had given up or of the task awaiting it: the
+  extension's `complete` ran and the value was lost. A cancellation requested before publication now withdraws the
+  result: the call fails with `Cancelled` without `complete`, and the job's `drop` lets the extension take the value
+  back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
+  of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
+  has the same hole under task cancellation (#1304).
 - **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
   the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
   it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
