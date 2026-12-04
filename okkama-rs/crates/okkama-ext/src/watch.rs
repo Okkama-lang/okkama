@@ -20,8 +20,9 @@ impl Listener {
     fn notify(&mut self) {
         match self {
             // A panicking callback must not end the watcher; there is nobody to report it to.
-            Listener::Callback(callback) => if let Some(callback) = callback.take() {
-                if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)) { std::mem::forget(payload); }
+            Listener::Callback(callback) => if let Some(callback) = callback.take()
+                && let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)) {
+                std::mem::forget(payload);
             },
             Listener::Waker(waker) => if let Some(waker) = waker.take() { waker.wake(); },
             // One byte in an empty pipe never blocks; the reader only needs it readable.
@@ -82,8 +83,9 @@ impl Entry {
     }
     fn waker(&self, id: u64, waker: &Waker) {
         let mut state = self.lock();
-        if let Some((_, Listener::Waker(slot))) = state.listeners.iter_mut().find(|(i, _)| *i == id) {
-            if !slot.as_ref().is_some_and(|w| w.will_wake(waker)) { *slot = Some(waker.clone()); }
+        if let Some((_, Listener::Waker(slot))) = state.listeners.iter_mut().find(|(i, _)| *i == id)
+            && !slot.as_ref().is_some_and(|w| w.will_wake(waker)) {
+            *slot = Some(waker.clone());
         }
     }
     /// The call ends: the flag is no longer read, and listeners are dropped.
