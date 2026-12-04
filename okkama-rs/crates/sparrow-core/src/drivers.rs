@@ -1259,9 +1259,8 @@ fn timeout_committed_taking(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, f
     let c = collection(runtime, frame);
     if c.consumed[0] {
         // The committed value remains irrevocable while the wrapper waits
-        // for its cancelled timer to finish cleanup (#940). Selections only
-        // until the owner rules on #1304's reversal of #940's control test.
-        return c.winner.is_some() && runtime.intrinsics[runtime.function_of(origin)] == Some(Intrinsic::SelectionItem);
+        // for its cancelled timer to finish cleanup (#940, #1304).
+        return c.winner.is_some();
     }
     if c.finishing {
         return false;

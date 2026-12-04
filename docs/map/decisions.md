@@ -95,7 +95,10 @@ resume COMPLETED) runs now and only publishes, so the waiter's `await` takes the
 unchanged. `drivers.rs::timeout_committed_taking` (was `timeout_committed_selection`) keeps a committed taking origin
 under Within/Before. No std change; Bible 20.6 one sentence. #663 `cancel_before_settle` (Event.wait) and #940's
 selection tests unchanged. Reversal of #940's control (a plain receive consumed by the wrapper, the wrapper cancelled
-during timer cleanup: the value is now returned, not Cancelled) is a separate commit pending the OWNER's yes.
+during timer cleanup: the value is now returned, not Cancelled) is a separate commit, approved by the owner on 2026-12-04 (an already received message is delivered; an
+external cancellation stays for the next await; before the receive, ordinary cancellation or timeout applies): the
+`consumed[0]` branch of `timeout_committed_taking` takes every taking origin, and the control keeps a non-taking
+origin (an ordinary settled future; `selection_tests::Origin::Ordinary`).
 
 ## Published means delivered; a cancellation before publication means never published (#1302, 2026-12-04; Fable's ruling)
 

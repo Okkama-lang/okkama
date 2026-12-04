@@ -133,7 +133,8 @@ entries of #1270, #1280, #1295 and #1304.
   under `Within`/`Before` a plain receive committed by the timer's own send lost to `TimedOut` (only a selection was
   kept, #940). A taking wait (a channel receive, a selection, the sender's half of the hand-off) is now finished at
   the commit: a cancellation that comes after it lets the `await` take the value or the send's success and waits for
-  the next `await`, and the committed origin of `Within`/`Before` wins over the timer. An uncommitted receive is still
+  the next `await`, and the committed origin of `Within`/`Before` wins over the timer, also when the wrapper is
+  cancelled while its timer cleans up, as a selection did (#940). An uncommitted receive is still
   cancelled, and the next value goes to the next waiter. Event, timer, barrier and group waits are unchanged (#663); a
   lock guard or a permit granted to a task cancelled before it ran is dropped and gives its permit back, as before.
   Bible 20.6.

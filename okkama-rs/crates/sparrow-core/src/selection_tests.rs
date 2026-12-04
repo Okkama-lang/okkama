@@ -441,16 +441,34 @@ fn selection_commit_survives_cancellation_of_timeout_wrapper() {
     }
 }
 
-fn cancel_timeout_during_timer_cleanup(selected: bool, intrinsic: Intrinsic) {
+/// The origin of a timeout whose wrapper is cancelled during timer cleanup.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Origin {
+    Selection,
+    Receive,
+    /// Not taking: an ordinary future that has settled with its value.
+    Ordinary,
+}
+
+fn cancel_timeout_during_timer_cleanup(kind: Origin, intrinsic: Intrinsic) {
     let mut r = runtime();
     let (a, channel) = endpoint(&mut r, 0);
     let s = selector(&mut r, &[a]);
-    let origin = if selected { frame(&mut r, 0, &[s]) } else { frame(&mut r, 2, &[a]) };
-    assert!(run(&mut r, origin));
-    let value = r.heap.int(42);
-    let sender = frame(&mut r, 1, &[a, value]);
-    assert!(!run(&mut r, sender));
-    assert!(!run(&mut r, origin));
+    let origin = match kind {
+        Origin::Selection => frame(&mut r, 0, &[s]),
+        Origin::Receive => frame(&mut r, 2, &[a]),
+        Origin::Ordinary => {
+            let value = r.heap.int(42);
+            r.settled_new(3, DONE, value)
+        }
+    };
+    if kind != Origin::Ordinary {
+        assert!(run(&mut r, origin));
+        let value = r.heap.int(42);
+        let sender = frame(&mut r, 1, &[a, value]);
+        assert!(!run(&mut r, sender));
+        assert!(!run(&mut r, origin));
+    }
     let committed = tasks::get(origin, RESULT);
     assert!(channel.borrow().messages.is_empty());
     assert!(channel.borrow().senders.is_empty());
@@ -486,38 +504,46 @@ fn cancel_timeout_during_timer_cleanup(selected: bool, intrinsic: Intrinsic) {
     assert!(r.is_cancelled(tasks::get(timer, tasks::FAILURE)));
     assert!(timer_channel.borrow().receivers.is_empty());
     let result = super::collect(&mut r, std::ptr::null_mut(), bounded, 0, intrinsic, false);
-    if selected {
-        match result {
-            Done(item) => {
-                assert_eq!(item, committed);
-                assert_eq!(number(&r, r.heap.field(item, 0)), 0);
-                assert_eq!(number(&r, r.heap.field(item, 1)), 42);
-            }
-            other => panic!("committed selection lost during timer cleanup ({intrinsic:?}): {other:?}"),
+    match (kind, result) {
+        (Origin::Selection, Done(item)) => {
+            assert_eq!(item, committed);
+            assert_eq!(number(&r, r.heap.field(item, 0)), 0);
+            assert_eq!(number(&r, r.heap.field(item, 1)), 42);
         }
-    } else {
-        match result {
-            Failed(failure) => assert!(r.is_cancelled(failure)),
-            other => panic!("ordinary future must still lose to cancellation ({intrinsic:?}): {other:?}"),
+        // #1304: a plain receive is taking too; its committed value is kept.
+        (Origin::Receive, Done(value)) => {
+            assert_eq!(value, committed);
+            assert_eq!(number(&r, value), 42);
         }
+        (Origin::Ordinary, Failed(failure)) => assert!(r.is_cancelled(failure)),
+        (kind, other) => panic!("{kind:?} origin during timer cleanup ({intrinsic:?}): {other:?}"),
     }
     assert_eq!(collection(&mut r, bounded).remaining, 0);
 }
 
 #[test]
 fn selection_commit_survives_within_cancellation_during_timer_cleanup() {
-    cancel_timeout_during_timer_cleanup(true, Intrinsic::TimeoutWithin);
+    cancel_timeout_during_timer_cleanup(Origin::Selection, Intrinsic::TimeoutWithin);
 }
 
 #[test]
 fn selection_commit_survives_before_cancellation_during_timer_cleanup() {
-    cancel_timeout_during_timer_cleanup(true, Intrinsic::TimeoutBefore);
+    cancel_timeout_during_timer_cleanup(Origin::Selection, Intrinsic::TimeoutBefore);
+}
+
+/// #1304 (pending the owner's approval): until then this receive was #940's
+/// "ordinary future" and its 42 was expected lost.
+#[test]
+fn a_committed_receive_survives_timeout_cancellation_during_timer_cleanup() {
+    for intrinsic in [Intrinsic::TimeoutWithin, Intrinsic::TimeoutBefore] {
+        cancel_timeout_during_timer_cleanup(Origin::Receive, intrinsic);
+    }
 }
 
 #[test]
 fn timeout_cancellation_during_timer_cleanup_still_cancels_ordinary_future() {
     for intrinsic in [Intrinsic::TimeoutWithin, Intrinsic::TimeoutBefore] {
-        cancel_timeout_during_timer_cleanup(false, intrinsic);
+        cancel_timeout_during_timer_cleanup(Origin::Ordinary, intrinsic);
     }
 }
 
