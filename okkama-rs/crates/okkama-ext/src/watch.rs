@@ -107,16 +107,20 @@ fn watcher() -> MutexGuard<'static, Watcher> { WATCHER.lock().unwrap_or_else(|e|
 // Lock order: an entry, then the watcher. The watcher thread never holds both.
 fn register(entry: &Arc<Entry>) {
     let mut w = watcher();
-    w.entries.push(entry.clone());
     if !w.running {
-        w.running = true;
-        THREADS.fetch_add(1, Ordering::SeqCst);
+        // Marked running only once the thread exists: after a failed spawn the next call tries again,
+        // and the failed call's entry is never listed.
         std::thread::Builder::new().name("okkama-ext-cancel".into()).spawn(run)
             .expect("okkama-ext: cannot start the cancellation watcher");
+        w.running = true;
+        THREADS.fetch_add(1, Ordering::SeqCst);
     }
+    w.entries.push(entry.clone());
     WAKE.notify_one();
 }
 fn deregister(entry: &Arc<Entry>) { watcher().entries.retain(|e| !Arc::ptr_eq(e, entry)); }
+// The thread is never joined: the host keeps an extension loaded for the life of the process
+// (`Extension::from_static`), so the thread lives exactly as long as the code it runs.
 fn run() {
     loop {
         let entries = {
