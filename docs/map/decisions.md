@@ -4,6 +4,29 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## std's HTTP peers and openings belong to their tasks (#1313 option A, 2026-12-04; std only)
+
+- With #1313's runtime fix, what a task reaches through a fresh receiver is pinned for the task's whole life, so a
+  task must reach nothing a scope that closes before it lends it. Two std shapes did, and are reworked:
+- **Server:** the peer is made fresh in its work's start expression
+  (`self.admit(HttpServerPeerWork(HttpServerPeer(made: made, ..).run()).settled())`), so the work's INPUTS own it and
+  it ends with its connection; `run` publishes `self` into `made` and joins the server (`enter`) first, then runs the
+  old body (`serve`). The peer has no group of its own (#1311): its work is named in an `Atomic` for `close()`
+  (`Future.cancel()`), `settled()` waits for the `ended` Event and rethrows a non-cancellation failure kept in `failed`
+  (the old `group.wait()` did). What it borrows of the server (state, handling, policy, clock) is pinned only while it
+  runs: the server settles its peers before it closes.
+- **Clients (HttpClient, HttpSharedClient):** a transport's opening is a task of its own in `transports`
+  (`transport.opening(connecting)`, named in the transport for `close()`): it borrows `connecting` (and through it
+  the route, resolver, TLS policy and clock) and ends once it has handed the connection over through the
+  transport's `Channel` (`send(await connecting.acquisition())`: the result of an awaited temporary is fresh, so it
+  moves into the channel's packet and on to the transport's frame). The transport's task reaches only its own state
+  and the connection, ends after its opening (`defer await opened.wait()`), and on `close()` cancels the opening and
+  closes its inbox (`HttpClientOpeningHalt`). The shared opening waits for the transport's permit (`granted`) first.
+  A failure to open is kept in `failed` as before. Not taken: a named Future's outcome (`await f`, or through a
+  wrapper) stays the Future's, so it cannot be handed to a task as owned.
+- Residue (20.9 as written): a client closed while a connection is still opening sends the opening's task to the root
+  with what it borrows of the closing scope (the clock among them) until the program ends.
+
 ## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
 
 - No rule changes (Bible 20.9 as written). `lend`'s walk stops at what the surviving Future owns itself (its INPUTS,
@@ -23,7 +46,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - Option A (owner's rule, 2026-12-04: no release with a known violation of a promised contract): std relied on the hole
   (`HttpServerPeerWork(self.run())` reaches the peer, `HttpClientOpening(connecting)` the connecting state); with the
   fix they are lent to the root or the discarding group. std is reworked separately so that the peer and the opening
-  belong to their task; the runtime rule is not changed for it.
+  belong to their task (section above); the runtime rule is not changed for it.
 - Timing: a value reached only through a fresh receiver or argument of a child still running when its owner closes now
   lives to the group's close or the program's end instead of dying with the owner, as when the child borrows it
   directly. A child that has finished keeps nothing (test `a_finished_child_with_a_fresh_receiver_…`).
@@ -54,12 +77,11 @@ the session's memory; older rulings live in the commits and tickets named.
   `discarding group: cancelled after its close`); they were counted as detached at the close.
 - **std, both clients** (std/http/client.ok): the state owns `transports is DiscardingFutureGroup<bool>`, `close()`
   ends with `transports.cancel()`. A transport is made fresh in its start expression and belongs to its task
-  (`HttpClientTransport(made).run(HttpClientOpening(connecting).acquisition())`, the shared one also
-  `capacity.permit()`); it has no group, no reference to the state, operation, connecting, policy or clock; `run`
-  publishes `self` into `made` first. The opening is a fresh wrapper so that once it completes the task reaches the
-  connection, not the client's connecting and TLS settings (without it those went to the root at the client's close).
-  A failure to open is kept in the transport (`failed`) and rethrown by `acquisition()`/`admitted()`, so the task ends
-  quietly; `close()` while opening stops it through a watcher that cancels the opening group (`HttpClientHalt`).
+  (`HttpClientTransport(made).run()`, the shared one `.run(capacity.permit())`); it has no group, no reference to the
+  state, operation, connecting, policy or clock; `run` publishes `self` into `made` first. Superseded by #1313: the
+  fresh opening wrapper (`HttpClientOpening`) worked only through the hole #1313 closed; the opening is now a task of
+  its own that hands the connection over (section at the top). A failure to open is kept in the transport (`failed`)
+  and rethrown by `acquisition()`/`admitted()`, so the task ends quietly.
   `settle()` waits for the `ended` Event. The shared operation's `bookings` group is gone (an ownership cycle, #1311):
   `reserving` is awaited by `response` directly and named in an `Atomic` for `cancel()`.
 - **Devtrace (#1309, #1311, one implementation):** `identity reclaimed while owned: <name>` (`Resources::forget`) and

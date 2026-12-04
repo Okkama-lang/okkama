@@ -2767,7 +2767,9 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
 /// after the scope closed their group, so their tasks go to the root first): every transport's task is let go, the
 /// root keeps nothing at shutdown, nothing is kept for the group, and no identity is left to a region that never
 /// closes: the sum of `identity reclaimed while owned` and `identity left owned at shutdown` is 0, which does not depend
-/// on the collector, checked also under collector stress.
+/// on the collector, checked also under collector stress. #1313: the opening of a connection is a task of its own, so
+/// the transport's task never reaches the client's clock and resolver, and the server's peers are not kept for its
+/// group either.
 #[test]
 fn http_clients_leave_nothing_to_the_root() {
     let summary = |count: usize, stress: &str| {
@@ -2786,6 +2788,8 @@ fn http_clients_leave_nothing_to_the_root() {
         assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
         assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
         assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        // #1313: the server's peers belong to their work and end with their connections, HTTP/1.1 and h2c alike.
+        assert!(counter("discarding group: member let go: http.server::HttpServerPeerWork.settled") > 0, "{summary}");
         let never_closed: u64 = summary.lines().map(str::trim_start)
             .filter(|line| line.starts_with("identity reclaimed while owned:")
                 || line.starts_with("identity left owned at shutdown:"))

@@ -8,6 +8,19 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1313 std: HTTP peers and openings belong to their tasks — fix/1313-http-std, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1313s from release/073 5766f739a with fix/1313-lent-inputs merged (9fbf9f0f9); target
+t-0730-1313s (gate); remove both with the worktree. Not pushed or merged. Std only (http/server.ok, http/client.ok;
+decisions.md): the server's peer is fresh in its work; a client transport's opening is a task of its own that hands
+the connection over through a Channel. With the runtime fix: #1309 program root 0 entries / 0 bytes (was 28 / 822 618
+at N=1), N=3 and GC stress 0, kept-for-group 0 (was 26: peers, listener connections, connecting state), clocks and
+resolvers destroyed before `main ends`. Tests green: cli `http` filter (5, #1271/#1291/#1309), tweed_ownership 72, std
+http/server and http/client (plain, OKKAMA_VERIFY_OWNERSHIP=1, GC stress), web testing/request_log/app, http proxy,
+cache, websocket_client, retry, sse (Full); inventory --check, fmt --check. Peak RSS, 200 sequential closed clients,
+native gate build, base 5766f739a vs this: h1 197/201 vs 193/200 MiB, h2 198/201 vs 203/196 MiB (noise). No session
+read/write path touched.
+
 ## #1313: a child keeps what its fresh receiver borrows — fix/1313-lent-inputs, local (2026-12-04)
 
 Option A (owner's rule: no release with a known contract violation); the runtime part here, std's rework by another
@@ -17,9 +30,8 @@ Fable's review items (foreign Future pins, `retained_arguments`, plain arrays sk
 Runtime only, `sparrow-core/src/lent.rs::pin_stops` (decisions.md). Tests: tweed_ownership `through_a_fresh_receiver`
 (9: group, inner block, spawn, a Future in the receiver, cold and finished foreign Futures for group and spawn,
 finished child as control; each with OKKAMA_VERIFY_OWNERSHIP=1 and GC stress 0/1) and
-`a_fresh_receivers_array_of_ints_costs_one_lent_step`; mutations caught. Expected red until std's rework: cli
-`http_clients_leave_nothing_to_the_root` (root entries 28) and `an_http_clients_clock_and_resolver_end_with_its_scope`
-(clock and resolver outlive `main`); std's server keeps a peer per connection in `connections` (Fable's measurement).
+`a_fresh_receivers_array_of_ints_costs_one_lent_step`; mutations caught. Red alone, green with std's rework (fix/1313-http-std,
+section above): cli `http_clients_leave_nothing_to_the_root` and `an_http_clients_clock_and_resolver_end_with_its_scope`.
 
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 
