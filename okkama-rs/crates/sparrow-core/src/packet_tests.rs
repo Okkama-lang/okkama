@@ -123,7 +123,7 @@ impl Side {
             entry_frame: crate::runtime::frame_pointer!(),
             scratch: UNBOUND,
         };
-        assert!(self.runtime.close_root(&mut ctx).is_none() && ctx.status == OK);
+        assert!(self.runtime.close_root(&mut ctx, None).is_none() && ctx.status == OK);
     }
 
     fn destroys(&self) -> String {

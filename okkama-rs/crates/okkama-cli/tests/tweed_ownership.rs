@@ -2357,3 +2357,172 @@ fn a_completed_object_with_an_async_destroy_is_still_refused_in_a_synchronous_sc
         assert!(stderr.contains("an object with an async destroy was released in a synchronous scope"), "{stderr}");
     }
 }
+
+/// #1315: the program of the `lent_at_failure` tests. `Desk.lend` lends `lamp` to a spawned child that outlives it,
+/// so the root keeps the lamp to the end of the program (Bible 20.9). The child (`CHILD`) fails when shutdown cancels
+/// it (`at_shutdown`), fails on its own before `main` ends (`early`), or stops quietly (`quiet`); the lamp's destroy
+/// fails when `FAILING`; `main` ends with `END`.
+const LENT_AT_FAILURE: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (cleanup);
+object Lamp {
+    has name is string;
+    has failing is bool;
+    Lamp(:name, :failing);
+    label() is string { name; }
+    destroy {
+        Stdout().writeln("off: " + name);
+        if failing { throw Broken.cleanup; }
+    }
+}
+object Reader {
+    Reader();
+    async at_shutdown(lamp is Lamp, gate is Event) is int {
+        try { await gate.wait(); } catch e is Cancelled {
+            Stdout().writeln("fails reading " + lamp.label());
+            throw Refused.because("cancelled reading " + lamp.label());
+        }
+        1;
+    }
+    async early(lamp is Lamp, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("fails reading " + lamp.label());
+        throw Refused.because("read " + lamp.label());
+    }
+    async quiet(lamp is Lamp, gate is Event) is int { await gate.wait(); lamp.label().length(); }
+}
+object Desk {
+    Desk();
+    async lend(gate is Event, failing is bool) is void {
+        let lamp = Lamp(name: "lent", failing: failing);
+        let child = spawn Reader().CHILD(lamp, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+async main() is int {
+    let gate = Event();
+    await Desk().lend(gate, FAILING);
+    if "CHILD" == "early" { gate.set(); }
+    await SystemClock().wait(Duration(seconds: rat(1, 200)));
+    Stdout().writeln("main ends");
+    END
+}
+"#;
+
+/// Runs `LENT_AT_FAILURE` on the JIT, under collector stress (`SPARROW_CORE_GC_STRESS`) and on the interpreter
+/// (`SPARROW_CORE_INTERPRET`), with `SPARROW_TRACE_DESTROY` and `OKKAMA_DEV=runtime`: the exit status, stdout,
+/// stderr, the destroy trace and the devtrace summary. The three runs must agree on all but the summary.
+fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
+    let program = LENT_AT_FAILURE.replace("CHILD", child).replace("FAILING", &failing.to_string()).replace("END", end);
+    let mut runs = Vec::new();
+    for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
+    {
+        // One directory for the three runs, so that the report's paths agree.
+        let dir = std::env::temp_dir().join(format!(
+            "tweed-lent-at-failure-{child}-{failing}-{}-{}", end.len(), std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, &program).unwrap();
+        let trace = dir.join("destroys.txt");
+        let output = tree::okkama()
+            .args(["run", file.to_str().unwrap()])
+            .env("SPARROW_TRACE_DESTROY", &trace)
+            .env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", dir.join("dev"))
+            .envs(variables)
+            .output()
+            .unwrap();
+        let destroyed = std::fs::read_to_string(&trace).unwrap_or_default().lines().map(str::to_string).collect();
+        let summary = std::fs::read_to_string(dir.join("dev/summary.txt")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        // The report, without the devtrace's own lines after it (the counters differ between engines).
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let report = stderr.split("okkama-dev:").next().unwrap_or_default().to_string();
+        runs.push((output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).into_owned(), report,
+            destroyed, summary));
+    }
+    let plain = runs.remove(0);
+    for (config, run) in ["gc-stress", "interp"].into_iter().zip(&runs) {
+        assert_eq!((run.0, &run.1, &run.2, &run.3), (plain.0, &plain.1, &plain.2, &plain.3), "{config}: {}", run.4);
+    }
+    plain
+}
+
+/// The exactly-once census over a destroy trace: every traced identity once, and the lent lamp among them.
+fn assert_lamp_destroyed_once(destroyed: &[String]) {
+    let mut identities = destroyed.to_vec();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1315, Bible 11.4 and 20.9: a program that ends with the failure of a spawned child still closes the root, so the
+/// lamp lent to that child is destroyed exactly once, after the child failed and `main` ended. The exit status and
+/// the report are the child's failure alone.
+#[test]
+fn a_value_lent_to_a_spawned_child_is_destroyed_once_when_the_childs_failure_ends_the_program() {
+    let (status, stdout, stderr, destroyed, summary) = lent_at_failure("at_shutdown", false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"cancelled reading lent\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+    assert_eq!(devtrace_count(&summary, "root entry at shutdown: Lamp"), 1, "{summary}");
+}
+
+/// #1315: the same when the child failed on its own before `main` ended and nobody awaited it (§20.13).
+#[test]
+fn a_value_lent_to_a_spawned_child_that_failed_early_is_destroyed_once_at_the_end() {
+    let (status, stdout, stderr, destroyed, _) = lent_at_failure("early", false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nfails reading lent\nmain ends\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"read lent\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1315, Bible 11.14: a destroy that fails while the root closes on that path is a secondary failure, reported
+/// after the child's failure, which stays primary and keeps the exit status.
+#[test]
+fn a_root_destroy_failing_after_a_spawned_childs_failure_is_a_secondary_failure() {
+    let (status, stdout, stderr, destroyed, _) = lent_at_failure("at_shutdown", true, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(
+        "Refused: Refused.because(\"cancelled reading lent\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+    ), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1315: the same rule when `main` itself fails and the child stops quietly: `main`'s failure is primary, the
+/// failing destroy of the root's lamp its secondary (before, the destroy's failure replaced it).
+#[test]
+fn a_root_destroy_failing_after_mains_failure_is_a_secondary_failure() {
+    let (status, stdout, stderr, destroyed, _) =
+        lent_at_failure("quiet", true, "throw Refused.because(\"main gives up\");");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(
+        "Refused: Refused.because(\"main gives up\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+    ), "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1315's control: a run that ends normally closes the root as before, the lamp destroyed once after `main ends`.
+#[test]
+fn a_value_lent_to_a_quiet_spawned_child_is_destroyed_once_at_a_normal_end() {
+    let (status, stdout, stderr, destroyed, _) = lent_at_failure("quiet", false, "0;");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\noff: lent\n");
+    assert_lamp_destroyed_once(&destroyed);
+}

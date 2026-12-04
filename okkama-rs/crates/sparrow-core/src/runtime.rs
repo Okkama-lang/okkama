@@ -1225,34 +1225,39 @@ impl Runtime {
             if ctx.status == OK {
                 self.schedule(&mut ctx, root);
             }
+            // #1315: the failure the run ends with: a spawned task's unobserved failure (§20.13), else the root
+            // Future's own. The root closes on that path too, so what it keeps is destroyed exactly once (Bible
+            // 11.4), and a destroy that fails there is attached to that failure as a secondary.
+            let mut primary = if ctx.status == OK { self.shutdown(&mut ctx) } else { None };
             if ctx.status == OK
-                && let Some(failure) = self.shutdown(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            // #1309: members that ended while shutdown settled the tasks leave the root before it closes.
+                && primary.is_none()
+                && unsafe { *((root + crate::tasks::STATE) as *const u64) } == crate::tasks::FAILURE_STATE
+            {
+                primary = Some(unsafe { *((root + crate::tasks::FAILURE) as *const u64) });
+            }
+            // Shutdown let go of the spawned tasks: the failure stays alive while the root's destroys run.
+            if let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+            }
+            // #1309: members that ended while shutdown settled the tasks leave the root before it closes, on a
+            // failing exit too, so the root closes what it closes on a normal one.
             if ctx.status == OK && !self.resources.discarded.is_empty() {
                 self.drain_discarded(&mut ctx);
             }
             // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
-            if ctx.status == OK
-                && let Some(failure) = self.close_root(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            // #1309, #1311: only after a run that ended normally (a failed one leaves its regions open).
+            let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
+            if primary.is_some() {
+                self.roots.pop();
+            }
+            // #1309, #1311: after the root closed (a run the engine stopped leaves its regions open).
             if ctx.status == OK {
                 self.dev_left_owned_at_shutdown();
             }
-            if ctx.status == OK {
-                let state = unsafe { *((root + crate::tasks::STATE) as *const u64) };
-                if state == crate::tasks::FAILURE_STATE {
-                    ctx.failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
+            if ctx.status == OK
+                && let Some(failure) = closed {
+                    ctx.failure = failure;
                     ctx.status = FAILED;
                 }
-            }
             let result = unsafe { *((root + crate::tasks::RESULT) as *const u64) };
             // #588: a session's cell hands its result on, as `await.take` does: the root Future's cache gives up
             // what it owns, so the session adopts the result exactly as after a synchronous cell.

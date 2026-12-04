@@ -2126,8 +2126,10 @@ impl Runtime {
     }
 
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
-    pub(crate) fn close_root(&mut self, ctx: *mut Ctx) -> Option<Word> {
-        let root = self.resources.root.take()?;
+    /// `primary`: the failure the run ends with, if any (#1315: the root closes on that path too, and a destroy's
+    /// failure is attached to it as a secondary, as on every close).
+    pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
+        let Some(root) = self.resources.root.take() else { return primary };
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
         {
             // #1309: what the root keeps, by type.
@@ -2146,7 +2148,7 @@ impl Runtime {
         });
         self.roots.push((root, Repr::Ref));
         self.resources.root_closing = true;
-        let failure = self.region_close(ctx, root, &[], None);
+        let failure = self.region_close(ctx, root, &[], primary);
         self.resources.root_closing = false;
         self.roots.pop();
         failure

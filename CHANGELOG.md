@@ -74,6 +74,12 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Fixed
 
+- **A value lent to a spawned child is destroyed when the program ends with a failure (#1315).** When a spawned
+  child's unobserved failure ended the run, the values the end of the program keeps (Bible 20.9: what a child still
+  running borrows) were never destroyed: their `destroy` did not run, against chapter 11's exactly once. They are now
+  destroyed after `main` ends on that path too. The exit status and the report stay the child's failure; a `destroy`
+  that fails there is printed after it as a `Secondary cleanup failure`. The same holds when `async main` itself
+  fails: such a failing `destroy` used to replace `main`'s failure in the report, and is now its secondary.
 - **A constructor that fails after `self` escaped no longer destroys the unfinished object (#1307).** The Bible
   (12, `12-partial`) says the object never existed, so its own `destroy` does not run; its fields close. Once `self`
   had escaped, a region owned the object and its destroy ran anyway, on a half-built object: a destroy reading a field
