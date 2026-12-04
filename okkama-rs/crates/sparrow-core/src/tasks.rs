@@ -52,6 +52,9 @@ pub enum Held {
 }
 
 const SPAWNED: u64 = 1;
+/// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
+/// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
+/// leaves the failure to report.
 const OBSERVED: u64 = 2;
 pub(crate) const CANCEL_REQUESTED: u64 = 4;
 const CANCEL_DELIVERED: u64 = 8;
@@ -684,7 +687,6 @@ impl Runtime {
     /// Await `future` from driver `frame`: its result, its failure, or None
     /// when `frame` now waits for it (parked; woken when it settles).
     pub(crate) fn driver_await(&mut self, ctx: *mut Ctx, frame: Word, future: Word) -> Option<Result<Word, Word>> {
-        set(future, FLAGS, get(future, FLAGS) | OBSERVED);
         if get(future, STATE) == COLD {
             set(future, STATE, RUNNING);
             self.run_body(ctx, future);
@@ -722,12 +724,8 @@ impl Runtime {
             let state = get(task, STATE);
             let needed = match state {
                 COLD | RUNNING => true,
-                FAILURE_STATE => {
-                    let reported = get(task, FLAGS) & OBSERVED == 0
-                        && !matches!(self.failure(get(task, FAILURE)).map(|f| &f.kind), Some(FailureKind::Cancelled));
-                    // A detached driver that failed keeps its record while its INPUTS wait for the root closer.
-                    reported
-                }
+                // A detached driver that failed keeps its record while its INPUTS wait for the root closer.
+                FAILURE_STATE => self.undelivered(task),
                 // KL-1 (draft 3 §7.2, #699): a detached Future keeps its record while its outcome packet
                 // waits for the root closer at shutdown.
                 _ => false,
@@ -743,9 +741,38 @@ impl Runtime {
         set(future, FLAGS, get(future, FLAGS) | OBSERVED);
     }
 
-    /// Has someone awaited `future` (its failure is theirs, not the run's)?
+    /// Was `future`'s failure delivered (it is someone's, not the run's)?
     pub(crate) fn observed(future: Word) -> bool {
         get(future, FLAGS) & OBSERVED != 0
+    }
+
+    /// #1320: an `await` of `future` returned `failure` to its frame. `future` is delivered, and so is every task
+    /// whose own failure the record carries (it, its causes and secondaries): the member failures a group's `wait()`
+    /// or a collection throws or attaches. Allocates nothing.
+    pub(crate) fn delivered(&mut self, future: Word, failure: Word) {
+        Self::observe(future);
+        let lone = self.failure(failure).is_some_and(|record| record.cause.is_none() && record.secondary.is_empty());
+        // A spawned task's own lone failure is no other task's (one that rethrew it awaited it first).
+        if (lone && get(future, FLAGS) & SPAWNED != 0) || (self.spawned.is_empty() && self.let_go_failures.is_empty()) {
+            return;
+        }
+        let mut chain: std::collections::HashSet<Word> = std::collections::HashSet::new();
+        let mut pending = vec![failure];
+        while let Some(next) = pending.pop() {
+            if !chain.insert(next) {
+                continue;
+            }
+            if let Some(record) = self.failure(next) {
+                pending.extend(record.cause);
+                pending.extend(record.secondary.iter().copied());
+            }
+        }
+        let let_go = self.let_go_failures.iter().map(|&(frame, _)| frame);
+        for task in self.spawned.iter().copied().chain(let_go) {
+            if get(task, STATE) == FAILURE_STATE && chain.contains(&get(task, FAILURE)) {
+                Self::observe(task);
+            }
+        }
     }
 
     /// After the root: cancel running spawned tasks and wait for them; an
@@ -783,15 +810,19 @@ impl Runtime {
         }
     }
 
-    /// The first unobserved failure of a spawned task that is not a
-    /// cancellation, in spawn order.
+    /// The first undelivered failure of a spawned task, in spawn order (#1320).
     pub(crate) fn shutdown_report(&self) -> Option<Word> {
-        self.spawned.iter().copied().find_map(|task| {
-            let failed = get(task, STATE) == FAILURE_STATE && get(task, FLAGS) & OBSERVED == 0;
-            let failure = get(task, FAILURE);
-            (failed && !matches!(self.failure(failure).map(|f| &f.kind), Some(FailureKind::Cancelled)))
-                .then_some(failure)
-        })
+        self.spawned.iter().copied().find_map(|task| self.undelivered(task).then(|| get(task, FAILURE)))
+    }
+
+    /// #1320: `task` failed and its failure reached no one (no `await` returned it, no collector consumed it), so the
+    /// run reports it. A plain cancellation is not reported (the scheduler asked for it); one carrying a secondary
+    /// failure (a cleanup that failed while it unwound) is.
+    fn undelivered(&self, task: Word) -> bool {
+        get(task, STATE) == FAILURE_STATE
+            && get(task, FLAGS) & OBSERVED == 0
+            && !self.failure(get(task, FAILURE))
+                .is_some_and(|f| matches!(f.kind, FailureKind::Cancelled) && f.secondary.is_empty())
     }
 
     pub(crate) fn cancel(&mut self, ctx: *mut Ctx, future: Word) {
@@ -907,7 +938,6 @@ fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 
         ctx.status = FAILED;
         return AWAIT_READY;
     }
-    set(future, FLAGS, get(future, FLAGS) | OBSERVED);
     if get(future, STATE) == COLD {
         set(future, STATE, RUNNING);
         runtime.run_body(ctx_ptr, future);
@@ -936,6 +966,8 @@ fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 
         FAILURE_STATE => {
             ctx.failure = get(future, FAILURE);
             ctx.status = FAILED;
+            // #1320: delivered here, not when the wait started.
+            runtime.delivered(future, ctx.failure);
             AWAIT_READY
         }
         _ => {

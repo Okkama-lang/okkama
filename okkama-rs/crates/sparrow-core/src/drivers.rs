@@ -748,9 +748,6 @@ fn seal(runtime: &mut Runtime, frame: Word) {
         }
         None => Vec::new(),
     };
-    for &entry in &entries {
-        Runtime::observe(entry);
-    }
     let s = state::<GroupWait>(runtime, frame).expect("group wait");
     s.entries = entries;
     s.index = 0;
@@ -1000,7 +997,6 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
         }
         let entries = collection(runtime, frame).entries.clone();
         for &entry in &entries {
-            Runtime::observe(entry);
             runtime.spawn(ctx, entry);
             if unsafe { (*ctx).status } != OK {
                 return Stop;
@@ -1110,7 +1106,6 @@ fn timeout_start(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: us
     if unsafe { (*ctx).status } != OK {
         return Some(Stop);
     }
-    Runtime::observe(origin);
     match tasks::get(origin, tasks::STATE) {
         DONE => return Some(Done(tasks::get(origin, RESULT))),
         FAILURE_STATE => return Some(Failed(tasks::get(origin, tasks::FAILURE))),
@@ -1234,12 +1229,27 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     c.consumed[index] = true;
     c.remaining -= 1;
     let mut cancel = false;
+    // #1320: a failure the collector passes over by design (a race's loser, an entry settling after the winner) is
+    // delivered to it; one it throws or attaches is delivered with its result.
+    if ignore {
+        Runtime::observe(entry);
+    }
+    let c = collection(runtime, frame);
     match result {
         Ok(value) if !c.finishing && c.strategy != Strategy::All => {
             if c.strategy == Strategy::First {
+                // The failures it passed over before this success are handled: delivered to it.
                 c.failures.clear();
                 c.failed.clear();
+                let entries = c.entries.clone();
+                let consumed = c.consumed.clone();
+                for (entry, consumed) in entries.into_iter().zip(consumed) {
+                    if consumed && tasks::get(entry, tasks::STATE) == FAILURE_STATE {
+                        Runtime::observe(entry);
+                    }
+                }
             }
+            let c = collection(runtime, frame);
             c.winner = Some(value);
             cancel = true;
         }
@@ -1380,7 +1390,6 @@ fn completion(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize
                 stream.started = true;
                 let entries = stream.entries.clone();
                 for &entry in &entries {
-                    Runtime::observe(entry);
                     runtime.spawn(ctx, entry);
                     if unsafe { (*ctx).status } != OK {
                         return Stop;

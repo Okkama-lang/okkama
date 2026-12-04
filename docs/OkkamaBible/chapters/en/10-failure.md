@@ -583,8 +583,8 @@ same value, same origin. The awaiting code catches it like any other:
 
 Two rules make concurrent failure as strict as sequential failure.
 
-- **A failure is never lost.** If a spawned task fails and no one awaits
-  it, the run itself fails: the report is printed and the process exits
+- **A failure is never lost.** If a spawned task fails and its failure
+  reaches no one (no `await` returns it), the run itself fails: the report is printed and the process exits
   with status 1, even when `main` returned 0. A forgotten task cannot hide
   an error. This is a deliberate choice, and the conformance suite pins it
   (`L08.shutdown.unobserved-failure`).
