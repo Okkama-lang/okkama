@@ -8,6 +8,23 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1309: a client's transport task goes to the root — fix/1309-client-transport, local, BLOCKED on a ruling (2026-12-04)
+
+Worktree okkama-work/p-0730-1309 from release/073 b62f3ccb2; Docker volume okkama-gate-target-p-0730-1309 (debug
+okkama, cloned from p-0730-b's); remove both with the worktree. Not pushed or merged. Repro: cli
+`http_clients_leave_nothing_to_the_root` (ignored, #1309; fails today: 2 detaches of `HttpClientTransport.run` and
+4 root entries per HTTP/1.1 client, ~160 KB reached per client). Cause: the pool's only owner of a connection is the
+transport's task `run` (the idle list is an `Atomic`); the transport belongs to its first request, so the task goes
+to the root when that request ends, and pooling works because the root keeps it. A std-only fix cannot let it go:
+`close()` is synchronous, and a close followed by the end of the client's scope (or a drop, whose destroy closes)
+closes every owner of `run` in the same turn, so it is still running (Bible 20.9; a discarding group's close sends it
+to the root too: prototype with the client state's discarding group measured, still 1 detach per client).
+`HttpSharedClientTransport` reaches no root in h2c, mixed cleartext and the TLS ALPN test, but its object is never
+destroyed (a probe field's destroy never ran): it leaves ownership and only the GC frees it. Options for the owner
+(A: a Channel-owned pool, no model change; B: a discarding group keeps a running child it cancelled until it settles;
+C: accept a residue) in the report to the coordinator. Found #1310 (Hotfixes TBD): a mixed HTTP/1.1+HTTP/2 client
+hangs on a second request while the first response is unread.
+
 ## #1308: an unfinished object's async destroy adds no cleanup failure — fix/1308-pending-async-destroy, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1308 from release/073 83d960ee6; targets t-0730-1303 (release, now this branch),
