@@ -29,7 +29,7 @@ const OBJECTS: [(&str, &str); 24] = [
     ("async/cancellation", "Cancellation"),
     ("async/cancellation", "CancellationToken"),
     ("async/scope", "FutureGroup"),
-    ("async/scope", "DiscardingFutureGroup"),
+    ("async/internal/discarding", "DiscardingFutureGroup"),
     ("async/collect", "AllFutures"),
     ("async/collect", "Raced"),
     ("async/collect", "FirstSuccessful"),
@@ -37,6 +37,16 @@ const OBJECTS: [(&str, &str); 24] = [
     ("async/timeout", "Within"),
     ("async/timeout", "Before"),
 ];
+
+/// The family of the intrinsics of `module`'s objects, `okkama.<family>.<Object>.<action>`: the last segment of its
+/// path. std's internal `async/internal/discarding` keeps `scope`, the family of the other groups (#1291): the runtime
+/// and OIR's ownership rules read its group as one of them.
+fn family(module: &str) -> &str {
+    match module {
+        "async/internal/discarding" => "scope",
+        _ => module.rsplit('/').next().unwrap_or(module),
+    }
+}
 
 /// Whether the runtime holds the state of std object `name` of `module` (#956):
 /// such an object is not a value, it compares by identity and cannot key a map.
@@ -151,7 +161,7 @@ impl Ctx<'_, '_> {
         if !OBJECTS.contains(&(module, info.name.as_str())) {
             return None;
         }
-        let family = module.rsplit('/').next().unwrap_or(module);
+        let family = family(module);
         let action = match member {
             Member::Method(method) => info.methods[method].name.clone(),
             Member::Ctor(ctor) => std::iter::once("new".to_string())
@@ -193,7 +203,10 @@ impl Ctx<'_, '_> {
                     // Рантайм создаёт error enum как объект его первого
                     // случая с полями payload (#290): case обязан быть первым.
                     let (name, case) = other.split_once('.').expect("enum case");
-                    let found = match self.reg.modules[module].own.types.get(name).copied() {
+                    // The module's own enum, or one it imports: std's internal DiscardingFutureGroup throws
+                    // async/scope's FinishedFutureGroup (#1291).
+                    let names = &self.reg.modules[module];
+                    let found = match names.own.types.get(name).or_else(|| names.scope.types.get(name)).copied() {
                         Some(TypeRef::Enum(found)) => Some(found),
                         _ => None,
                     }

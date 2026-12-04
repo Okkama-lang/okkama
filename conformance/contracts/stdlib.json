@@ -395,7 +395,7 @@
     },
     {
       "id": "STD.ASYNC.SCOPE",
-      "title": "std async/scope public contract (DiscardingFutureGroup, FinishedFutureGroup, FutureGroup, FutureScope, Supervising)",
+      "title": "std async/scope public contract (FinishedFutureGroup, FutureGroup, FutureScope, Supervising)",
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/scope.ok"
@@ -429,6 +429,21 @@
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/timeout.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.ASYNC.INTERNAL.DISCARDING",
+      "title": "std async/internal/discarding public contract (DiscardingFutureGroup)",
+      "family": "Standard library: async",
+      "spec_refs": [
+        "std/async/internal/discarding.ok"
       ],
       "status": "mandatory",
       "aspects": {

@@ -1816,7 +1816,7 @@ fn a_discarding_group_lists_a_constant_number_of_finished_children() {
 import "io/stdout" take Stdout;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/scope" take DiscardingFutureGroup;
+import "async/internal/discarding" take DiscardingFutureGroup;
 object Res {
     has closed is Atomic<int>;
     Res(closed is Atomic<int>) { self.closed = closed; }
@@ -1890,7 +1890,7 @@ async main() is int {
 fn a_discarding_groups_running_child_at_its_close_goes_to_the_root() {
     let output = stdout_of("discarding-root", r#"module app v1.0.0;
 import "io/stdout" take Stdout;
-import "async/scope" take DiscardingFutureGroup;
+import "async/internal/discarding" take DiscardingFutureGroup;
 import "async/event" take Event;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;

@@ -2699,7 +2699,7 @@ fn devtrace_counts_futures_left_to_the_root() {
 fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
     let source = TempFile::new(
         "discarding.ok",
-        b"module app v1.0.0;\nimport \"async/scope\" take DiscardingFutureGroup;\nimport \"async/event\" take Event;\n\
+        b"module app v1.0.0;\nimport \"async/internal/discarding\" take DiscardingFutureGroup;\nimport \"async/event\" take Event;\n\
         object Res {\n    Res();\n    destroy { }\n}\n\
         object Box {\n    has res is Res;\n    Box(:res);\n}\n\
         object Child {\n    Child();\n    async read(held is Box, gate is Event) is int { await gate.wait(); 1; }\n}\n\

@@ -24,7 +24,8 @@ fn compile(body: &str) -> okkama_sparrow::Program {
         import "async/event" take Event;
         import "async/channel" take Channel;
         import "async/collect" take AllFutures, FutureCompletions;
-        import "async/scope" take FutureGroup, FutureScope, Supervising, DiscardingFutureGroup, FinishedFutureGroup;
+        import "async/scope" take FutureGroup, FutureScope, Supervising, FinishedFutureGroup;
+        import "async/internal/discarding" take DiscardingFutureGroup;
         import "db/sqlite" take SqliteMemory;
         import "db/pool" take DbPreparedPool, PoolOptions;
         import "db/acquisition" take DbAcquiring, DbAcquisition;
