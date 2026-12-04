@@ -261,6 +261,16 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
   instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
 
+### Known limitations
+
+- An object that owns a `FutureGroup` is never destroyed when a Future that reaches the object (one of its own actions,
+  or an action given the object) is started in that group from outside the object and the object is then returned or
+  kept past the scope that started it: when that scope closes, the group's child carries the object into the group,
+  which the object itself owns, so nothing closes either (#1311; an unread channel message that holds its own channel's
+  capability likewise, #1312). Their `destroy` does not run, not even when the program ends; a failure of the child is
+  still reported. The same on 0.7.2 and earlier; the fix awaits a decision. To avoid it, start the Future from an action
+  of the object itself (`op.launch()` whose body calls `group.start(self.run())`), which keeps the object with its caller.
+
 ## [0.7.2] — 2026-12-03
 
 0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It
