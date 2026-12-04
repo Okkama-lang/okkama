@@ -37,7 +37,14 @@ rm -rf "$out/lib/okkama/std"
 cp -R "$worktree/std" "$out/lib/okkama/std"
 if grep -q -a OKKAMA_DEV_OUT "$out/bin/okkama"; then echo "devtrace is compiled in: not a release build" >&2; exit 1; fi
 # rt_exec's frame (0.7.3: a `Runtime` by value on it made the runtime's size the cost of every generic instruction).
-# A warning, not a failure: a baseline older than the fix (v0.7.2 and before) has that frame and is still measured.
-docker run --rm -v "$(cd "$out" && pwd)":/out:ro -v "$(cd "$(dirname "$0")" && pwd)":/micro:ro okkama-dev \
-  sh /micro/frame-check.sh /out/bin/okkama || echo "toolchain.sh: warning: rt_exec's frame (see frame-check.sh)" >&2
+# Fatal for a tree that carries frame-check.sh (it has the fix: a candidate); a warning for an older tree (a baseline
+# such as v0.7.2, which has that frame and is still measured).
+if ! docker run --rm -v "$(cd "$out" && pwd)":/out:ro -v "$(cd "$(dirname "$0")" && pwd)":/micro:ro okkama-dev \
+    sh /micro/frame-check.sh /out/bin/okkama; then
+  if [ -f "$worktree/bench/micro/frame-check.sh" ]; then
+    echo "toolchain.sh: step 3 (frame-check.sh: rt_exec's frame) failed for a tree that has the check" >&2
+    exit 5
+  fi
+  echo "toolchain.sh: warning: rt_exec's frame (see frame-check.sh); a baseline older than the check" >&2
+fi
 shasum -a 256 "$out/bin/okkama"

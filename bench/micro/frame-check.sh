@@ -5,8 +5,9 @@
 # and nm are (the okkama-dev image; toolchain.sh calls it there). aarch64 and x86_64.
 set -eu
 binary=$1
-symbol=$(nm "$binary" | sed -n 's/^[0-9a-f]* [tT] \(.*3ops7rt_exec\)$/\1/p' | head -n 1)
-[ -n "$symbol" ] || { echo "frame-check: no ops::rt_exec symbol in $binary" >&2; exit 1; }
+# v0 mangling ends in `3ops7rt_exec`, legacy mangling in `3ops7rt_exec17h<hash>E`.
+symbol=$(nm "$binary" | awk '$2 ~ /^[tT]$/ && $3 ~ /3ops7rt_exec(17h[0-9a-f]+E)?$/ { print $3; exit }')
+[ -n "$symbol" ] || { echo "frame-check: error: no ops::rt_exec symbol in $binary" >&2; exit 2; }
 objdump -d --no-show-raw-insn --disassemble="$symbol" "$binary" | head -n 60 | awk -v limit=1024 '
   function number(text,   n, i, c) {  # a decimal or 0x hexadecimal immediate (mawk has no strtonum)
     if (text !~ /^0x/) return text + 0

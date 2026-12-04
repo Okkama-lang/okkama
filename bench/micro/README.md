@@ -83,7 +83,8 @@ report's "async 4–6% slower" was this). The runner records `toolchain.devtrace
 After the build `toolchain.sh` runs `frame-check.sh` on the binary: `ops::rt_exec` runs every generic instruction,
 and its frame must stay under 1 KiB with no stack probe. Up to 0.7.3 an inlined `worker::spawn` put a whole `Runtime`
 on that frame (12–13 KB, probed page by page), so any change of the runtime's size moved unrelated cells by 10–30%
-(docs/map/decisions.md). The check warns rather than fails, so an older baseline still builds.
+(docs/map/decisions.md). The check fails the build of a tree that carries `frame-check.sh` (a candidate) and only warns for an older tree,
+so a baseline from before the fix still builds.
 
 Alternatively, use a compiler already installed in an immutable image and pass
 its absolute container path without `--toolchain`. An external toolchain requires
