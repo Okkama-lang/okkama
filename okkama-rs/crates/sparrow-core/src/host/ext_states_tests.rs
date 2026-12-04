@@ -121,7 +121,7 @@ fn collect(r: &mut Runtime, roots: &[Word]) {
     let dead = r.heap.take_released();
     // As `Runtime::collect` does.
     let native = r.host.as_mut().unwrap().released(&dead);
-    r.heap.free_settled_native(native);
+    r.heap.settle_native(native);
 }
 #[test]
 fn ext_states_characterization_watched_arena_cell() {
@@ -440,7 +440,7 @@ fn ext_states_runtime_collections_release_dead_state_bytes() {
     // `kept` is among the drops: released explicitly.
     let collected = drops as usize - 1;
     assert!(collected >= 80, "dead states dropped by collections: {collected}");
-    assert_eq!(r.heap.native_bytes(), (100 - collected) * 8 * MIB, "only the states not yet collected are held");
+    assert_eq!(r.host.as_ref().unwrap().native, (100 - collected) * 8 * MIB, "only the states not yet collected are held");
     assert!((5..=30).contains(&collections), "collections: {collections}");
     drop(r);
     assert_eq!(DROPS.load(Ordering::SeqCst), 101);
@@ -460,7 +460,7 @@ fn ext_states_refused_after_holding_leaves_no_bytes() {
     assert!(matches!(sized_state(&mut r, 8 * MIB), Err(crate::natives::Refusal::Exhausted(crate::budget::Exhausted::Memory))));
     assert_eq!(r.heap.stats().pages, pages + 1, "refused by the page the cell took, after the preflight");
     // The payload stayed the extension's (`new_state` frees it on a refusal): the host's drop callback never ran.
-    assert_eq!((r.heap.native_bytes(), r.heap.held_bytes(), DROPS.load(Ordering::SeqCst)), (0, held + crate::heap::PAGE_BYTES, 0));
+    assert_eq!((r.host.as_ref().unwrap().native, r.heap.held_bytes(), DROPS.load(Ordering::SeqCst)), (0, held + crate::heap::PAGE_BYTES, 0));
     r.limits.memory = None;
     assert!(!r.heap.needs_collection(), "its bytes press no more");
     drop(r);

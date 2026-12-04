@@ -238,6 +238,9 @@ pub(crate) struct Heap {
     native_failure: Option<u32>,
     /// Provider state of the bridged origin natives (`native_origin`).
     pub(crate) origin: okkama_runtime_core::native::Context,
+    /// #1324: the `bytes` the live extension states declared. Here, not in the core heap: the heap sits in the
+    /// runtime's hot part, and only collections and state creation and release read this.
+    pub(crate) native: usize,
 }
 
 impl Heap {
@@ -259,6 +262,7 @@ impl Heap {
             shapes: Vec::new(),
             shape_index: HashMap::new(),
             native_failure: program.objects.iter().position(|o| o.is_native_failure()).map(|d| d as u32),
+            native: 0,
         };
         heap.intern(Shape::Unknown);
         heap
@@ -387,16 +391,15 @@ impl Heap {
 
     /// Objects the collector released: drop their handles, then the JSON
     /// nodes no live handle reaches. Returns the native bytes the extension
-    /// states among them declared, for the heap to let go of (#1324).
+    /// states still alive declared, for the heap to settle (#1324).
     pub(crate) fn released(&mut self, released: &[Word]) -> usize {
         let mut json = false;
-        let mut native = 0;
         for object in released {
             if let Some(id) = self.ids.remove(object) {
                 self.objects.remove(&id);
                 match self.handles.get_mut(id) {
                     Ok(Handle::Json(_)) => json = true,
-                    Ok(Handle::External(state)) => native += state.close().map_or(0, |(bytes, _)| bytes),
+                    Ok(Handle::External(state)) => self.native -= state.close().map_or(0, |(bytes, _)| bytes),
                     _ => {}
                 }
                 self.handles.release(id);
@@ -418,7 +421,7 @@ impl Heap {
             }
             self.json_nodes.sweep();
         }
-        native
+        self.native
     }
 
     // ---- the value API providers use ----

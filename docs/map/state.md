@@ -72,8 +72,15 @@ history before the rebase and the split: backup/1301-pre-rebase, backup/1301-reb
 - #1301 (SDK): `#[state(bytes = method)]` / `#[state(shared, bytes = method)]`, cut to u32::MAX (every ABI 1 host's
   limit; coordinator: keep); a panicking method gives a `Taken` state back (Fable). The conformance fixture has a
   `Buffer` state with it. check.py with released 0.7.3 and with the tree's okkama.
-- Fable's review: accept with changes, all four blocking ones and the minor ones done. Not here: the empty-page
-  reserve grows with `native` (heap.rs `release_empty_pages`).
+- Fable's review: accept with changes, all four blocking ones and the minor ones done.
+- Merged into release/074 as 67408a8ce (without the process-scope commit d1df455c8, the owner's call). Its CI failed
+  on the hot-layout pin (two `Heap` fields, +16 bytes): fix/1324-hot-layout (worktree okkama-work/p-0740-1324l,
+  target t-0740-1324l) moves the total into the host and folds settled bytes into `external_live`; the pin is back
+  at 5920/6216 unchanged. Side effect gone: the empty-page reserve is sized before settling, without `native`.
+  Mutants killed there: fields back in `Heap` (layout guard), `epoch = 0`, fresh branch at epoch 0, no free on the
+  `reserve(0)` refusal, no settle in `Runtime::collect`, dead states not subtracted in `released`, no threshold
+  reset on a settled free, threshold reset ignoring stress. d1df455c8 needs a rebase onto this (the process scope
+  would read the host's total).
 - Growth after creation needs ABI 2 (#1321).
 
 ## #1238 Rust extension SDK for 0.7.4 — feature/1238-sdk-074, merged into release/074 (2026-12-05)

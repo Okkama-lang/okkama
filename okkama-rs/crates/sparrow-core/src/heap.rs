@@ -437,8 +437,9 @@ pub struct HeapStats {
     pub pages: usize,
     pub large: usize,
     /// Rust memory owned by heap objects (payloads, big integer digits;
-    /// estimated, #331): charged since the start, and owned by the objects
-    /// alive after the last collection.
+    /// estimated, #331) and the native memory extension states declare
+    /// (#1324): charged since the start, and owned by the objects alive
+    /// after the last collection.
     pub external_allocated_bytes: usize,
     pub external_live_bytes: usize,
     /// Collections triggered mostly by that memory rather than by heap cells.
@@ -502,12 +503,6 @@ pub struct Heap {
     builder_large: Vec<(Word, usize)>,
     live: usize,
     external_live: usize,
-    /// #1324: native memory that live host resources declared and hold until released (extension states'
-    /// `bytes`), which no heap object owns and so no sweep finds: part of what the heap holds and of the next
-    /// threshold while it lives ([`Heap::hold_native`], [`Heap::free_native`]).
-    native: usize,
-    /// Of `native`, what was declared since the last collection and is still in `external` as its pressure.
-    native_fresh: usize,
     collections: usize,
     external_collections: usize,
     allocated_before: usize,
@@ -674,8 +669,6 @@ impl Heap {
             builder_large: Vec::new(),
             live: 0,
             external_live: 0,
-            native: 0,
-            native_fresh: 0,
             collections: 0,
             external_collections: 0,
             allocated_before: 0,
@@ -713,53 +706,44 @@ impl Heap {
     /// objects owned after the last collection, and what has been charged
     /// since (garbage among it until the next collection).
     pub fn held_bytes(&self) -> usize {
-        // Fresh native memory is still in `external`; the rest of `native` is held since an earlier collection.
         self.pages.len() * PAGE_BYTES + self.large_bytes + self.external_live + self.external + self.node_growth()
-            + (self.native - self.native_fresh)
     }
 
-    /// #1324: `bytes` of native memory a host resource declares and holds until [`Heap::free_native`] (an
-    /// extension state's `bytes`). Pressure now, as a payload's owned memory is when it is made; from the next
-    /// collection on, part of what the heap holds and of the threshold for as long as it lives, which a sweep
-    /// cannot see. Returns the epoch to give back to [`Heap::free_native`].
+    // #1324: native memory that live host resources declare (extension states' `bytes`). No heap object owns it,
+    // so no sweep finds it; the host keeps the total of what is alive, out of the runtime's hot part (the heap
+    // has no field for it), and the heap counts it as the Rust memory of its objects: pressure in `external`
+    // until a collection, then in `external_live` (what it holds and the next threshold) until freed.
+
+    /// #1324: `bytes` of native memory a host resource declares and holds until [`Heap::free_native`]: pressure
+    /// now, as a payload's owned memory is when it is made. Returns the epoch to give back to `free_native`.
     pub fn hold_native(&mut self, bytes: usize) -> usize {
         self.external += bytes;
-        self.native += bytes;
-        self.native_fresh += bytes;
         self.collections
     }
 
     /// #1324: a host resource declared in `epoch` ([`Heap::hold_native`]) freed its `bytes`. Made since the last
-    /// collection, they leave the pressure as freed memory does ([`Heap::discharge_external`]); otherwise the
-    /// threshold that counted them.
+    /// collection, they leave the pressure as freed memory does ([`Heap::discharge_external`]); otherwise what the
+    /// last collection found alive ([`Heap::settle_native`]), and the threshold with it.
     pub fn free_native(&mut self, bytes: usize, epoch: usize) {
         if epoch == self.collections {
-            self.native -= bytes;
-            self.native_fresh -= bytes;
             self.external = self.external.saturating_sub(bytes);
         } else {
-            self.free_settled_native(bytes);
+            self.external_live -= bytes;
+            self.reset_threshold();
         }
     }
 
-    /// #1324: native memory declared before the last collection was freed (all that a collection's dead resources
-    /// held is): it leaves what is held and the threshold, which is (live + native).max(floor), so taking it out of
-    /// the sum is exact.
-    pub fn free_settled_native(&mut self, bytes: usize) {
-        self.native -= bytes;
-        if !self.stress {
-            self.threshold = self.threshold.saturating_sub(bytes).max(COLLECTION_FLOOR);
-        }
+    /// #1324: after a collection, once the host has dropped what died in it, `bytes` of native memory are alive:
+    /// held from now on, not pressure, and part of the next threshold. Exact as a sweep is: `external_live` was
+    /// recomputed without them.
+    pub fn settle_native(&mut self, bytes: usize) {
+        self.external_live += bytes;
+        self.reset_threshold();
     }
 
-    /// #1324: native memory live host resources declared ([`Heap::hold_native`]).
-    pub fn native_bytes(&self) -> usize {
-        self.native
-    }
-
-    /// The epoch of [`Heap::hold_native`]: collections so far.
-    pub fn epoch(&self) -> usize {
-        self.collections
+    /// The threshold a collection sets from what it found alive; zero under stress.
+    fn reset_threshold(&mut self) {
+        self.threshold = if self.stress { 0 } else { (self.live + self.external_live).max(COLLECTION_FLOOR) };
     }
 
     /// Bytes of persistent map nodes allocated since the last collection.
@@ -848,9 +832,7 @@ impl Heap {
 
     pub fn set_stress(&mut self, on: bool) {
         self.stress = on;
-        // As a collection sets it: fresh native memory is still pressure, not part of the live heap.
-        let live = self.live + self.external_live + self.native - self.native_fresh;
-        self.threshold = if on { 0 } else { live.max(COLLECTION_FLOOR) };
+        self.reset_threshold();
     }
 
     /// Report the death of `object` through [`Heap::take_released`].
@@ -2702,10 +2684,8 @@ impl Heap {
         self.nodes_at_collection = nodes_allocated;
         let external_live = external_live + nodes_live;
         self.external_live = external_live;
-        // #1324: declared native memory is held from now on, not pressure; what dies in this collection leaves
-        // when the host drops its resources ([`Heap::free_native`]).
-        self.native_fresh = 0;
-        self.threshold = if self.stress { 0 } else { (live + external_live + self.native).max(COLLECTION_FLOOR) };
+        // #1324: live native memory joins `external_live` when the host settles it (`Heap::settle_native`).
+        self.threshold = if self.stress { 0 } else { (live + external_live).max(COLLECTION_FLOOR) };
         self.release_empty_pages(empty);
         // After the empty pages join the reserve (#1114: before, their cells escaped the poison).
         if self.stress {
@@ -3891,8 +3871,9 @@ mod tests {
         assert!(total >= 9 * COLLECTION_FLOOR + live / 2 + live, "{total}");
     }
 
-    /// #1324: declared native memory is pressure while fresh, then held and part of the threshold until freed;
-    /// freeing it takes it out exactly, never lifting a stress threshold.
+    /// #1324: declared native memory is pressure while fresh, then, settled by the host after a collection, held
+    /// and part of the threshold until freed; freeing it takes it out exactly, never lifting a stress threshold.
+    /// The test plays the host: it settles the live total after each collection, as `Runtime::collect` does.
     #[test]
     fn declared_native_memory_is_held_until_freed() {
         const MIB: usize = 1 << 20;
@@ -3900,36 +3881,40 @@ mod tests {
         let empty = heap.held_bytes();
         let fresh = heap.hold_native(2 * MIB);
         heap.free_native(2 * MIB, fresh);
-        assert_eq!((heap.held_bytes(), heap.native_bytes(), heap.external), (empty, 0, 0), "freed while fresh");
+        assert_eq!((heap.held_bytes(), heap.external), (empty, 0), "freed while fresh");
         let epoch = heap.hold_native(64 * MIB);
         assert_eq!(heap.held_bytes(), empty + 64 * MIB, "fresh: held once, as pressure");
         assert!(heap.needs_collection(), "fresh: pressure");
         heap.collect(|_| {});
+        heap.settle_native(64 * MIB);
         assert_eq!(heap.held_bytes(), heap.stats().pages * PAGE_BYTES + 64 * MIB, "held, once");
         assert_eq!(heap.threshold, 64 * MIB);
         // Made and freed between two collections: out of the pressure, the threshold untouched.
         let between = heap.hold_native(8 * MIB);
         heap.free_native(8 * MIB, between);
-        assert_eq!((heap.external, heap.threshold, heap.native_bytes()), (0, 64 * MIB, 64 * MIB));
+        assert_eq!((heap.external, heap.threshold, heap.external_live), (0, 64 * MIB, 64 * MIB));
         heap.collect(|_| {});
+        heap.settle_native(64 * MIB);
         assert_eq!(heap.threshold, 64 * MIB, "stable across collections");
         heap.free_native(64 * MIB, epoch);
         assert_eq!((heap.held_bytes(), heap.threshold), (heap.stats().pages * PAGE_BYTES, COLLECTION_FLOOR));
 
         heap.set_stress(true);
-        heap.hold_native(MIB);
+        let stressed = heap.hold_native(MIB);
         heap.collect(|_| {});
-        heap.free_settled_native(MIB);
+        heap.settle_native(MIB);
+        heap.free_native(MIB, stressed);
         assert_eq!(heap.threshold, 0, "stress keeps collecting at every safepoint");
         // Stress off sets the threshold a collection would: live native memory in, fresh out.
-        heap.hold_native(16 * MIB);
+        let settled = heap.hold_native(16 * MIB);
         heap.collect(|_| {});
+        heap.settle_native(16 * MIB);
         let fresh = heap.hold_native(16 * MIB);
         heap.set_stress(false);
         assert_eq!(heap.threshold, 16 * MIB);
         heap.free_native(16 * MIB, fresh);
-        heap.free_settled_native(16 * MIB);
-        assert_eq!((heap.native_bytes(), heap.threshold), (0, COLLECTION_FLOOR));
+        heap.free_native(16 * MIB, settled);
+        assert_eq!((heap.external, heap.external_live, heap.threshold), (0, 0, COLLECTION_FLOOR));
     }
 
     /// #332: a payload is charged once — its contents, its struct and its

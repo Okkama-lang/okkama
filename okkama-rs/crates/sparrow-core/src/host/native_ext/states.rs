@@ -69,7 +69,9 @@ pub(super) unsafe extern "C" fn state_new(c: *mut okk_call, ty: *const okk_state
             let token = c.token(c.host.slot(word, &shape), OKK_STATE)?;
             // #1324: held while the payload lives, not only as pressure until the next collection.
             let epoch = c.host.core_mut().hold_native(bytes);
+            c.host.native += bytes;
             if let Err(status) = c.reserve(0) {
+                c.host.native -= bytes;
                 c.host.core_mut().free_native(bytes, epoch);
                 return Err(status);
             }
@@ -104,6 +106,7 @@ pub(super) unsafe extern "C" fn state_release(c: *mut okk_call, value: okk_slot,
             let Handle::External(state) = c.host.handles.get_mut(slot.bits).map_err(|_| OKK_BAD_SHAPE)? else { return Err(OKK_BAD_SHAPE); };
             // Keep the type tombstone until the watched cell dies.
             if let Some((bytes, epoch)) = state.close() {
+                c.host.native -= bytes;
                 c.host.core_mut().free_native(bytes, epoch);
             }
             Ok(())

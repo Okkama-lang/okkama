@@ -6,11 +6,14 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## A live extension state's declared bytes are held memory until its payload drops (#1324, 2026-12-05; coordinator's brief for #1301, host fix by me)
 
-- `state_new`'s `bytes` go through `Heap::hold_native`: pressure (`external`) until the next collection, then part of
-  `held_bytes()` and of the threshold (`live + external_live + native`) while the payload lives. `free_native`
-  takes them out: still fresh, from the pressure (as `discharge_external`); otherwise from the threshold
-  (`threshold.saturating_sub(b).max(floor)`, exact, never under stress). The collector's path: `host::Heap::released`
-  closes dead states and returns their bytes; `Runtime::collect` calls `free_settled_native`.
+- `state_new`'s `bytes` go through `Heap::hold_native`: pressure (`external`) until the next collection, then, settled
+  by `Runtime::collect` (`Heap::settle_native` with the host's live total), part of `external_live`, so of
+  `held_bytes()` and the threshold, while the payload lives. `free_native` takes them out: still fresh, from the
+  pressure (as `discharge_external`); otherwise from `external_live`, resetting the threshold as a sweep would (never
+  under stress). `host::Heap::released` closes dead states and subtracts them from the host's total first.
+- The counters live in the cold, boxed host (`host::Heap::native`), not in the core heap: the heap is in `Runtime`'s
+  hot part, whose size is pinned (layout_runtime_hot_part_and_size_are_pinned, 0.7.3 micro regression); two
+  fields there moved `capacities` 5920 → 5936 and failed CI on 67408a8ce (fix/1324-hot-layout, 2026-12-05).
 - The process scope (CLIs' `--max-memory`) keeps the 0.7.3 contract (extension memory outside it); counting
   `native` there is a separate commit for the owner to take or drop (coordinator, 2026-12-05).
 - `needs_collection` is unchanged (no new term on the allocation path); no allocation per call.
