@@ -2737,9 +2737,10 @@ fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
     assert!(!summary.contains("future detached to the root"), "{summary}");
 }
 
-/// #1291: a response left unread cannot wait for its stream, so its holding goes to the root (Bible 20.9), but the
-/// holding and its entry let go of the request when the stream is released or closed: the root keeps none of the
-/// twelve 60000-byte request bodies (responses left unread, streams that end later or never, a dropped connection).
+/// #1291: a response left unread cannot wait for its stream; the holding and its entry let go of the request when the
+/// stream is released or closed, so the root keeps none of the twelve 60000-byte request bodies (responses left
+/// unread, streams that end later or never, a dropped connection). With the session's discarding group (option B,
+/// owner's decision) the holding's work does not reach the root at all: no root, no bytes.
 #[test]
 fn an_abandoned_http2_response_keeps_no_request_body() {
     let module = std_dir().join("http/http2_session.ok");
@@ -2749,7 +2750,9 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     );
     let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
         .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
-    assert!(count("root reaches bytes at shutdown").is_some_and(|bytes| bytes < 60000), "{summary}");
+    assert!(count("root reaches bytes at shutdown").unwrap_or(0) < 60000, "{summary}");
+    assert!(!summary.contains("future detached to the root: Http2StreamHolding.run"), "{summary}");
+    assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
 }
 
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap
