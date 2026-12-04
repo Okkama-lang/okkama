@@ -400,10 +400,25 @@ hidden object Http2LedgerPeer {
         );
     }
 
-    // The scope and code of the fault that DATA of size on stream raises, or "none".
+    // An empty DATA frame that ends stream.
+    ending(stream is int) is void {
+        flow.data(
+            Http2DataPayload(
+                Http2Frame(header: Http2FrameHeader(0.byte(), 1.byte(), stream, 0), payload: [])
+            )
+        );
+    }
+
+    // The scope and code of the fault that DATA of size on stream raises, or "none";
+    // size 0 is an empty DATA frame that ends the stream.
     refused(stream is int, size is int) is string {
         try {
-            self.data(stream, size);
+            if size == 0 {
+                self.ending(stream);
+            }
+            else {
+                self.data(stream, size);
+            }
             "none";
         }
         catch Http2Fault.detailed(scope, code, _, _) {
@@ -488,4 +503,43 @@ async test "DATA beyond the announced windows is refused (#1293)" {
     stream.data(1, 535);
     test.is(stream.refused(1, 1), "stream 3");
     other.close();
+}
+
+// A stream closed unread gives its bytes back to the connection at once, so the
+// other streams can use the window it took (#1293).
+async test "a stream closed unread returns its connection credit (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let first = peer.body(1);
+    let second = peer.body(3);
+    for 0..4 -> index {
+        peer.data(1, 15000);
+    }
+    test.is(peer.refused(3, 6000), "connection 3");
+    first.close();
+    test.is(log.text(), "0:60000");
+    for 0..4 -> index {
+        test.is(peer.refused(3, 15000), "none");
+    }
+    second.close();
+}
+
+// An empty DATA frame consumes no window: it ends a stream even when the
+// windows are spent (RFC 9113 §6.9.1).
+async test "an empty DATA that ends a stream is taken at a spent window (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let body = peer.body(1);
+    for 0..4 -> index {
+        peer.data(1, 16000);
+    }
+    peer.data(1, 1535);
+    test.is(flow.remaining(), 0);
+    test.is(body.remaining(), 0);
+    test.is(peer.refused(1, 0), "none");
+    test.ok(body.wire_ended());
+    test.is((await body.bytes(65536)).size(), 65535);
+    body.close();
 }
