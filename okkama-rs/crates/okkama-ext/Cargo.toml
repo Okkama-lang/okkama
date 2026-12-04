@@ -1,12 +1,26 @@
 [package]
 name = "okkama-ext"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
+description = "Rust SDK for Okkama native extensions (C ABI 1)"
+# The SDK's own version (#1238), apart from the toolchain's (workspace) and the wire ABI's (OKKAMA_EXT_ABI);
+# docs/extensions.md lists which Okkama releases each SDK version was tested with.
+version = "0.1.0"
+edition = "2024"
+# The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
+rust-version = "1.97"
+license.workspace = true
+repository = "https://github.com/Okkama-lang/okkama"
+documentation = "https://docs.rs/okkama-ext"
+readme = "README.md"
+keywords = ["okkama", "ffi", "extension", "sdk"]
+categories = ["api-bindings", "external-ffi-bindings"]
 publish = false
 
-[dependencies]
-okkama-runtime-abi = { path = "../okkama-runtime-abi" }
-okkama-ext-macros = { path = "../okkama-ext-macros" }
-num-bigint = "0.4.8"
+# The wire ABI this version speaks (OKKAMA_EXT_ABI), readable with `cargo metadata` before a build.
+[package.metadata.okkama]
+ext-abi = 1
 
+[dependencies]
+okkama-ext-abi = { version = "0.1.0", path = "../okkama-ext-abi" }
+# Exact: the macros' output calls this crate's hidden `__private` module.
+okkama-ext-macros = { version = "=0.1.0", path = "../okkama-ext-macros" }
+num-bigint = "0.4.8"

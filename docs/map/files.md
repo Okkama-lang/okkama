@@ -229,7 +229,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/repl.rs` 554 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 
-## other — 87 files, 27916 lines
+## other — 87 files, 28023 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 322 — Core library for the Blade command-line tool.
@@ -240,9 +240,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `blade/src/toolchain.rs` 561 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
-- `okkama-ext/src/__private.rs` 242 — Macro support, not an independent extension API.
-- `okkama-ext/src/lib.rs` 24 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
-- `okkama-ext-macros/src/lib.rs` 376 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
+- `okkama-ext/src/__private.rs` 244 — Macro support, not an independent extension API.
+- `okkama-ext/src/lib.rs` 37 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
+- `okkama-ext-abi/src/lib.rs` 133 — Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
+- `okkama-ext-macros/src/lib.rs` 431 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 - `okkama-native/src/lib.rs` 7 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1099 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей
@@ -263,8 +264,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-port/src/lib.rs` 351 — The helper side of Okkama ports (#1081): a program that serves calls from an Okkama program over its standard
 - `okkama-port/src/value.rs` 266 — The payload data model: one value type for JSON and CBOR messages, so a helper reads a payload the same way
 - `okkama-runtime-abi/src/catalogue.rs` 267 — Companion catalogue of the native table (#569 C7; OIR-2 §11, P2.4 §4.7).
-- `okkama-runtime-abi/src/ext.rs` 98 — Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
-- `okkama-runtime-abi/src/lib.rs` 266 — Native ABI metadata only: no compiler, VM, runtime values, or host I/O.
+- `okkama-runtime-abi/src/lib.rs` 268 — Native ABI metadata only: no compiler, VM, runtime values, or host I/O.
 - `okkama-runtime-abi/src/table.rs` 599
 - `okkama-runtime-core/src/bignum.rs` 96 — Целые произвольной точности поверх `num-bigint` (двоичные разряды,
 - `okkama-runtime-core/src/budget.rs` 65 — Allocation accounting and memory scope shared with Sparrow.

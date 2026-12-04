@@ -1,7 +1,8 @@
 //! Native ABI metadata only: no compiler, VM, runtime values, or host I/O.
 
 pub mod catalogue;
-pub mod ext;
+/// Extension ABI 1 (#1238): its own public crate, shared by the host and the Rust SDK.
+pub use okkama_ext_abi as ext;
 
 /// Тип ABI: тип Okkama параметра или результата provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,6 +253,9 @@ impl std::fmt::Display for NativeFailure {
     }
 }
 impl std::error::Error for NativeFailure {}
+
+#[cfg(test)]
+mod sdk_tests;
 
 #[cfg(test)]
 mod tests {

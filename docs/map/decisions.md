@@ -4,6 +4,64 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Rust SDK before its first publication: Fable's review applied (#1238, 2026-12-05; coordinator, Fable's verdict "accept with changes")
+
+- **Kept:** three crates (abi, macros, ext), SDK semver apart from Okkama and OKKAMA_EXT_ABI, the exact macros pin.
+- **Surface:** okkama-ext does not re-export ABI 1's C names; the macros use `::okkama_ext::__private::abi`.
+  After publication narrowing would be 0.2.0.
+- **ABI 1 frozen:** compile-time size/offset asserts in okkama-ext-abi (pointer-size relative), and the header's
+  declarations (comments aside) compared with ABI 1 as released; a change is a new OKKAMA_EXT_ABI. The header is
+  normative: cancelled() from any thread until execute returns (#1257's `Sync` relies on it).
+- **Packages:** README each, MSRV 1.97 and edition written out (the toolchain's MSRV must not move the SDK's), no
+  build scripts/links/features, `[package.metadata.okkama] ext-abi`. Tests that need the workspace live in
+  okkama-runtime-abi (unpublished), never in a package. `publish = false` stays in the repository until the owner
+  approves publication; tools/sdk/check.py lifts it only in a throwaway export.
+- **Checked, not promised:** docs/extensions.md lists only combinations a run checked (SDK × ABI × host × platform ×
+  Rust); Linux x86_64 is "being checked" until okkama-mysql's native CI reports.
+- **Open for the owner:** the SDK's license (manifests still inherit GPL-3.0-only; no LICENSE file in the packages),
+  crate names and publisher on crates.io, a 0.1.0-rc.1 rehearsal, the first publication.
+
+## Cancellation for blocking Rust natives (#1257, 2026-12-04; owner: compatible change only; contract by Fable)
+
+- SDK-only: an optional trailing `cancel: &Cancel` on `#[native(blocking)]`, `requested()` reads `okk_cancel`; not in
+  the Okkama signature; plain blocking functions, `okk_async`, export names and arity unchanged; works on released
+  hosts. Contract text (docs/extensions.md): cancellation is a request, outcome indeterminate, host discards the
+  result, helper threads joined before execute returns, make remote state definite.
+- Refused for ABI 1 (Fable): resolving the Future without waiting for execute (breaks drop-not-concurrent), a
+  waitable cancel (callback/fd) — that needs ABI 2.
+
+## SDK macros: hygiene by full paths and reserved prefixes (#1256, 2026-12-04; owner's ticket, fix by me)
+
+- Generated code never glob-imports the SDK: it names every helper by its full path and keeps `use super::*` only
+  so that the user's types in a signature resolve. Its own locals, parameters and items start with `__okk_`/
+  `__OKK_`/`__Okk` (documented as reserved). Mixed-site spans were tried and do not help: a user's constant named
+  like a local still turns the `let` into a pattern, since item lookup stays call-site.
+
+## Rust extension SDK: a public ABI crate of its own (#1238, 2026-12-03; Fable's recommendation, checked against the code by me)
+
+- **What external code needs.** An extension uses only `okkama-runtime-abi/src/ext.rs` (the C ABI 1 structs,
+  status and kind constants, `OKKAMA_EXT_ABI`, `OKKAMA_EXT_STACK`) and `include/okkama_ext.h`; nothing in ABI 1
+  changed since v0.6.8. The rest of okkama-runtime-abi (the std native table with wire IDs, regenerated from
+  `std/runtime` by gen-abi.py; the catalogue; the `Type`/`Signature` parser) belongs to the compiler and Sparrow and
+  changes with std: publishing it would leak it and force an SDK release for every std change.
+- **Choice:** a new crate `okkama-ext-abi` with no dependencies holds ext.rs and the header, moved verbatim (layout,
+  symbol names, semantics unchanged). okkama-runtime-abi re-exports it as `ext`, so the host and the SDK share one
+  definition and internal paths stay. `okkama-ext` depends on it; `okkama-ext-macros` does not need it (its output
+  names only `::okkama_ext::…`), a refinement of Fable's "both depend on it". The native table stays internal.
+- **Refused:** publishing all three crates as they are (leaks the table, ties the SDK to std); folding ext.rs into
+  okkama-ext (the host would depend on the SDK with num-bigint and the macros, or keep a second copy of the layout).
+- **Wire text outside the crate:** the signature grammar (`async (@@int, %string:?int) -> void`) is part of ABI 1
+  but has no shared code: the macros write it, the host parses it (`Signature::try_parse`); the macros' unit test
+  pins the Rust-type table.
+- **Versions:** the SDK crates have their own semver (0.1.0), apart from the toolchain (`version` of the workspace)
+  and the wire ABI (`OKKAMA_EXT_ABI` = 1, matched exactly by the host). okkama-ext pins okkama-ext-macros exactly,
+  since the macro output uses okkama-ext's hidden `__private`. Before 1.0 a new wire ABI or a breaking Rust API is
+  a minor bump. docs/extensions.md keeps the table of SDK ↔ ABI ↔ tested Okkama releases.
+- **License and publication:** unchanged. GPL-3.0-only (the workspace's; okkama-ext and the macros had no field and
+  fall under the repository's LICENSE, now stated). What GPL means for extension authors who link the SDK is the
+  owner's call before any publication; `publish = false` stays.
+
+
 ## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
 
 - Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).

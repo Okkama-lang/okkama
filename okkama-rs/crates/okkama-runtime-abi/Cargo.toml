@@ -7,8 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+okkama-ext-abi = { path = "../okkama-ext-abi" }
+
 [lints.rust]
-# Only ext.rs opts into unsafe: immutable C descriptors must be usable as statics.
 unsafe_code = "deny"
 missing_debug_implementations = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(okkama_release)"] }

@@ -12,6 +12,53 @@ chose option 1 (decisions.md). release/074 starts from v0.7.3: #1238 SDK from th
 (feature/1238-sdk-074), Fable's architecture review (accept with changes), then #1256, #1257, #1290/#1289; MySQL #4
 native Linux x86_64 in okkama-mysql; #1321 ABI evolution awaits the owner. Nothing is published to crates.io.
 
+## #1238 Rust extension SDK for 0.7.4 — feature/1238-sdk-074, merged into release/074 (2026-12-05)
+
+Worktree okkama-work/p-0740-1238 from v0.7.3 51678609f; targets t-0740-1238 (tests), t-0740-1238-pkg; external
+check folder okkama-work/ext-sdk-074 (released 0.7.3 archive from the GitHub release, sha256 checked; logs
+final-074.log). Holds the prototype (d208221d1, cherry-picked), #1256 and #1257 (cherry-picked from
+fix/1256-native-names and fix/1257-blocking-cancel, SDK crates identical to the latter's), then Fable's review of
+the architecture (accept with changes; decisions.md): the boundary test moved out of the okkama-ext package (it was
+unbuildable there) to okkama-runtime-abi's sdk_tests (also: no include outside a crate, released together); ABI 1
+frozen (compile-time layouts, header reference); header says cancelled() works from any thread; okkama-ext no longer
+re-exports `okk_*`; READMEs, literal MSRV/edition, `[package.metadata.okkama] ext-abi = 1`; `extension!` documents
+its descriptor (missing_docs warned in a consumer). tools/sdk/check.py + Wave job `sdk` (Rust 1.97.0 and stable):
+package from a commit, file lists, local registry replacing crates.io in an empty CARGO_HOME, unpacked tests,
+consumers (guide, README on edition 2021 with deny(unsafe_code)/warn(missing_docs), conformance); with
+--okkama/--blade the conformance programs and the Blade walkthrough. Passed with released 0.7.3 on macOS arm64,
+Rust 1.97.0 and 1.97.1. Not run here: Linux (okkama-mysql #4 CI), the Wave job itself (no push), clippy.
+`publish = false` stays; license untouched (owner). Not integrated: #1290/#1289 (p-1290), coordinator decides.
+
+## #1257 SDK: blocking functions see cancellation — done locally, not pushed (2026-12-04)
+
+Worktree okkama-work/p-1257, branch fix/1257-blocking-cancel from fix/1256-native-names 736ff1754; targets
+okkama-work/t-1257. Per Fable's contract review (no ABI or host change): `okkama_ext::Cancel` (`requested()` over
+the `okk_cancel` the host passes to execute; null reads false; Sync, not Clone, lent for the call), taken as an
+optional trailing `cancel: &Cancel` of a `#[native(blocking)]` function and kept out of the signature, parameter
+names and arity; a sync function's `&Cancel` stays a state reference; a non-trailing one is refused. Tests:
+okkama-ext/tests/blocking_cancel.rs (flag turns true, also from a scoped thread; unset stays false; signature
+`async (int) -> int`, `/1`; mutation: the shim passing null instead of the flag fails it), macros cancel_tests.
+Released v0.7.2 (macOS arm64, no cage for timing): `Within` 100 ms over a 3 s call: cooperative ~150 ms whole run,
+plain ~3050 ms (unchanged). Also qualified `Some`/`None` in the export macro (#1256 leftover). docs/extensions.md
+has the contract.
+Fable's review (no must-fix): fix/1256 follow-up merged in (keeps 4efdb6822); the doc example says the host
+discards a result returned after cancellation.
+
+## #1256 SDK macro hygiene: fixed locally, not pushed (2026-12-04)
+
+Worktree okkama-work/p-1256, branch fix/1256-native-names from feature/1238-ext-sdk d208221d1; targets
+okkama-work/t-1256. ABI milestone 36, outside 0.7.3. The `#[native]` shim imports only `super::*`; every SDK item is
+named by its full path (`::okkama_ext::__private::{guard, execute, job, Call, Read, State, Job}`, `::okkama_ext::okk_*`,
+`::core`/`::std` for Ok/Some/Result/Box/drop/String/Vec/concat!/assert!/panic!), locals and parameters are
+`__okk_*`, the job type `__OkkWork`; `#[state]`'s Read/Write impls likewise; `extension!` strips `r#` from export
+macro names. Test okkama-ext/tests/native_names.rs (sync, blocking and release natives named execute, guard, job,
+status, view, drop_state, sync, prepare, run, complete, cleanup, drop, read, write, take, `r#box`; states Job, Call,
+Work; `std::io::{Read, Write}`, a `Result` alias and constants c/a/out/result in scope) — 357 errors on the old
+macro. Green: okkama-ext lib 7, macros 4, header, okkama-cli --test extensions; external cdylib (add, BigInt
+0/±2^63/±2^127, execute, async job, guard) on released v0.7.2 macOS arm64.
+Fable's review (no must-fix): `ToOwned::to_owned` by full path (a user's blanket `to_owned` trait; tested),
+`Some`/`None` of the export macro qualified here too, `__Okk` listed as reserved.
+
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
 Final candidate after the first one (ea8bf5be1, superseded, never released): beyond #1221 and #1195 it holds

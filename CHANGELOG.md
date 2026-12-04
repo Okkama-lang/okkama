@@ -6,6 +6,45 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **Rust SDK: blocking functions can see cancellation (#1257).** A `#[native(blocking)]` function may take
+  `cancel: &Cancel` as its last parameter; `cancel.requested()` reads the host's `okk_cancel` flag, which turns true
+  when the task is cancelled (a `Within`/`Before` limit too), the run times out or is interrupted, or the runtime
+  tears down. The parameter is not part of the Okkama signature, and ABI 1 already passed the flag, so released
+  hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
+  of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
+  a request, the outcome is unknown, the host discards the result.
+
+### Fixed
+
+- **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
+  no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
+  their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a
+  `Result` alias or lowercase constants cannot break them; a raw name such as `r#box` is accepted by `extension!`.
+  Exported symbols, signatures and ABI 1 are unchanged.
+
+### Changed
+
+- **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
+  `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
+  so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose
+  std native table stays internal, so the SDK (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) contains no
+  compiler, Sparrow or other workspace crate and needs no vendored patch. The SDK has its own version, 0.1.0, apart
+  from Okkama's and from the wire ABI's number; existing extensions build unchanged unless they named ABI 1's C
+  names through `okkama_ext` (`okkama_ext::okk_slot`, `OKK_OK`, …), which it no longer re-exports: take them from
+  `okkama-ext-abi`. ABI 1 is frozen: the ABI crate checks every layout at compile time on each target, and tests
+  compile the C header against the Rust definitions and compare its declarations with ABI 1 as released (identical
+  from 0.6.8 to 0.7.3). The header now states that `cancelled()` may be called from any thread until `execute`
+  returns. Each crate has a README, its MSRV (1.97) and edition written out and, for `okkama-ext` and the ABI crate,
+  `[package.metadata.okkama] ext-abi = 1`; `extension!` documents the descriptor it adds, so a crate with
+  `missing_docs` gets no warning. `tools/sdk/check.py` (also a Wave job, on Rust 1.97.0 and stable) packages the
+  three crates from a commit, serves them from a local registry that replaces crates.io in an empty `CARGO_HOME`,
+  runs the unpacked packages' tests and builds consumers that name `okkama-ext = "0.1.0"` only; with a released
+  host it also runs a conformance extension and the guide's Blade walkthrough. Checked with the released Okkama
+  0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
+  tested combinations. Nothing is published to crates.io yet.
+
 ## [0.7.3] — 2026-12-04
 
 Okkama 0.7.3 continues the 0.7.x development series with tooling and runtime fixes; the first stable release is planned

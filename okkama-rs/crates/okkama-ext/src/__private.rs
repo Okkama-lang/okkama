@@ -1,5 +1,7 @@
 //! Macro support, not an independent extension API.
 use super::*;
+/// The C names the macros' output uses.
+pub use okkama_ext_abi as abi;
 use std::{cell::{RefCell, Ref, RefMut}, ffi::c_void, panic::{catch_unwind, AssertUnwindSafe}};
 
 pub fn guard(body: impl FnOnce() -> Result<(), u32>) -> u32 {
@@ -255,3 +257,7 @@ pub fn job<A: Send + 'static, R: Send + 'static>(args: A) -> *mut c_void {
 pub fn execute<R>(body: impl FnOnce() -> R) -> Result<R, u32> {
     match catch_unwind(AssertUnwindSafe(body)) { Ok(v) => Ok(v), Err(p) => { std::mem::forget(p); Err(OKK_PANIC) } }
 }
+/// # Safety
+/// `raw` is the `okk_cancel` the host passed to this execute (or null), valid until execute returns; the
+/// `Cancel` is only lent to the function for that call.
+pub unsafe fn cancel(raw: *const okk_cancel) -> Cancel { Cancel { raw } }

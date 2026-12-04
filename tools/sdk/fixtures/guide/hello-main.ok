@@ -1,0 +1,21 @@
+module hello;
+
+import "io/stdout" take Stdout;
+import "pkg/greet/src/native" take add, greeting, square, reversed, counts, initial;
+import "pkg/greet/src/greet" take Loud;
+
+async main() is int {
+    let out = Stdout();
+    out.writeln(add(a: 2, b: 40));
+    out.writeln(greeting(name: "Okkama"));
+    out.writeln(square(value: 9223372036854775807));
+    confirm reversed(bytes: [byte(1), byte(2), byte(255)]) == [byte(255), byte(2), byte(1)];
+    let words = counts(words: ["a", "b", "a"]);
+    out.writeln(words["a"]);
+    out.writeln(initial(text: "") else '-');
+    out.writeln(initial(text: "Okkama") else '-');
+    out.writeln(await Loud(value: "async bird").shouted());
+    try { greeting(name: ""); }
+    catch failure is NativeFailure { out.writeln(failure.code() + ": " + failure.message()); }
+    0;
+}

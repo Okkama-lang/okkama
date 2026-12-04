@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Package the Rust extension SDK and use it the way a crates.io consumer will (#1238). Publishes nothing.
+
+1. Export a commit (git archive), lift `publish = false` of okkama-ext-abi, okkama-ext-macros and okkama-ext in
+   that throwaway copy only, check each package's file list against tools/sdk/package-files.txt and `cargo package`
+   the three (leaves first; Cargo verifies okkama-ext against the two packaged leaves). Prints each .crate's sha256.
+2. Build a Cargo local registry with the three packages and the crates.io releases their Cargo.lock files name
+   (index lines and .crate files from crates.io, checked against the index checksum).
+3. In an empty CARGO_HOME whose only configuration replaces crates.io with that registry, outside the repository:
+   - run each unpacked package's own tests (`cargo test --locked`);
+   - build consumers that name `okkama-ext = "0.1.0"` only: the guide's extension (tools/sdk/fixtures/guide,
+     edition 2024), the okkama-ext README's example (edition 2021, `unsafe_code = "deny"`, `missing_docs = "warn"`,
+     no warning allowed) and the conformance extension (tools/sdk/fixtures/conformance); each Cargo.lock may hold
+     no package without a registry source but the consumer itself.
+4. With --okkama: `okkama ext declare` of the guide's library must give fixtures/guide/native.ok, and the
+   conformance programs run with that host, plain and with OKKAMA_EXT_CHECK=1. With --blade as well: the guide's
+   Blade walkthrough (blade new, sync, build, run, run --no-native) with its expected output.
+
+It also checks that docs/extensions.md shows every file of tools/sdk/fixtures/guide verbatim.
+
+usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH]
+OUT must not exist. --toolchain (repeatable) builds the consumers with each rustup toolchain (default: cargo on
+PATH). Needs network access to crates.io for step 2 only.
+"""
+import argparse, hashlib, io, json, os, platform, shutil, subprocess, sys, tarfile, tempfile, urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+SDK = ["okkama-ext-abi", "okkama-ext-macros", "okkama-ext"]
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+DYLIB = "dylib" if platform.system() == "Darwin" else "so"
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def run(args, cwd=None, env=None, want=0, quiet=False):
+    """Runs a command, prints it with its output and exit status, and returns (status, output)."""
+    log(f"$ {' '.join(str(a) for a in args)}" + (f"   (in {cwd})" if cwd else ""))
+    done = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True)
+    shown = [l for l in done.stdout.splitlines() if not l.lstrip().startswith(("Compiling ", "Unpacking ", "Downloaded "))]
+    if not quiet:
+        for line in shown:
+            log(line)
+    log(f"[exit {done.returncode}]")
+    if want is not None and done.returncode != want:
+        if quiet:
+            log(done.stdout)
+        sys.exit(f"unexpected exit status {done.returncode} (wanted {want})")
+    return done.returncode, done.stdout
+
+
+def fetch(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "okkama-sdk-check"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def index_path(name):
+    n = name.lower()
+    return {1: "1", 2: "2", 3: f"3/{n[0]}"}.get(len(n), f"{n[:2]}/{n[2:4]}") + "/" + n
+
+
+def unpack(crate, into):
+    with tarfile.open(crate) as archive:
+        archive.extractall(into)
+    return Path(into) / crate.name[: -len(".crate")]
+
+
+def package(commit, out):
+    export = out / "export"
+    export.mkdir(parents=True)
+    archive = subprocess.run(["git", "-C", REPO, "archive", commit, "okkama-rs"], check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(export)
+    workspace = export / "okkama-rs"
+    for name in SDK:
+        manifest = workspace / "crates" / name / "Cargo.toml"
+        text = manifest.read_text()
+        if text.count("\npublish = false\n") != 1:
+            sys.exit(f"{name}: expected one `publish = false` to lift")
+        manifest.write_text(text.replace("\npublish = false\n", "\npublish = true\n"))
+    listed = []
+    for name in SDK:
+        _, output = run(["cargo", "package", "--offline", "-p", name, "--list"], cwd=workspace, quiet=True)
+        listed += [f"{name}: {line}" for line in output.splitlines() if line and not line.startswith(" ")]
+    expected = (HERE / "package-files.txt").read_text().split("\n")
+    expected = [line for line in expected if line and not line.startswith("#")]
+    if listed != expected:
+        log("\n".join(listed))
+        sys.exit("the packages' files differ from tools/sdk/package-files.txt (above: what `cargo package --list` gives)")
+    log("package files: as tools/sdk/package-files.txt")
+    target = out / "target"
+    run(["cargo", "package"] + sum([["-p", n] for n in SDK], []), cwd=workspace,
+        env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
+    crates = out / "crates"
+    crates.mkdir()
+    for name in SDK:
+        [built] = (target / "package").glob(f"{name}-[0-9]*.crate")
+        shutil.copy(built, crates / built.name)
+        log(f"sha256 {hashlib.sha256(built.read_bytes()).hexdigest()}  {built.name}")
+    return sorted(crates.glob("*.crate"))
+
+
+def registry(crates, out):
+    """A local registry: the packaged crates, and the crates.io releases their own Cargo.lock files resolved."""
+    root = out / "registry"
+    lines = {}
+    pins = set()
+    with tempfile.TemporaryDirectory() as tmp:
+        for crate in crates:
+            data = crate.read_bytes()
+            unpacked = unpack(crate, tmp)
+            meta = json.loads(subprocess.run(
+                ["cargo", "metadata", "--offline", "--no-deps", "--format-version", "1", "--manifest-path",
+                 str(unpacked / "Cargo.toml")], check=True, capture_output=True, text=True).stdout)["packages"][0]
+            deps = []
+            for d in meta["dependencies"]:
+                if d.get("path") or d["source"] != CRATES_IO:
+                    sys.exit(f"{crate.name}: dependency {d['name']} is not a crates.io one: {d}")
+                deps.append({"name": d["rename"] or d["name"], "req": d["req"], "features": d["features"],
+                             "optional": d["optional"], "default_features": d["uses_default_features"],
+                             "target": d["target"], "kind": d["kind"] or "normal",
+                             **({"package": d["name"]} if d["rename"] else {})})
+            lines[meta["name"]] = [{"name": meta["name"], "vers": meta["version"], "deps": deps,
+                                    "cksum": hashlib.sha256(data).hexdigest(), "features": meta["features"],
+                                    "yanked": False, "links": meta["links"], "rust_version": meta["rust_version"]}]
+            root.mkdir(exist_ok=True)
+            shutil.copy(crate, root / crate.name)
+            lock = (unpacked / "Cargo.lock").read_text()
+            for block in lock.split("[[package]]")[1:]:
+                fields = dict(l.split(" = ", 1) for l in block.strip().splitlines() if " = " in l)
+                if fields.get("source", "").strip('"') == CRATES_IO:
+                    name, version = fields["name"].strip('"'), fields["version"].strip('"')
+                    if name not in SDK:
+                        pins.add((name, version))
+    for name, version in sorted(pins):
+        published = [json.loads(l) for l in fetch(f"https://index.crates.io/{index_path(name)}").decode().splitlines() if l]
+        line = next(l for l in published if l["vers"] == version)
+        data = fetch(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")
+        if hashlib.sha256(data).hexdigest() != line["cksum"]:
+            sys.exit(f"{name} {version}: the download does not match the crates.io index checksum")
+        (root / f"{name}-{version}.crate").write_bytes(data)
+        lines.setdefault(name, []).append(line)
+        log(f"crates.io {name} {version} (checksum as index.crates.io)")
+    for name, entries in lines.items():
+        path = root / "index" / index_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries))
+    return root
+
+
+def consumer_env(out, toolchain):
+    """An empty environment: its own HOME and CARGO_HOME, whose only config replaces crates.io by the registry."""
+    home = out / "home"
+    cargo_home = home / ".cargo"
+    cargo_home.mkdir(parents=True, exist_ok=True)
+    (cargo_home / "config.toml").write_text(
+        f'[source.crates-io]\nreplace-with = "okkama-sdk-local"\n\n'
+        f'[source.okkama-sdk-local]\nlocal-registry = "{out / "registry"}"\n')
+    cargo = Path(shutil.which("cargo")).parent
+    env = {"HOME": str(home), "CARGO_HOME": str(cargo_home), "TERM": "dumb", "PATH": f"{cargo}:/usr/bin:/bin"}
+    env["RUSTUP_HOME"] = os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
+    if toolchain:
+        env["RUSTUP_TOOLCHAIN"] = toolchain
+    return env
+
+
+def check_lock(lock, own):
+    for block in lock.read_text().split("[[package]]")[1:]:
+        fields = dict(l.split(" = ", 1) for l in block.strip().splitlines() if " = " in l)
+        name = fields["name"].strip('"')
+        if name != own and fields.get("source", "").strip('"') != CRATES_IO:
+            sys.exit(f"{lock}: {name} has no crates.io source")
+
+
+def consumer(directory, name, manifest, files, env):
+    directory.mkdir(parents=True)
+    (directory / "Cargo.toml").write_text(manifest)
+    for path, text in files.items():
+        (directory / path).parent.mkdir(parents=True, exist_ok=True)
+        (directory / path).write_text(text)
+    run(["cargo", "generate-lockfile"], cwd=directory, env=env)
+    _, output = run(["cargo", "build", "--release", "--locked"], cwd=directory, env=env)
+    if "warning" in output:
+        sys.exit(f"{name}: the build warns")
+    check_lock(directory / "Cargo.lock", name)
+    library = directory / "target" / "release" / f"lib{name.replace('-', '_')}.{DYLIB}"
+    if not library.exists():
+        sys.exit(f"{library} was not built")
+    return library
+
+
+def readme_consumer():
+    """The okkama-ext README's manifest lines and example, as an edition 2021 crate with strict lints."""
+    readme = (REPO / "okkama-rs/crates/okkama-ext/README.md").read_text()
+    blocks = readme.split("```")
+    toml = next(b for b in blocks if b.startswith("toml\n"))[5:]
+    rust = next(b for b in blocks if b.startswith("rust\n"))[5:]
+    manifest = ('[package]\nname = "readme-example"\nversion = "0.1.0"\nedition = "2021"\npublish = false\n\n'
+                + toml + '\n[lints.rust]\nunsafe_code = "deny"\nmissing_docs = "warn"\n')
+    return manifest, {"src/lib.rs": "//! The okkama-ext README's example.\n" + rust}
+
+
+def conformance(library, okkama, work):
+    fixtures = HERE / "fixtures" / "conformance"
+    _, declared = run([okkama, "ext", "declare", library], quiet=True)
+    head = declared.replace("module rust_sample;", "module rust_sample;\nimport \"io/stdout\" take Stdout;\n"
+                            "import \"async/scope\" take FutureGroup;", 1)
+    programs = {"roundtrip": (fixtures / "roundtrip.ok").read_text(),
+                "shared-release": (fixtures / "shared-release.ok").read_text()}
+    cancel = (fixtures / "cancel.ok").read_text()
+    imports = "".join(l + "\n" for l in cancel.splitlines() if l.startswith("import "))
+    programs["cancel"] = "\n".join(l for l in cancel.splitlines() if not l.startswith("import "))
+    for name, body in programs.items():
+        path = work / f"{name}.ok"
+        extra = imports if name == "cancel" else ""
+        path.write_text(head.replace("import \"io/stdout\"", extra + "import \"io/stdout\"", 1) + "\n" + body)
+        expected = fixtures / f"{name}.expected"
+        for checked in ["0", "1"]:
+            _, output = run(["env", f"OKKAMA_EXT_CHECK={checked}", okkama, "run", "--ext", library, path])
+            if expected.exists() and output != expected.read_text() + "[exit 0]\n" and output != expected.read_text():
+                sys.exit(f"{name}: output differs from {expected}")
+    for line in (fixtures / "faults.txt").read_text().splitlines():
+        name, expression, expected = line.split("\t")
+        path = work / f"fault-{name}.ok"
+        path.write_text(head + f"\nasync main() is int {{ {expression}; 0; }}\n")
+        _, output = run([okkama, "run", "--ext", library, path], want=None, quiet=True)
+        if expected not in output:
+            sys.exit(f"fault {name}: {expected!r} not in {output!r}")
+        log(f"fault {name}: {expected}")
+
+
+def blade_walkthrough(guide_library_crate, blade, okkama, work, env):
+    fixtures = HERE / "fixtures" / "guide"
+    env = dict(env, PATH=f"{Path(blade).parent}:{Path(okkama).parent}:{env['PATH']}")
+    run(["blade", "new", "greet"], cwd=work, env=env)
+    run(["blade", "new", "hello"], cwd=work, env=env)
+    greet, hello = work / "greet", work / "hello"
+    (greet / "src" / "main.ok").unlink()
+    shutil.copytree(guide_library_crate, greet / "native", ignore=shutil.ignore_patterns("target"))
+    shutil.copy(fixtures / "greet-blade.toml", greet / "blade.toml")
+    shutil.copy(fixtures / "greet.ok", greet / "src" / "greet.ok")
+    shutil.copy(fixtures / "native.ok", greet / "src" / "native.ok")
+    shutil.copy(fixtures / "hello-blade.toml", hello / "blade.toml")
+    shutil.copy(fixtures / "hello-main.ok", hello / "src" / "main.ok")
+    run(["blade", "sync"], cwd=hello, env=env)
+    run(["blade", "build"], cwd=hello, env=dict(env, CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="4"))
+    expected = (fixtures / "expected.txt").read_text()
+    for extra in [{}, {"OKKAMA_EXT_CHECK": "1"}]:
+        _, output = run(["blade", "run"], cwd=hello, env=dict(env, **extra))
+        if output != expected + "[exit 0]\n" and output != expected:
+            sys.exit("blade run: output differs from fixtures/guide/expected.txt")
+    _, output = run(["blade", "run", "--no-native"], cwd=hello, env=env, want=1)
+    if 'Native symbol "greet/native@0::add/2" is not registered' not in output:
+        sys.exit("blade run --no-native: unexpected refusal")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--commit", default="HEAD")
+    parser.add_argument("--toolchain", action="append", default=[])
+    parser.add_argument("--okkama")
+    parser.add_argument("--blade")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    if out.exists():
+        sys.exit(f"{out} exists")
+    commit = subprocess.run(["git", "-C", REPO, "rev-parse", args.commit], check=True, capture_output=True,
+                            text=True).stdout.strip()
+    log(f"# commit {commit}")
+    guide = (REPO / "docs/extensions.md").read_text()
+    for fixture in sorted((HERE / "fixtures/guide").iterdir()):
+        if fixture.read_text().rstrip("\n") not in guide:
+            sys.exit(f"docs/extensions.md does not show {fixture} as it is: the guide and its check differ")
+    log("guide: docs/extensions.md shows every file of tools/sdk/fixtures/guide")
+    log("# 1. package")
+    crates = package(commit, out / "pkg")
+    log("# 2. local registry")
+    registry(crates, out)
+    fixtures = HERE / "fixtures"
+    for toolchain in args.toolchain or [None]:
+        tag = toolchain or "default"
+        env = consumer_env(out, toolchain)
+        work = out / "work" / tag
+        log(f"# 3. consumers, toolchain {tag}")
+        run(["cargo", "--version"], env=env)
+        run(["rustc", "--version"], env=env)
+        unpacked = work / "unpacked"
+        unpacked.mkdir(parents=True)
+        for crate in crates:
+            run(["cargo", "test", "--locked"], cwd=unpack(crate, unpacked), env=env)
+        guide = work / "guide"
+        library = consumer(guide, "greet-native", (fixtures / "guide/native-Cargo.toml").read_text(),
+                           {"src/lib.rs": (fixtures / "guide/native-lib.rs").read_text()}, env)
+        manifest, files = readme_consumer()
+        consumer(work / "readme", "readme-example", manifest, files, env)
+        conformance_library = consumer(
+            work / "conformance", "okkama-ext-conformance",
+            '[package]\nname = "okkama-ext-conformance"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n\n'
+            '[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nokkama-ext = "0.1.0"\n',
+            {"src/lib.rs": (fixtures / "conformance/lib.rs").read_text()}, env)
+        if args.okkama:
+            log(f"# 4. host {args.okkama}")
+            run([args.okkama, "--version"])
+            _, declared = run([args.okkama, "ext", "declare", library], quiet=True)
+            if declared != (fixtures / "guide/native.ok").read_text() + "\n[exit 0]\n" and \
+                    declared != (fixtures / "guide/native.ok").read_text():
+                log(declared)
+                sys.exit("okkama ext declare differs from fixtures/guide/native.ok")
+            log("ext declare: as fixtures/guide/native.ok")
+            conformance(conformance_library, args.okkama, work / "conformance")
+            if args.blade:
+                log("# 5. Blade walkthrough")
+                (work / "blade").mkdir()
+                blade_walkthrough(guide, args.blade, args.okkama, work / "blade", env)
+    log("# done: every check passed")
+
+
+main()

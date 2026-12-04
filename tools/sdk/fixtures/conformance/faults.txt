@@ -1,0 +1,8 @@
+failure	failure()	sample_failure
+fail_async	await fail_async()	async_failure
+panic_sync	panic_sync()	status 2
+panic_async	await panic_async()	status 2
+not_finite	not_finite()	not_finite
+range	add(a: 9223372036854775808, b: 1)	out_of_range
+closed	let c = create(value: 1); release(counter: c); read(counter: c)	already_closed
+alias	let c = create(value: 1); alias(a: c, b: c)	state_borrowed
