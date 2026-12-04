@@ -1017,10 +1017,15 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             runtime.listen(entry, frame);
         }
     }
-    if deliver && !timeout_committed_taking(runtime, ctx, frame, function) {
-        let failure = runtime.cancelled_failure();
-        collection(runtime, frame).external = Some(failure);
-        cancel_collection(runtime, ctx, frame);
+    if deliver {
+        if timeout_committed_taking(runtime, ctx, frame, function) {
+            // The committed origin wins; the cancellation waits for the next await (#1304).
+            runtime.decline_cancel(frame);
+        } else {
+            let failure = runtime.cancelled_failure();
+            collection(runtime, frame).external = Some(failure);
+            cancel_collection(runtime, ctx, frame);
+        }
     }
     loop {
         let c = collection(runtime, frame);

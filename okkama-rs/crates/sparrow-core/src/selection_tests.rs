@@ -667,3 +667,39 @@ fn a_committed_receive_survives_cancellation_of_timeout_wrapper() {
         other => panic!("committed receive lost through timeout wrapper: {other:?}"),
     }
 }
+
+#[test]
+fn a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task() {
+    let mut r = runtime();
+    let (a, _) = endpoint(&mut r, 0);
+    let origin = frame(&mut r, 2, &[a]);
+    assert!(run(&mut r, origin));
+    let value = r.heap.int(42);
+    let sender = frame(&mut r, 1, &[a, value]);
+    assert!(!run(&mut r, sender));
+    let timer = r.settled_new(1, DONE, a);
+    let bounded = frame(&mut r, 2, &[a]);
+    set_state(&mut r, bounded, Box::new(Collection {
+        strategy: Strategy::Timeout, started: true, entries: vec![origin, timer],
+        consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
+        ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
+        winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
+        external: None, finishing: false,
+    }));
+    tasks::set(bounded, FLAGS, tasks::get(bounded, FLAGS) | PARKED);
+    let task = awaiting(&mut r, bounded);
+    r.cancel(std::ptr::null_mut(), task);
+    // Delivered to the parked wrapper, which holds a committed receive.
+    assert!(!r.cancel_requested(task));
+    assert_eq!(tasks::get(bounded, FLAGS) & DELIVER_NOW, DELIVER_NOW);
+    // As `drive` runs the wrapper: the timeout collection with the delivery, then its settlement.
+    tasks::set(bounded, FLAGS, tasks::get(bounded, FLAGS) & !(DELIVER_NOW | PARKED));
+    let Done(received) = super::collect(&mut r, std::ptr::null_mut(), bounded, 2, Intrinsic::TimeoutWithin, true) else {
+        panic!("the wrapper keeps its committed receive");
+    };
+    assert_eq!(number(&r, received), 42);
+    r.settle(bounded, DONE, received);
+    assert_eq!(tasks::get(task, tasks::AWAITING), UNBOUND);
+    // Declined: the request stays for the task's next await (Bible 20.5).
+    assert!(r.cancel_requested(task), "a declined cancellation is re-armed");
+}

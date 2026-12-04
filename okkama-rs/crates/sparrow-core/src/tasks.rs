@@ -78,6 +78,9 @@ const COMPLETING: u64 = 512;
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
 pub const SELECTING: u64 = 2048;
+/// A driver that declined a delivered cancellation because it holds a committed taking outcome (#1304): the await
+/// of it takes that outcome, and the request was re-armed for the next await (`decline_cancel`).
+const KEPT: u64 = 4096;
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
@@ -267,7 +270,7 @@ impl Runtime {
         if get(waiter, AWAITING) == frame {
             set(waiter, AWAITING, UNBOUND);
             let flags = get(waiter, FLAGS);
-            if flags & CANCEL_REQUESTED != 0 {
+            if flags & CANCEL_REQUESTED != 0 && get(frame, FLAGS) & KEPT == 0 {
                 set(waiter, FLAGS, flags & !AWAIT_SUSPENDED);
             }
         } else if get(waiter, FLAGS) & INBOX != 0 && !crate::drivers::settled(self, waiter, frame) {
@@ -495,6 +498,35 @@ impl Runtime {
                 return false;
             }
             awaited = waiter;
+        }
+    }
+
+    /// Driver `frame` declines a cancellation delivered to it, because it holds a committed taking outcome that it
+    /// will publish (#1304: a Within/Before whose origin committed). That outcome was there before the request, so
+    /// the `await` of `frame` takes it (KEPT keeps the waiter's re-entry, #663), and the request, which stays, is
+    /// re-armed: the frame above whose request reached `frame` is marked undelivered again, and its task's next
+    /// `await` raises `Cancelled` (Bible 20.5). A driver cancelled by its own request keeps it: its outcome is its own.
+    pub(crate) fn decline_cancel(&mut self, frame: Word) {
+        let flags = get(frame, FLAGS);
+        set(frame, FLAGS, flags | KEPT);
+        if flags & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        let mut pending = Vec::new();
+        self.push_waiters(frame, &mut pending);
+        while let Some((awaited, waiter)) = pending.pop() {
+            if get(waiter, AWAITING) != awaited {
+                continue;
+            }
+            let flags = get(waiter, FLAGS);
+            if flags & CANCEL_REQUESTED != 0 && flags & CANCEL_DELIVERED != 0 {
+                set(waiter, FLAGS, flags & !CANCEL_DELIVERED);
+                return;
+            }
+            if flags & (SPAWNED | SHIELDED) != 0 {
+                continue;
+            }
+            self.push_waiters(waiter, &mut pending);
         }
     }
 

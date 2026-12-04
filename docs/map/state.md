@@ -47,6 +47,14 @@ EN/RU one sentence (md rebuilt). Quick micro (release, A B B A ×5, n=10⁵, loa
 −1.1 %, async-within +1.7 %, async-channel-items +5.6 % (spreads 7–12 %; the hot paths are untouched, only
 `cancel_running` changed). Pending the owner: second commit reverses #940's control test (a consumed plain
 receive survives the wrapper's cancellation during timer cleanup; the control keeps a non-taking origin).
+Fable's review: accepted, one must-fix done in a third commit: a Within/Before that declines a delivered cancellation
+for its committed origin re-arms it (`Runtime::decline_cancel`, KEPT flag in `wake_waiter`), so the task takes the
+value and its next await raises. Tests: std/async/channel.ok "a cancellation after a committed receive stops the next
+await" (receive, selection, Within and Before over each), selection_tests
+`a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task`; mutants caught (no re-arm: "ran 105"; no KEPT:
+"cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU: Raced/FirstSuccessful discard a losing origin's outcome,
+use SelectedReceiving (#1306, commented). Open for Fable: a task awaiting a *spawned* committed receive as its sole
+awaiter (structured await) still raises Cancelled at that await.
 
 ## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
 

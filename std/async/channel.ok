@@ -724,6 +724,79 @@ async test "an uncommitted receive is cancelled and the next value goes to the n
     test.is(got.value(), 6);
 }
 
+// The cancellation of #1304's tasks is not lost: it waits for the next
+// await, which raises Cancelled before it starts anything (Bible 20.5), also
+// when a Within or Before wrapper declined it for its committed origin.
+hidden object NextAwaitReceiver {
+    has channel is Channel<int>;
+    has got is Atomic<int>;
+
+    NextAwaitReceiver(:channel, :got);
+
+    async run(form is string) is void {
+        let clock = SystemClock();
+        let limit = Duration(seconds: 30.rat());
+        let selection is SelectedReceiving<int> = SelectedReceiving(
+            receivers: [channel.receiving()]
+        );
+        let value = if form == "receive" {
+            await channel.receiving().item();
+        }
+        else if form == "selection" {
+            (await selection.item()).value();
+        }
+        else if form == "Within receive" {
+            await Within(origin: channel.receiving().item(), limit: limit, clock: clock).outcome();
+        }
+        else if form == "Within selection" {
+            (await Within(origin: selection.item(), limit: limit, clock: clock).outcome()).value();
+        }
+        else if form == "Before receive" {
+            await Before(
+                origin: channel.receiving().item(),
+                deadline: clock.monotonic_instant() + limit,
+                clock: clock
+            ).outcome();
+        }
+        else {
+            (await Before(
+                origin: selection.item(),
+                deadline: clock.monotonic_instant() + limit,
+                clock: clock
+            ).outcome()).value();
+        };
+        got.replace(value);
+        let spare is Channel<int> = Channel(capacity: 1);
+        await spare.sending().send(0);
+        got.replace(value + 100);
+    }
+}
+
+async test "a cancellation after a committed receive stops the next await" {
+    for ([
+        "receive",
+        "selection",
+        "Within receive",
+        "Within selection",
+        "Before receive",
+        "Before selection"
+    ]) -> form {
+        let channel is Channel<int> = Channel(capacity: 0);
+        let got = Atomic(0);
+        let task = spawn NextAwaitReceiver(channel: channel, got: got).run(form);
+        await channel.sending().send(5);
+        task.cancel();
+        let outcome = try {
+            await task;
+            "ran";
+        }
+        catch error is Cancelled {
+            "cancelled";
+        };
+        test.is(form + ": " + outcome + " " + got.value().string(), form + ": cancelled 5");
+    }
+}
+
 async test "a committed plain receive wins over a timer settled before publication" {
     let a is Channel<int> = Channel(capacity: 0);
     let clock = SelectionSendingClock(output: a.sending());

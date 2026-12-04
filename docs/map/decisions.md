@@ -27,6 +27,12 @@ the session's memory; older rulings live in the commits and tickets named.
   `FutureGroup<void>` would need syntax: the owner's.
 ## Taking waits are finished at the commit (#1304, 2026-12-04; Fable's ruling)
 
+Fable's review (2026-12-04): a driver that declines a delivered cancellation because it holds a committed taking
+outcome (Within/Before, `collect`'s `deliver` path) re-arms it: `Runtime::decline_cancel` marks the driver KEPT
+(`wake_waiter` keeps its waiter's AWAIT_SUSPENDED, so that await takes the outcome) and clears CANCEL_DELIVERED on
+the frame above whose request reached it; the task's next await raises. `Raced`/`FirstSuccessful` discarding a losing
+committed receive is their contract (Bible 20.7, #1306); behaviour change to the owner.
+
 A wait is *taking* when its completion hands this waiter something exclusive from a shared source: a channel
 receive, a selection, and the sender's half of the same hand-off (`drivers.rs::taking`: `Receive`, `SelectionItem`,
 `Send`). Event, timer, barrier, group waits and ordinary futures are not; lock guards and permits are not either,

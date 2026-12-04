@@ -18115,6 +18115,9 @@ no futures
   and the later ones travel with it as secondary failures (Section 20.13).
 - With no origins at all, both throw `NoFutures`. `AllFutures` of nothing is
   an empty result instead, since all of nothing has succeeded.
+- A losing origin's outcome is discarded, even a message that a channel
+  receive among the origins had already taken; to choose among channels
+  without losing a committed message, use `SelectedReceiving` (Section 20.6).
 
 ### In the order they finish: `FutureCompletions`
 

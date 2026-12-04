@@ -79,6 +79,13 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
   of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
   has the same hole under task cancellation (#1304).
+- **A deadline that keeps a committed receive no longer swallows the cancellation (#1304).** When the task awaiting
+  a `Within` or `Before` was cancelled after the origin's receive had committed, the wrapper kept the value but the
+  task's cancellation counted as delivered, so the task ran on past its next `await` to the end (a selection since
+  #940, a plain receive with #1304). The wrapper now declines the cancellation and re-arms it: the `await` of the
+  wrapper takes the value and the task's next `await` raises `Cancelled` (Bible 20.5). Bible 20.7 now says that
+  `Raced` and `FirstSuccessful` discard a losing origin's outcome, a message a losing receive had already taken
+  included; `SelectedReceiving` chooses among channels without losing one (#1306).
 - **A committed channel hand-off is finished at its commit (#1304).** A sender that hands a message to a parked
   receive commits it: the message leaves the channel and the send completes. If the receiving task was cancelled
   before the receive's driver published, its `await` raised `Cancelled` and the message was lost (a plain receive, a
