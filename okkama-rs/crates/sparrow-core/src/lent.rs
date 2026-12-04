@@ -126,8 +126,11 @@ impl Runtime {
     }
 
     /// Pin with `holder` every identity in `stops` that a region other than `keeper` owns (a static resource too),
-    /// looking through summarized containers for the identities they hold.
+    /// looking through summarized containers for the identities they hold, and through what the regions in `own` own
+    /// (#1313: `Reader(lamp).later()` reaches `lamp` only through the receiver its INPUTS own; a Future such a value
+    /// holds, `Wrap(Reader(lamp).later())`, is owned there too, and its own inputs are looked at in turn).
     fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: &[Word]) {
+        let mut own = own.to_vec();
         let mut pending: Vec<(Word, Repr)> = stops.to_vec();
         let mut seen = Vec::new();
         let mut steps = 0u64;
@@ -138,11 +141,45 @@ impl Runtime {
             if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
                 let pinned = self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder));
                 match self.owner_of(object) {
+                    // #1313: what a Future owns itself (a fresh receiver or argument in its INPUTS) ends with it and
+                    // is not pinned, but the child reads what it holds: its fields are looked at like any stop.
+                    Some(Owner::Region(owner)) if own.contains(&owner) => {
+                        let descriptor = heap::payload(header) as usize;
+                        if self.resources.flags[descriptor] && self.heap.visit(object) {
+                            seen.push(object);
+                            let layout = &self.heap.layouts().objects[descriptor];
+                            for (index, &field) in layout.iter().enumerate() {
+                                pending.push((self.heap.field(object, index), field));
+                            }
+                        }
+                    }
                     Some(Owner::Region(owner)) if owner != keeper && owner != holder && !own.contains(&owner) && !pinned => {
                         self.pin(object, holder);
                     }
                     Some(Owner::Static) if !pinned => self.pin(object, holder),
                     _ => {}
+                }
+                continue;
+            }
+            if heap::kind(header) == heap::FRAME {
+                // #1313: a Future reached through what the survivor owns, and owned there too, runs as part of it.
+                let owned = matches!(self.owner_of(object), Some(Owner::Region(owner)) if own.contains(&owner));
+                if owned && self.heap.visit(object) {
+                    seen.push(object);
+                    for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+                        let region = self.held(object, held);
+                        if region != UNBOUND && !own.contains(&region) {
+                            own.push(region);
+                        }
+                    }
+                    // Its retained arguments, as the walk reads them (they end before the inline identity, #931).
+                    let function = heap::payload(header) as usize;
+                    let layout = &self.heap.layouts().frames[function];
+                    let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
+                    let retained = end - self.loaded.program.functions[function].params.len();
+                    for (index, &field) in layout.iter().enumerate().take(end).skip(retained) {
+                        pending.push((self.heap.field(object, index), field));
+                    }
                 }
                 continue;
             }

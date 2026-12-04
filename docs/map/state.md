@@ -8,6 +8,17 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1313: a child keeps what its fresh receiver borrows — fix/1313-lent-inputs, local (2026-12-04)
+
+Fix 65d1a8113. Worktree okkama-work/p-0730-1313 from release/073 052128668 (merge of #1310); target t-0730-1313
+(dev); remove both with the worktree. Not pushed or merged. Runtime only, `sparrow-core/src/lent.rs::pin_stops`
+(decisions.md): it looks inside what the survivor owns (identities' fields, owned Futures' retained inputs) and pins
+what other owners keep.
+Tests: tweed_ownership `through_a_fresh_receiver` (5: group, inner block, spawn, a Future in the receiver, finished
+child as control), each with OKKAMA_VERIFY_OWNERSHIP=1 and GC stress 0/1; the four positive ones fail without the fix
+(two mutations, each caught). tweed_ownership 56, compiler future_outcomes 61, cli #1271/#1291 6, sparrow-core lib
+`lent` 1 and `pin` 12, t/lang lent-to-children + reduce-chains on 3 configs, Bible 20-group/20-scope/20-keeps: green.
+
 ## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1310 from release/073 b62f3ccb2; Docker volumes okkama-gate-target-p-0730-1310 (debug

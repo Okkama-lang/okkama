@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
+
+- No rule changes (Bible 20.9 as written). `lend`'s walk stops at what the surviving Future owns itself (its INPUTS,
+  its cache, and those of the Futures it passed), and `pin_stops` never pins those: they end with the child (#1252).
+  It now also looks *inside* them: the fields of an identity they own, and the retained inputs of a Future they own
+  (whose INPUTS and cache join the owned set), so `group.start(Reader(lamp).later(gate))`,
+  `spawn Reader(lamp).later(gate)` and `Wrap(Reader(lamp).later(gate)).settled()` pin `lamp` like a direct argument;
+  its owner's close hands it to the keeper (`hand_to_pin_holder`). The receiver itself is still not pinned.
+- Only `lent.rs::pin_stops` changes; the walk, the close and the frames loop are untouched. A Future another owner
+  holds, found inside an owned value, is not pinned there: a running one survives its owner on its own (detach).
+- Timing: a value reached only through a fresh receiver or argument of a child still running when its owner closes now
+  lives to the group's close or the program's end instead of dying with the owner, as when the child borrows it
+  directly. A child that has finished keeps nothing (test `a_finished_child_with_a_fresh_receiver_…`).
+
 ## The shared HTTP client pool hands out a busy HTTP/1.1 conversation only at its limit (#1310, 2026-12-04)
 
 - `HttpSharedClientState.take` (the HTTP/2 and mixed clients, and every client through a proxy) skips a conversation

@@ -74,6 +74,12 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Fixed
 
+- **A child keeps what its fresh receiver borrows (#1313).** Bible 20.9 says a value a running child can still read
+  is not destroyed when its owner ends. A child whose receiver or argument was made in the start expression,
+  `group.start(Reader(lamp).later(gate))` or `spawn Reader(lamp).later(gate)`, reached `lamp` only through that
+  receiver, so `lamp` was destroyed with the starter's scope and the child then read a destroyed value (the same on
+  0.6.9). It now stays as when the child borrows it directly: until the group closes, or the program ends for a
+  spawned task. The receiver still ends with the child, and a child that has already finished keeps nothing.
 - **A constructor that fails after `self` escaped no longer destroys the unfinished object (#1307).** The Bible
   (12, `12-partial`) says the object never existed, so its own `destroy` does not run; its fields close. Once `self`
   had escaped, a region owned the object and its destroy ran anyway, on a half-built object: a destroy reading a field
