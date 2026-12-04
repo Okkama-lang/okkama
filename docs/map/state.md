@@ -19,22 +19,20 @@ client waits for the conversation in use (#1310)`; each fails under its own muta
 limit). std client/server/proxy/cache/retry/client_policy/client_protocols/web app/testing green in Docker (client also
 Full); cli #1271/#1291 5 green. No micro cell builds an HttpClient.
 
-## #1309: a client's transport task goes to the root — fix/1309-client-transport, local, BLOCKED on a ruling (2026-12-04)
+## #1309: a client's connections end with the client — fix/1309-client-transport, local (2026-12-04)
 
-Worktree okkama-work/p-0730-1309 from release/073 b62f3ccb2; Docker volume okkama-gate-target-p-0730-1309 (debug
-okkama, cloned from p-0730-b's); remove both with the worktree. Not pushed or merged. Repro: cli
-`http_clients_leave_nothing_to_the_root` (ignored, #1309; fails today: 2 detaches of `HttpClientTransport.run` and
-4 root entries per HTTP/1.1 client, ~160 KB reached per client). Cause: the pool's only owner of a connection is the
-transport's task `run` (the idle list is an `Atomic`); the transport belongs to its first request, so the task goes
-to the root when that request ends, and pooling works because the root keeps it. A std-only fix cannot let it go:
-`close()` is synchronous, and a close followed by the end of the client's scope (or a drop, whose destroy closes)
-closes every owner of `run` in the same turn, so it is still running (Bible 20.9; a discarding group's close sends it
-to the root too: prototype with the client state's discarding group measured, still 1 detach per client).
-`HttpSharedClientTransport` reaches no root in h2c, mixed cleartext and the TLS ALPN test, but its object is never
-destroyed (a probe field's destroy never ran): it leaves ownership and only the GC frees it. Options for the owner
-(A: a Channel-owned pool, no model change; B: a discarding group keeps a running child it cancelled until it settles;
-C: accept a residue) in the report to the coordinator. Found #1310 (Hotfixes TBD): a mixed HTTP/1.1+HTTP/2 client
-hangs on a second request while the first response is unread.
+Worktree okkama-work/p-0730-1309 (merged release/073 50ba9dca7 and fix/1310-mixed-client 3beff8f82); Docker volume
+okkama-gate-target-p-0730-1309 (debug okkama); remove both with the worktree. Not pushed or merged; Fable reviews.
+Fable's ruling (decisions.md): runtime LINGERING for a discarding group's cancelled members, std rework of both
+clients, `bookings` removed (#1311 is the general cycle). Root at shutdown, clients over HTTP/1.1/h2c/mixed, closed and
+dropped, N=1/3: before 2/6 entries (h1, 160 KB per client) and 3–5 never-destroyed client identities per h2/mixed
+client; after 0 entries, 0 bytes, 0 never-closed. Peak RSS, 200 sequential closed clients (debug, Docker): h1 291 →
+257 MiB, h2 260 → 251 MiB (20 clients: 258/251, 254/249). Tests: cli `http_clients_leave_nothing_to_the_root`
+(un-ignored; also under GC stress), `an_http_clients_clock_and_resolver_end_with_its_scope`; tweed_ownership 10
+`lingering` twins (plain and GC stress); std client (#1310 tests), server, proxy, retry, web app/testing green; all
+401 std test modules and 162 t/ files scanned with the new counters: zero (collation is the known failure).
+Mutations caught: cancelled condition, failure let go, no drain before close_root, no lend_survivor, no
+`transports.cancel()`, `bookings` back, no `linger_after_close`.
 
 ## #1308: an unfinished object's async destroy adds no cleanup failure — fix/1308-pending-async-destroy, local (2026-12-04)
 
