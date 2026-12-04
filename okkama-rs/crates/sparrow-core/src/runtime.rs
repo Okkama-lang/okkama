@@ -115,7 +115,15 @@ impl Invocation {
     }
 }
 
+/// The runtime of one program.
+///
+/// Layout rule (0.7.3 micro regression, #1320): `repr(C)` keeps the declared order, so the fields the per-op paths
+/// read (heap, program, JIT, interpreter, scheduler queues, async states, natives and intrinsics, limits, budget, stats)
+/// come first and keep their offsets when another field is added. A new field goes into the cold part at the end
+/// unless an instruction, a call, an await or the collector reads it on every step. Without it, an unused 32-byte field
+/// moved rustc's field order and cost map-miss, map-replace and map-merge-overlap ~20%; an 8-byte one array-plus 28%.
 #[derive(Debug)]
+#[repr(C)]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,
@@ -127,12 +135,6 @@ pub struct Runtime {
     pub(crate) scratch_words: Vec<Word>,
     /// Stable allocation embedded in machine code; code is 0 until compiled.
     pub invocations: Box<[Invocation]>,
-    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
-    capacities: Option<Capacities>,
-    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
-    session: (Option<Word>, Option<Word>),
-    /// Same-binary diagnostic control, read once at runtime construction.
-    pub(crate) closure_bridge_reference: bool,
     /// Constants embedded in machine code; always roots.
     pub constants: Vec<(Word, Repr)>,
     /// Values held by Rust while machine code runs (entry arguments, results).
@@ -140,23 +142,12 @@ pub struct Runtime {
     /// `const` arrays and maps (#153), built at their first read; each is
     /// then also in `constants`, so it stays a root.
     pub globals: Vec<Option<Word>>,
-    pub fatal: Option<String>,
-    /// The last failure `describe` reported, as the OCS protocol sees it.
-    pub uncaught: Option<crate::Uncaught>,
     pub resources: crate::failures::Resources,
     /// Async frames ready to resume; spawned tasks; frames running on the
     /// machine stack (innermost last). All are roots.
     pub ready: std::collections::VecDeque<Word>,
     pub spawned: Vec<Word>,
     pub running: Vec<Word>,
-    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
-    /// order, to report at the end of the run unless someone awaited the member since (roots).
-    pub(crate) let_go_failures: Vec<(Word, Word)>,
-    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
-    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
-    /// record carries without scanning `spawned`. Boxed: inline, its 32 bytes moved every later field of `Runtime`
-    /// and cost the synchronous map cells of the micro suite ~20% (0.7.3 release A/B); a pointer did not.
-    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).
@@ -173,15 +164,6 @@ pub struct Runtime {
     pub io: crate::io::Io,
     /// Event counts by name when `SPARROW_CORE_STATS` is set (diagnostics).
     pub stats: Option<Box<std::collections::HashMap<String, u64>>>,
-    /// When this runtime was made: `--stats` reports the run's wall time, so
-    /// machine code ≈ run − compile − collection (#55).
-    created: crate::clock::Instant,
-    /// The command (`sparrow`, FILE.spb) process workers run; empty
-    /// when the embedder configured none.
-    pub worker_command: Vec<std::ffi::OsString>,
-    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
-    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
-    pub emulated_workers: bool,
     /// Budgets of the next run (`budget::Limits`); set before it starts.
     pub limits: crate::budget::Limits,
     /// A native panicked: the runtime's state is unknown and it runs nothing more.
@@ -191,6 +173,32 @@ pub struct Runtime {
     /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
     /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
     pub(crate) interp: Option<Box<crate::interp::Interp>>,
+    // ---- Cold: off the per-op path (setup, shutdown, diagnostics, rare async bookkeeping). ----
+    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
+    capacities: Option<Capacities>,
+    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
+    session: (Option<Word>, Option<Word>),
+    /// Same-binary diagnostic control, read once at runtime construction.
+    pub(crate) closure_bridge_reference: bool,
+    pub fatal: Option<String>,
+    /// The last failure `describe` reported, as the OCS protocol sees it.
+    pub uncaught: Option<crate::Uncaught>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
+    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
+    /// record carries without scanning `spawned`.
+    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
+    /// When this runtime was made: `--stats` reports the run's wall time, so
+    /// machine code ≈ run − compile − collection (#55).
+    created: crate::clock::Instant,
+    /// The command (`sparrow`, FILE.spb) process workers run; empty
+    /// when the embedder configured none.
+    pub worker_command: Vec<std::ffi::OsString>,
+    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
+    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
+    pub emulated_workers: bool,
 }
 
 /// Budget state of the current run.
