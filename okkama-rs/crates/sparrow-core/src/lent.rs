@@ -178,6 +178,17 @@ impl Runtime {
                     if lent && !self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder)) {
                         self.pin(object, holder);
                     }
+                    // Its result once it has finished is read by the child, as when the walk passes the Future: its
+                    // cache stays with it, and what the result reaches of other owners is pinned (an inner block's
+                    // value in the result of a Future an outer group holds closes before that Future's owner).
+                    if self.heap.visit(object) {
+                        seen.push(object);
+                        let cache = self.held(object, crate::tasks::Held::Owned);
+                        if cache != UNBOUND && !own.contains(&cache) {
+                            own.push(cache);
+                        }
+                        pending.extend(self.finished_result(object));
+                    }
                     continue;
                 }
                 if self.heap.visit(object) {
