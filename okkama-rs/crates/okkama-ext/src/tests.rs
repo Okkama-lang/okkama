@@ -8,12 +8,13 @@ struct Fake {
     failure: Option<(String, String)>,
     fail_status: u32,
     state_status: u32,
+    text_status: u32,
     states: Vec<(*const okk_state_type, *mut c_void)>,
     text: String,
 }
 impl Fake {
     fn new() -> Self { Self { call: okk_call { host: &HOST }, failure: None, fail_status: OKK_OK,
-        state_status: OKK_OK, states: Vec::new(), text: "owned input".into() } }
+        state_status: OKK_OK, text_status: OKK_OK, states: Vec::new(), text: "owned input".into() } }
     fn raw(&mut self) -> *mut okk_call { (self as *mut Self).cast() }
     fn invoke(&mut self, index: usize, args: &[okk_slot]) -> (u32, okk_slot) {
         let mut out = okk_slot::default();
@@ -64,6 +65,7 @@ unsafe extern "C" fn text(c: *mut okk_call, _: okk_slot, out: *mut *const u8, le
     OKK_OK
 }
 unsafe extern "C" fn text_new(c: *mut okk_call, data: *const u8, len: usize, out: *mut okk_slot) -> u32 {
+    if unsafe { fake(c) }.text_status != OKK_OK { return unsafe { fake(c) }.text_status; }
     let value = if len == 0 { String::new() } else { unsafe { std::str::from_utf8(std::slice::from_raw_parts(data, len)).unwrap().to_owned() } };
     unsafe { fake(c).text = value; *out = okk_slot { kind: OKK_STRING, bits: 0 }; }
     OKK_OK
@@ -109,7 +111,28 @@ impl Drop for Image { fn drop(&mut self) { IMAGE_DROPS.fetch_add(1, Ordering::Se
 #[native] fn mutate_image(value: &mut Image) { value.0.clear(); }
 #[native(blocking)] fn make_counter() -> Counter { Counter(42) }
 #[native] fn nonfinite() -> f64 { f64::NAN }
-extension!("sdk/test", [sum, refusal, panicking, create, release, alias, read, image, blocking, async_panic, types, nonfinite, close_image, mutate_image, make_counter], states: [Counter, Image]);
+// #1290: a source the functions below take from; a give-back puts the value back at its head.
+static SOURCE: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+static GIVEN_BACK: AtomicUsize = AtomicUsize::new(0);
+static COUNTERS_BACK: std::sync::Mutex<Vec<Counter>> = std::sync::Mutex::new(Vec::new());
+fn pop() -> Option<String> { SOURCE.lock().unwrap().pop_front() }
+fn put_back(value: String) { GIVEN_BACK.fetch_add(1, Ordering::SeqCst); SOURCE.lock().unwrap().push_front(value); }
+#[native(blocking)] fn take_text() -> Taken<Option<String>> { Taken::new(pop(), |v| if let Some(v) = v { put_back(v) }) }
+/// Takes, then holds the value until the host asks the call to stop.
+#[native(blocking)] fn take_waiting(cancel: &Cancel) -> Taken<String> {
+    let taken = Taken::new(pop().unwrap(), put_back);
+    while !cancel.requested() { std::thread::sleep(std::time::Duration::from_millis(1)); }
+    taken
+}
+#[native(blocking)] fn take_or_fail(fail: bool) -> Result<Taken<String>, Failure> {
+    if fail { return Err(Failure::new("empty", "nothing to take")); }
+    Ok(Taken::new(pop().unwrap(), put_back))
+}
+#[native] fn take_now() -> Taken<String> { Taken::new(pop().unwrap(), put_back) }
+#[native(blocking)] fn take_counter() -> Taken<Counter> { Taken::new(Counter(7), |c| COUNTERS_BACK.lock().unwrap().push(c)) }
+#[native(blocking)] fn take_then_panic() -> Taken<String> { let _taken = Taken::new(pop().unwrap(), put_back); panic!("after taking"); }
+extension!("sdk/test", [sum, refusal, panicking, create, release, alias, read, image, blocking, async_panic, types, nonfinite, close_image, mutate_image, make_counter,
+    take_text, take_waiting, take_or_fail, take_now, take_counter, take_then_panic], states: [Counter, Image]);
 
 #[test]
 fn sdk_signatures_and_parameter_names_are_static() {
@@ -256,4 +279,161 @@ fn sdk_release_runs_after_success_failure_panic_and_invalid_arguments() {
     drop(c);
     assert_eq!(DROPS.load(Ordering::SeqCst), 5);
     assert_eq!(IMAGE_DROPS.load(Ordering::SeqCst), 3);
+}
+
+
+/// #1290 at the shim: what a blocking `Taken` function took goes back exactly when `complete` did not publish it.
+mod taken {
+    use super::*;
+    use std::{sync::{atomic::AtomicU32, MutexGuard}, thread, time::Duration};
+    const TEXT: usize = 15; const WAITING: usize = 16; const OR_FAIL: usize = 17; const NOW: usize = 18; const COUNTER: usize = 19; const PANIC: usize = 20;
+    fn setup(items: &[&str]) -> MutexGuard<'static, ()> {
+        let lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        *SOURCE.lock().unwrap() = items.iter().map(|s| s.to_string()).collect();
+        GIVEN_BACK.store(0, Ordering::SeqCst);
+        lock
+    }
+    fn source() -> Vec<String> { SOURCE.lock().unwrap().iter().cloned().collect() }
+    fn callbacks(index: usize) -> &'static okk_async { unsafe { &*__OKK_EXPORTS[index].r#async } }
+    fn prepare(c: &mut Fake, index: usize, args: &[okk_slot]) -> *mut c_void {
+        let mut job = ptr::null_mut();
+        assert_eq!(unsafe { (callbacks(index).prepare)(c.raw(), args.as_ptr(), &mut job) }, OKK_OK);
+        job
+    }
+    fn complete(c: &mut Fake, index: usize, job: *mut c_void) -> u32 {
+        let mut out = okk_slot::default();
+        unsafe { (callbacks(index).complete)(c.raw(), job, &mut out) }
+    }
+    fn strings(items: &[&str]) -> Vec<String> { items.iter().map(|s| s.to_string()).collect() }
+
+    #[test]
+    fn taken_a_delivered_value_is_never_given_back() {
+        let _lock = setup(&["a", "b"]);
+        let mut c = Fake::new();
+        let job = prepare(&mut c, TEXT, &[]);
+        unsafe { (callbacks(TEXT).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, TEXT, job), OKK_OK);
+        assert_eq!(c.text, "a");
+        // A cancellation after complete (a settled await, Bible 20.5) changes nothing: drop gives nothing back.
+        unsafe { (callbacks(TEXT).drop)(job) };
+        assert_eq!((GIVEN_BACK.load(Ordering::SeqCst), source()), (0, strings(&["b"])));
+        // `None` is delivered as well, and an empty Option has nothing to give back.
+        SOURCE.lock().unwrap().clear();
+        let job = prepare(&mut c, TEXT, &[]);
+        unsafe { (callbacks(TEXT).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, TEXT, job), OKK_OK);
+        unsafe { (callbacks(TEXT).drop)(job) };
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn taken_a_cancel_after_execute_returned_gives_the_value_back() {
+        let _lock = setup(&["a", "b"]);
+        let mut c = Fake::new();
+        let job = prepare(&mut c, TEXT, &[]);
+        unsafe { (callbacks(TEXT).execute)(job, ptr::null()) };
+        assert_eq!(source(), ["b"]);
+        // The host skips complete and drops the job.
+        unsafe { (callbacks(TEXT).drop)(job) };
+        assert_eq!((GIVEN_BACK.load(Ordering::SeqCst), source()), (1, strings(&["a", "b"])));
+        // A job dropped before execute took nothing and gives nothing back.
+        let job = prepare(&mut c, TEXT, &[]);
+        unsafe { (callbacks(TEXT).drop)(job) };
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 1);
+    }
+
+    #[repr(C)]
+    struct Flag { header: okk_cancel, set: AtomicU32 }
+    unsafe extern "C" fn flag(raw: *const okk_cancel) -> u32 { unsafe { (*raw.cast::<Flag>()).set.load(Ordering::SeqCst) } }
+
+    #[test]
+    fn taken_a_cancel_before_execute_returns_gives_the_value_back() {
+        let _lock = setup(&["a", "b"]);
+        let mut c = Fake::new();
+        let job = prepare(&mut c, WAITING, &[]);
+        let cancel = Flag { header: okk_cancel { cancelled: flag }, set: AtomicU32::new(0) };
+        thread::scope(|scope| {
+            let (job, cancel_ptr) = (job as usize, &cancel.header as *const okk_cancel as usize);
+            let worker = scope.spawn(move || unsafe { (callbacks(WAITING).execute)(job as *mut c_void, cancel_ptr as *const okk_cancel) });
+            thread::sleep(Duration::from_millis(20));
+            assert_eq!(source(), ["b"]);
+            cancel.set.store(1, Ordering::SeqCst);
+            worker.join().unwrap();
+        });
+        unsafe { (callbacks(WAITING).drop)(job) };
+        assert_eq!((GIVEN_BACK.load(Ordering::SeqCst), source()), (1, strings(&["a", "b"])));
+    }
+
+    #[test]
+    fn taken_a_refused_host_allocation_keeps_the_value_until_drop() {
+        let _lock = setup(&["a", "b"]);
+        let mut c = Fake::new();
+        let job = prepare(&mut c, TEXT, &[]);
+        unsafe { (callbacks(TEXT).execute)(job, ptr::null()) };
+        c.text_status = OKK_STOPPED;
+        assert_eq!(complete(&mut c, TEXT, job), OKK_STOPPED);
+        // Still in the job: drop gives it back, once.
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 0);
+        unsafe { (callbacks(TEXT).drop)(job) };
+        assert_eq!((GIVEN_BACK.load(Ordering::SeqCst), source()), (1, strings(&["a", "b"])));
+        // A refused state keeps its payload too.
+        COUNTERS_BACK.lock().unwrap().clear();
+        DROPS.store(0, Ordering::SeqCst);
+        c.state_status = OKK_STOPPED;
+        let job = prepare(&mut c, COUNTER, &[]);
+        unsafe { (callbacks(COUNTER).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, COUNTER, job), OKK_STOPPED);
+        unsafe { (callbacks(COUNTER).drop)(job) };
+        assert_eq!((COUNTERS_BACK.lock().unwrap().iter().map(|c| c.0).collect::<Vec<_>>(), DROPS.load(Ordering::SeqCst)), (vec![7], 0));
+        COUNTERS_BACK.lock().unwrap().clear();
+        assert_eq!(DROPS.load(Ordering::SeqCst), 1);
+        // Accepted, the state belongs to the host and nothing comes back.
+        c.state_status = OKK_OK;
+        let job = prepare(&mut c, COUNTER, &[]);
+        unsafe { (callbacks(COUNTER).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, COUNTER, job), OKK_OK);
+        unsafe { (callbacks(COUNTER).drop)(job) };
+        assert!(COUNTERS_BACK.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn taken_failures_panics_and_sync_results() {
+        let _lock = setup(&["a", "b", "c"]);
+        let mut c = Fake::new();
+        // A Failure took nothing: nothing to give back.
+        let job = prepare(&mut c, OR_FAIL, &[okk_slot { kind: OKK_BOOL, bits: 1 }]);
+        unsafe { (callbacks(OR_FAIL).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, OR_FAIL, job), OKK_FAILED);
+        assert_eq!(c.failure.as_ref().unwrap().0, "empty");
+        unsafe { (callbacks(OR_FAIL).drop)(job) };
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 0);
+        // Ok(Taken), refused by the host: given back.
+        let job = prepare(&mut c, OR_FAIL, &[okk_slot { kind: OKK_BOOL, bits: 0 }]);
+        unsafe { (callbacks(OR_FAIL).execute)(job, ptr::null()) };
+        c.text_status = OKK_STOPPED;
+        assert_eq!(complete(&mut c, OR_FAIL, job), OKK_STOPPED);
+        unsafe { (callbacks(OR_FAIL).drop)(job) };
+        assert_eq!((GIVEN_BACK.load(Ordering::SeqCst), source()), (1, strings(&["a", "b", "c"])));
+        // A panic after taking unwinds through the Taken: given back.
+        let job = prepare(&mut c, PANIC, &[]);
+        unsafe { (callbacks(PANIC).execute)(job, ptr::null()) };
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 2);
+        assert_eq!(complete(&mut c, PANIC, job), OKK_PANIC);
+        unsafe { (callbacks(PANIC).drop)(job) };
+        // A sync function: refused, back at once; accepted, delivered.
+        assert_eq!(c.invoke(NOW, &[]).0, OKK_STOPPED);
+        assert_eq!(GIVEN_BACK.load(Ordering::SeqCst), 3);
+        c.text_status = OKK_OK;
+        assert_eq!(c.invoke(NOW, &[]).0, OKK_OK);
+        assert_eq!((c.text.as_str(), GIVEN_BACK.load(Ordering::SeqCst), source()), ("a", 3, strings(&["b", "c"])));
+    }
+
+    #[test]
+    fn taken_keeps_the_okkama_signature_of_its_value() {
+        let text = |p| unsafe { CStr::from_ptr(p) }.to_str().unwrap();
+        assert_eq!(text(__OKK_EXPORTS[TEXT].signature), "async () -> ?string");
+        assert_eq!(text(__OKK_EXPORTS[OR_FAIL].signature), "async (bool) -> string");
+        assert_eq!(text(__OKK_EXPORTS[NOW].signature), "() -> string");
+        assert_eq!(text(__OKK_EXPORTS[COUNTER].signature), "async () -> Counter");
+    }
 }

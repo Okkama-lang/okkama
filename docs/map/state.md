@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1290 SDK: `Taken<T>` gives back what the host discards — done locally, not pushed (2026-12-04)
+
+Worktree okkama-work/p-1290, branch fix/1290-1289-sdk from fix/1257-blocking-cancel d79ec7cc4; targets
+okkama-work/t-1290. Per Fable's contract (scratchpad w1290): `okkama_ext::Taken<T>` (value + `FnOnce(T) + Send`
+give-back, run by its Drop when undelivered); `__private::{WriteRef, Deliver, Delivery}`, `complete_taken` keeps the
+value in the job until the host's write succeeds, `deliver_now` for sync shims, `Call::state_kept` hands back a
+refused state; `#[state]` implements `Deliver`. The macro takes `Taken<T>` / `Result<Taken<T>, Failure>` as a whole
+result only (signature of `T`); other shims are byte-identical (11-function expansion diff against d79ec7cc4).
+Tests: okkama-ext `tests::taken` (6, fake host with `text_status`), macros `taken_tests`; mutations (give-back never
+called; refused write drops the value) fail them. External cdylib on released v0.7.2 (sha256 ok), 400 pulls ×
+10 runs: control loses 19–31 per run, Taken 0 before publication (251 give-backs). Residual loss *after*
+publication (Within / task cancel) is a runtime finding: #1302 (Hotfixes TBD). Probe in scratchpad w1290/probe.
+
 ## 0.7.3 released; 0.7.4 started (release/074, 2026-12-05)
 
 v0.7.3 = 51678609f, the merge of PR #1258 (tree identical to the candidate 99781aac4), annotated tag pushed 2026-12-04.

@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Pull results the host discards: `Taken<T>` (#1290, 2026-12-04; contract by Fable, compatible SDK change)
+
+- The signal is ABI 1's: the job's `drop` runs once, after `complete` or instead of it, so a value still in the job
+  at drop did not reach the program. "Delivered" = `complete` returned OK; the shim keeps the value until the host's
+  write succeeds. `cancel.requested()` before returning is NOT the contract (racy, and misses discards after return).
+- Give-back on either thread, no host access; also on any undelivered drop (panic after taking). `Taken` only as a
+  whole result (`Taken<T>`, `Result<Taken<T>, Failure>`), payload an ABI value or one state, no state collections.
+- Documented limits: reorder with concurrent pulls; process exit may skip the give-back (durable position).
+  "Processed" stays a protocol matter (`seen` sequence, AMQP settle). Shims without `Taken` stay byte-identical.
+
 ## Rust SDK before its first publication: Fable's review applied (#1238, 2026-12-05; coordinator, Fable's verdict "accept with changes")
 
 - **Kept:** three crates (abi, macros, ext), SDK semver apart from Okkama and OKKAMA_EXT_ABI, the exact macros pin.

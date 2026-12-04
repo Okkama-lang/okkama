@@ -447,6 +447,58 @@ no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
+**Values taken from a source** (#1290). A function that *takes* something (a
+consumer poll, a queue pop, a stream read) has already moved the source's
+position when it returns. If the host then discards the result, the value would
+be gone. That happens after a cancellation, also one that arrives after the
+function returned, or when the host refuses an allocation while it writes the
+value. Return `Taken<T>` (or `Result<Taken<T>, Failure>`) with the way to put
+the value back:
+
+```rust
+#[native(blocking)]
+fn next(queue: Shared<Queue>, wait_ms: i64) -> Taken<Option<Record>> {
+    let record = queue.pop(Duration::from_millis(wait_ms as u64));
+    let source = queue.clone();
+    Taken::new(record, move |record| if let Some(record) = record { source.push_front(record); })
+}
+```
+
+The Okkama signature is `T`'s (`native async next(queue is Queue, wait_ms is int) is Maybe<Record>;`).
+The SDK calls the give-back exactly once with the value when it did not reach
+the program, and drops it unused when it did. A value *reached the program*
+when it was published: `complete` (or a sync function's shim) wrote it and
+returned OK. The shim keeps the value in the job until the write succeeds, so a
+refused allocation gives it back as well. ABI 1 already says which case
+happened, because the job's `drop` runs once, after `complete` or instead of it.
+So this needs no newer host, and functions that do not return `Taken` get
+exactly the shims they had before. The host drops the job before the cancelled
+Future settles, so the value is back before the program can make its next call.
+
+The give-back runs on the VM thread or a pool thread, as part of dropping the
+job, without host access: keep it short and do not panic in it. It also runs
+when a `Taken` is dropped undelivered elsewhere, for example when the function
+panics after taking. `T` is an ABI value (scalars, `BigInt`, `String`, `Vec`,
+`BTreeMap`, `Option`) or one state; `Taken` must be the whole result, not part
+of a collection. Two limits:
+
+- A value given back can **reorder** with concurrent pulls from the same
+  source: another call may take the next value before this one returns.
+- At **process exit** the give-back may not run (the runtime does not drop
+  every job). Keep a durable position for that case, as for a crash: commit
+  offsets or acknowledge only what the program confirmed.
+
+The hook covers what the host discards. It cannot see what the program does
+after the value was published. A settled await is not undone (Bible 20.5): the
+awaiter gets the value even if it is cancelled afterwards. (#1302: on 0.7.2 a
+`Within` or a task cancel that races with publication can still drop a
+published value.) Whether the program has *processed* a value is a protocol
+matter. AMQP settles each delivery explicitly. A pull export can take a `seen`
+argument, the sequence number of the last value the Okkama wrapper received,
+and keep each value until a later call confirms it. Use that when the program
+must confirm end to end; `Taken` is enough when the only risk is the host's
+discard.
+
 `#[state]` uses Box storage and supports `&T`, `&mut T`, and a by-value argument
 that releases and moves the payload. `#[state(shared)]` uses Arc storage. Release
 shared state with `#[native(release)]`, not a by-value T. Release shims always
@@ -455,7 +507,7 @@ fail with `state_borrowed`; shared mutable access requires a unique Arc.
 
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
-Use `Result<T, Failure>` for domain errors. An Okkama int outside i64 is
+Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
 `@byte` arguments and results are copied at the boundary.
 

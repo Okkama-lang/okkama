@@ -13,6 +13,7 @@
 //! a status. Compile extensions with unwinding enabled (`panic = "abort"` aborts).
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
+//! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
 
 pub use okkama_ext_macros::{extension, native, state};
 // ABI 1 is the SDK's implementation, not its API (#1238): extensions use the macros, and the C names stay in
@@ -62,6 +63,39 @@ impl std::fmt::Debug for Cancel {
 
 // This SDK speaks ABI 1 only; a new wire ABI is a new SDK minor version (docs/extensions.md, Versions).
 const _: () = assert!(OKKAMA_EXT_ABI == 1);
+
+/// A value a function *took* from a source (a consumer poll, a queue pop, a stream read), with the way to put it
+/// back (#1290). Return `Taken<T>` or `Result<Taken<T>, Failure>` from a `#[native]` or `#[native(blocking)]`
+/// function; the Okkama signature is `T`'s. When the value does not reach the program, the SDK calls `give_back`
+/// with it, exactly once; when it does, `give_back` is dropped unused. The value reached the program when the
+/// result was published: a blocking function's `complete` (or a sync function's return) wrote it and returned OK.
+/// It did not when the host discarded the result after a cancellation (also one that arrived after the function
+/// returned), when it refused an allocation while the value was written, or when the job was dropped at teardown.
+///
+/// `give_back` runs on the VM thread or the pool thread, without host access, as part of dropping the job: keep
+/// it short, do not block on the Okkama program and do not panic. It also runs when a `Taken` is dropped anywhere
+/// else undelivered, for example when the function panics after taking the value. A value given back may reorder
+/// with concurrent pulls from the same source, and at process exit the give-back may not run at all: keep a
+/// durable position (committed offsets, acknowledgements) for crashes and exits, as without it.
+pub struct Taken<T> { value: Option<T>, give_back: Option<Box<dyn FnOnce(T) + Send>> }
+impl<T> Taken<T> {
+    /// The taken `value` and the function that returns it to its source if the program never receives it.
+    pub fn new(value: T, give_back: impl FnOnce(T) + Send + 'static) -> Self {
+        Self { value: Some(value), give_back: Some(Box::new(give_back)) }
+    }
+    /// The value, for inspection before it is returned.
+    pub fn get(&self) -> &T { self.value.as_ref().expect("a Taken holds its value until it is delivered") }
+}
+impl<T> Drop for Taken<T> {
+    fn drop(&mut self) {
+        if let (Some(value), Some(give_back)) = (self.value.take(), self.give_back.take()) { give_back(value); }
+    }
+}
+impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Taken").field("value", &self.value).finish_non_exhaustive()
+    }
+}
 
 #[doc(hidden)]
 pub mod __private;

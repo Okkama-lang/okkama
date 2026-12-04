@@ -15,6 +15,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
   of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
   a request, the outcome is unknown, the host discards the result.
+- **Rust SDK: a value taken from a source goes back when the host discards it (#1290).** A function that pulls (a
+  consumer poll, a queue pop, a stream read) returns `Taken::new(value, give_back)` (or `Result<Taken<T>, Failure>`);
+  the SDK calls `give_back(value)` exactly when the value did not reach the program: the host discarded the result
+  after a cancellation (also one after the function returned) or refused an allocation while writing it. The shim now
+  keeps the value in the job until the host has accepted it. With Okkama 0.7.2, 400 pulls under a 1 ms `Within`
+  lose 19–31 items without it and none before publication with it (10 runs, 251 give-backs). The Okkama signature is
+  `T`'s; ABI 1, released hosts and the shims of functions without `Taken` are unchanged (macro expansion
+  byte-identical). Values lost by the runtime after publication are #1302.
 
 ### Fixed
 
