@@ -41,7 +41,7 @@ import "strings/parse" take Number;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
+import "async/scope" take FutureGroup, DiscardingFutureGroup;
 import "async/cancellation" take Cancellation;
 import "async/timeout" take Within, Before, TimedOut;
 import "time/clock" take Timing, Instant, MonotonicInstant;
@@ -142,6 +142,9 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     has reading_busy is Atomic<bool>;
     has loops is FutureGroup<bool>;
     has openings is FutureGroup<Http2PeerSettings>;
+    // Each stream's work, let go when it ends (#1291): a stream closed while
+    // its work still runs hands it here, not to the root.
+    has streams is DiscardingFutureGroup<bool>;
     has goodbye is Atomic<@Http2OutputTicket>;
     has failures is Atomic<@Error>;
 
@@ -180,6 +183,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         reading_busy = Atomic(false);
         loops = FutureGroup();
         openings = FutureGroup();
+        streams = DiscardingFutureGroup();
         let tickets is @Http2OutputTicket = [];
         goodbye = Atomic(tickets);
         let errors is @Error = [];
@@ -188,6 +192,11 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
 
     closed() is bool {
         stopped.ready() || owner.closed();
+    }
+
+    // A stream's work, kept until it ends.
+    admit(work is Future<bool>) is void {
+        streams.start(work);
     }
 
     wake() is void {
@@ -733,7 +742,9 @@ hidden object Http2ServerStream {
     }
 
     start() is void {
-        group.start(self.run());
+        let work = self.run();
+        owner.admit(work);
+        group.start(work);
     }
 
     async ready() is bool {
