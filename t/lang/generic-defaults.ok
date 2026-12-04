@@ -1,0 +1,184 @@
+module t v1.0.0;
+
+// t/lang: #1294 — a parameter's default value may name the type parameters of
+// the generic object declaring it (`c is Maybe<T> = Maybe<T>.none`). The
+// default is evaluated at each call that leaves it out, with T standing for
+// that call's type argument: two specializations in one program, actions and
+// constructors, positional and named, an explicit argument and the default,
+// a user enum's case, a closure, a generic object built in the default, a call
+// from generic code (the type argument is itself a parameter), nested
+// specializations, and anonymous actions in another module's defaults that
+// name its generic types, which this module does not import.
+import "tap" take Tap;
+import "shelf" take Shelf;
+
+enum Bound<T> = (unbounded, included(key is T), excluded(key is T));
+
+object Box<T> {
+    has value is T;
+
+    Box(:value);
+
+    get() is T {
+        value;
+    }
+}
+
+object Show<T> {
+    has seen is Maybe<T>;
+
+    Show(seen is Maybe<T> = Maybe<T>.none) {
+        self.seen = seen;
+    }
+
+    empty() is bool {
+        seen == Maybe<T>.none;
+    }
+
+    pick(c is Maybe<T> = Maybe<T>.none) is bool {
+        c == Maybe<T>.none;
+    }
+
+    either(first is Maybe<T>, second is Maybe<T> = Maybe<T>.none) is Maybe<T> {
+        match first {
+            case Maybe.some(value) {
+                Maybe.some(value);
+            }
+            else {
+                second;
+            }
+        }
+    }
+
+    boxed(c is Maybe<T> = Box(value: Maybe<T>.none).get()) is bool {
+        c == Maybe<T>.none;
+    }
+
+    tested(f is (Maybe<T>) is bool = (m is Maybe<T>) is bool {
+        let absent is Maybe<T> = Maybe<T>.none;
+        m == absent;
+    }) is bool {
+        f(seen);
+    }
+
+    many(xs is @Maybe<T> = [Maybe<T>.none, Maybe<T>.none]) is int {
+        xs.size();
+    }
+
+    // A call of its own action from generic code: T stands for itself.
+    itself() is bool {
+        self.pick();
+    }
+}
+
+object Range<K> {
+    has start is Bound<K>;
+    has end is Bound<K>;
+
+    Range(start is Bound<K> = Bound<K>.unbounded, end is Bound<K> = Bound<K>.unbounded) {
+        self.start = start;
+        self.end = end;
+    }
+
+    open() is bool {
+        match start {
+            case Bound.unbounded {
+                true;
+            }
+            else {
+                false;
+            }
+        }
+    }
+
+    closed_end() is bool {
+        match end {
+            case Bound.included(_) {
+                true;
+            }
+            else {
+                false;
+            }
+        }
+    }
+}
+
+// Generic code calling the defaults: the type argument is its own parameter.
+object Outer<U> {
+    has inner is Show<Maybe<U>>;
+    has range is Range<U>;
+
+    Outer() {
+        inner = Show();
+        range = Range();
+    }
+
+    nested() is bool {
+        inner.pick() && inner.empty();
+    }
+
+    open() is bool {
+        range.open();
+    }
+}
+
+main() is int {
+    let t = Tap(32);
+    let words is Show<string> = Show(Maybe.some("x"));
+    let numbers is Show<int> = Show();
+    t = t.ok(words.pick(), "an action's default over Maybe<T>, T = string");
+    t = t.ok(numbers.pick(), "the same default, T = int");
+    t = t.ok(!words.pick(Maybe.some("y")), "an explicit positional argument");
+    t = t.ok(!numbers.pick(c: Maybe.some(1)), "an explicit named argument");
+    t = t.ok(words.pick(c: Maybe<string>.none), "an explicit none");
+    t = t.ok(numbers.empty(), "a constructor's default over Maybe<T>");
+    t = t.ok(!words.empty(), "the constructor with its argument");
+    t = t.ok(
+        words.either(Maybe<string>.none) == Maybe<string>.none,
+        "a trailing default after a given parameter"
+    );
+    t = t.ok(
+        numbers.either(first: Maybe.some(4)) == Maybe.some(4),
+        "a named call leaving the default out"
+    );
+    t = t.ok(numbers.either(Maybe<int>.none, Maybe.some(5)) == Maybe.some(5), "both given");
+    t = t.ok(words.boxed(), "a default built by a generic object's action");
+    t = t.ok(numbers.boxed(), "the same, T = int");
+    t = t.ok(!words.tested(), "a closure default whose types name T");
+    t = t.ok(numbers.tested(), "the closure default, T = int");
+    t = t.is(words.many(), 2, "an array default of Maybe<T>");
+    t = t.is(numbers.many([Maybe.some(1)]), 1, "the array given");
+    t = t.ok(words.itself(), "a call from the object's own generic code");
+    let all is Range<int> = Range();
+    t = t.ok(
+        all.open() && !all.closed_end(),
+        "a constructor's default over a user enum case, T = int"
+    );
+    let from is Range<string> = Range(start: Bound.included("a"));
+    t = t.ok(
+        !from.open() && !from.closed_end(),
+        "one named argument, the other default, T = string"
+    );
+    let to is Range<string> = Range(Bound<string>.unbounded, Bound.included("z"));
+    t = t.ok(to.open() && to.closed_end(), "both positional");
+    let upto is Range<int> = Range(end: Bound.included(9));
+    t = t.ok(upto.open() && upto.closed_end(), "the start left out by name");
+    let outer is Outer<int> = Outer();
+    t = t.ok(outer.nested(), "nested: Show<Maybe<U>> from generic code, U = int");
+    t = t.ok(outer.open(), "Range<U> from generic code, U = int");
+    let named is Outer<string> = Outer();
+    t = t.ok(named.nested() && named.open(), "the same, U = string");
+    let deep is Show<Maybe<@string>> = Show();
+    t = t.ok(deep.pick() && deep.empty(), "a nested specialization, T = Maybe<@string>");
+    let boxes is Show<Box<int>> = Show(Maybe.some(Box(value: 3)));
+    t = t.ok(boxes.pick() && !boxes.empty(), "T = a generic object");
+    t = t.ok(!boxes.tested(), "the closure default, T = Box<int>");
+    let words_shelf is Shelf<string> = Shelf(items: ["a", "b"]);
+    let numbers_shelf is Shelf<int> = Shelf(items: [1]);
+    t = t.ok(words_shelf.made(), "another module's default: Slot<T>.empty in an anonymous action");
+    t = t.ok(numbers_shelf.declared(), "another module's default: a typed let of Slot<T>");
+    t = t.ok(words_shelf.built(), "another module's default: Blank<T> built in an anonymous action");
+    t = t.is(numbers_shelf.concrete(), 2, "another module's default: Blank<int> and Slot<int>");
+    t = t.ok(words_shelf.built() && numbers_shelf.built(), "both specializations");
+    t.done();
+}

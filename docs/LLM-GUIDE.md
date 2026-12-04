@@ -367,7 +367,9 @@ to OFF; set them to `1` to enable their proofs.
 append `<ObjectTypeName> <creation serial>\n` before each selected sync or async
 destroy (#561). Names retain module qualification. Serials start at 1 and count
 objects whose declared types can reach a destroy-bearing identity, including
-containers without their own destroy; each run starts a new counter.
+containers without their own destroy; each run starts a new counter. An async
+destroy that a synchronous scope refuses (its body never runs) is written as
+`destroy refused: <ObjectTypeName> <creation serial>\n` instead (#1319).
 
 ## 4. Isolation: the cage and Docker
 

@@ -129,6 +129,11 @@ impl Payload for Call {
 /// `worker.spawn`: encode the call, start the child and return its Future.
 /// `direct` calls `entry` itself; otherwise `entry` is a bound action whose
 /// receiver fields precede `arguments`.
+// Out of line (0.7.3 micro regression): an emulated worker builds its `Runtime` by value (`worker_emulated::work`);
+// inlined into `ops::rt_exec`, that put a whole `Runtime` on the frame of every generic instruction (13 KB of stack,
+// probed page by page on each call), so the runtime's size decided the cost of `rt_exec`.
+#[inline(never)]
+#[cold]
 pub fn spawn(runtime: &mut Runtime, ctx: *mut Ctx, entry: Word, arguments: &[Word], direct: bool) -> Result<Word, String> {
     if runtime.emulated_workers {
         return crate::worker_emulated::spawn(runtime, ctx, entry, arguments, direct);

@@ -326,6 +326,46 @@ fn skipped_and_filtered_tests_report_their_outcomes() {
     assert!(stderr(&output).contains("--filter selects tests: use it with -t"));
 }
 
+/// #1280: `run -t` reads its options before the file only, and its tests take
+/// no program arguments, so an argument after the files is refused instead of
+/// being dropped (`--filter` there ran every test).
+#[test]
+fn a_test_run_refuses_arguments_after_its_files() {
+    let source = TempFile::new(
+        "after.ok",
+        b"module app v1.0.0;\nmain() is int { 7; }\n\
+          test \"chosen\" { test.ok(true); }\ntest \"other\" { test.ok(true); }\n",
+    );
+    let before = run(&["run", "-t", "--filter", "chosen", source.path()]);
+    assert_eq!(before.status.code(), Some(0), "{}", stderr(&before));
+    assert_eq!(stdout(&before), "=== RUN   chosen\n--- PASS: chosen\nPASS\n");
+    for (after, message) in [
+        (&["--filter", "chosen"][..], "`--filter` after the file is not read: with -t, options go before the file"),
+        (&["--seed", "3"], "`--seed` after the file is not read"),
+        (&["--report", "json"], "`--report` after the file is not read"),
+        (&["--workers", "2"], "`--workers` after the file is not read"),
+        (&["--", "--filter", "chosen"], "`--filter` after the file is not read"),
+        (&["missing.ok"], "`missing.ok` is not a file: with -t, every argument after the first file is a module file"),
+        (&["word"], "`word` after the file: a test run takes no program arguments"),
+    ] {
+        let mut args = vec!["run", "-t", source.path()];
+        args.extend_from_slice(after);
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+        assert!(stdout(&output).is_empty(), "{args:?}: no test runs: {}", stdout(&output));
+        assert!(stderr(&output).contains(message), "{args:?}: {}", stderr(&output));
+    }
+    // A trailing `--` alone gives no argument; without -t, what follows the
+    // file stays the program's.
+    let output = run(&["run", "-t", source.path(), "--"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let output = run(&["run", source.path(), "--filter", "chosen"]);
+    assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+    // The help names the order.
+    let help = stdout(&run(&["help", "run"]));
+    assert!(help.contains("Options go before FILE; after it come only the"), "{help}");
+}
+
 const REPORTED: &str = "module app v1.0.0;\n\
     import \"random/source\" take PcgRandom;\n\
     import \"io/stdout\" take Stdout;\n\
@@ -1413,6 +1453,29 @@ fn check_reports_errors_that_only_lowering_finds() {
     assert!(stderr(&output).contains("Infinite recursion"), "{}", stderr(&output));
 }
 
+/// #1221: `okkama check` warns about a literal pattern of the standard `Regex` that is not Dialect 1, at the
+/// scalar the runtime would name, and passes (exit 0); a valid literal says nothing. Checking std/regex/pattern.ok
+/// itself warns about the pattern its test builds on purpose to catch the throw.
+#[test]
+fn check_warns_about_an_invalid_literal_regex_pattern() {
+    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let output = run_stdin(&["check", "-"], source.as_bytes());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        "<stdin>:6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes (\\p{…}, \\P{…}) are not \
+         part of Okkama Regex Dialect 1\n"
+    );
+    let pattern = std_dir().join("regex/pattern.ok");
+    let output = run(&["check", pattern.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stderr(&output).ends_with(":571:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 /// #1215 (Fable's audit): an `Iterating` source calls the role's `cursor()` right after the source, before a
 /// `reduce`'s initial value, and that call can fail: a Future awaited in the initial value is not yet awaited in the
 /// handler, so it is reported.
@@ -1980,6 +2043,36 @@ impl DocLsp {
     }
 }
 
+/// #1195: the language server shows an `accessor` note as Information, with its code; a warning stays a Warning.
+#[test]
+fn lsp_shows_an_accessor_note_as_information() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-accessor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let text = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        let spare = 1;\n        cents;\n    }\n\n    // The cents again.\n    amount() is int {\n        cents;\n    }\n}\n";
+    std::fs::write(dir.join("wallet.ok"), text).unwrap();
+    let uri = format!("file://{}", dir.join("wallet.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "version": 1, "text": text}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let published = seen
+        .iter()
+        .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri.as_str())
+        .expect("the file's diagnostics");
+    let found: Vec<(u64, String, u64)> = published["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["range"]["start"]["line"].as_u64().unwrap(), d["code"].as_str().unwrap_or("").to_string(), d["severity"].as_u64().unwrap()))
+        .collect();
+    // LSP severities: 2 Warning, 3 Information.
+    assert_eq!(found, [(11, "unused-let".to_string(), 2), (16, "accessor".to_string(), 3)], "{published}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1017: checking a file that imports an open one does not replace the open
 /// file's own diagnostics (its `missing-docs` warnings) with what the
 /// importer's check sees of it, whichever of them is checked last.
@@ -2171,6 +2264,38 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).contains(":3:8: warning[unresolved-doc-link]: unresolved documentation link [Missing]"), "{}", stdout(&output));
     assert!(!stdout(&output).contains("error:"));
+}
+
+/// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
+/// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
+/// callers need instead is lint-clean.
+#[test]
+fn lint_reports_an_accessor_on_its_name() {
+    let source = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        self.cents;\n    }\n}\n";
+    let file = TempFile::new("accessor.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
+             action its callers need instead (tell, don't ask: style guide 1.2)\n",
+            file.path()
+        )
+    );
+    for (name, broken, line) in [
+        ("accessor-warning.ok", source.replace("        self.cents;", "        let spare = 1;\n        self.cents;"), "12:13: warning[unused-let]"),
+        ("accessor-error.ok", source.replace("        self.cents;", "        self.cents + \"x\";"), "12:9: error"),
+    ] {
+        let file = TempFile::new(name, broken.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {}", stdout(&output));
+        assert!(stdout(&output).contains(&format!("{}:{line}", file.path())), "{name}: {}", stdout(&output));
+    }
+    let told = source.replace("// The cents.\n    cents() is int {\n        self.cents;", "// Whether the wallet covers a price.\n    covers(price is int) is bool {\n        cents >= price;");
+    let file = TempFile::new("told.ok", told.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{}", stderr(&output));
 }
 
 fn man(args: &[&str]) -> Output {
@@ -2532,6 +2657,586 @@ fn devtrace_counts_ownership_by_site_and_function() {
     assert_eq!(count("identity requested at Res.new#0:"), Some(2), "{summary}");
     assert!(count("ir after passes: ownership ops in Maker.make").is_some_and(|n| n > 0), "{summary}");
 }
+
+/// Runs `args` under `OKKAMA_DEV=runtime` and gives the summary's counters (#1271).
+fn runtime_counters(args: &[&str], name: &str) -> String {
+    runtime_counters_with(args, name, &[])
+}
+
+/// `runtime_counters` with more environment variables (#1309: collector stress).
+fn runtime_counters_with(args: &[&str], name: &str, env: &[(&str, &str)]) -> String {
+    let out = std::env::temp_dir().join(format!("okkama-dev-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = okkama().args(args).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out)
+        .envs(env.iter().copied()).output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    summary
+}
+
+/// #1271: a Future started in a group whose owner has closed outlives it and goes to the root, which keeps it until
+/// the program ends; devtrace counts it by function and the root's entries at shutdown. `Slow` has a destroy: a
+/// program without resources tracks no ownership.
+#[test]
+fn devtrace_counts_futures_left_to_the_root() {
+    let source = TempFile::new(
+        "root-detach.ok",
+        b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/scope\" take FutureGroup;\n\
+        import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\n\
+        object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(seconds: rat(1, 1000))); 1; }\n\
+            destroy { }\n}\n\
+        object Starter {\n    has groups is Atomic<@FutureGroup<int>>;\n\
+            Starter() { let group is FutureGroup<int> = FutureGroup(); groups = Atomic([group]); }\n\
+            group() is FutureGroup<int> { groups.value()[0]; }\n}\n\
+        async main() is int { let starter = Starter(); let pending = Slow().later(); starter.group().start(pending); \
+        (await pending) - 1; }\n",
+    );
+    let summary = runtime_counters(&["run", source.path()], "detach");
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert_eq!(count("future detached to the root: Slow.later"), Some(1), "{summary}");
+    assert_eq!(count("root entries at shutdown"), Some(1), "{summary}");
+}
+
+/// #1291: devtrace counts the members a DiscardingFutureGroup lets go and the values a closing scope hands it for a
+/// running child (they stay until the group closes): here the box the child borrows from `start`.
+#[test]
+fn devtrace_counts_what_a_discarding_group_keeps_and_lets_go() {
+    let source = TempFile::new(
+        "discarding.ok",
+        b"module app v1.0.0;\nimport \"async/internal/discarding\" take DiscardingFutureGroup;\nimport \"async/event\" take Event;\n\
+        object Res {\n    Res();\n    destroy { }\n}\n\
+        object Box {\n    has res is Res;\n    Box(:res);\n}\n\
+        object Child {\n    Child();\n    async read(held is Box, gate is Event) is int { await gate.wait(); 1; }\n}\n\
+        object Starter {\n    Starter();\n\
+            start(group is DiscardingFutureGroup<int>, gate is Event) is void {\n\
+                let held = Box(res: Res());\n        group.start(Child().read(held, gate));\n    }\n}\n\
+        async main() is int {\n    let group is DiscardingFutureGroup<int> = DiscardingFutureGroup();\n\
+            let gate = Event();\n    Starter().start(group, gate);\n    gate.set();\n    await group.wait();\n    0;\n}\n",
+    );
+    let summary = runtime_counters(&["run", source.path()], "discarding");
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count("discarding group: values kept until it closes").is_some_and(|kept| kept >= 1), "{summary}");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
+/// #1271: an HTTP/1.1 exchange owns what it starts (the request's write, the response head's read): its tests leave
+/// nothing to the root, which would keep each request's bytes until the program ends.
+#[test]
+fn an_http1_exchange_leaves_nothing_to_the_root() {
+    let module = std_dir().join("http/http1_session.ok");
+    let summary = runtime_counters(&["run", "-t", module.to_str().unwrap()], "http1");
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
+/// #1291: an HTTP/2 stream read to its end, or answered by its head alone, has ended when its exchange returns
+/// (the read that sees the end and the head-only prime wait for the stream's holding): nothing goes to the root.
+#[test]
+fn an_http2_stream_that_ends_leaves_nothing_to_the_root() {
+    let module = std_dir().join("http/http2_session.ok");
+    let summary = runtime_counters(
+        &["run", "-t", "--filter", "leaves nothing behind", module.to_str().unwrap()],
+        "http2-ended",
+    );
+    assert!(!summary.contains("future detached to the root"), "{summary}");
+}
+
+/// #1291: a response left unread cannot wait for its stream; the holding and its entry let go of the request when the
+/// stream is released or closed, so the root keeps none of the twelve 60000-byte request bodies (responses left
+/// unread, streams that end later or never, a dropped connection). With the session's discarding group (option B,
+/// owner's decision) the holding's work does not reach the root at all: no root, no bytes.
+#[test]
+fn an_abandoned_http2_response_keeps_no_request_body() {
+    let module = std_dir().join("http/http2_session.ok");
+    let summary = runtime_counters(
+        &["run", "-t", "--filter", "keeps no request body", module.to_str().unwrap()],
+        "http2-abandoned",
+    );
+    let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count("root reaches bytes at shutdown").unwrap_or(0) < 60000, "{summary}");
+    assert!(!summary.contains("future detached to the root: Http2StreamHolding.run"), "{summary}");
+    assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
+}
+
+/// #1309: an HTTP client's connections end with the client (Fable's ruling: a discarding group's member it cancelled
+/// leaves the root when it ends). Against a local std server over HTTP/1.1 and h2c, clients speaking HTTP/1.1, HTTP/2
+/// and both open, ask twice and close, or ask once and leave their scope without close (their destroy closes them
+/// after the scope closed their group, so their tasks go to the root first): every transport's task is let go, the
+/// root keeps nothing at shutdown, nothing is kept for the group, and no identity is left to a region that never
+/// closes: the sum of `identity reclaimed while owned` and `identity left owned at shutdown` is 0, which does not depend
+/// on the collector, checked also under collector stress. #1313: the opening of a connection is a task of its own, so
+/// the transport's task never reaches the client's clock and resolver, and the server's peers are not kept for its
+/// group either.
+#[test]
+fn http_clients_leave_nothing_to_the_root() {
+    let summary = |count: usize, stress: &str| {
+        let source = HTTP_CLIENTS.replace("COUNT", &count.to_string());
+        let program = TempFile::new(&format!("clients-{count}-{stress}.ok"), source.as_bytes());
+        runtime_counters_with(&["run", program.path()], &format!("clients-{count}-{stress}"),
+            &[("SPARROW_CORE_GC_STRESS", stress)])
+    };
+    for (count, stress) in [(1, "0"), (3, "0"), (1, "1")] {
+        let summary = summary(count, stress);
+        let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+        // Six clients a round (three protocols, closed and dropped), one connection each.
+        assert_eq!(counter("discarding group: member let go after its close") as usize, 6 * count, "{summary}");
+        assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
+        assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
+        assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        // #1313: the server's peers belong to their work and end with their connections, HTTP/1.1 and h2c alike.
+        assert!(counter("discarding group: member let go: http.server::HttpServerPeerWork.settled") > 0, "{summary}");
+        let never_closed: u64 = summary.lines().map(str::trim_start)
+            .filter(|line| line.starts_with("identity reclaimed while owned:")
+                || line.starts_with("identity left owned at shutdown:"))
+            .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+        assert_eq!(never_closed, 0, "{summary}");
+    }
+}
+
+/// #1309: a client's own clock and resolver (here with a destroy) are destroyed with the client's scope, closed or
+/// left: no connection's task keeps them to the end of the program.
+#[test]
+fn an_http_clients_clock_and_resolver_end_with_its_scope() {
+    let program = TempFile::new("clients-marked.ok", HTTP_CLIENTS.replace("COUNT", "1").as_bytes());
+    let output = okkama().args(["run", program.path()]).output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let printed = stdout(&output);
+    let (before, after) = printed.split_once("main ends\n").expect("main ends");
+    assert_eq!(before.matches("clock destroyed\n").count(), 6, "{printed}");
+    assert_eq!(before.matches("resolver destroyed\n").count(), 6, "{printed}");
+    assert_eq!(after, "", "{printed}");
+}
+
+/// #1313 (Fable's review of option A): a request that runs out of its connection timeout (a resolver that never
+/// answers, so no socket is opened) leaves its connecting state with no group and nothing to the root: the client's
+/// settle waits for the opening it borrows, on HTTP/1.1, HTTP/2 and the mixed client, closed right after the failure
+/// or left in its scope. Every clock and resolver is destroyed before `main ends`, also under collector stress, and the
+/// failed request's close cancels its opening: the resolver's minute never ends, so it never prints `resolver answered`.
+/// That event, not the wall clock, is the oracle: a debug build under collector stress on a loaded runner may take well
+/// over half a minute (run 47315196939 killed one at 40 s while it was still working); the wall limit is only a guard
+/// against a hang and lies past the resolver's minute, so a missing cancellation shows as the printed line.
+#[test]
+fn an_http_clients_connection_timeout_leaves_nothing_behind() {
+    for stress in ["0", "1"] {
+        let program = TempFile::new(&format!("client-timeouts-{stress}.ok"), HTTP_CLIENT_TIMEOUTS.as_bytes());
+        let out = std::env::temp_dir().join(format!("okkama-dev-{}-timeouts-{stress}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        // The devtrace summary on stderr may not fit a pipe the test does not read while it waits: to a file.
+        let log = std::env::temp_dir().join(format!("okkama-timeouts-{}-{stress}.err", std::process::id()));
+        let mut child = okkama().args(["run", program.path()]).env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", &out).env("SPARROW_CORE_GC_STRESS", stress)
+            .stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap()).spawn().unwrap();
+        // A guard only: past the resolver's minute, so a missing cancellation is seen as `resolver answered` below.
+        let started = std::time::Instant::now();
+        let deadline = started + std::time::Duration::from_secs(150);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                child.kill().unwrap();
+                let printed = stdout(&child.wait_with_output().unwrap());
+                let cause = if printed.contains("resolver answered") {
+                    "an opening outlived its failed request: the resolver answered"
+                } else {
+                    "it hung without the resolver answering"
+                };
+                panic!("the program did not end within 150 s (stress {stress}): {cause}\n{printed}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let output = child.wait_with_output().unwrap();
+        let errors = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
+        assert!(output.status.success(), "{}{errors}", stdout(&output));
+        let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+        let _ = std::fs::remove_dir_all(&out);
+        let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+        assert_eq!(counter("root reaches bytes at shutdown"), 0, "{summary}");
+        assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        let never_closed: u64 = summary.lines().map(str::trim_start)
+            .filter(|line| line.starts_with("identity reclaimed while owned:")
+                || line.starts_with("identity left owned at shutdown:"))
+            .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+        assert_eq!(never_closed, 0, "{summary}");
+        let printed = stdout(&output);
+        assert!(!printed.contains("resolver answered"),
+            "an opening outlived its failed request ({:.1} s, stress {stress}): {printed}", started.elapsed().as_secs_f64());
+        let (before, after) = printed.split_once("main ends\n").expect("main ends");
+        assert_eq!(before.matches("timed out\n").count(), 12, "{printed}");
+        assert_eq!(before.matches("clock destroyed\n").count(), 6, "{printed}");
+        assert_eq!(before.matches("resolver destroyed\n").count(), 6, "{printed}");
+        assert_eq!(after, "", "{printed}");
+    }
+}
+
+/// The program of `an_http_clients_connection_timeout_leaves_nothing_behind` (#1313).
+const HTTP_CLIENT_TIMEOUTS: &str = r#"module app v1.0.0;
+
+import "http/client" take HttpClient;
+import "http/client_policy" take ClientTimeouts;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+// A clock of the program's own, with a destroy.
+object MarkedClock does Timing {
+    has inner is SystemClock;
+
+    MarkedClock() {
+        inner = SystemClock();
+    }
+
+    instant() is Instant {
+        inner.instant();
+    }
+
+    monotonic_instant() is MonotonicInstant {
+        inner.monotonic_instant();
+    }
+
+    async wait(duration is Duration) is void {
+        await inner.wait(duration);
+    }
+
+    destroy {
+        Stdout().writeln("clock destroyed");
+    }
+}
+
+// A resolver that answers only after a minute: no socket is ever opened.
+object SlowResolver does Resolving {
+    has clock is SystemClock;
+
+    SlowResolver() {
+        clock = SystemClock();
+    }
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        await clock.wait(Duration(seconds: 60.rat()));
+        // Reached only when no failed request's close cancelled the opening that asked.
+        Stdout().writeln("resolver answered");
+        Stdout().flush();
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
+    }
+}
+
+object Attempts {
+    has protocols is Set<HttpVersion>;
+
+    Attempts(protocols is Set<HttpVersion>) {
+        self.protocols = protocols;
+    }
+
+    // One request that runs out of its connection timeout.
+    async failed(client is HttpClient, path is string) is int {
+        try {
+            await client.get("http://localhost:9/" + path);
+            0;
+        }
+        catch e is Error {
+            Stdout().writeln("timed out");
+            1;
+        };
+    }
+
+    async closed() is int {
+        let client = HttpClient(
+            resolver: SlowResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            timeouts: ClientTimeouts(
+                connection: Duration(seconds: rat(50, 1000)),
+                headers: Duration(seconds: 5.rat()),
+                body_idle: Duration(seconds: 5.rat())
+            ),
+            clock: MarkedClock()
+        );
+        let count = (await self.failed(client, "a")) + (await self.failed(client, "b"));
+        client.close();
+        count;
+    }
+
+    async dropped() is int {
+        let client = HttpClient(
+            resolver: SlowResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            timeouts: ClientTimeouts(
+                connection: Duration(seconds: rat(50, 1000)),
+                headers: Duration(seconds: 5.rat()),
+                body_idle: Duration(seconds: 5.rat())
+            ),
+            clock: MarkedClock()
+        );
+        (await self.failed(client, "c")) + (await self.failed(client, "d"));
+    }
+
+    async both() is int {
+        (await self.closed()) + (await self.dropped());
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let total = (await Attempts(h1).both()) + (await Attempts(h2).both()) + (await Attempts(mixed).both());
+    Stdout().writeln("main ends");
+    total - 12;
+}
+"#;
+
+/// #1313 (Fable's review of option A): a server peer belongs to its work, yet a panic in a handler still ends the
+/// server as it did when the peer's own group was awaited: the next request is not served and `drain()` fails with
+/// the panic.
+#[test]
+fn a_handlers_panic_still_ends_the_server() {
+    let program = TempFile::new("server-panic.ok", HTTP_SERVER_PANIC.as_bytes());
+    let output = okkama().args(["run", program.path()]).output().unwrap();
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{printed}{}", stderr(&output));
+    assert_eq!(printed, "boom: failed\nnext: failed\n", "{}", stderr(&output));
+    assert!(stderr(&output).starts_with("Panic: boom"), "{}", stderr(&output));
+}
+
+/// The program of `a_handlers_panic_still_ends_the_server` (#1313).
+const HTTP_SERVER_PANIC: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+// Panics on /boom, answers hello otherwise.
+object Boom does Handling {
+    Boom();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        confirm request::Head::target.path() != "/boom" else panic "boom";
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+object Asking {
+    has base is string;
+
+    Asking(:base);
+
+    async text(path is string) is string {
+        let client = HttpClient(endpoints: LoopbackEndpoints());
+        try {
+            await (await client.get(base + path)).text();
+        }
+        catch e is Error {
+            "failed";
+        };
+    }
+}
+
+async main() is int {
+    let listener = await TcpListening(port: 0).listener();
+    let base = "http://localhost:" + listener::Local::port.string();
+    let policy = ServerPolicy(
+        protocols: OrderedSet([HttpVersion.http_1_1]),
+        limits: HttpLimits(),
+        timeouts: ServerTimeouts(),
+        connections: 64,
+        ranges: 16
+    );
+    let serving = HttpServer(listener: listener, handling: Boom(), policy: policy).started();
+    Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
+    Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
+    await serving.drain(limit: Duration(seconds: 2.rat()));
+    Stdout().writeln("drained");
+    0;
+}
+"#;
+
+/// The program of `http_clients_leave_nothing_to_the_root` (#1309); `COUNT` is the number of rounds per protocol.
+const HTTP_CLIENTS: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
+import "net/tcp" take TcpListening;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Hello does Handling {
+    Hello();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+// A clock of the program's own, with a destroy.
+object MarkedClock does Timing {
+    has inner is SystemClock;
+
+    MarkedClock() {
+        inner = SystemClock();
+    }
+
+    instant() is Instant {
+        inner.instant();
+    }
+
+    monotonic_instant() is MonotonicInstant {
+        inner.monotonic_instant();
+    }
+
+    async wait(duration is Duration) is void {
+        await inner.wait(duration);
+    }
+
+    destroy {
+        Stdout().writeln("clock destroyed");
+    }
+}
+
+// A resolver of the program's own, with a destroy: localhost is 127.0.0.1.
+object MarkedResolver does Resolving {
+    MarkedResolver();
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
+    }
+}
+
+object Clients {
+    has base is string;
+    has protocols is Set<HttpVersion>;
+
+    Clients(base is string, protocols is Set<HttpVersion>) {
+        self.base = base;
+        self.protocols = protocols;
+    }
+
+    async closed() is int {
+        let client = HttpClient(
+            resolver: MarkedResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            clock: MarkedClock()
+        );
+        let first = (await (await client.get(base + "/a")).text()).length();
+        let length = first + (await (await client.get(base + "/b")).text()).length();
+        client.close();
+        length;
+    }
+
+    async dropped() is int {
+        let client = HttpClient(
+            resolver: MarkedResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            clock: MarkedClock()
+        );
+        (await (await client.get(base + "/c")).text()).length();
+    }
+
+    async rounds(count is int) is int {
+        if count == 0 {
+            return 0;
+        }
+        (await self.closed()) + (await self.dropped()) + (await self.rounds(count - 1));
+    }
+}
+
+object Served {
+    has server is Set<HttpVersion>;
+    has client is Set<HttpVersion>;
+
+    Served(server is Set<HttpVersion>, client is Set<HttpVersion>) {
+        self.server = server;
+        self.client = client;
+    }
+
+    async total(count is int) is int {
+        let listener = await TcpListening(port: 0).listener();
+        let base = "http://localhost:" + listener::Local::port.string();
+        let policy = ServerPolicy(
+            protocols: server,
+            limits: HttpLimits(),
+            timeouts: ServerTimeouts(),
+            connections: 64,
+            ranges: 16
+        );
+        let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
+        let total = await Clients(base: base, protocols: client).rounds(count);
+        await serving.drain(limit: Duration(seconds: 2.rat()));
+        total;
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let count = COUNT;
+    let total = (await Served(server: h1, client: h1).total(count))
+        + (await Served(server: h2, client: h2).total(count))
+        + (await Served(server: h1, client: both).total(count));
+    Stdout().writeln("main ends");
+    if total == 45 * count { 0; } else { 1; }
+}
+"#;
 
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap
 /// values), floats (bit-cast in the frame), a loop and a failure caught across an await keep their values, also
@@ -2985,7 +3690,7 @@ fn help_pages_are_complete_and_check_refuses_format() {
         assert!(ir.contains(pass), "{pass}: {ir}");
     }
     let lint = stdout(&run(&["help", "lint"]));
-    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link"] {
+    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link", "accessor"] {
         assert!(lint.contains(rule), "{rule}: {lint}");
     }
     let source = TempFile::new("check-format.ok", HELLO.as_bytes());
@@ -3025,6 +3730,28 @@ fn fmt_check_prints_what_would_change() {
     let headers: Vec<&str> = text.lines().filter(|line| line.starts_with("--- ")).collect();
     assert_eq!(headers, ["--- <stdin>".to_string(), format!("--- {name}")], "{text}");
     assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,5 @@\n module app v1.0.0;\n"), "{text}");
+}
+
+/// #1296: a `match` whose remainder is `case _ { … }` is formatted, not
+/// refused: `fmt --check` passes on the formatted file (0), reports a change on
+/// an unformatted one (1), and `fmt` prints it with the spelling kept.
+#[test]
+fn fmt_keeps_a_case_remainder_block() {
+    let formatted = "module fmtbug;\n\nmain() is int {\n    let x = Maybe.some(1);\n    let y = match x {\n        \
+                     case Maybe.some(v): v;\n        case _ {\n            let z = 2;\n            z;\n        }\n    };\n    y;\n}\n";
+    let clean = TempFile::new("fmt-case-remainder.ok", formatted.as_bytes());
+    let output = run(&["fmt", "--check", clean.path()]);
+    assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
+    let messy = TempFile::new(
+        "fmt-case-remainder-messy.ok",
+        b"module fmtbug;\nmain() is int { let x = Maybe.some(1); let y = match x { case Maybe.some(v): v; case _ { let z = 2; z; } }; y; }\n",
+    );
+    let output = run(&["fmt", "--check", messy.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("formatter error"), "{}", stderr(&output));
+    let output = run(&["fmt", messy.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&output), formatted);
 }
 
 /// #1017: standard input that cannot be read as text is an input/output

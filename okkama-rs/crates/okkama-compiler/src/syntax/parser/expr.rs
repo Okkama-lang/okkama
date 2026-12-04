@@ -54,16 +54,7 @@ impl Parser<'_> {
                 && !matches!(parser.nth(1).kind, TokenKind::LeftBrace | TokenKind::Colon)
             {
                 parser.advance();
-                let fallback = if parser.eat(TokenKind::Throw) {
-                    let start = parser.previous().span;
-                    let value = parser.expression()?;
-                    Expr {
-                        span: start.to(value.span),
-                        kind: ExprKind::Throw(Box::new(value)),
-                    }
-                } else {
-                    parser.expression()?
-                };
+                let fallback = parser.value_or_throw()?;
                 expr = Expr {
                     span: expr.span.to(fallback.span),
                     kind: ExprKind::Coalesce {
@@ -77,6 +68,21 @@ impl Parser<'_> {
         self.for_source = enclosing;
         self.confirm_condition = enclosing_confirm;
         result
+    }
+
+    /// The right side of a fallback (`maybe else …`, `xs[i] else …`, `m[k] else …`) or of a compact match case:
+    /// a value, `panic "…"` (a unary form), or `throw value`, which diverges (#1267: the index's fallback used to
+    /// take a plain expression and refused `throw`).
+    pub(super) fn value_or_throw(&mut self) -> PResult<Expr> {
+        if !self.eat(TokenKind::Throw) {
+            return self.expression();
+        }
+        let start = self.previous().span;
+        let value = self.expression()?;
+        Ok(Expr {
+            span: start.to(value.span),
+            kind: ExprKind::Throw(Box::new(value)),
+        })
     }
 
     /// The arrow after `receiver.name(args)` starts a functional block,
@@ -484,7 +490,7 @@ impl Parser<'_> {
                     && self.nth(1).kind != TokenKind::Colon
                     && self.eat(TokenKind::Else)
                 {
-                    Some(Box::new(self.expression()?))
+                    Some(Box::new(self.value_or_throw()?))
                 } else {
                     None
                 };

@@ -368,17 +368,38 @@ pub fn check_linked(
     root_name: &str,
     loader: &mut dyn ModuleLoader,
 ) -> CheckResult {
-    check_roots(&[(program, root_name, None)], loader, false)
+    check_roots(&[(program, root_name, None)], loader, false, None)
 }
 
 /// [`check_linked`] для корня из нескольких файлов (§5.1).
 pub fn check_linked_files(files: &[RootFile<'_>], loader: &mut dyn ModuleLoader) -> CheckResult {
-    check_roots(&roots(files), loader, false)
+    check_roots(&roots(files), loader, false, None)
 }
 
 /// [`check_linked_files`] в тестовом режиме (§14).
 pub fn check_linked_tests(files: &[RootFile<'_>], loader: &mut dyn ModuleLoader) -> CheckResult {
-    check_roots(&roots(files), loader, true)
+    check_roots(&roots(files), loader, true, None)
+}
+
+/// What `okkama check` adds to a clean analysis (#1221): from the analysis, the index of the first root module,
+/// each module's source and the loader, more warnings of the checked files.
+pub type Inspect<'i> = dyn FnMut(
+        &crate::analysis::Analysis<'_>,
+        usize,
+        &dyn Fn(usize) -> Option<SourceFile>,
+        &mut dyn ModuleLoader,
+    ) -> Vec<crate::analysis::SemanticError>
+    + 'i;
+
+/// [`check_linked_files`] (`test_mode`: [`check_linked_tests`]) whose analysis `inspect` reads too, once the
+/// program has no error: `okkama check` validates literal Regex patterns so (`commands::regex`).
+pub fn check_linked_inspected(
+    files: &[RootFile<'_>],
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    inspect: &mut Inspect<'_>,
+) -> CheckResult {
+    check_roots(&roots(files), loader, test_mode, Some(inspect))
 }
 
 /// A lowering error as `okkama check` reports it. An internal error keeps the kind `okkama build` gives it,
@@ -396,6 +417,7 @@ fn check_roots(
     roots: &[modules::Root<'_>],
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
+    inspect: Option<&mut Inspect<'_>>,
 ) -> CheckResult {
     let link_error = |error| match error {
         LinkError::Load(text) => Err(text),
@@ -433,9 +455,14 @@ fn check_roots(
             error,
         }]));
     }
+    let inspected = match inspect {
+        Some(inspect) => inspect(&analysis, first_root, &|module| source_of(&graph, roots, module), loader),
+        None => Vec::new(),
+    };
     Ok(analysis
         .warnings
         .into_iter()
+        .chain(inspected)
         .filter(|warning| warning.module >= first_root)
         .map(|error| CheckError {
             source: source_of(&graph, roots, error.module),

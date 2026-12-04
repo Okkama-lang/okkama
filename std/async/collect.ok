@@ -48,6 +48,26 @@ import "async/event" take Event;
 // Neither selector accepts an empty input; both throw `NoFutures`. A successful
 // winner is not published when cancelling a loser exposes a cleanup failure.
 //
+// A selector returns one outcome and destroys none: every origin is still its
+// own future. A loser settles with `Cancelled` when the cancellation reaches it
+// first, and with its own outcome when it had already finished. A channel
+// `item()` that had already taken its message is finished, so a losing receive
+// holds that message. Keep the origins and await them afterwards:
+//
+//     let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
+//     let first = await Raced(origins: origins).winner();
+//     for origins -> origin {
+//         try {
+//             out.writeln((await origin).string());
+//         }
+//         catch cancelled is Cancelled {}
+//     }
+//
+// The winner answers `first` again; a loser answers the message it took, or
+// throws `Cancelled`. A loser nobody awaits takes its message with it. A race
+// of receives takes a message from every channel that has one; to take exactly
+// one, use `SelectedReceiving` (async/channel).
+//
 // `FutureCompletions<T>` exposes settlement order without turning a suspending
 // operation into a synchronous cursor. `completion()` returns the original,
 // already-settled `Future<T>` rather than extracting its value or failure:
@@ -91,6 +111,7 @@ object AllFutures<T> {
 }
 
 // The result of whichever future settles first; the others are cancelled.
+// A loser that had already finished keeps its outcome in its own future.
 object Raced<T> {
     has origins is Sequencing<Future<T>>;
 
@@ -104,6 +125,7 @@ object Raced<T> {
 }
 
 // The result of the first future to succeed; failures wait for the others.
+// A loser that had already finished keeps its outcome in its own future.
 object FirstSuccessful<T> {
     has origins is Sequencing<Future<T>>;
 

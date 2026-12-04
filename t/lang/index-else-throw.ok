@@ -1,0 +1,230 @@
+module t v1.0.0;
+
+// t/lang: #1267 — the fallback after an index or a key takes what every
+// fallback takes: a value, `panic "…"` or `throw error`. The fallback is
+// lazy: the error, its payload and the constructor's side effects exist only
+// when the element or the key is missing. A thrown fallback unwinds like any
+// `throw` (try/catch by case, try?, defer, frames between).
+import "tap" take Tap;
+import "cell" take Cell;
+import "async/atomic" take Atomic;
+
+enum Lookup is Error = (key(name is string), position(at is int), inner(cause is string));
+
+object Item {
+    has label is string;
+
+    Item(:label);
+
+    shout() is string {
+        label + "!";
+    }
+}
+
+object Counter {
+    has made is Atomic<int>;
+
+    Counter() {
+        made = Atomic(0);
+    }
+
+    // An error whose construction is visible: it counts every error built.
+    missing(name is string) is Lookup {
+        made.replace(made.value() + 1);
+        Lookup.key(name);
+    }
+
+    built() is int {
+        made.value();
+    }
+}
+
+object Table {
+    has entries is %string:int;
+
+    Table(:entries);
+
+    // The fallback as an action's result: the error leaves through the frame.
+    require(name is string) is int {
+        entries[name] else throw Lookup.key(name);
+    }
+
+    total(a is int, b is int) is int {
+        a + b;
+    }
+}
+
+main() is int {
+    let t = Tap(24);
+    let m = ["a": 1, "b": 2];
+    let xs = [10, 20, 30];
+    let k = "a";
+
+    // A key and an index that exist: the element, no error.
+    let c = m[k] else throw Lookup.key(k);
+    t = t.is(c, 1, "a present key gives its value");
+    t = t.is(xs[2] else throw Lookup.position(2), 30, "an index in range gives its element");
+    t = t.is(xs[0] else throw Lookup.position(0), 10, "the first index");
+
+    // Missing: the error reaches the catch with its payload.
+    t = t.is(
+        try {
+            m["z"] else throw Lookup.key("z");
+        }
+        catch Lookup.key(name) {
+            name.length() * 100;
+        },
+        100,
+        "a missing key throws the caller's error"
+    );
+    t = t.is(
+        try {
+            xs[5] else throw Lookup.position(5);
+        }
+        catch Lookup.position(at) {
+            at;
+        },
+        5,
+        "an index past the end throws"
+    );
+    t = t.is(
+        try {
+            xs[-1] else throw Lookup.position(-1);
+        }
+        catch Lookup.position(at) {
+            at;
+        },
+        -1,
+        "a negative index throws"
+    );
+    let empty is @int = [];
+    t = t.is(
+        try {
+            empty[0] else throw Lookup.position(0);
+        }
+        catch Lookup.position(at) {
+            at + 7;
+        },
+        7,
+        "an empty array throws"
+    );
+    t = t.is(
+        try {
+            m["z"] else throw Lookup.key("z");
+        }
+        catch e is Lookup {
+            -1;
+        },
+        -1,
+        "catch by type"
+    );
+
+    // Laziness: the error and its side effects exist only on the absent path.
+    let counter = Counter();
+    let hit = m["b"] else throw counter.missing("b");
+    t = t.ok(hit == 2 && counter.built() == 0, "a present key never builds the error");
+    let positioned = xs[1] else throw counter.missing("x" + (1).string());
+    t = t.ok(
+        positioned == 20 && counter.built() == 0,
+        "an index in range never builds the error or its payload"
+    );
+    let missed = try {
+        m["q"] else throw counter.missing("q");
+    }
+    catch Lookup.key(_) {
+        -10;
+    };
+    t = t.ok(missed == -10 && counter.built() == 1, "a missing key builds the error once");
+    for 0..4 -> i {
+        let _ = try? (xs[i] else throw counter.missing(i.string())) else 0;
+    }
+    t = t.is(counter.built(), 2, "only the absent index of a loop builds an error");
+
+    // Inside parentheses, a call argument, an index and a chain.
+    t = t.is((m["a"] else throw Lookup.key("a")) + 5, 6, "in parentheses");
+    let table = Table(entries: ["x": 7]);
+    t = t.is(
+        table.total(m["a"] else throw Lookup.key("a"), m["b"] else throw Lookup.key("b")),
+        3,
+        "two call arguments"
+    );
+    let names = ["first": "b", "second": "nope"];
+    t = t.is(
+        m[names["first"] else throw Lookup.inner("first")] else throw Lookup.key("?"),
+        2,
+        "a fallback inside an index"
+    );
+    t = t.is(
+        try {
+            (m[names["second"] else throw Lookup.inner("second")] else throw Lookup.key(
+                names["second"] else "?"
+            )).string();
+        }
+        catch Lookup.key(name) {
+            name;
+        },
+        "nope",
+        "the outer key is missing"
+    );
+    t = t.is(
+        try {
+            (m[names["third"] else throw Lookup.inner("third")] else throw Lookup.key("?"))
+                .string();
+        }
+        catch Lookup.inner(cause) {
+            cause;
+        },
+        "third",
+        "the inner key is missing first"
+    );
+    t = t.is(
+        m["z"] else m["b"] else throw Lookup.key("b"),
+        2,
+        "a chain falls through to the second key"
+    );
+    t = t.is(
+        try? (m["z"] else throw Lookup.key("z")) else 42,
+        42,
+        "try? turns the thrown fallback into none"
+    );
+
+    // Through a frame, and with owned elements and payloads.
+    t = t.is(table.require("x"), 7, "the fallback as an action's result");
+    t = t.is(
+        try {
+            table.require("y").string();
+        }
+        catch Lookup.key(name) {
+            name;
+        },
+        "y",
+        "the error leaves the action"
+    );
+    let items = [Item(label: "one"), Item(label: "two")];
+    t = t.is((items[1] else throw Lookup.position(1)).shout(), "two!", "an object element");
+    t = t.is(
+        try {
+            (items[2] else throw Lookup.position(2)).shout();
+        }
+        catch Lookup.position(at) {
+            "missing " + at.string();
+        },
+        "missing 2",
+        "a missing object element"
+    );
+
+    // A defer runs while the thrown fallback unwinds.
+    let log = Cell("");
+    let unwound = try {
+        if true {
+            defer log.replace(log.value() + "d");
+            m["z"] else throw Lookup.key("z");
+        }
+        0;
+    }
+    catch Lookup.key(_) {
+        1;
+    };
+    t = t.ok(unwound == 1 && log.value() == "d", "defer runs on the absent path");
+    t.done();
+}

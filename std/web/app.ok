@@ -1,6 +1,8 @@
 module web/app v1.0.0;
 
-import "http/server" take HttpServer;
+import "http/server" take HttpServer, HttpServerBodyTimedOut;
+import "http/http1_head" take Http1LimitExceeded;
+import "async/timeout" take TimedOut;
 import "http/server_policy" take ServerPolicy;
 import "net/tcp" take TcpListening;
 import "net/ip" take IpAddress, IpVersion;
@@ -23,7 +25,7 @@ import "encoding/utf" take Utf8Decoded;
 import "web/request" take WebRequest;
 import "http/method" take MethodName;
 import "web/reply" take TextReply;
-import "http/message" take Responding, Request, Response;
+import "http/message" take Responding, Request, Response, InvalidHttpMessage;
 import "http/handler" take WebSocketHandling, Handling, HandlingResult, HandlingKind;
 import "http/request_context" take HttpRequestContext;
 import "http/header" take Headers, Header, HeaderName;
@@ -60,8 +62,16 @@ import "crypto/x509/trust" take PemTrustStore;
 
 // A route table served on an address and port. Pass logger: to log every
 // completed request, including 404s and fallbacks; the default logs nothing.
-// Exceptions keep their HTTP status at info; other errors log 500 at error
-// with their cause and propagate. The request never carries the logger.
+// An Exception the routes answer keeps its HTTP status at info. An error that
+// leaves the routes, an escaped Exception included, is logged at error with
+// its cause and the status the server answers it with (#1270): 500; 503 for
+// TimedOut; over HTTP/1, 400 for InvalidHttpMessage, 408 for
+// HttpServerBodyTimedOut, 413 or 431 for Http1LimitExceeded. Then it
+// propagates. Two outcomes only the server knows are logged 500 (#1281): a
+// cancelled handler, which the server answers 503 when its handling deadline
+// cancelled it and not at all when the client went away; and over HTTP/2 a
+// stream fault, for which the server resets the stream without a status.
+// The request never carries the logger.
 object WebApplication does Handling {
     has routes is WebRoutes;
     has policy is ServerPolicy;
@@ -177,10 +187,6 @@ object WebApplication does Handling {
         let answer = try {
             await routes.table().handling(request, context);
         }
-        catch Exception.status(code, _detail) {
-            log.info(logger, code.string());
-            throw;
-        }
         catch failure is Error {
             log.error(logger, failure);
             throw failure;
@@ -228,7 +234,7 @@ object WebApplication does Handling {
         test.is((await client.get("/missing"))::Head::code, 404);
     }
 
-    async test "request logging covers responses exceptions and propagated failures" {
+    async test "request logging covers responses exceptions and failures" {
         let kept = CollectedLogs();
         let logger = Logger(name: "test.web", destination: kept);
         let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
@@ -239,6 +245,8 @@ object WebApplication does Handling {
             Get(path: "/gone", endpoint: probe.gone),
             Get(path: "/failed", endpoint: probe.failed),
             Get(path: "/unavailable", endpoint: probe.unavailable),
+            Get(path: "/conflict", endpoint: probe.conflict),
+            Get(path: "/taken", endpoint: probe.taken),
         );
         let app = WebApplication(
             routes: routes,
@@ -250,23 +258,22 @@ object WebApplication does Handling {
         test.is((await client.post("/notes?limit=5&q=a%20b", TextBody(text: "")))::Head::code, 201);
         test.is((await client.get("/missing"))::Head::code, 404);
         test.is((await client.get("/gone"))::Head::code, 410);
-        let propagated = try {
-            await client.get("/failed?");
-            false;
-        }
-        catch failure is RequestLogFailure {
-            failure == RequestLogFailure.broken;
-        };
-        test.ok(propagated);
+        // Another error is logged here and answered with the server's 500 (#1269).
+        test.is((await client.get("/failed?"))::Head::code, 500);
         test.is((await client.get("/unavailable"))::Head::code, 503);
-        test.is(kept.size(), 5);
+        // A 409 the table answers, thrown or replied, stays 409 at info (#1270).
+        test.is((await client.get("/conflict"))::Head::code, 409);
+        test.is((await client.get("/taken"))::Head::code, 409);
+        test.is(kept.size(), 7);
         let records = kept.records();
         test.is(records.item(0)::Entry::message, "POST /notes?limit=5&q=a%20b 201 0.412 ms");
         test.is(records.item(1)::Entry::message, "GET /missing 404 0.000 ms");
         test.is(records.item(2)::Entry::message, "GET /gone 410 1.005 ms");
         test.is(records.item(3)::Entry::message, "GET /failed? 500 12.345 ms");
         test.is(records.item(4)::Entry::message, "GET /unavailable 503 0.000 ms");
-        for 0..5 -> index {
+        test.is(records.item(5)::Entry::message, "GET /conflict 409 0.000 ms");
+        test.is(records.item(6)::Entry::message, "GET /taken 409 0.000 ms");
+        for 0..7 -> index {
             let record = records.item(index);
             test.is(record.context().fields().values().string(), "{\"address\":\"127.0.0.1\"}");
             test.is(record.context().name().string(), "test.web");
@@ -310,17 +317,14 @@ object WebApplication does Handling {
         );
         let client = WebTestClient(app);
         test.is((await client.get("/missing"))::Head::code, 404);
-        try {
-            await client.get("/failed");
-        }
-        catch failure is RequestLogFailure {}
+        test.is((await client.get("/failed"))::Head::code, 500);
         test.is(kept.size(), 1);
         test.is(kept.records().first()::Entry::message, "GET /failed 500 12.345 ms");
         test.ok(kept.records().first()::Entry::level == LogLevel.error);
         test.is(kept.records().first().cause().text(), RequestLogFailure.broken.text());
     }
 
-    async test "request logging keeps an escaping HTTP exception status" {
+    async test "request logging writes an escaping HTTP exception as the server's 500 (#1270)" {
         let kept = CollectedLogs();
         let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
         defer clock.close();
@@ -332,18 +336,18 @@ object WebApplication does Handling {
             logger: Logger(name: "web", destination: kept)
         );
         let client = WebTestClient(app);
-        let propagated = try {
-            await client.get("/late");
-            false;
-        }
-        catch Exception.status(code, detail) {
-            code == 409 && detail == "late conflict";
-        };
-        test.ok(propagated);
+        // The server does not know web exceptions: one that escapes the
+        // table is its 500 (#1269), and the log says so, at error (#1270).
+        let late = await client.get("/late");
+        test.is(late::Head::code, 500);
+        test.is(late::Head::headers.text("Connection"), "close");
         test.is(kept.size(), 1);
-        test.is(kept.records().first()::Entry::message, "GET /late 409 0.000 ms");
-        test.ok(kept.records().first()::Entry::level == LogLevel.info);
-        test.ok(!kept.records().first().has_cause());
+        test.is(kept.records().first()::Entry::message, "GET /late 500 0.000 ms");
+        test.ok(kept.records().first()::Entry::level == LogLevel.error);
+        test.is(
+            kept.records().first().cause().text(),
+            Exception.status(409, "late conflict").text()
+        );
     }
 
     async test "request logging preserves WebSocket upgrade results" {
@@ -381,14 +385,7 @@ object WebApplication does Handling {
             test.is((await client.post("/notes", TextBody(text: "")))::Head::code, 201);
             test.is((await client.get("/missing"))::Head::code, 404);
             test.is((await client.get("/gone"))::Head::code, 410);
-            let propagated = try {
-                await client.get("/failed");
-                false;
-            }
-            catch failure is RequestLogFailure {
-                failure == RequestLogFailure.broken;
-            };
-            test.ok(propagated);
+            test.is((await client.get("/failed"))::Head::code, 500);
         }
     }
 }
@@ -540,6 +537,47 @@ hidden object RequestLogProbe {
 
     async unavailable(request is WebRequest) is Responding {
         throw Exception.status(503, "unavailable");
+    }
+
+    async conflict(request is WebRequest) is Responding {
+        throw Exception.status(409, "conflict");
+    }
+
+    async taken(request is WebRequest) is Responding {
+        TextReply(text: "taken", status: Status.conflict);
+    }
+}
+
+// Endpoints whose errors the server answers each with its own status (#1270).
+hidden object WireFailures {
+    WireFailures();
+
+    async escaped(request is WebRequest) is Responding {
+        LateRequestReply();
+    }
+
+    async late(request is WebRequest) is Responding {
+        throw TimedOut.elapsed;
+    }
+
+    async invalid(request is WebRequest) is Responding {
+        throw InvalidHttpMessage.because("bad chunk");
+    }
+
+    async paused(request is WebRequest) is Responding {
+        throw HttpServerBodyTimedOut.elapsed;
+    }
+
+    async large(request is WebRequest) is Responding {
+        throw Http1LimitExceeded.kind("body_bytes");
+    }
+
+    async wide(request is WebRequest) is Responding {
+        throw Http1LimitExceeded.kind("header_bytes");
+    }
+
+    async broken(request is WebRequest) is Responding {
+        throw RequestLogFailure.broken;
     }
 }
 
@@ -705,4 +743,57 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     older.close();
     await server.drain(limit: Duration(seconds: 5.rat()));
     test.is(server.closed(), true);
+}
+
+async test "a request log line carries the status the server answers (#1270)" {
+    let failures = WireFailures();
+    let routes = WebRoutes(
+        Get(path: "/escaped", endpoint: failures.escaped),
+        Get(path: "/late", endpoint: failures.late),
+        Get(path: "/invalid", endpoint: failures.invalid),
+        Get(path: "/paused", endpoint: failures.paused),
+        Get(path: "/large", endpoint: failures.large),
+        Get(path: "/wide", endpoint: failures.wide),
+        Get(path: "/broken", endpoint: failures.broken),
+    );
+    let paths = ["/escaped", "/late", "/invalid", "/paused", "/large", "/wide", "/broken"];
+    let http1 = [500, 503, 400, 408, 413, 431, 500];
+    let http2 = [500, 503, 500, 500, 500, 500, 500];
+    let kept = CollectedLogs();
+    let app = WebApplication(routes: routes, logger: Logger(name: "web", destination: kept));
+    let plain = (await app.server("127.0.0.1", 0)).started();
+    let client = HttpClient(endpoints: LoopbackEndpoints());
+    for 0..paths.size() -> index {
+        let page = await client.get(
+            "http://127.0.0.1:" + plain::Local::port.string() + paths[index]
+        );
+        test.is(page::Head::code, http1[index]);
+    }
+    client.close();
+    await plain.drain(limit: Duration(seconds: 5.rat()));
+    let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
+    let secure = (await app.server("127.0.0.1", 0, identity)).started();
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let modern = HttpClient(
+        trust: PemTrustStore(HTTPS_TEST_CA),
+        endpoints: LoopbackEndpoints(),
+        protocols: both
+    );
+    for 0..paths.size() -> index {
+        let page = await modern.get(
+            "https://127.0.0.1:" + secure::Local::port.string() + paths[index]
+        );
+        test.ok(page::Head::version == HttpVersion.http_2);
+        test.is(page::Head::code, http2[index]);
+    }
+    modern.close();
+    await secure.drain(limit: Duration(seconds: 5.rat()));
+    let wire = http1 + http2;
+    test.is(kept.size(), wire.size());
+    for 0..wire.size() -> index {
+        let record = kept.records().item(index);
+        test.is(record::Entry::message.split(" ")[2], wire[index].string());
+        test.ok(record::Entry::level == LogLevel.error);
+        test.ok(record.has_cause());
+    }
 }

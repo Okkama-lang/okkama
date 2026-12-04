@@ -1840,8 +1840,15 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             let keyed = matches!(kind, Kind::Int | Kind::Float | Kind::Raw | Kind::Byte) || ty == Some(Type::Str);
             let mut kept = Vec::with_capacity(items.len());
             if keyed {
-                let keys: std::collections::BTreeSet<_> = excluded.iter().map(|&w| runtime.key(w, kind, ty.as_ref())).collect();
-                kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                let keys: Vec<Key> = excluded.iter().map(|&w| runtime.key(w, kind, ty.as_ref())).collect();
+                if keys.len() <= 8 {
+                    // A few removed keys (`xs - [x]`): a scan with the keys' own equality is cheaper than a tree,
+                    // and leaves no tree build for the inliner to place (0.7.3 micro regression, array-minus).
+                    kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                } else {
+                    let keys: std::collections::BTreeSet<Key> = keys.into_iter().collect();
+                    kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                }
             } else {
                 for item in items {
                     let mut found = false;

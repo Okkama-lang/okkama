@@ -216,7 +216,8 @@ impl Checker<'_, '_> {
                 continue;
             };
             let required = bound.subst(&env);
-            if arg.is_error() || self.reg.assignable(arg, &required) {
+            // A void argument is judged with the parameter's uses (#1295).
+            if arg.is_error() || *arg == Ty::Void || self.reg.assignable(arg, &required) {
                 continue;
             }
             let message = format!(
@@ -349,12 +350,18 @@ impl Checker<'_, '_> {
             (Ty::Future(Some(inner)), Ty::Future(Some(other))) => {
                 self.unify(inference, inner, other)
             }
+            // #1295: `Future<T>` from a void future infers `T` as void; whether
+            // the declaration admits it is checked at the specialization.
+            (Ty::Future(Some(inner)), Ty::Future(None)) => self.unify(inference, inner, &Ty::Void),
             (Ty::Action(want), Ty::Action(have)) if want.params.len() == have.params.len() => {
                 for (left, right) in want.params.iter().zip(&have.params) {
                     self.unify(inference, left, right);
                 }
-                if let (Some(left), Some(right)) = (&want.result, &have.result) {
-                    self.unify(inference, left, right);
+                match (&want.result, &have.result) {
+                    (Some(left), Some(right)) => self.unify(inference, left, right),
+                    // #1295: an action result `T` from a void action.
+                    (Some(left), None) => self.unify(inference, left, &Ty::Void),
+                    _ => {}
                 }
             }
             (Ty::Variant(id, args), Ty::Variant(other, actual_args)) if id == other => {

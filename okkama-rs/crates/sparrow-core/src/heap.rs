@@ -2319,6 +2319,30 @@ impl Heap {
         seen
     }
 
+    /// Devtrace (#1291): the bytes of the packed byte arrays (`@byte`) that `starts` reach, through every object,
+    /// frames included (what a root keeps alive). Diagnostic, linear in what is reached.
+    pub fn reached_bytes(&self, starts: &[Word]) -> u64 {
+        let mut seen = std::collections::HashSet::new();
+        let mut worklist: Vec<Word> = starts.to_vec();
+        let mut bytes = 0u64;
+        while let Some(object) = worklist.pop() {
+            if object == 0 || object & 7 != 0 || !seen.insert(object) {
+                continue;
+            }
+            // SAFETY: a queued word is a live object pointer; the mark bit is masked out.
+            let header = unsafe { *(object as *const u64) } & !MARK;
+            if kind(header) == ARRAY && header & PACKED != 0 && header & SHARED == 0 {
+                bytes += u64::from(payload(header));
+            }
+            self.trace_object(object, &mut |word: Word, repr: Repr| {
+                if let Some(pointer) = repr.pointer(word) {
+                    worklist.push(pointer);
+                }
+            });
+        }
+        bytes
+    }
+
     /// #881: the traced fields of a live frame below the byte offset `limit` (its language slots, below the tail),
     /// with their representations.
     pub fn frame_fields_below(&self, frame: Word, limit: u64) -> Vec<(Word, Repr)> {

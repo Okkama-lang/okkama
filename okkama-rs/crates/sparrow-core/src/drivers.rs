@@ -85,6 +85,24 @@ fn wait(frame: Word, extra: u64) {
     tasks::set(frame, RESUME, WAITING | (extra << 8));
 }
 
+/// A taking wait (#1304, Fable's ruling): its completion hands this waiter something exclusive from a shared
+/// source. A channel receive, a selection, and the sender's half of the same hand-off are taking. Event, timer,
+/// barrier, group waits and ordinary futures are not, nor lock and semaphore grants (a granted guard or permit
+/// that is dropped gives its permit back). A taking wait is finished at its commit, not at its driver's
+/// publication: what comes after the commit delivers the committed outcome and never puts it back.
+pub(crate) fn taking(runtime: &Runtime, frame: Word) -> bool {
+    matches!(
+        runtime.intrinsics[runtime.function_of(frame)],
+        Some(Intrinsic::Send | Intrinsic::Receive | Intrinsic::SelectionItem)
+    )
+}
+
+/// A taking driver whose wait the other side has committed (`complete_wait(…, COMPLETED, …)`) and that has not
+/// published yet. Its next run only publishes the committed outcome: no user code, safepoint or channel operation.
+pub(crate) fn committed_taking(runtime: &Runtime, frame: Word) -> bool {
+    taking(runtime, frame) && tasks::get(frame, tasks::STATE) == tasks::RUNNING && resume(frame) == COMPLETED
+}
+
 fn fail(runtime: &mut Runtime, kind: FailureKind) -> Step {
     Failed(runtime.failure_new(kind))
 }
@@ -160,7 +178,12 @@ fn native_io(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize,
     use crate::host::Start;
     let started = match runtime.io.requests.get(&frame) {
         Some(&id) => {
-            if deliver {
+            // A cancellation requested before the result is published counts as
+            // delivered, though this frame was woken rather than parked when it
+            // came (#1302): the result is withdrawn, never published, so the
+            // provider takes it back (an extension's job drops without
+            // `complete`). Publication happens only in this frame's own turn.
+            if deliver || runtime.cancel_requested(frame) {
                 // A cleanup may need the reactor whatever woke the body.
                 runtime.io.off_reactor.remove(&frame);
                 if !crate::host::cancel(runtime, id) {
@@ -617,6 +640,13 @@ impl Payload for GroupWait {
     }
 }
 
+/// #1291: does group wait `waiter` (`GroupWait` or `ScopeResult`) read `child`'s result? Only a scope reads one, its
+/// body's (phase 1); a group's members are only observed. A wait without its state yet has not started reading.
+pub(crate) fn group_wait_reads(runtime: &Runtime, waiter: Word, child: Word) -> bool {
+    let slot = tasks::get(waiter, runtime.driver_slot(waiter));
+    slot != UNBOUND && runtime.heap.payload::<GroupWait>(slot).is_some_and(|wait| wait.body == child)
+}
+
 /// `FutureGroup.wait` and `FutureScope.outcome`: run the scope body (scope
 /// only), then wait for every member; a failure from outside (the body's, a
 /// cancellation) cancels the group and is reported after it.
@@ -718,9 +748,6 @@ fn seal(runtime: &mut Runtime, frame: Word) {
         }
         None => Vec::new(),
     };
-    for &entry in &entries {
-        Runtime::observe(entry);
-    }
     let s = state::<GroupWait>(runtime, frame).expect("group wait");
     s.entries = entries;
     s.index = 0;
@@ -738,6 +765,11 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
         let Some(&child) = s.entries.get(s.index) else {
             break;
         };
+        // #1291: a child its discarding group let go has settled (and may be closed): nothing to wait for.
+        if tasks::get(child, tasks::FLAGS) & tasks::DISCARDED != 0 {
+            s.index += 1;
+            continue;
+        }
         let outcome = if deliver {
             deliver = false;
             runtime.remove_waiter(child, frame);
@@ -775,6 +807,8 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
             for (entry, owned) in entries.into_iter().zip(owned) {
                 match tasks::get(entry, tasks::STATE) {
                     DONE => {}
+                    // #1291: let go (and closed) by a discarding group that also listed it: settled.
+                    _ if tasks::get(entry, tasks::FLAGS) & tasks::DISCARDED != 0 => {}
                     FAILURE_STATE => {
                         let failure = tasks::get(entry, tasks::FAILURE);
                         let quiet = runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled) && f.secondary.is_empty());
@@ -963,7 +997,6 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
         }
         let entries = collection(runtime, frame).entries.clone();
         for &entry in &entries {
-            Runtime::observe(entry);
             runtime.spawn(ctx, entry);
             if unsafe { (*ctx).status } != OK {
                 return Stop;
@@ -994,10 +1027,15 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             runtime.listen(entry, frame);
         }
     }
-    if deliver && !timeout_committed_selection(runtime, ctx, frame, function) {
-        let failure = runtime.cancelled_failure();
-        collection(runtime, frame).external = Some(failure);
-        cancel_collection(runtime, ctx, frame);
+    if deliver {
+        if timeout_committed_taking(runtime, ctx, frame, function) {
+            // The committed origin wins; the cancellation waits for the next await (#1304).
+            runtime.decline_cancel(frame);
+        } else {
+            let failure = runtime.cancelled_failure();
+            collection(runtime, frame).external = Some(failure);
+            cancel_collection(runtime, ctx, frame);
+        }
     }
     loop {
         let c = collection(runtime, frame);
@@ -1068,7 +1106,6 @@ fn timeout_start(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: us
     if unsafe { (*ctx).status } != OK {
         return Some(Stop);
     }
-    Runtime::observe(origin);
     match tasks::get(origin, tasks::STATE) {
         DONE => return Some(Done(tasks::get(origin, RESULT))),
         FAILURE_STATE => return Some(Failed(tasks::get(origin, tasks::FAILURE))),
@@ -1152,10 +1189,21 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     // even if its timer notification was queued before origin publication.
     if index == 1 {
         let c = collection(runtime, frame);
-        if c.strategy == Strategy::Timeout && !c.finishing
+        if c.strategy == Strategy::Timeout && !c.finishing && !c.consumed[0]
             && tasks::get(c.entries[1], tasks::STATE) == DONE
         {
-            timeout_committed_selection(runtime, ctx, frame, function);
+            // Published means delivered (#1302, Bible 20.5): an origin that has
+            // settled, with a value or a failure, wins over a timer whose
+            // notification was queued first, whatever the origin is.
+            let origin = c.entries[0];
+            if matches!(tasks::get(origin, tasks::STATE), DONE | FAILURE_STATE) {
+                consume(runtime, ctx, frame, function, 0);
+                let c = collection(runtime, frame);
+                c.ready.retain(|&index| index != 0);
+                c.inbox.retain(|&entry| entry != origin);
+            } else {
+                timeout_committed_taking(runtime, ctx, frame, function);
+            }
         }
     }
     let entry = collection(runtime, frame).entries[index];
@@ -1181,12 +1229,27 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     c.consumed[index] = true;
     c.remaining -= 1;
     let mut cancel = false;
+    // #1320: a failure the collector passes over by design (a race's loser, an entry settling after the winner) is
+    // delivered to it; one it throws or attaches is delivered with its result.
+    if ignore && let Err(failure) = result {
+        runtime.delivered(entry, failure);
+    }
+    let c = collection(runtime, frame);
     match result {
         Ok(value) if !c.finishing && c.strategy != Strategy::All => {
             if c.strategy == Strategy::First {
+                // The failures it passed over before this success are handled: delivered to it.
                 c.failures.clear();
                 c.failed.clear();
+                let entries = c.entries.clone();
+                let consumed = c.consumed.clone();
+                for (entry, consumed) in entries.into_iter().zip(consumed) {
+                    if consumed && tasks::get(entry, tasks::STATE) == FAILURE_STATE {
+                        runtime.delivered(entry, tasks::get(entry, tasks::FAILURE));
+                    }
+                }
             }
+            let c = collection(runtime, frame);
             c.winner = Some(value);
             cancel = true;
         }
@@ -1205,34 +1268,33 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     }
 }
 
-/// Preserve a timeout's directly selected origin before attempting cancellation.
-/// This only publishes a receive already committed by the channel: it never
-/// starts or polls an uncommitted origin, nor changes ordinary future races.
-fn timeout_committed_selection(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize) -> bool {
+/// Preserve a timeout's taking origin (a receive or a selection, #940, #1304) before attempting cancellation.
+/// This only publishes a hand-off the channel has already committed: it never starts or polls an uncommitted
+/// origin, nor changes races of origins that are not taking.
+fn timeout_committed_taking(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize) -> bool {
     let c = collection(runtime, frame);
     if c.strategy != Strategy::Timeout {
         return false;
     }
     let origin = c.entries[0];
-    if runtime.intrinsics[runtime.function_of(origin)] != Some(Intrinsic::SelectionItem) {
+    if !taking(runtime, origin) {
         return false;
     }
     let c = collection(runtime, frame);
     if c.consumed[0] {
         // The committed value remains irrevocable while the wrapper waits
-        // for its cancelled timer to finish cleanup (#940).
+        // for its cancelled timer to finish cleanup (#940, #1304).
         return c.winner.is_some();
     }
     if c.finishing {
         return false;
     }
-    let committed = tasks::get(origin, tasks::STATE) == DONE
-        || (tasks::get(origin, tasks::STATE) == tasks::RUNNING && resume(origin) == COMPLETED);
+    let committed = tasks::get(origin, tasks::STATE) == DONE || committed_taking(runtime, origin);
     if !committed {
         return false;
     }
     if tasks::get(origin, tasks::STATE) != DONE {
-        // The selection driver only publishes its committed outcome here;
+        // The taking driver only publishes its committed outcome here;
         // there is no user code, safepoint or further channel operation.
         drive(runtime, ctx, origin);
     }
@@ -1328,7 +1390,6 @@ fn completion(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize
                 stream.started = true;
                 let entries = stream.entries.clone();
                 for &entry in &entries {
-                    Runtime::observe(entry);
                     runtime.spawn(ctx, entry);
                     if unsafe { (*ctx).status } != OK {
                         return Stop;

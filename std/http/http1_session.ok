@@ -31,6 +31,7 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "error" take InvalidState, InvalidArgument;
+import "encoding/single_byte" take Latin1Encoded;
 
 // One explicit transport owner, no pipelining. Admission remains held by the
 // response body until verified EOF. Failed/abandoned bodies discard transport.
@@ -80,7 +81,9 @@ object Http1Session does Closing {
         continue_wait = Duration(seconds: 1.rat());
     }
 
-    // The same, waiting continue_wait for a 100 before sending a body.
+    // The same, waiting continue_wait for a 100 before sending a body: with no
+    // response by then, exchange throws TimedOut, closes the connection and
+    // never sends the body.
     Http1Session(
         input is AsyncReading,
         output is AsyncWriting,
@@ -144,7 +147,18 @@ object Http1Session does Closing {
         );
         confirm busy.compare_and_replace(false, true)
             else throw InvalidState.because("HTTP1 response body still owns the session");
-        let lease = Http1SessionLease(owner: owner, busy: busy, stopped: stopped);
+        // The exchange owns the startup groups: an Atomic only names them, and a
+        // group whose owner has closed leaves what starts in it to the root until
+        // the program ends, the request's bytes with it (#1271).
+        let writes is FutureGroup<AsyncWriting> = FutureGroup();
+        let reads is FutureGroup<Http1HeadRead<Http1ResponseHead>> = FutureGroup();
+        let lease = Http1SessionLease(
+            owner: owner,
+            busy: busy,
+            stopped: stopped,
+            output: writes,
+            input: reads
+        );
         current.replace([lease]);
         let published = Event();
         let cleanup = Http1SessionCleanup(lease: lease, published: published);
@@ -305,13 +319,18 @@ hidden object Http1SessionLease {
     has heads is Atomic<@FutureGroup<Http1HeadRead<Http1ResponseHead>>>;
     has reads, priming is Atomic<@FutureGroup<@byte>>;
 
-    Http1SessionLease(owner is Closing, busy is Atomic<bool>, stopped is Event) {
+    // output and input belong to the exchange that leases (#1271).
+    Http1SessionLease(
+        owner is Closing,
+        busy is Atomic<bool>,
+        stopped is Event,
+        output is FutureGroup<AsyncWriting>,
+        input is FutureGroup<Http1HeadRead<Http1ResponseHead>>
+    ) {
         self.owner = owner;
         self.busy = busy;
         self.stopped = stopped;
         phase = Atomic(0);
-        let output is FutureGroup<AsyncWriting> = FutureGroup();
-        let input is FutureGroup<Http1HeadRead<Http1ResponseHead>> = FutureGroup();
         writing = Atomic([output]);
         heads = Atomic([input]);
         let empty is @FutureGroup<@byte> = [];
@@ -710,4 +729,86 @@ async test "unstarted exchange cancellation leaves its explicit session owner av
         true;
     });
     test.ok(!session.closed());
+}
+
+// A connection for the release test (#1271): it answers one response; each read
+// and each write waits a moment, so both are running when their groups get
+// them, and a write gives back a writer that reports its release.
+hidden object Http1ReleaseTransport does AsyncReading, AsyncWriting, Closing {
+    has answer is Atomic<@byte>;
+    has released, stopped is Event;
+
+    Http1ReleaseTransport(answer is @byte, released is Event) {
+        self.answer = Atomic(answer);
+        self.released = released;
+        stopped = Event();
+    }
+
+    async bytes(limit is int) is @byte {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        let rest = answer.value();
+        let size = if rest.size() < limit {
+            rest.size();
+        }
+        else {
+            limit;
+        };
+        answer.replace(rest.slice(size, rest.size()));
+        rest.slice(0, size);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Http1ReleasedWriter(released);
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+}
+
+hidden object Http1ReleasedWriter does AsyncWriting {
+    has released is Event;
+
+    Http1ReleasedWriter(released is Event) {
+        self.released = released;
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        self;
+    }
+
+    destroy {
+        released.set();
+    }
+}
+
+// What an exchange starts ends with it: a write still running when its group is
+// made would otherwise stay, with the bytes it sends, until the program ends.
+async test "an exchange releases its request's write when it ends (#1271)" {
+    let released = Event();
+    let transport = Http1ReleaseTransport(
+        answer: Latin1Encoded("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").bytes(),
+        released: released
+    );
+    let session = Http1Session(input: transport, output: transport, owner: transport);
+    defer session.close();
+    let request = ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: a\r\n\r\n").head().request(
+        EmptyBody()
+    );
+    let exchange = await session.exchange(request);
+    test.is(exchange.response()::Head::status, Status.ok);
+    test.ok(released.ready());
 }

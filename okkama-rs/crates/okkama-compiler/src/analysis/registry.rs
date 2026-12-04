@@ -97,6 +97,10 @@ pub struct ParamInfo {
     pub bound: Option<Ty>,
     /// `%T:V` в объявлении: аргумент должен быть типом ключа (#242).
     pub key: bool,
+    /// The first use of the parameter as a value (#1295), said when `void`
+    /// is inferred for it; `None`: it stands only for a result and may be
+    /// `void`.
+    pub value: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +152,24 @@ pub struct MethodInfo<'a> {
     pub decl: Option<&'a ast::ActionDecl>,
 }
 
+/// `string() is string`, synchronous and without parameters: the text conversion the language calls when a value
+/// reaches a `...string` tail (`check::call::textual`); lint's `accessor` does not report it (#1195).
+pub fn converts_to_text(
+    name: &str,
+    params: &[(String, Ty)],
+    result: &Option<Ty>,
+    is_async: bool,
+) -> bool {
+    name == "string" && params.is_empty() && !is_async && *result == Some(Ty::Str)
+}
+
+impl MethodInfo<'_> {
+    /// See [`converts_to_text`].
+    pub fn converts_to_text(&self) -> bool {
+        converts_to_text(&self.name, &self.params, &self.result, self.is_async)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CapInfo<'a> {
     pub name: String,
@@ -180,6 +202,13 @@ pub struct RoleMethod {
     pub result: Option<Ty>,
     pub variadic: bool,
     pub is_async: bool,
+}
+
+impl RoleMethod {
+    /// See [`converts_to_text`].
+    pub fn converts_to_text(&self) -> bool {
+        converts_to_text(&self.name, &self.params, &self.result, self.is_async)
+    }
 }
 
 #[derive(Debug)]
@@ -334,6 +363,9 @@ pub struct Registry<'a> {
     pub worker_actions: bool,
     pub errors: Vec<SemanticError>,
     pub warnings: Vec<SemanticError>,
+    /// Calls whose default value checks where it is declared but not at the
+    /// call (#1294): reported after the bodies, when nothing else is.
+    pub default_failures: Vec<SemanticError>,
     /// Модуль, в чьём файле сейчас сообщаются ошибки.
     current: usize,
     /// Применённые типы с ограничениями — проверяются после `does`.
@@ -412,6 +444,7 @@ impl<'a> Registry<'a> {
             test_mode,
             tests: Vec::new(),
             errors: Vec::new(),
+            default_failures: Vec::new(),
             warnings: Vec::new(),
             current: 0,
             pending_bounds: Vec::new(),
@@ -525,12 +558,121 @@ impl<'a> Registry<'a> {
                 }
             }
         }
+        self.follow_value_uses(&uses);
         for (module, object, args, span) in uses {
             let params = self.objects[object.0].params.clone();
             for (param, arg) in params.iter().zip(&args) {
                 if let Some(message) = self.key_argument_problem(object, *param, arg) {
                     self.set_module(module);
                     self.error(span, message);
+                }
+                if let (Ty::Void, Some(using)) = (arg, &self.params[param.0].value) {
+                    let message = format!(
+                        "Generic parameter \"{}\" for object \"{}\" cannot be void: {using}, and void stands only for a result",
+                        self.params[param.0].name, self.objects[object.0].name
+                    );
+                    self.set_module(module);
+                    self.error(span, message);
+                }
+            }
+        }
+    }
+
+    /// Marks the parameters `ty` uses as values (#1295) with the use `what`
+    /// gives, unless an earlier use marked them; `result`: `ty` is an
+    /// action's declared result.
+    pub fn note_value_uses(&mut self, ty: &Ty, result: bool, what: &dyn Fn(&Self) -> String) {
+        let mut found = Vec::new();
+        if result {
+            ty.result_value_params(&mut found);
+        } else {
+            ty.value_params(&mut found);
+        }
+        for param in found {
+            if self.params[param.0].value.is_none() {
+                let using = what(self);
+                self.params[param.0].value = Some(using);
+            }
+        }
+    }
+
+    /// The value uses in the declarations of generic objects (#1295):
+    /// fields, constructor and action parameters, results other than a bare
+    /// parameter, cap fields, roles done and bounds. Bodies add theirs as
+    /// they are checked (`Checker::finish`).
+    pub fn note_declared_value_uses(&mut self) {
+        for object in 0..self.objects.len() {
+            let params = self.objects[object].params.clone();
+            if params.is_empty() {
+                continue;
+            }
+            let info = &self.objects[object];
+            let module = info.module;
+            let shown = |ty: &Ty| self.type_name_in(module, ty);
+            // (the type walked, a declared result, the use)
+            let mut uses: Vec<(Ty, bool, String)> = Vec::new();
+            for field in &info.fields {
+                uses.push((field.ty.clone(), false, format!("field \"{}\" has type {}", field.name, shown(&field.ty))));
+            }
+            for ctor in &info.ctors {
+                if let CtorShape::Full { params, .. } = &ctor.shape {
+                    for (name, ty) in params {
+                        uses.push((ty.clone(), false, format!("constructor parameter \"{name}\" has type {}", shown(ty))));
+                    }
+                }
+            }
+            for method in &info.methods {
+                for (name, ty) in &method.params {
+                    let what = format!("parameter \"{name}\" of action \"{}\" has type {}", method.name, shown(ty));
+                    uses.push((ty.clone(), false, what));
+                }
+                if let Some(result) = &method.result {
+                    uses.push((result.clone(), true, format!("action \"{}\" returns {}", method.name, shown(result))));
+                }
+            }
+            for cap in &info.caps {
+                for (name, ty, _) in &cap.fields {
+                    uses.push((ty.clone(), false, format!("cap field \"{}::{name}\" has type {}", cap.name, shown(ty))));
+                }
+            }
+            for (role, args) in &info.does {
+                let role = Ty::Role(*role, args.clone());
+                uses.push((role.clone(), false, format!("it does {}", shown(&role))));
+            }
+            for param in &params {
+                if let Some(bound) = &self.params[param.0].bound {
+                    // The bounded parameter, and those its bound names.
+                    let what = format!("\"{}\" has the bound {}", self.params[param.0].name, shown(bound));
+                    uses.push((Ty::Param(*param), false, what.clone()));
+                    uses.push((bound.clone(), false, what));
+                }
+            }
+            for (ty, result, what) in uses {
+                self.note_value_uses(&ty, result, &|_| what.clone());
+            }
+        }
+    }
+
+    /// A parameter passed on as a bare argument to one that stands for a
+    /// value stands for one too (#1295): `Wrap<U> { has inner is Holder<U>; }`
+    /// with `Holder<T> { has item is T; }`.
+    fn follow_value_uses(&mut self, uses: &[(usize, ObjectId, Vec<Ty>, Span)]) {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (_, object, args, _) in uses {
+                for (param, arg) in self.objects[object.0].params.clone().iter().zip(args) {
+                    if let Ty::Param(inner) = arg
+                        && self.params[inner.0].value.is_none()
+                        && let Some(using) = &self.params[param.0].value
+                    {
+                        let using = format!(
+                            "it is passed on as \"{}\" of \"{}\", where {using}",
+                            self.params[param.0].name, self.objects[object.0].name
+                        );
+                        self.params[inner.0].value = Some(using);
+                        changed = true;
+                    }
                 }
             }
         }
@@ -738,6 +880,7 @@ impl<'a> Registry<'a> {
                 name: "T".into(),
                 bound: None,
                 key: false,
+                value: None,
             });
             let mut payloads = vec![Vec::new(); cases.len()];
             payloads[0] = vec![("value".into(), Ty::Param(param))];
@@ -836,6 +979,7 @@ impl<'a> Registry<'a> {
                     name: param.name.text.clone(),
                     bound: None,
                     key: false,
+                    value: None,
                 });
                 ParamId(self.params.len() - 1)
             })
@@ -2797,7 +2941,7 @@ impl<'a> Registry<'a> {
                 }
             };
             let params: Vec<Ty> = method.params.iter().map(|(_, ty)| ty.subst(&env)).collect();
-            let result = method.result.as_ref().map(|ty| ty.subst(&env));
+            let result = Ty::subst_result(method.result.as_ref(), &env);
             let message = {
                 let named: Vec<&MethodInfo<'_>> = self.objects[id.0]
                     .methods
@@ -3042,6 +3186,7 @@ impl<'a> Registry<'a> {
                 name: name.to_string(),
                 bound: None,
                 key: false,
+                value: None,
             });
             ParamId(registry.params.len() - 1)
         };
@@ -3268,7 +3413,7 @@ impl<'a> Registry<'a> {
                 (
                     method.name.clone(),
                     method.params.iter().map(|(_, ty)| ty.subst(&env)).collect(),
-                    method.result.as_ref().map(|ty| ty.subst(&env)),
+                    Ty::subst_result(method.result.as_ref(), &env),
                     method.variadic,
                     method.is_async,
                 )
@@ -3461,6 +3606,7 @@ impl<'a> Registry<'a> {
             ),
             Ty::Varargs(inner) => format!("...{}", name(inner)),
             Ty::Never => "never".to_string(),
+            Ty::Void => "void".to_string(),
             Ty::Test => "test".to_string(),
             Ty::Error => "<error>".to_string(),
         }

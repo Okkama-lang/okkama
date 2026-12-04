@@ -115,7 +115,15 @@ impl Invocation {
     }
 }
 
+/// The runtime of one program.
+///
+/// Layout rule (0.7.3 micro regression, #1320; docs/map/decisions.md): `repr(C)` keeps the declared order, so the hot
+/// fields (read per instruction, call, await or allocation) come first and keep their offsets when a field is added.
+/// A new field goes into the cold part at the end; a new hot field at the end of the hot part, with a micro A/B. A hot
+/// path never holds a `Runtime` by value (`worker::spawn` is out of line for this): on `ops::rt_exec`'s frame its size
+/// set the stack every generic instruction probed. `layout_tests` guards the order.
 #[derive(Debug)]
+#[repr(C)]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,
@@ -127,12 +135,6 @@ pub struct Runtime {
     pub(crate) scratch_words: Vec<Word>,
     /// Stable allocation embedded in machine code; code is 0 until compiled.
     pub invocations: Box<[Invocation]>,
-    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
-    capacities: Option<Capacities>,
-    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
-    session: (Option<Word>, Option<Word>),
-    /// Same-binary diagnostic control, read once at runtime construction.
-    pub(crate) closure_bridge_reference: bool,
     /// Constants embedded in machine code; always roots.
     pub constants: Vec<(Word, Repr)>,
     /// Values held by Rust while machine code runs (entry arguments, results).
@@ -140,9 +142,6 @@ pub struct Runtime {
     /// `const` arrays and maps (#153), built at their first read; each is
     /// then also in `constants`, so it stays a root.
     pub globals: Vec<Option<Word>>,
-    pub fatal: Option<String>,
-    /// The last failure `describe` reported, as the OCS protocol sees it.
-    pub uncaught: Option<crate::Uncaught>,
     pub resources: crate::failures::Resources,
     /// Async frames ready to resume; spawned tasks; frames running on the
     /// machine stack (innermost last). All are roots.
@@ -165,15 +164,6 @@ pub struct Runtime {
     pub io: crate::io::Io,
     /// Event counts by name when `SPARROW_CORE_STATS` is set (diagnostics).
     pub stats: Option<Box<std::collections::HashMap<String, u64>>>,
-    /// When this runtime was made: `--stats` reports the run's wall time, so
-    /// machine code ≈ run − compile − collection (#55).
-    created: crate::clock::Instant,
-    /// The command (`sparrow`, FILE.spb) process workers run; empty
-    /// when the embedder configured none.
-    pub worker_command: Vec<std::ffi::OsString>,
-    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
-    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
-    pub emulated_workers: bool,
     /// Budgets of the next run (`budget::Limits`); set before it starts.
     pub limits: crate::budget::Limits,
     /// A native panicked: the runtime's state is unknown and it runs nothing more.
@@ -183,6 +173,32 @@ pub struct Runtime {
     /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
     /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
     pub(crate) interp: Option<Box<crate::interp::Interp>>,
+    // ---- Cold: off the per-op path (setup, shutdown, diagnostics, rare async bookkeeping). ----
+    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
+    capacities: Option<Capacities>,
+    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
+    session: (Option<Word>, Option<Word>),
+    /// Same-binary diagnostic control, read once at runtime construction.
+    pub(crate) closure_bridge_reference: bool,
+    pub fatal: Option<String>,
+    /// The last failure `describe` reported, as the OCS protocol sees it.
+    pub uncaught: Option<crate::Uncaught>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
+    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
+    /// record carries without scanning `spawned`.
+    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
+    /// When this runtime was made: `--stats` reports the run's wall time, so
+    /// machine code ≈ run − compile − collection (#55).
+    created: crate::clock::Instant,
+    /// The command (`sparrow`, FILE.spb) process workers run; empty
+    /// when the embedder configured none.
+    pub worker_command: Vec<std::ffi::OsString>,
+    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
+    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
+    pub emulated_workers: bool,
 }
 
 /// Budget state of the current run.
@@ -492,6 +508,8 @@ impl Runtime {
             ready: std::collections::VecDeque::new(),
             spawned: Vec::new(),
             running: Vec::new(),
+            let_go_failures: Vec::new(),
+            failed_tasks: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -559,6 +577,10 @@ impl Runtime {
         let states = &self.states;
         // #817: the root region of detached Futures, until the root closer closes it.
         let mut kept: Vec<Word> = self.resources.root.into_iter().collect();
+        // #1291: members discarding groups have yet to let go.
+        kept.extend(self.resources.discarded.iter().copied());
+        // #1317: let-go failures still to report.
+        kept.extend(self.let_go_failures.iter().flat_map(|&(frame, failure)| [frame, failure]));
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
@@ -609,6 +631,7 @@ impl Runtime {
             }
         });
         let released = self.heap.take_released();
+        self.discarding_released(&released);
         self.resources.forget(&released);
         for object in &released {
             self.states.remove(object);
@@ -1222,26 +1245,63 @@ impl Runtime {
             if ctx.status == OK {
                 self.schedule(&mut ctx, root);
             }
+            // #1315: the failure the run ends with: a spawned task's unobserved failure (§20.13), else the root
+            // Future's own. The root closes on that path too, so what it keeps is destroyed exactly once (Bible
+            // 11.4), and a destroy that fails there is attached to that failure as a secondary.
+            let mut primary = if ctx.status == OK { self.shutdown(&mut ctx) } else { None };
             if ctx.status == OK
-                && let Some(failure) = self.shutdown(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
-            if ctx.status == OK
-                && let Some(failure) = self.close_root(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            if ctx.status == OK {
-                let state = unsafe { *((root + crate::tasks::STATE) as *const u64) };
-                if state == crate::tasks::FAILURE_STATE {
-                    ctx.failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
-                    ctx.status = FAILED;
+                && unsafe { *((root + crate::tasks::STATE) as *const u64) } == crate::tasks::FAILURE_STATE
+            {
+                let failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
+                // #1318 (owner, 2026-12-04): when a task's failure ends the run, main's own failure follows it as a
+                // secondary, with the failures of its scope's destroys already linked to it (linking allocates
+                // nothing).
+                primary = Some(match primary {
+                    Some(primary) if primary != failure => self.failure_link(primary, failure, true),
+                    Some(primary) => primary,
+                    None => failure,
+                });
+            }
+            // Shutdown let go of the spawned tasks: the failure stays alive while the root's destroys run.
+            let mut rooted = primary.is_some();
+            if let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+            }
+            // #1309: members that ended while shutdown settled the tasks leave the root before it closes, on a
+            // failing exit too, so the root closes what it closes on a normal one.
+            if ctx.status == OK && !self.resources.discarded.is_empty() {
+                self.drain_discarded(&mut ctx);
+            }
+            // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
+            // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
+            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
+            self.failed_tasks.clear();
+            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+                if ctx.status == OK && !Self::observed(frame) {
+                    primary = Some(match primary {
+                        Some(primary) => self.failure_link(primary, failure, true),
+                        None => failure,
+                    });
                 }
             }
+            if !rooted && let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+                rooted = true;
+            }
+            // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
+            let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
+            if rooted {
+                self.roots.pop();
+            }
+            // #1309, #1311: after the root closed (a run the engine stopped leaves its regions open).
+            if ctx.status == OK {
+                self.dev_left_owned_at_shutdown();
+            }
+            if ctx.status == OK
+                && let Some(failure) = closed {
+                    ctx.failure = failure;
+                    ctx.status = FAILED;
+                }
             let result = unsafe { *((root + crate::tasks::RESULT) as *const u64) };
             // #588: a session's cell hands its result on, as `await.take` does: the root Future's cache gives up
             // what it owns, so the session adopts the result exactly as after a synchronous cell.
@@ -1512,6 +1572,47 @@ pub(crate) fn held_objects(program: &okkama_sparrow::Program) -> Vec<bool> {
         }
     }
     held
+}
+
+/// The layout rule of `Runtime` (docs/map/decisions.md, 0.7.3 micro regression): a change here moves the fields the
+/// per-op paths read; re-measure the micro A/B (v0.7.2 against the candidate, both seeds) and then update the numbers.
+#[cfg(test)]
+mod layout_tests {
+    use super::Runtime;
+    use std::mem::offset_of;
+
+    #[test]
+    fn layout_runtime_keeps_the_hot_part_first() {
+        assert_eq!(offset_of!(Runtime, heap), 0, "the heap leads the hot part");
+        assert!(offset_of!(Runtime, loaded) < offset_of!(Runtime, resources), "the hot part keeps its declared order");
+        assert!(offset_of!(Runtime, interp) < offset_of!(Runtime, capacities), "the hot part ends before the cold one");
+    }
+
+    /// `ops::rt_exec` runs every generic instruction; a `Runtime` built by value on its frame (an emulated worker's,
+    /// through an inlined `worker::spawn`) made the runtime's size the cost of each call. The attribute is the guard.
+    #[test]
+    fn layout_worker_spawn_stays_out_of_rt_exec() {
+        let source = include_str!("worker.rs");
+        assert!(
+            source.contains("#[inline(never)]\n#[cold]\npub fn spawn("),
+            "worker::spawn must stay out of line: it builds a Runtime by value"
+        );
+    }
+
+    /// Pinned on macOS aarch64 with the default features (`jit`, and `host`: `Io` has host fields) in the test build
+    /// (`Jit` has a test-only field, so they exceed a release build's by a constant). Other targets and feature sets
+    /// are guarded only by the test above.
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn layout_runtime_hot_part_and_size_are_pinned() {
+        assert_eq!(offset_of!(Runtime, capacities), PINNED_COLD, "the hot part changed: re-measure the micro A/B");
+        assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
+    }
+
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_COLD: usize = 5920;
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_SIZE: usize = 6216;
 }
 
 #[cfg(test)]

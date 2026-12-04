@@ -446,14 +446,16 @@ import "compare" take Comparing, Order;
 object Money does Adding<Money, Money>, Comparing<Money> {
     has cents is int;
     Money(:cents);
-    plus(other is Money) is Money { Money(cents: cents + other.amount()); }
-    order(other is Money) is Order { cents.order(other.amount()); }
-    amount() is int { cents; }
+    plus(other is Money) is Money { other.raised(cents); }
+    order(other is Money) is Order { other.ranking(cents); }
+    raised(by is int) is Money { Money(cents: cents + by); }
+    ranking(of is int) is Order { of.order(cents); }
+    string() is string { cents.string(); }
 }
 
 main() is int {
     let sum = Money(cents: 250) + Money(cents: 100);
-    Stdout().writeln(sum.amount().string(), " ", (Money(cents: 1) < sum).string());
+    Stdout().writeln(sum.string(), " ", (Money(cents: 1) < sum).string());
     0;
 }
 ```
@@ -721,6 +723,11 @@ main() is int {
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps
   cross.
+- The other spawn target is a typed bound action value (3.9). An object made
+  earlier and shared, such as a batch processor whose loop starts later, is
+  spawned that way: `spawn batch.run()` is refused, so bind the action first,
+  `let run is async () is void = batch.run; let exporting = spawn run();`
+  (second example below).
 - `future.cancel()` unwinds the task like a failure; its awaits throw the
   built-in `Cancelled`. Cancelling a task also cancels the future it awaits.
 - `for await source -> item { … }` walks anything with
@@ -764,6 +771,46 @@ baking wheat
 rye bread, wheat bread
 ```
 
+```okkama,run
+module exporter;
+
+import "io/stdout" take Stdout;
+
+object Batch {
+    has name is string;
+    Batch(:name);
+    async run() is void {
+        Stdout().writeln(name + ": exporting");
+    }
+    described() is string {
+        "batch " + name;
+    }
+}
+
+object Tracer {
+    has batch is Batch;
+    Tracer(:batch);
+    described() is string {
+        "tracer over " + batch.described();
+    }
+}
+
+async main() is int {
+    let batch = Batch(name: "spans");
+    let tracer = Tracer(batch: batch);
+    // `spawn batch.run()` is refused: bind the action, then spawn the call.
+    let run is async () is void = batch.run;
+    let exporting = spawn run();
+    Stdout().writeln(tracer.described());
+    await exporting;
+    0;
+}
+```
+```output
+spans: exporting
+tracer over batch spans
+```
+
 ### 3.11 Generics
 
 Objects, roles and enums take type parameters (`object Box<T>`,
@@ -786,7 +833,7 @@ object Pair<K, V> {
     has key is K;
     has value is V;
     Pair(:key, :value);
-    key() is K { key; }
+    entry() is %K:V { [key: value]; }
 }
 
 object Least<T: Comparing<T>> {
@@ -804,7 +851,7 @@ object Least<T: Comparing<T>> {
 main() is int {
     let empty is @int = [];
     let typed is Pair<string, @int> = Pair(key: "none", value: empty);
-    Stdout().writeln(typed.key(), " ", Least(3, 9, 1).value().string(), " ", Least("pear", "fig").value());
+    Stdout().writeln(typed.entry().keys()[0], " ", Least(3, 9, 1).value().string(), " ", Least("pear", "fig").value());
     0;
 }
 ```
@@ -1370,13 +1417,13 @@ import "io/stdout" take Stdout;
 object Tag {
     has name is string;
     Tag(:name);
-    label() is string { name; }
+    string() is string { name; }
     destroy { Stdout().writeln("  destroy " + name); }
 }
 
 object Desk {
     Desk();
-    look(tag is Tag) is int { tag.label().length(); }
+    look(tag is Tag) is int { tag.string().length(); }
     make(name is string) is Tag { Tag(name: name); }
 }
 
@@ -1386,7 +1433,7 @@ main() is int {
     {
         let a = Tag(name: "a");
         let alias = a;
-        defer out.writeln("  defer sees " + alias.label());
+        defer out.writeln("  defer sees " + alias.string());
         out.writeln("block");
     }
     let kept = Tag(name: "kept");
@@ -1441,7 +1488,7 @@ main() is int {
 | Command | Does |
 |---|---|
 | `okkama run app.ok [ARGS…]` | compile and run `main` |
-| `okkama run -t app.ok [--filter TEXT]` | run the tests and doc examples instead of `main` |
+| `okkama run -t [--filter TEXT] app.ok` | run the tests and doc examples instead of `main`; options go before the file |
 | `okkama check app.ok` | report every compile-time error; run nothing |
 | `okkama fmt -w app.ok` | format in place (`--check` prints the diff instead) |
 | `okkama lint app.ok` | errors, warnings and lint findings |

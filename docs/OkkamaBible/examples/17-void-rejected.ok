@@ -1,0 +1,18 @@
+module bible/void_rejected v1.0.0;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void {}
+}
+
+// T is also the type of a field here: a value, which void is not.
+object Kept<T> {
+    has origin is Future<T>;
+    has latest is Maybe<T> = Maybe<T>.none;
+    Kept(:origin);
+}
+
+main() is int {
+    let kept = Kept(origin: Ledger().flush());
+    0;
+}

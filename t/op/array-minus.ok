@@ -1,0 +1,23 @@
+module t v1.0.0;
+
+// t/op: `-` on arrays by value (Book ch. 8.1): every occurrence of a removed value goes, order stays. A few removed
+// keys are scanned and more than eight go through a set (0.7.3); both sides of that boundary must agree.
+import "tap" take Tap;
+
+main() is int {
+    let t = Tap(12);
+    t = t.ok([1, 2, 3, 2, 4] - [2] == [1, 3, 4], "every occurrence goes");
+    t = t.ok([1, 2, 3] - [] == [1, 2, 3], "nothing removed");
+    t = t.ok([1, 2, 3] - [7, 2, 2] == [1, 3], "duplicates and absent values in the removed part");
+    let xs = [0..=19];
+    t = t.ok(xs - [1, 3, 5, 7, 9, 11, 13, 15] == [0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18, 19], "eight removed keys");
+    t = t.ok(xs - [1, 3, 5, 7, 9, 11, 13, 15, 17] == [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 19], "nine removed keys");
+    t = t.ok(xs - [1, 3, 5, 7] - [9, 11, 13, 15, 17] == xs - [1, 3, 5, 7, 9, 11, 13, 15, 17], "the boundary across parts");
+    t = t.ok([0.0, 1.5, -0.0, 2.5] - [-0.0] == [1.5, 2.5], "a float key is numeric: -0.0 removes 0.0");
+    t = t.ok([0.0, 1.5, -0.0, 2.5] - [-0.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0] == [1.5, 2.5], "the same past eight keys");
+    t = t.ok(["a", "b", "c", "a"] - ["a"] == ["b", "c"], "strings by value");
+    t = t.ok(["a", "b", "c", "a"] - ["a", "x", "y", "z", "u", "v", "w", "q", "r"] == ["b", "c"], "strings past eight keys");
+    t = t.ok([[1], [2], [1]] - [[1]] == [[2]], "other elements compare deeply");
+    t = t.ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] - [10, 9, 8, 7, 6, 5, 4, 3, 2] == [1], "removed keys in any order");
+    t.done();
+}

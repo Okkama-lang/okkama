@@ -19,8 +19,19 @@ module http/client v1.0.0;
 // MemoryCookieJar())`. Tests and local servers use `HttpClient(endpoints:
 // LoopbackEndpoints())`.
 //
-// A response body is read once: whole with bytes(), text() or json(), within
-// the body limit (1 GiB by default), or piece by piece with reading().
+// A response body is read once: whole with bytes(), text() or json(), or piece
+// by piece with reading(). Either way it is at most the body limit (1 GiB by
+// default, HttpLimits(body_bytes:)): a longer one fails as it is read, or at
+// once when its Content-Length says so.
+//
+// A request without an Accept-Encoding of its own goes out with
+// `Accept-Encoding: br, gzip` (gzip alone where Brotli is unavailable), and a
+// compressed answer comes back decoded, without Content-Encoding and
+// Content-Length. The body limit then counts the decoded bytes, reading()
+// included (CompressionLimitExceeded past it), so a small hostile answer
+// cannot fill the memory. A request that names its own Accept-Encoding gets
+// the answer as sent.
+//
 // Decorators such as Caching, BearerExchanging and Retrying wrap a client and
 // are clients themselves.
 //
@@ -77,7 +88,9 @@ import "async/timeout" take Within, TimedOut;
 import "async/semaphore" take Semaphore, Permit;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
+import "async/channel" take Channel, ChannelClosed, Receiving;
 import "async/scope" take FutureGroup;
+import "async/internal/discarding" take DiscardingFutureGroup;
 import "io/stream" take Closing, InvalidReadLimit, AsyncReading;
 import "url/value" take UrlParts;
 import "net/dns" take FixedResolution;
@@ -376,14 +389,14 @@ object HttpTransport does Exchanging, Closing {
         HttpClientProtocols(policy: policy, tls: tls);
         let use_mixed = policy.protocols().size() == 2;
         mixed = if use_mixed {
-            [HttpSharedClientState(policy.connections())];
+            [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
         }
         else {
             let absent is @HttpSharedClientState = [];
             absent;
         };
         h2 = if use_h2 {
-            [HttpSharedClientState(policy.connections())];
+            [HttpSharedClientState(connections: policy.connections(), multiplexing: true)];
         }
         else {
             let absent is @HttpSharedClientState = [];
@@ -412,7 +425,7 @@ object HttpTransport does Exchanging, Closing {
         self.routing = [routing];
         state = HttpClientState(policy.connections());
         h2 = [];
-        mixed = [HttpSharedClientState(policy.connections())];
+        mixed = [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
     }
 
     // Whether it was closed.
@@ -471,7 +484,7 @@ object HttpTransport does Exchanging, Closing {
                 policy.timeouts().connection_timeout(),
                 clock
             );
-            operation.bookings().start(reserving);
+            operation.reserved(reserving);
             let lease = await reserving;
             let acquired = lease.acquired();
             if lease.reused() {
@@ -565,21 +578,22 @@ object HttpTransport does Exchanging, Closing {
                 published: published
             );
             defer await cleanup.close();
+            let connecting = Http2ConversationConnecting(
+                Http2Connecting(
+                    route: route,
+                    policy: tls,
+                    local: Http2Settings(),
+                    limits: policy.limits(),
+                    clock: clock
+                )
+            );
             let reserving = operation.acquisition(
                 HttpClientKey(direct.url()).string(),
-                Http2ConversationConnecting(
-                    Http2Connecting(
-                        route: route,
-                        policy: tls,
-                        local: Http2Settings(),
-                        limits: policy.limits(),
-                        clock: clock
-                    )
-                ),
+                connecting,
                 policy.timeouts().connection_timeout(),
                 clock
             );
-            operation.bookings().start(reserving);
+            operation.reserved(reserving);
             let lease = await reserving;
             let acquired = lease.acquired();
             if lease.reused() {
@@ -664,14 +678,15 @@ object HttpTransport does Exchanging, Closing {
         let published = Event();
         let cleanup = HttpClientStartupCleanup(operation: operation, published: published);
         defer await cleanup.close();
+        let connecting = Http1Connecting(
+            route: route,
+            policy: tls,
+            limits: policy.limits().http1(),
+            clock: clock
+        );
         let lease = await operation.acquisition(
             HttpClientKey(direct.url()).string(),
-            Http1Connecting(
-                route: route,
-                policy: tls,
-                limits: policy.limits().http1(),
-                clock: clock
-            ),
+            connecting,
             policy.timeouts().connection_timeout(),
             clock
         );
@@ -781,9 +796,13 @@ hidden object HttpClientState does Closing {
     has serial is Atomic<int>;
     has operations is Atomic<@HttpClientOperation>;
     has idle is Atomic<@HttpClientIdle>;
+    // Each connection's task, which owns its transport and is let go when the
+    // connection ends (#1309); close() cancels what still runs.
+    has transports is DiscardingFutureGroup<bool>;
 
     HttpClientState(connections is int) {
         capacity = Semaphore(connections);
+        transports = DiscardingFutureGroup();
         stopped = Event();
         serial = Atomic(0);
         let active is @HttpClientOperation = [];
@@ -798,6 +817,22 @@ hidden object HttpClientState does Closing {
 
     capacity() is Semaphore {
         capacity;
+    }
+
+    // A new connection: its transport belongs to the task that keeps it
+    // (#1309); the pool and the requests borrow it. The connection is opened
+    // by a task of its own, which borrows connecting and ends once it hands
+    // the connection over, so the transport's task never reaches connecting,
+    // the policy or the clock (#1313).
+    opened(connecting is Http1Connecting) is HttpClientTransport {
+        let empty is @HttpClientTransport = [];
+        let made = Atomic(empty);
+        transports.start(HttpClientTransport(made).run());
+        let transport = made.value()[0];
+        let opening = transport.opening(connecting);
+        transports.start(opening);
+        transport.hold(opening);
+        transport;
     }
 
     operation() is HttpClientOperation {
@@ -884,6 +919,7 @@ hidden object HttpClientState does Closing {
             for unused -> entry {
                 entry.transport().close();
             }
+            transports.cancel();
         }
     }
 }
@@ -958,12 +994,9 @@ hidden object HttpClientOperation does Closing {
             cached[0];
         }
         else {
-            HttpClientTransport(connecting);
+            owner.opened(connecting);
         };
         transports.replace([transport]);
-        if cached.size() == 0 {
-            transport.start();
-        }
         let opening = transport.acquisition();
         acquisition_pending.replace([opening]);
         acquisition_group.start(opening);
@@ -1082,57 +1115,110 @@ hidden object HttpClientAcquired {
     }
 }
 
-// Atomic payloads are borrowed. A long-lived, supervised task owns the actual
-// acquired session in its lexical scope until eviction or client close.
+// A connection of the pool. Its task, in the client's transports group, owns
+// it (#1309): the task keeps the connection until close() and then ends, and
+// its transport ends with it. The pool and the requests borrow it. Its
+// opening (opening()) is another task, which hands the connection over
+// through inbox, so the connection becomes the transport's (#1313).
 hidden object HttpClientTransport {
-    has connecting is Http1Connecting;
-    has ready, stopped is Event;
+    has made is Atomic<@HttpClientTransport>;
+    has ready, stopped, ended, opened is Event;
     has acquired is Atomic<@Http1Acquisition>;
-    has group is FutureGroup<bool>;
+    has failed is Atomic<@Error>;
+    has inbox is Channel<Http1Acquisition>;
+    // Its opening's task, named for close().
+    has openings is Atomic<@Future<bool>>;
 
-    HttpClientTransport(connecting is Http1Connecting) {
-        self.connecting = connecting;
+    HttpClientTransport(made is Atomic<@HttpClientTransport>) {
+        self.made = made;
         ready = Event();
         stopped = Event();
+        ended = Event();
+        opened = Event();
         let empty is @Http1Acquisition = [];
         acquired = Atomic(empty);
-        group = FutureGroup();
+        let no_failure is @Error = [];
+        failed = Atomic(no_failure);
+        inbox = Channel(capacity: 1);
+        let no_opening is @Future<bool> = [];
+        openings = Atomic(no_opening);
     }
 
-    start() is void {
-        group.start(self.run());
-    }
-
+    // Keeps the connection its opening hands over until close(). It ends
+    // after its opening, which borrows it.
     async run() is bool {
+        made.replace([self]);
+        let ending = HttpClientSignal(ended);
+        defer ending.close();
+        defer await opened.wait();
         let signalling = HttpClientSignal(ready);
         defer signalling.close();
-        let opening = connecting.acquisition();
-        let children is FutureGroup<Http1Acquisition> = FutureGroup();
-        let raw is @Future<Http1Acquisition> = [opening];
-        let pending = Atomic(raw);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: children,
-            pending: pending,
-            taken: taken,
-            dispose: HttpClientAcquisitionDisposal().release
+        let halting = HttpClientOpeningHalt(
+            openings: openings,
+            opened: opened,
+            inbox: inbox.receiving()
         );
-        defer await cleanup.close();
-        children.start(opening);
-        let connection = await opening;
-        taken.set();
+        defer halting.close();
+        let unopened is @Http1Acquisition = [];
+        let connected = try {
+            [await inbox.receiving().item()];
+        }
+        catch e is ChannelClosed {
+            unopened;
+        }
+        catch e is Cancelled {
+            if !stopped.ready() {
+                throw;
+            }
+            unopened;
+        };
+        if connected.size() == 0 {
+            return false;
+        }
+        let connection = connected[0];
         defer connection.session().close();
+        if stopped.ready() {
+            return false;
+        }
         acquired.replace([connection]);
         ready.set();
         await stopped.wait();
         true;
     }
 
+    // Opens the connection from connecting and hands it to run(). A failure
+    // to open is kept for acquisition(), so the task itself ends quietly.
+    async opening(connecting is Http1Connecting) is bool {
+        let ending = HttpClientSignal(opened);
+        defer ending.close();
+        let sending = inbox.sending();
+        defer sending.close();
+        try {
+            await sending.send(await connecting.acquisition());
+            true;
+        }
+        catch e is Cancelled {
+            false;
+        }
+        catch e is Error {
+            failed.replace([e]);
+            false;
+        };
+    }
+
+    // Names its opening's task.
+    hold(opening is Future<bool>) is void {
+        openings.replace([opening]);
+    }
+
     async acquisition() is Http1Acquisition {
         await ready.wait();
         let values = acquired.value();
         if values.size() == 0 {
-            await group.wait();
+            await ended.wait();
+            for failed.value() -> failure {
+                throw failure;
+            }
             throw ClientClosed.closed;
         }
         confirm !self.closed() else throw ClientClosed.closed;
@@ -1149,16 +1235,60 @@ hidden object HttpClientTransport {
 
     close() is void {
         stopped.set();
+        HttpClientOpeningHalt(openings: openings, opened: opened, inbox: inbox.receiving()).close();
         for acquired.value() -> connection {
             connection.session().close();
         }
-        group.cancel();
     }
 
     async settle() is void {
-        if stopped.ready() && group.active() > 0 {
-            await group.wait();
+        if stopped.ready() && !ended.ready() {
+            await ended.wait();
         }
+    }
+}
+
+// Stops a transport's opening: cancels its task and closes the transport's
+// inbox, so a transport still waiting for its connection ends.
+hidden object HttpClientOpeningHalt<T> {
+    has openings is Atomic<@Future<bool>>;
+    has opened is Event;
+    has inbox is Receiving<T>;
+
+    HttpClientOpeningHalt(
+        openings is Atomic<@Future<bool>>,
+        opened is Event,
+        inbox is Receiving<T>
+    ) {
+        self.openings = openings;
+        self.opened = opened;
+        self.inbox = inbox;
+    }
+
+    close() is void {
+        if !opened.ready() {
+            for openings.value() -> opening {
+                opening.cancel();
+            }
+        }
+        inbox.close();
+    }
+}
+
+// Stops a transport that is still opening when it is closed: cancels group.
+hidden object HttpClientHalt<T> {
+    has stopped is Event;
+    has group is FutureGroup<T>;
+
+    HttpClientHalt(stopped is Event, group is FutureGroup<T>) {
+        self.stopped = stopped;
+        self.group = group;
+    }
+
+    async watch() is bool {
+        await stopped.wait();
+        group.cancel();
+        true;
     }
 }
 
@@ -1509,15 +1639,27 @@ hidden object HttpSharedClientIdle {
     }
 }
 
+// The pool of the HTTP/2 and mixed clients. Every conversation holds one of
+// connections. An HTTP/1.1 conversation in use, or one still connecting when
+// multiplexing is false (it may become HTTP/1.1), takes another request only
+// when no new connection fits: then the request waits for it (#1310).
 hidden object HttpSharedClientState does Closing {
     has capacity is Semaphore;
+    has connections is int;
+    has multiplexing is bool;
     has stopped is Event;
     has serial is Atomic<int>;
     has operations is Atomic<@HttpSharedClientOperation>;
     has shared is Atomic<@HttpSharedClientIdle>;
+    // Each conversation's task, which owns its transport and is let go when the
+    // conversation ends (#1309); close() cancels what still runs.
+    has transports is DiscardingFutureGroup<bool>;
 
-    HttpSharedClientState(connections is int) {
+    HttpSharedClientState(connections is int, multiplexing is bool) {
         capacity = Semaphore(connections);
+        transports = DiscardingFutureGroup();
+        self.connections = connections;
+        self.multiplexing = multiplexing;
         stopped = Event();
         serial = Atomic(0);
         let active is @HttpSharedClientOperation = [];
@@ -1566,7 +1708,9 @@ hidden object HttpSharedClientState does Closing {
         };
         shared.replace(live);
         for live -> entry {
-            if entry.key() == key && entry.transport().usable() {
+            if entry.key() == key
+                && entry.transport().usable()
+                && !entry.transport().occupied(multiplexing) {
                 entry.transport().retain();
                 return HttpSharedClientSelected(transport: entry.transport(), reused: true);
             }
@@ -1575,18 +1719,40 @@ hidden object HttpSharedClientState does Closing {
         let disposable = live.filter() -> entry {
             entry.transport().users() == 0;
         };
+        if live.size() >= connections && disposable.size() == 0 {
+            // No new connection fits: wait for the least used one of this origin.
+            let queued = live.filter() -> entry {
+                entry.key() == key && entry.transport().usable();
+            };
+            if queued.size() > 0 {
+                let least = Atomic(queued[0].transport());
+                for queued -> entry {
+                    if entry.transport().users() < least.value().users() {
+                        least.replace(entry.transport());
+                    }
+                }
+                least.value().retain();
+                return HttpSharedClientSelected(transport: least.value(), reused: true);
+            }
+        }
         if disposable.size() > 0 {
             disposable[0].transport().close();
         }
         let retained is @HttpSharedClientIdle = live.filter() -> entry {
             !entry.transport().closed();
         };
-        let transport = HttpSharedClientTransport(connecting: connecting, capacity: capacity);
+        let empty is @HttpSharedClientTransport = [];
+        let made = Atomic(empty);
+        transports.start(HttpSharedClientTransport(made).run(capacity.permit()));
+        let transport = made.value()[0];
+        // Opened by a task of its own, as HttpClientState.opened() (#1313).
+        let opening = transport.opening(connecting);
+        transports.start(opening);
+        transport.hold(opening);
         transport.retain();
         let entry = HttpSharedClientIdle(key: key, transport: transport);
         let next_entries is @HttpSharedClientIdle = retained + [entry];
         shared.replace(next_entries);
-        transport.start();
         HttpSharedClientSelected(transport: transport, reused: false);
     }
 
@@ -1606,6 +1772,7 @@ hidden object HttpSharedClientState does Closing {
             for entries -> entry {
                 entry.transport().close();
             }
+            transports.cancel();
         }
     }
 }
@@ -1633,8 +1800,12 @@ hidden object HttpSharedClientOperation does Closing {
     has position is int;
     has stopped, finished, entered is Event;
     has transports is Atomic<@HttpSharedClientTransport>;
+    // The conversations it released; settle() waits for those that closed.
+    has left is Atomic<@HttpSharedClientTransport>;
     has held is Atomic<@HttpConversationExchange>;
-    has bookings is FutureGroup<HttpSharedClientAcquired>;
+    // The reservation its request awaits, named for cancel(); not in a group
+    // of this operation, which would own its own receiver (#1309).
+    has reserving is Atomic<@Future<HttpSharedClientAcquired>>;
     has acquisitions is FutureGroup<HttpConversationAcquisition>;
     has exchanges is FutureGroup<HttpConversationExchange>;
 
@@ -1646,9 +1817,11 @@ hidden object HttpSharedClientOperation does Closing {
         entered = Event();
         let empty_transports is @HttpSharedClientTransport = [];
         transports = Atomic(empty_transports);
+        left = Atomic(empty_transports);
         let empty_exchanges is @HttpConversationExchange = [];
         held = Atomic(empty_exchanges);
-        bookings = FutureGroup();
+        let no_reservation is @Future<HttpSharedClientAcquired> = [];
+        reserving = Atomic(no_reservation);
         acquisitions = FutureGroup();
         exchanges = FutureGroup();
     }
@@ -1665,8 +1838,9 @@ hidden object HttpSharedClientOperation does Closing {
         exchanges;
     }
 
-    bookings() is FutureGroup<HttpSharedClientAcquired> {
-        bookings;
+    // The reservation its request awaits.
+    reserved(pending is Future<HttpSharedClientAcquired>) is void {
+        reserving.replace([pending]);
     }
 
     published(exchange is HttpConversationExchange) is void {
@@ -1733,6 +1907,8 @@ hidden object HttpSharedClientOperation does Closing {
             }
             transport.release();
         }
+        let gone is @HttpSharedClientTransport = left.value() + leases;
+        left.replace(gone);
         owner.remove(position);
     }
 
@@ -1745,7 +1921,9 @@ hidden object HttpSharedClientOperation does Closing {
     }
 
     cancel() is void {
-        bookings.cancel();
+        for reserving.value() -> pending {
+            pending.cancel();
+        }
         acquisitions.cancel();
         exchanges.cancel();
     }
@@ -1763,12 +1941,25 @@ hidden object HttpSharedClientOperation does Closing {
     }
 
     async settle() is void {
-        let a = HttpSharedSessionWait(bookings);
-        defer await a.close();
+        let retention = HttpSharedClientTransportSettlement(left.value());
         let b = HttpSharedSessionWait(acquisitions);
         defer await b.close();
         let c = HttpSharedSessionWait(exchanges);
         defer await c.close();
+    }
+}
+
+hidden object HttpSharedClientTransportSettlement {
+    has origins is @HttpSharedClientTransport;
+
+    HttpSharedClientTransportSettlement(origins is @HttpSharedClientTransport) {
+        self.origins = origins;
+    }
+
+    async destroy {
+        for origins -> origin {
+            await origin.settle();
+        }
     }
 }
 
@@ -1811,29 +2002,38 @@ hidden object HttpSharedClientAcquired {
     }
 }
 
+// A conversation of the shared pool, owned by its task in the client's
+// transports group and opened by a task of its own, as HttpClientTransport is
+// (#1309, #1313).
 hidden object HttpSharedClientTransport {
-    has connecting is HttpConversationConnecting;
-    has capacity is Semaphore;
-    has ready, stopped, admission, granted is Event;
+    has made is Atomic<@HttpSharedClientTransport>;
+    has ready, stopped, admission, granted, ended, opened is Event;
+    has inbox is Channel<HttpConversationAcquisition>;
+    has openings is Atomic<@Future<bool>>;
     has refs is Atomic<int>;
     has busy is Atomic<bool>;
     has changed is Atomic<Event>;
     has acquired is Atomic<@HttpConversationAcquisition>;
-    has group is FutureGroup<bool>;
+    has failed is Atomic<@Error>;
 
-    HttpSharedClientTransport(connecting is HttpConversationConnecting, capacity is Semaphore) {
-        self.connecting = connecting;
-        self.capacity = capacity;
+    HttpSharedClientTransport(made is Atomic<@HttpSharedClientTransport>) {
+        self.made = made;
         ready = Event();
         stopped = Event();
         admission = Event();
         granted = Event();
+        ended = Event();
+        opened = Event();
+        inbox = Channel(capacity: 1);
+        let no_opening is @Future<bool> = [];
+        openings = Atomic(no_opening);
         refs = Atomic(0);
         busy = Atomic(false);
         changed = Atomic(Event());
         let empty is @HttpConversationAcquisition = [];
         acquired = Atomic(empty);
-        group = FutureGroup();
+        let no_failure is @Error = [];
+        failed = Atomic(no_failure);
     }
 
     async enter(marker is Event) is bool {
@@ -1868,6 +2068,19 @@ hidden object HttpSharedClientTransport {
         refs.replace(refs.value() + 1);
     }
 
+    // Whether a request already holds it and it cannot take another at once:
+    // HTTP/1.1, or still connecting unless the pool only multiplexes.
+    occupied(multiplexing is bool) is bool {
+        if refs.value() == 0 {
+            return false;
+        }
+        let values = acquired.value();
+        if values.size() == 0 {
+            return !multiplexing;
+        }
+        !values[0].session().multiplexed();
+    }
+
     users() is int {
         refs.value();
     }
@@ -1880,15 +2093,28 @@ hidden object HttpSharedClientTransport {
         }
     }
 
-    start() is void {
-        group.start(self.run());
-    }
-
-    async run() is bool {
+    // Waits for a permit from waiting, then for the conversation its opening
+    // hands over, and keeps it until close(). A failure is kept for admitted()
+    // and acquisition(), so the task itself ends quietly. It ends after its
+    // opening, which borrows it.
+    async run(waiting is Future<Permit>) is bool {
+        made.replace([self]);
+        let ending = HttpSharedClientSignal(ended);
+        defer ending.close();
+        defer await opened.wait();
+        let halting = HttpClientOpeningHalt(
+            openings: openings,
+            opened: opened,
+            inbox: inbox.receiving()
+        );
+        defer halting.close();
         let signal = HttpSharedClientSignal(ready);
         defer signal.close();
         let admitted = HttpSharedClientSignal(admission);
         defer admitted.close();
+        let watching is FutureGroup<bool> = FutureGroup();
+        let watch = HttpSharedSessionWait(watching);
+        defer await watch.close();
         let permits is FutureGroup<Permit> = FutureGroup();
         let raw_permits is @Future<Permit> = [];
         let pending_permits = Atomic(raw_permits);
@@ -1900,42 +2126,103 @@ hidden object HttpSharedClientTransport {
             dispose: HttpClientPermitDisposal().release
         );
         defer await permit_cleanup.close();
-        let waiting = capacity.permit();
         pending_permits.replace([waiting]);
         permits.start(waiting);
-        let permit = await waiting;
+        watching.start(HttpClientHalt(stopped: stopped, group: permits).watch());
+        let no_permit is @Permit = [];
+        let permitted = try {
+            [await waiting];
+        }
+        catch e is Cancelled {
+            if !stopped.ready() {
+                throw;
+            }
+            no_permit;
+        }
+        catch e is Error {
+            failed.replace([e]);
+            no_permit;
+        };
+        if permitted.size() == 0 {
+            return false;
+        }
+        let permit = permitted[0];
         permit_taken.set();
         defer permit.close();
         granted.set();
         admission.set();
-        let opening = connecting.acquisition();
-        let children is FutureGroup<HttpConversationAcquisition> = FutureGroup();
-        let raw is @Future<HttpConversationAcquisition> = [opening];
-        let pending = Atomic(raw);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: children,
-            pending: pending,
-            taken: taken,
-            dispose: HttpSharedClientAcquisitionDisposal().release
-        );
-        defer await cleanup.close();
-        children.start(opening);
-        let connection = await opening;
-        taken.set();
+        let unopened is @HttpConversationAcquisition = [];
+        let connected = try {
+            [await inbox.receiving().item()];
+        }
+        catch e is ChannelClosed {
+            unopened;
+        }
+        catch e is Cancelled {
+            if !stopped.ready() {
+                throw;
+            }
+            unopened;
+        };
+        if connected.size() == 0 {
+            return false;
+        }
+        let connection = connected[0];
         defer await connection.session().settled();
         defer connection.session().close();
+        if stopped.ready() {
+            return false;
+        }
         acquired.replace([connection]);
         ready.set();
         await stopped.wait();
         true;
     }
 
+    // Opens the conversation from connecting once the transport holds a
+    // permit, and hands it to run(). A failure to open is kept for
+    // acquisition(), so the task itself ends quietly.
+    async opening(connecting is HttpConversationConnecting) is bool {
+        let ending = HttpSharedClientSignal(opened);
+        defer ending.close();
+        let sending = inbox.sending();
+        defer sending.close();
+        try {
+            await granted.wait();
+            confirm !stopped.ready() else throw ClientClosed.closed;
+            await sending.send(await connecting.acquisition());
+            true;
+        }
+        catch e is ClientClosed {
+            false;
+        }
+        catch e is Cancelled {
+            false;
+        }
+        catch e is Error {
+            failed.replace([e]);
+            false;
+        };
+    }
+
+    // Names its opening's task.
+    hold(opening is Future<bool>) is void {
+        openings.replace([opening]);
+    }
+
+    // Why the task ended without a permit or a conversation.
+    async ending() is void {
+        await ended.wait();
+        for failed.value() -> failure {
+            throw failure;
+        }
+        throw ClientClosed.closed;
+    }
+
     async admitted() is bool {
         await admission.wait();
         if !granted.ready() {
-            await group.wait();
-            throw ClientClosed.closed;
+            await self.ending();
         }
         confirm !self.closed() else throw ClientClosed.closed;
         true;
@@ -1945,8 +2232,7 @@ hidden object HttpSharedClientTransport {
         await ready.wait();
         let values = acquired.value();
         if values.size() == 0 {
-            await group.wait();
-            throw ClientClosed.closed;
+            await self.ending();
         }
         confirm !self.closed() else throw ClientClosed.closed;
         values[0];
@@ -1971,12 +2257,12 @@ hidden object HttpSharedClientTransport {
     close() is void {
         stopped.set();
         changed.value().set();
-        group.cancel();
+        HttpClientOpeningHalt(openings: openings, opened: opened, inbox: inbox.receiving()).close();
     }
 
     async settle() is void {
-        if stopped.ready() && group.active() > 0 {
-            await group.wait();
+        if stopped.ready() && !ended.ready() {
+            await ended.wait();
         }
     }
 }
@@ -1990,14 +2276,6 @@ hidden object HttpSharedClientSignal {
 
     close() is void {
         ready.set();
-    }
-}
-
-hidden object HttpSharedClientAcquisitionDisposal {
-    HttpSharedClientAcquisitionDisposal();
-
-    release(acquired is HttpConversationAcquisition) is void {
-        acquired.session().close();
     }
 }
 
@@ -2424,4 +2702,74 @@ async test "a body of unknown length goes out chunked over HTTP/1.1, read once a
     test.ok(stream.lower().contains("\r\ntransfer-encoding: chunked\r\n"));
     test.ok(!stream.lower().contains("content-length"));
     test.ok(stream.ends_with("\r\n\r\n8\r\na stream\r\n0\r\n\r\n"));
+}
+
+async test "a mixed client opens a second connection while the first body is unread (#1310)" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: both);
+    defer client.close();
+    let accepting is async () is TcpConnection = listener.connection;
+    let get is async (string) is ClientResponse = client.get;
+    let first_accepted = spawn accepting();
+    let first_getting = spawn get(base + "/a");
+    let one = await first_accepted;
+    defer one.close();
+    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+    );
+    let first = await first_getting;
+    let second_accepted = spawn accepting();
+    let second_getting = spawn get(base + "/b");
+    let accepted is Within<TcpConnection> = Within(
+        origin: second_accepted,
+        limit: Duration(seconds: 10.rat()),
+        clock: SystemClock()
+    );
+    let two = await accepted.outcome();
+    defer two.close();
+    test.ok((await LoopbackRequest(two.input()).text()).starts_with("GET /b HTTP/1.1\r\n"));
+    await two.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
+    );
+    let second = await second_getting;
+    test.is(await second.text(), "second");
+    test.is(await first.text(), "first");
+}
+
+async test "at its connection limit a mixed client waits for the conversation in use (#1310)" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: both, connections: 1);
+    defer client.close();
+    let accepting is async () is TcpConnection = listener.connection;
+    let get is async (string) is ClientResponse = client.get;
+    let first_accepted = spawn accepting();
+    let first_getting = spawn get(base + "/a");
+    let one = await first_accepted;
+    defer one.close();
+    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+    );
+    let first = await first_getting;
+    let second_getting = spawn get(base + "/b");
+    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    test.is(await first.text(), "first");
+    let asked is Within<string> = Within(
+        origin: LoopbackRequest(one.input()).text(),
+        limit: Duration(seconds: 10.rat()),
+        clock: SystemClock()
+    );
+    test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
+    );
+    let second = await second_getting;
+    test.is(await second.text(), "second");
 }

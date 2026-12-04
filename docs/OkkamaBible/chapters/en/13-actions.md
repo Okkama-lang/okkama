@@ -61,7 +61,10 @@ first_negative(values is @int) is int {
 and no `null` behind it. A field, a parameter, a variable or a collection
 element cannot have it as a type. Using the absent result of a void call as
 a value is a compile error. The final expression of a void body is
-evaluated and discarded.
+evaluated and discarded. A generic object may still be specialized for a void
+action or a void future: a type parameter it uses only as a result is inferred
+as `void` (Section 17.3), which is how `Within` and `Before` bound a void
+action (Section 20.7). `void` is never written as a type argument.
 
 An action that returns its own receiver says so: `touch() is Cash { self; }`.
 That is the only way to return `self`, and it needs both the explicit
@@ -108,7 +111,9 @@ action of an object, where the reader can find both the call and the exit.
 - **Where a default is computed.** The default is evaluated at each call,
   in the *declaring* module. It sees module names, not the caller's locals
   and not `self`. Moving a call to another module never changes what a
-  default means.
+  default means. In a generic object it may name the object's type
+  parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
+  `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
   left to right, in the caller's scope.
 

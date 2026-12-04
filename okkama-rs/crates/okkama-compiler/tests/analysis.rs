@@ -706,6 +706,29 @@ fn a_future_dropped_by_a_statement_is_an_error() {
     assert_eq!(found, ["Successor action result must be used"]);
 }
 
+/// #1288: `spawn` takes a fresh receiver's action or a typed bound action value. Refusing an existing object's
+/// action, the diagnostic shows the bound form, and that form is accepted for the same object.
+#[test]
+fn spawn_of_an_existing_objects_action_shows_the_bound_form() {
+    let objects = "object Batch { Batch(); async run() is void { } } object Sink { Sink(); count() is int { 1; } }";
+    let refused = "spawn requires a direct object action or a typed bound action value; to spawn an action of an \
+                   existing object, bind it first: `let run is async () is void = batch.run; spawn run();`";
+    for body in [
+        "let batch = Batch(); let task = spawn batch.run(); await task; 0;",
+        "let sink = Sink(); let task = spawn sink.count(); await task;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert_eq!(found, [refused], "{body}");
+    }
+    for body in [
+        "let batch = Batch(); let run is async () is void = batch.run; let task = spawn run(); await task; 0;",
+        "let sink = Sink(); let count is () is int = sink.count; let task = spawn count(); await task;",
+    ] {
+        let found = messages(&format!("{objects} async main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
 /// #790 (owner's decision of 2026-11-21): a successor Future is handed on where its plain `Future<C>` is
 /// expected (argument, field, declared result, generic holder), and that handoff consumes the obligation. A typed
 /// local is not a handoff, the conversion goes one way only, and a wrong handoff reports one error.
@@ -1663,6 +1686,93 @@ fn trailing_parameters_take_default_values() {
     assert_eq!(messages("role Named { name(prefix is string = \"x\") is string; } main() is int { 0; }"), ["Role actions cannot declare default values"]);
 }
 
+/// A default value may name the type parameters of the generic object declaring it (#1294). Checked at a call, they
+/// stand for that call's type arguments, so the caller's THIR has neither an error type nor a parameter of the
+/// declaring object: actions and constructors, a user enum's case, a generic object built in the default, a closure,
+/// two specializations and a call from generic code (`Show<Maybe<U>>`).
+#[test]
+fn defaults_name_the_declaring_objects_type_parameters() {
+    let declarations = "enum Bound<T> = (unbounded, included(key is T)); \
+        object Box<T> { has v is T; Box(:v); get() is T { v; } } \
+        object Show<T> { has b is Bound<T>; Show(b is Bound<T> = Bound<T>.unbounded) { self.b = b; } \
+        pick(c is Maybe<T> = Maybe<T>.none) is bool { c == Maybe<T>.none; } \
+        boxed(c is Maybe<T> = Box(v: Maybe<T>.none).get()) is bool { c == Maybe<T>.none; } \
+        tested(f is (Maybe<T>) is bool = (m is Maybe<T>) is bool { let absent is Maybe<T> = Maybe<T>.none; m == absent; }) \
+        is bool { f(Maybe<T>.none); } } \
+        object Outer<U> { has inner is Show<Maybe<U>>; Outer() { inner = Show(); } nested() is bool { inner.pick(); } }";
+    let entry = "main() is int { let s is Show<string> = Show(); let n is Show<int> = Show(b: Bound.included(1)); \
+        let o is Outer<int> = Outer(); \
+        let all = s.pick() && n.pick(c: Maybe.some(2)) && s.boxed() && n.boxed() && s.tested() && n.tested() && o.nested(); 0; }";
+    let text = format!("module app v1.0.0; {declarations} {entry}");
+    let source = SourceFile::new("test.ok", &text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let analysis = analysis::analyze(vec![SourceModule {
+        path: "app".to_string(),
+        program: &program,
+        imports: Vec::new(),
+    }])
+    .expect("valid program");
+    let unresolved = |ty: &okkama_compiler::analysis::ty::Ty| ty.is_error() || format!("{ty:?}").contains("Param(");
+    for body in &analysis.bodies {
+        let errors = analysis::thir::first_expr(&body.block, &|expr| expr.ty.as_ref().is_some_and(|ty| ty.is_error()));
+        assert_eq!(errors, None, "an expression of error type in {:?}", body.owner);
+    }
+    let main = analysis
+        .bodies
+        .iter()
+        .find(|body| body.owner == analysis::thir::BodyOwner::Entry)
+        .expect("entry body");
+    // An anonymous action's body is its own; the closure default's is checked with the caller's.
+    fn open_in(block: &analysis::thir::Block, unresolved: &dyn Fn(&okkama_compiler::analysis::ty::Ty) -> bool) -> Option<okkama_compiler::source::Span> {
+        analysis::thir::first_expr(block, &|expr| {
+            expr.ty.as_ref().is_some_and(unresolved)
+                || matches!(&expr.kind, ExprKind::Closure { body, .. } if open_in(&body.block, unresolved).is_some())
+        })
+    }
+    assert_eq!(open_in(&main.block, &unresolved), None, "a default at a call of main keeps a type parameter");
+    assert!(messages(&format!("{declarations} {entry}")).is_empty());
+}
+
+/// A default that does not fit its parameter for every type argument is reported once, at its declaration (#1294),
+/// even where one specialization would fit (`Maybe<int>` for `Show<int>`), never at the call nor as an internal error.
+#[test]
+fn an_ill_typed_generic_default_is_reported_at_its_declaration() {
+    assert_eq!(
+        messages(
+            "object Show<T> { Show(); pick(c is Maybe<T> = Maybe<int>.none) is bool { true; } \
+             other(c is Maybe<T> = Maybe<U>.none) is bool { true; } } \
+             main() is int { let s is Show<int> = Show(); let a = s.pick(); let b = s.other(); \
+             let w is Show<string> = Show(); let c = w.pick(); 0; }"
+        ),
+        ["Default value must be Maybe<T>, got Maybe<int>", "Type \"U\" is not declared"]
+    );
+}
+
+/// A default that checks where it is declared but fails at a call is that call's error, said once at the call
+/// (#1294), not an error type for lowering: `Res(n: 1)` may stand in a default of an object with an async destroy,
+/// but a synchronous action of it cannot own one. An explicit argument reports its own error; a call whose type is
+/// already wrong (`Keyed<@int>`) adds nothing.
+#[test]
+fn a_default_that_fails_only_at_a_call_is_reported_there() {
+    let declarations = "object Res { has n is int; Res(n is int) { self.n = n; } async destroy { } } \
+        object Show { has n is int = 0; Show() { } pick(r is Res = Res(n: 1)) is int { 1; } async destroy { } \
+        helper() is int { self.pick(); } }";
+    let in_async = declarations.replace("helper() is int", "async helper() is int");
+    let errors = errors(&format!("module app v1.0.0; {declarations} async main() is int {{ let s = Show(); s.helper(); 0; }}"));
+    let found: Vec<(usize, &str)> = errors.iter().map(|error| (error.span.start as usize, error.message.as_str())).collect();
+    let call = format!("module app v1.0.0; {declarations}").find("self.pick()").expect("the call");
+    assert_eq!(
+        found,
+        [(call, "The default value of parameter \"r\" cannot be used in this call: Res has an async destroy; own it in an async action")]
+    );
+    assert!(messages(&format!("{in_async} async main() is int {{ let s = Show(); await s.helper(); s.pick(); 0; }}")).is_empty());
+    assert_eq!(
+        messages("object Keyed<K> { Keyed() {} count(index is %K:int = [:]) is int { index.size(); } } \
+            main() is int { let rows is Keyed<@int> = Keyed(); rows.count(); }"),
+        ["Generic parameter \"K\" for object \"Keyed\" is a map key: Map key type @int is not a scalar key type"]
+    );
+}
+
 #[test]
 fn break_and_continue_point_to_last_and_next() {
     let found = messages("main() is int { loop { break; } 0; }");
@@ -2566,5 +2676,122 @@ fn nested_pattern_edges_from_the_review() {
         found,
         ["Non-exhaustive match: missing W.w(Maybe.some(K.k1(_))), W.w(Maybe.some(K.k2(_))), W.w(Maybe.some(K.k3(_))), \
           W.w(Maybe.some(K.k4(_))), W.w(Maybe.some(K.k5(_))), …"]
+    );
+}
+
+/// #1267: `xs[i] else throw …` and `m[k] else throw …` diverge on the absent path, so the expression has the
+/// element's type; the value side keeps its checks and the thrown side the checks of every `throw`.
+#[test]
+fn an_index_fallback_that_throws_has_the_elements_type() {
+    let decls = "enum E is Error = (missing(name is string), position(at is int));";
+    let check = |body: &str| {
+        messages(&format!(
+            "{decls} main() is int {{ let m = [\"a\": 1]; let xs = [\"x\"]; let k = \"a\"; {body} 0; }}"
+        ))
+    };
+    for body in [
+        "let c is int = m[k] else throw E.missing(k);",
+        "let s is string = xs[3] else throw E.position(3);",
+        "let n = (m[k] else throw E.missing(k)) + 1; let total is int = n;",
+        "let s = xs[0] else panic \"gone\"; let text is string = s;",
+        "let c = m[\"b\"] else m[k] else throw E.missing(k); let n is int = c;",
+        "let c = try? (m[k] else throw E.missing(k)) else 0; let n is int = c;",
+    ] {
+        assert!(check(body).is_empty(), "{body}: {:?}", check(body));
+    }
+    for (body, expected) in [
+        ("let c is string = m[k] else throw E.missing(k);", "Cannot initialize variable \"c\" of type string with int"),
+        ("let c = m[k] else \"none\";", "Branches produce different types: int and string"),
+        ("let c = m[k] else throw 5;", "Type \"int\" cannot be thrown; only error enums are thrown: `enum Name is Error = (...)`"),
+        ("let c = m[1] else throw E.missing(k);", "Map key must be string, got int"),
+    ] {
+        assert_eq!(check(body), [expected], "{body}");
+    }
+}
+
+/// #1295 (owner's approval of Fable's option (a)): a type parameter used only as a result — the argument of
+/// `Future<…>`, an action's result, an argument of another object that uses its own parameter only so — is
+/// inferred as void from a void future or a void action. Awaiting it still produces no value.
+#[test]
+fn a_parameter_used_only_as_a_result_is_inferred_as_void() {
+    let declarations = "object W { W() {} async run() is void {} async get() is int { 1; } } \
+        object Bounded<T> { has origin is Future<T>; Bounded(:origin); async outcome() is T { throw Late.late; } } \
+        enum Late is Error = (late); \
+        object Relay<T> { has origin is Future<T>; Relay(:origin); limited() is Bounded<T> { Bounded(origin: origin); } } \
+        object Outer<U> { has relay is Relay<U>; Outer(origin is Future<U>) { self.relay = Relay(origin: origin); } \
+        limited() is Bounded<U> { relay.limited(); } } \
+        object Runner<T> { has work is async () is T; Runner(:work); started() is Future<T> { let work = self.work; work(); } }";
+    let entry = "async main() is int { await Bounded(origin: W().run()).outcome(); \
+        await Relay(origin: W().run()).limited().outcome(); await Outer(origin: W().run()).limited().outcome(); \
+        await Runner(work: W().run).started(); \
+        let n = await Bounded(origin: W().get()).outcome() + await Outer(origin: W().get()).limited().outcome(); n; }";
+    assert_eq!(messages(&format!("{declarations} {entry}")), Vec::<String>::new());
+    assert_eq!(
+        messages(&format!("{declarations} async main() is int {{ let x = await Bounded(origin: W().run()).outcome(); 0; }}")),
+        ["Await of an async void action cannot be used as a value.", "Expression does not produce a value"]
+    );
+}
+
+/// #1295: any other use of the parameter makes void an error at the specialization, naming the parameter and
+/// the use; a value type and void at once is the usual conflict; a variant's parameter is never void.
+#[test]
+fn void_is_refused_where_the_parameter_stands_for_a_value() {
+    let job = "object W { W() {} async run() is void {} async get() is int { 1; } }";
+    let make = "async main() is int { let h = H(origin: W().run()); 0; }";
+    let refused = |uses: &str| format!("Generic parameter \"T\" for object \"H\" cannot be void: {uses}, and void stands only for a result");
+    for (declaration, uses) in [
+        ("object H<T> { has origin is Future<T>; has kept is T; H(origin is Future<T>) { self.origin = origin; } }",
+          "field \"kept\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); H(origin is Future<T>, kept is T) { self.origin = origin; } }",
+          "constructor parameter \"kept\" has type T"),
+        ("object H<T> { has origin is Future<T>; has kept is Maybe<T> = Maybe<T>.none; H(:origin); }", "field \"kept\" has type Maybe<T>"),
+        ("object H<T> { has origin is Future<T>; has all is @T = []; H(:origin); }", "field \"all\" has type @T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); put(x is T) is void {} }", "parameter \"x\" of action \"put\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); all() is @T { []; } }", "action \"all\" returns @T"),
+        ("role Same<T> { same(other is T) is bool; } object H<T: Same<T>> { has origin is Future<T>; H(:origin); }",
+          "\"T\" has the bound Same<T>"),
+        ("role Kept<T> { kept() is Future<T>; } object H<T> does Kept<T> { has origin is Future<T>; H(:origin); \
+          kept() is Future<T> { origin; } }", "it does Kept<T>"),
+        ("object H<T> { has origin is Future<T>; H(:origin); async go() is T { let x = await origin; x; } }",
+          "local \"x\" in action \"go\" has type T"),
+        ("object H<T> { has origin is Future<T>; H(:origin); async go() is T { await origin; } }",
+          "an expression in action \"go\" has type T"),
+    ] {
+        let found = messages(&format!("{job} {declaration} {make}"));
+        let expected = refused(uses);
+        assert!(found.contains(&expected), "{declaration}\nwants {expected}\ngot {found:?}");
+    }
+    // Said once: a void argument is not also checked against the bound.
+    assert_eq!(
+        messages(&format!("{job} role Same<T> {{ same(other is T) is bool; }} \
+            object H<T: Same<T>> {{ has origin is Future<T>; H(:origin); }} {make}")),
+        [refused("\"T\" has the bound Same<T>")]
+    );
+    // Passed on: the parameter of a generic caller stands for a value through the one it is passed to.
+    let found = messages(&format!(
+        "{job} object Inner<T> {{ has origin is Future<T>; has all is @T = []; Inner(:origin); }} \
+         object H<U> {{ has inner is Inner<U>; H(origin is Future<U>) {{ self.inner = Inner(origin: origin); }} }} {make}"
+    ));
+    assert_eq!(
+        found,
+        ["Generic parameter \"U\" for object \"H\" cannot be void: it is passed on as \"T\" of \"Inner\", where field \"all\" \
+          has type @T, and void stands only for a result"]
+    );
+    assert_eq!(
+        messages(&format!(
+            "{job} object P<T> {{ has a is Future<T>; has b is Future<T>; P(:a, :b); }} \
+             async main() is int {{ let p = P(a: W().run(), b: W().get()); 0; }}"
+        )),
+        ["Generic parameter \"T\" for object \"P\" cannot be both void and int"]
+    );
+    assert_eq!(
+        messages(&format!(
+            "{job} object P<T> {{ has a is Future<T>; P(:a); }} async main() is int {{ let p is P<int> = P(a: W().run()); 0; }}"
+        )),
+        ["Generic parameter \"T\" for object \"P\" cannot be both int and void"]
+    );
+    assert_eq!(
+        messages(&format!("{job} enum E<T> = (held(f is Future<T>), empty); async main() is int {{ let e = E.held(W().run()); 0; }}")),
+        ["Cannot infer type arguments for E.held; provide an expected type or explicit type arguments"]
     );
 }

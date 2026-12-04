@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use super::stmt::strip_grouping;
 use super::{Checker, Kind, Outer};
+use crate::analysis::SemanticError;
 use crate::analysis::registry::{CtorShape, TypeRef};
 use crate::analysis::thir::{BodyOwner, Callee, CastTarget, Expr, ExprKind};
 use crate::analysis::ty::{ActionTy, ObjectId, ParamId, RoleId, Ty};
@@ -51,12 +52,16 @@ pub(super) struct Shape {
 }
 
 /// A parameter's default value: the action or constructor declaring it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct DefaultRef {
     pub object: ObjectId,
     pub ctor: bool,
     pub member: usize,
     pub param: usize,
+    /// The declaring object's type parameters and what they stand for at
+    /// this call: a default may name them (`c is Maybe<T> = Maybe<T>.none`,
+    /// #1294).
+    pub env: Vec<(ParamId, Ty)>,
 }
 
 impl Shape {
@@ -158,6 +163,19 @@ impl Checker<'_, '_> {
         out
     }
 
+    /// Why `start` on a FutureGroup or its role refuses a void future
+    /// (#1295): a group's children share one value type, and a group of
+    /// void futures cannot be written.
+    fn void_children(&self, module: usize, owner: &str, action: &str, call: &CallArgs) -> &'static str {
+        let void = call.values.iter().any(|arg| Self::ty_of(&arg.value).taken() == Ty::Future(None));
+        let group = matches!(owner, "FutureGroup" | "Supervising") && self.reg.modules[module].name == "async/scope";
+        if void && group && action == "start" {
+            "\nFutureGroup and FutureScope do not supervise void futures: their children share one value type (#1295); give the action a result, or bound it alone with Within or Before"
+        } else {
+            ""
+        }
+    }
+
     /// The argument types of a call for a message, the spread last as
     /// `@T...`: it is often the argument that did not fit (#959).
     pub(super) fn type_list(&self, call: &CallArgs) -> String {
@@ -181,7 +199,7 @@ impl Checker<'_, '_> {
     /// declared expression, checked here — so it is evaluated at each such
     /// call — but in the declaring module, with no local of the caller and
     /// no `self` visible. Errors in it are reported once, at the declaration.
-    pub(super) fn param_default(&mut self, default: DefaultRef, ty: &Ty, span: Span) -> Expr {
+    pub(super) fn param_default(&mut self, mut default: DefaultRef, ty: &Ty, span: Span) -> Expr {
         let info = &self.reg.objects[default.object.0];
         let module = info.module;
         let expr = if default.ctor {
@@ -201,7 +219,11 @@ impl Checker<'_, '_> {
         let saved_object = self.object.take();
         let saved_self = self.self_ty.take();
         let saved_outer = self.outer.take();
-        let saved_generics = std::mem::take(&mut self.generics);
+        // The declaring object's type parameters are visible and stand for
+        // this call's type arguments (#1294).
+        let scope = self.reg.object_scope(default.object);
+        let saved_generics = std::mem::replace(&mut self.generics, scope);
+        let saved_bound = std::mem::replace(&mut self.bound, std::mem::take(&mut default.env));
         let saved_kind = std::mem::replace(&mut self.kind, Kind::Default);
         self.module = module;
         self.reg.set_module(module);
@@ -210,6 +232,7 @@ impl Checker<'_, '_> {
         let value = self.coerce(value, ty, expr.span, "Default value");
         self.pop_scope();
         self.kind = saved_kind;
+        self.bound = saved_bound;
         self.generics = saved_generics;
         self.outer = saved_outer;
         self.self_ty = saved_self;
@@ -217,8 +240,37 @@ impl Checker<'_, '_> {
         self.barrier = saved_barrier;
         self.module = saved_module;
         self.reg.set_module(saved_module);
-        self.reg.errors.truncate(reported);
+        let failed = self.reg.errors.drain(reported..).next();
+        // A default that checks where it is declared may still fail at a
+        // call (its value needs what the caller lacks: an async action to own
+        // an async destroy). Such a call is an error, said at the call, so no
+        // error type reaches lowering; it waits until the bodies are checked
+        // and is said only if nothing else was, since the declaration or the
+        // call's types report their own errors (#1294).
+        if let Some(failed) = failed {
+            let name = self.param_name(&default);
+            self.reg.default_failures.push(SemanticError::invalid(
+                self.module,
+                span,
+                format!("The default value of parameter \"{name}\" cannot be used in this call: {}", failed.message),
+            ));
+            return Self::poisoned(span);
+        }
         value
+    }
+
+    /// The name of the parameter a default belongs to.
+    fn param_name(&self, default: &DefaultRef) -> String {
+        let info = &self.reg.objects[default.object.0];
+        let params = if default.ctor {
+            match &info.ctors[default.member].shape {
+                CtorShape::Full { params, .. } => params.as_slice(),
+                CtorShape::Shorthand { .. } => &[],
+            }
+        } else {
+            info.methods[default.member].params.as_slice()
+        };
+        params.get(default.param).map_or_else(String::new, |(name, _)| name.clone())
     }
 
     /// Специфичность аргумента для параметра: точный тип > роль > `any`.
@@ -243,19 +295,16 @@ impl Checker<'_, '_> {
     /// when it reaches a `...string` tail (§18.4): scalars, and objects and
     /// roles whose `string()` answers a string.
     pub(super) fn textual(&self, ty: &Ty) -> bool {
-        let answers = |params: &[(String, Ty)], result: &Option<Ty>, is_async: bool| {
-            params.is_empty() && !is_async && *result == Some(Ty::Str)
-        };
         match ty.taken() {
             Ty::Str | Ty::Error | Ty::Never | Ty::Any => false,
             Ty::Object(object, _) => self.reg.objects[object.0]
                 .methods
                 .iter()
-                .any(|method| method.name == "string" && !method.hidden && answers(&method.params, &method.result, method.is_async)),
+                .any(|method| !method.hidden && method.converts_to_text()),
             Ty::Role(role, _) => self.reg.roles[role.0]
                 .methods
                 .iter()
-                .any(|method| method.name == "string" && answers(&method.params, &method.result, method.is_async)),
+                .any(|method| method.converts_to_text()),
             Ty::Param(param) => match self.reg.params[param.0].bound.clone() {
                 Some(bound @ Ty::Role(..)) => self.textual(&bound),
                 _ => false,
@@ -575,7 +624,7 @@ impl Checker<'_, '_> {
                     args.push(self.coerce(arg.value, ty, arg.span, &what));
                 }
                 None => {
-                    if let Some(default) = shape.defaults.get(index).copied().flatten() {
+                    if let Some(default) = shape.defaults.get(index).cloned().flatten() {
                         args.push(self.param_default(default, ty, span));
                     }
                 }
@@ -956,7 +1005,9 @@ impl Checker<'_, '_> {
                         defaults: defaults
                             .iter()
                             .enumerate()
-                            .map(|(param, default)| default.map(|_| DefaultRef { object, ctor: true, member, param }))
+                            .map(|(param, default)| {
+                                default.map(|_| DefaultRef { object, ctor: true, member, param, env: env.to_vec() })
+                            })
                             .collect(),
                     },
                     false,
@@ -1350,7 +1401,13 @@ impl Checker<'_, '_> {
                                 .iter()
                                 .enumerate()
                                 .map(|(param, declared)| {
-                                    declared.default.as_ref().map(|_| DefaultRef { object, ctor: false, member: index, param })
+                                    declared.default.as_ref().map(|_| DefaultRef {
+                                        object,
+                                        ctor: false,
+                                        member: index,
+                                        param,
+                                        env: env.clone(),
+                                    })
                                 })
                                 .collect()
                         }),
@@ -1556,11 +1613,13 @@ impl Checker<'_, '_> {
                         tied.into_iter().map(|index| &plain[index]).collect(),
                     )
                 } else {
+                    let info = &self.reg.objects[object.0];
                     format!(
-                        "No action \"{}\" on object \"{object_name}\" accepts ({}){}",
+                        "No action \"{}\" on object \"{object_name}\" accepts ({}){}{}",
                         name.text,
                         self.type_list(&call),
-                        self.available(&name.text, &plain.iter().collect::<Vec<_>>())
+                        self.available(&name.text, &plain.iter().collect::<Vec<_>>()),
+                        self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
                 self.error(span, message);
@@ -1583,7 +1642,7 @@ impl Checker<'_, '_> {
             .copied()
             .zip(type_args.iter().cloned())
             .collect();
-        let result = info.result.as_ref().map(|ty| ty.subst(&env));
+        let result = Ty::subst_result(info.result.as_ref(), &env);
         let is_async = info.is_async;
         let diverges = call.diverges || target.diverges;
         let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
@@ -1638,11 +1697,13 @@ impl Checker<'_, '_> {
                         tied.into_iter().map(|index| &plain[index]).collect(),
                     )
                 } else {
+                    let info = &self.reg.roles[role.0];
                     format!(
-                        "No action \"{}\" on role \"{role_name}\" accepts ({}){}",
+                        "No action \"{}\" on role \"{role_name}\" accepts ({}){}{}",
                         name.text,
                         self.type_list(&call),
-                        self.available(&name.text, &plain.iter().collect::<Vec<_>>())
+                        self.available(&name.text, &plain.iter().collect::<Vec<_>>()),
+                        self.void_children(info.module, &info.name, &name.text, &call)
                     )
                 };
                 self.error(span, message);
@@ -1657,7 +1718,7 @@ impl Checker<'_, '_> {
             .copied()
             .zip(role_args.iter().cloned())
             .collect();
-        let result = info.methods[slot].result.as_ref().map(|ty| ty.subst(&env));
+        let result = Ty::subst_result(info.methods[slot].result.as_ref(), &env);
         let is_async = info.methods[slot].is_async;
         let diverges = call.diverges || target.diverges;
         let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
@@ -1997,7 +2058,7 @@ impl Checker<'_, '_> {
                     ActionTy {
                         is_async: method.is_async,
                         params: method.params.iter().map(|(_, ty)| ty.subst(&env)).collect(),
-                        result: method.result.as_ref().map(|ty| ty.subst(&env)),
+                        result: Ty::subst_result(method.result.as_ref(), &env),
                     },
                     method.hidden,
                 )
@@ -2058,7 +2119,6 @@ impl Checker<'_, '_> {
         body: &ast::Block,
         span: Span,
     ) -> Expr {
-        let generics = self.generics.clone();
         let mut param_types = Vec::new();
         for param in params {
             if param.variadic {
@@ -2067,11 +2127,11 @@ impl Checker<'_, '_> {
                     "Anonymous actions cannot declare variadic parameters",
                 );
             }
-            param_types.push(self.reg.resolve(&param.ty, &generics));
+            param_types.push(self.resolve_type(&param.ty));
         }
         let result_ty = match result {
             ast::ActionResult::Void(_) => None,
-            ast::ActionResult::Type(ty) => Some(self.reg.resolve(ty, &generics)),
+            ast::ActionResult::Type(ty) => Some(self.resolve_type(ty)),
         };
         let (visible, inherited) = self.outer_view();
         let outer = Outer {
@@ -2087,9 +2147,18 @@ impl Checker<'_, '_> {
             },
         };
         let (object, self_ty, module) = (self.object, outer.self_ty.clone(), self.module);
+        let (generics, bound) = (self.generics.clone(), self.bound.clone());
         let checked = {
             let mut inner = Checker::new(&mut *self.reg, Kind::Closure, object, result_ty.clone());
+            // A closure in a parameter's default sees the declaring object's
+            // type parameters as the default does (#1294).
+            inner.generics = generics;
+            inner.bound = bound;
+            // `new` moved the registry to the object's module, or to the
+            // entry module for a default re-checked at a call: the body's
+            // names are this module's (#1294).
             inner.module = module;
+            inner.reg.set_module(module);
             inner.self_ty = self_ty;
             inner.outer = Some(outer);
             let mut locals = Vec::new();

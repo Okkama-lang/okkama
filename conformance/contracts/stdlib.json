@@ -439,6 +439,21 @@
       }
     },
     {
+      "id": "STD.ASYNC.INTERNAL.DISCARDING",
+      "title": "std async/internal/discarding public contract (DiscardingFutureGroup)",
+      "family": "Standard library: async",
+      "spec_refs": [
+        "std/async/internal/discarding.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CHECKSUM.ADLER32",
       "title": "std checksum/adler32 public contract (Adler32)",
       "family": "Standard library: checksum",
@@ -3219,6 +3234,21 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/xmlrpc.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.HTTP.INTERNAL.FAILURE_RESPONSE",
+      "title": "std http/internal/failure_response public contract (FailureResponse, Http1FailureStatus, Http2FailureStatus)",
+      "family": "Standard library: http",
+      "spec_refs": [
+        "std/http/internal/failure_response.ok"
       ],
       "status": "mandatory",
       "aspects": {
@@ -7464,7 +7494,7 @@
     },
     {
       "id": "STD.WEB.REQUEST",
-      "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest)",
+      "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest, WebRoute)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/request.ok"

@@ -64,6 +64,11 @@ pub enum Ty {
     Test,
     /// Нижний тип: элемент пустой нетегированной коллекции.
     Never,
+    /// `void` inferred for a type parameter that only stands for a result
+    /// (#1295): never written, never the type of a value. Substituted into
+    /// `Future<T>` it gives `Future(None)`, into a result `is T` no result
+    /// ([`Ty::subst_result`]); anywhere else the specialization is refused.
+    Void,
     /// Тип после уже сообщённой ошибки: не порождает новых.
     Error,
 }
@@ -258,10 +263,22 @@ impl Ty {
             Ty::Action(action) => Ty::Action(Box::new(ActionTy {
                 is_async: action.is_async,
                 params: action.params.iter().map(|param| param.subst(env)).collect(),
-                result: action.result.as_ref().map(|result| result.subst(env)),
+                result: Ty::subst_result(action.result.as_ref(), env),
             })),
-            Ty::Future(Some(inner)) => Ty::Future(Some(Box::new(inner.subst(env)))),
+            Ty::Future(Some(inner)) => match inner.subst(env) {
+                Ty::Void => Ty::Future(None),
+                inner => Ty::Future(Some(Box::new(inner))),
+            },
             other => other.clone(),
+        }
+    }
+
+    /// An action's result after substitution: a parameter inferred as `void`
+    /// leaves no result (#1295).
+    pub fn subst_result(result: Option<&Ty>, env: &[(ParamId, Ty)]) -> Option<Ty> {
+        match result?.subst(env) {
+            Ty::Void => None,
+            result => Some(result),
         }
     }
 
@@ -276,6 +293,56 @@ impl Ty {
             Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => args.iter().any(|arg| arg.holds_object(object)),
             Ty::Future(Some(inner)) => inner.holds_object(object),
             _ => false,
+        }
+    }
+
+    /// The type parameters `self` uses as values (#1295), in order: every
+    /// place but the argument of `Future<…>` and the result of an action
+    /// type, where a parameter may stand for `void`. A bare argument of an
+    /// object is that object's to judge: its own parameter decides
+    /// (`Registry::check_key_arguments` follows it).
+    pub fn value_params(&self, found: &mut Vec<ParamId>) {
+        self.value_params_in(true, found);
+    }
+
+    /// The same for an action's declared result: `is T` stands for a result.
+    pub fn result_value_params(&self, found: &mut Vec<ParamId>) {
+        self.value_params_in(false, found);
+    }
+
+    /// `value`: a bare parameter here is a value.
+    fn value_params_in(&self, value: bool, found: &mut Vec<ParamId>) {
+        match self {
+            Ty::Param(param) => {
+                if value && !found.contains(param) {
+                    found.push(*param);
+                }
+            }
+            Ty::Future(Some(inner)) => inner.value_params_in(false, found),
+            Ty::Action(action) => {
+                for param in &action.params {
+                    param.value_params_in(true, found);
+                }
+                if let Some(result) = &action.result {
+                    result.value_params_in(false, found);
+                }
+            }
+            Ty::Object(_, args) | Ty::Cap(_, args, _) => {
+                for arg in args {
+                    arg.value_params_in(false, found);
+                }
+            }
+            Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => inner.value_params_in(true, found),
+            Ty::Map(key, value) => {
+                key.value_params_in(true, found);
+                value.value_params_in(true, found);
+            }
+            Ty::Role(_, args) | Ty::Variant(_, args) => {
+                for arg in args {
+                    arg.value_params_in(true, found);
+                }
+            }
+            _ => {}
         }
     }
 

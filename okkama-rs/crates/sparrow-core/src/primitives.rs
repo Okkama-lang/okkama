@@ -136,6 +136,9 @@ pub struct Group {
     /// Cancelled by the group itself (its Cancelled failure is not reported).
     pub owned: Vec<bool>,
     pub result: Option<Result<Word, Word>>,
+    /// #1291 (`DiscardingFutureGroup`): a member that settles with no waiter is let go between turns (unlisted, and
+    /// closed when the group's packet owns it) instead of staying listed until the group closes.
+    pub discarding: bool,
 }
 
 impl State {
@@ -407,8 +410,9 @@ impl Runtime {
         if std::mem::replace(&mut group.cancelled, true) {
             return;
         }
+        let discarding = group.discarding;
         let entries = group.entries.clone();
-        for (index, entry) in entries.into_iter().enumerate() {
+        for (index, &entry) in entries.iter().enumerate() {
             let owned = match tasks::get(entry, tasks::STATE) {
                 tasks::DONE => false,
                 tasks::FAILURE_STATE => self.is_cancelled(tasks::get(entry, tasks::FAILURE)),
@@ -418,6 +422,9 @@ impl Runtime {
             if owned {
                 self.cancel(ctx, entry);
             }
+        }
+        if discarding {
+            self.linger_after_close(object, &entries);
         }
     }
 

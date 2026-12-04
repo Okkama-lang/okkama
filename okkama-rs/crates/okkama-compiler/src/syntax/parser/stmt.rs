@@ -453,6 +453,7 @@ impl Parser<'_> {
         let mut cases = Vec::new();
         let mut else_block = None;
         let mut else_compact = false;
+        let mut else_case = false;
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
             if self.eat(TokenKind::Case) {
                 let keyword = self.previous().clone();
@@ -464,6 +465,7 @@ impl Parser<'_> {
                     let (body, compact) = self.case_body()?;
                     else_block = Some(body);
                     else_compact = compact;
+                    else_case = true;
                     continue;
                 }
                 // The formatter prints the cases first: an earlier else
@@ -504,6 +506,7 @@ impl Parser<'_> {
             cases,
             else_block,
             else_compact,
+            else_case,
             span: start.to(close.span),
         })
     }
@@ -514,13 +517,7 @@ impl Parser<'_> {
         if !self.eat(TokenKind::Colon) {
             return Ok((self.block()?, false));
         }
-        let value = if self.eat(TokenKind::Throw) {
-            let start = self.previous().span;
-            let value = self.expression()?;
-            Expr { span: start.to(value.span), kind: ExprKind::Throw(Box::new(value)) }
-        } else {
-            self.expression()?
-        };
+        let value = self.value_or_throw()?;
         self.consume(TokenKind::Semicolon, "Expect \";\" after a compact match case.")?;
         let span = value.span;
         Ok((crate::syntax::ast::Block {

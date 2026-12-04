@@ -2,7 +2,15 @@ module net/failure v1.0.0;
 
 // What went wrong with a connection, as one kind code takes it apart by.
 //
-//     catch NetworkFailure.detailed(kind, operation, code, message) { if kind == NetworkFailureKind.refused { … } }
+// ```okkama
+// let refused = try {
+//     throw NetworkFailure.detailed(NetworkOperation.connecting,
+//         NetworkFailureKind.refused, "connection refused");
+// }
+// catch NetworkFailure.detailed(operation, kind, message) {
+//     operation == NetworkOperation.connecting && kind == NetworkFailureKind.refused;
+// };
+// ```
 //
 // NetworkError turns a runtime failure into that error.
 

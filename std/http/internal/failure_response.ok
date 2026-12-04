@@ -1,0 +1,147 @@
+module http/internal/failure_response v1.0.0;
+
+// The response an HTTP/1 server gives when it ends a request in failure:
+// the status, `Connection: close` and no body. FailureResponse() is the
+// answer to handling that failed with an error the server has no status of
+// its own for: 500 Internal Server Error. HttpServer writes it and
+// WebTestClient answers it (#1269), so a test reads what a client gets.
+//
+// Http1FailureStatus and Http2FailureStatus are the servers' tables from an
+// error to the status they answer it with (#1270). HttpServer asks them, and
+// so does the request log of web/app and AccessLog, so a log line carries the
+// status on the wire.
+//
+// Internal to the http and web modules; programs do not import it.
+
+import "http/message" take Response, InvalidHttpMessage;
+import "http/status" take Status;
+import "http/header" take Headers, Header, HeaderName;
+import "http/http1_head" take Http1LimitExceeded;
+import "async/timeout" take TimedOut;
+
+// A failure the server answers and then closes the connection.
+object FailureResponse {
+    has status is Status;
+
+    // Handling that failed: 500 Internal Server Error.
+    FailureResponse() {
+        status = Status.internal_server_error;
+    }
+
+    // A failure the server answers with status.
+    FailureResponse(status is Status) {
+        self.status = status;
+    }
+
+    // status, Connection: close, no body.
+    response() is Response {
+        Response(
+            status: status,
+            headers: Headers(Header(name: HeaderName("Connection"), value: "close"))
+        );
+    }
+}
+
+// The status an HTTP/1 server answers failure with, by the phase the request
+// failed in: 0 reading its head, 1 handling it, 2 writing the response.
+// Cancelled is not answered, and HttpServerBodyTimedOut (408) is http/server's
+// own error, which this module cannot name: run() answers it before asking
+// here, and the request log repeats that arm (#1270).
+object Http1FailureStatus {
+    has failure is Error;
+    has phase is int;
+
+    // failure in phase.
+    Http1FailureStatus(failure is Error, phase is int) {
+        self.failure = failure;
+        self.phase = phase;
+    }
+
+    // The status code: TimedOut 408 for the head, else 503; InvalidHttpMessage
+    // 400 before writing; Http1LimitExceeded 413 for the body, 431 for the head
+    // before writing; anything else 400 for the head, else 500.
+    code() is int {
+        try {
+            throw failure;
+        }
+        catch e is TimedOut {
+            if phase == 0: 408 else: 503;
+        }
+        catch e is InvalidHttpMessage {
+            if phase < 2: 400 else: 500;
+        }
+        catch Http1LimitExceeded.kind(kind) {
+            if phase >= 2 {
+                500;
+            }
+            else {
+                if kind == "body_bytes": 413 else: 431;
+            }
+        }
+        catch e is Error {
+            if phase == 0: 400 else: 500;
+        }
+    }
+}
+
+// The status an HTTP/2 server answers handling that failed with failure:
+// TimedOut 503, anything else 500. Cancelled and a stream fault are not
+// answered with a status.
+object Http2FailureStatus {
+    has failure is Error;
+
+    // Handling that failed with failure.
+    Http2FailureStatus(failure is Error) {
+        self.failure = failure;
+    }
+
+    // The status code.
+    code() is int {
+        try {
+            throw failure;
+        }
+        catch e is TimedOut {
+            503;
+        }
+        catch e is Error {
+            500;
+        }
+    }
+}
+
+hidden enum FailureProbe is Error = (broken);
+
+test "the HTTP/1 table answers each failure by its phase (#1270)" {
+    for [0, 1, 2] -> phase {
+        test.is(Http1FailureStatus(TimedOut.elapsed, phase).code(), if phase == 0: 408 else: 503);
+        test.is(
+            Http1FailureStatus(InvalidHttpMessage.because("x"), phase).code(),
+            if phase < 2: 400 else: 500
+        );
+        test.is(
+            Http1FailureStatus(Http1LimitExceeded.kind("body_bytes"), phase).code(),
+            if phase < 2: 413 else: 500
+        );
+        test.is(
+            Http1FailureStatus(Http1LimitExceeded.kind("header_bytes"), phase).code(),
+            if phase < 2: 431 else: 500
+        );
+        test.is(
+            Http1FailureStatus(FailureProbe.broken, phase).code(),
+            if phase == 0: 400 else: 500
+        );
+    }
+    test.is(Http2FailureStatus(TimedOut.elapsed).code(), 503);
+    test.is(Http2FailureStatus(InvalidHttpMessage.because("x")).code(), 500);
+    test.is(Http2FailureStatus(FailureProbe.broken).code(), 500);
+}
+
+test "a failure response closes the connection and has no body" {
+    let failed = FailureResponse().response();
+    test.ok(failed::Head::status == Status.internal_server_error);
+    test.is(failed::Head::headers.text("Connection"), "close");
+    test.is(failed::Head::headers.entries().size(), 1);
+    test.is(failed.body().length(), 0);
+    test.ok(FailureResponse(Status.service_unavailable).response()::Head::status ==
+        Status.service_unavailable);
+}

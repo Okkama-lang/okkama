@@ -432,3 +432,52 @@ mod complete_action {
         assert_eq!(plain.held(frame, Held::Inputs), UNBOUND);
     }
 }
+
+/// #1320: a record's task list keeps its first task inline and the rest in order; `retain` keeps the order and may
+/// empty it; `contains` sees both parts (`let_go_failed` relies on it to list a member once).
+#[test]
+fn failed_tasks_keep_order_inline_and_spilled() {
+    let mut tasks = super::FailedTasks::default();
+    assert!(tasks.is_empty());
+    for task in [8, 16, 24] {
+        tasks.push(task);
+    }
+    assert!(!tasks.is_empty() && tasks.contains(8) && tasks.contains(24) && !tasks.contains(32));
+    tasks.retain(|task| task != 8);
+    assert!(tasks.contains(16) && !tasks.contains(8));
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [16, 24]);
+    tasks.push(40);
+    tasks.retain(|_| false);
+    assert!(tasks.is_empty() && !tasks.contains(40));
+    // The first dropped: the next in order takes its place, the rest keep theirs; a kept first stays first.
+    for task in [8, 16, 24, 32] {
+        tasks.push(task);
+    }
+    tasks.retain(|task| task != 8 && task != 24);
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [16, 32]);
+    for task in [8, 16, 24] {
+        tasks.push(task);
+    }
+    tasks.retain(|task| task != 16);
+    assert_eq!(std::mem::take(&mut tasks).into_iter().collect::<Vec<_>>(), [8, 24]);
+    tasks.push(48);
+    tasks.retain(|task| task != 48);
+    assert!(tasks.is_empty());
+    tasks.push(56);
+    assert_eq!(tasks.into_iter().collect::<Vec<_>>(), [56]);
+}
+
+/// #1320: the delivery walk's record list keeps LIFO order across its inline part and its spill, and `contains`
+/// sees both (the walk's cycle guard).
+#[test]
+fn delivery_records_spill_past_the_inline_part_in_order() {
+    let mut records = super::Records::default();
+    assert_eq!(records.pop(), None);
+    for record in 1..=10 {
+        records.push(record * 8);
+    }
+    assert!(records.contains(8) && records.contains(80) && !records.contains(88));
+    let popped: Vec<_> = std::iter::from_fn(|| records.pop()).collect();
+    assert_eq!(popped, (1..=10).rev().map(|record| record * 8).collect::<Vec<_>>());
+    assert!(!records.contains(8));
+}

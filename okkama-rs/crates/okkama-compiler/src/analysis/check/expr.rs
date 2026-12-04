@@ -1070,8 +1070,7 @@ impl Checker<'_, '_> {
 
     /// Тип `catch`: объект, делающий `Error`, error enum или роль `Error`.
     fn catch_type(&mut self, ty: &ast::TypeExpr) -> Option<CatchType> {
-        let generics = self.generics.clone();
-        let resolved = self.reg.resolve(ty, &generics);
+        let resolved = self.resolve_type(ty);
         if resolved.is_error() {
             return None;
         }
@@ -1811,9 +1810,12 @@ impl Checker<'_, '_> {
             self.check_transferable(&value, span);
         }
         if !direct && !bound {
+            // #1288: the bound form is how an existing object's action is
+            // spawned; the message shows it.
             self.error(
                 span,
-                "spawn requires a direct object action or a typed bound action value",
+                "spawn requires a direct object action or a typed bound action value; to spawn an action \
+                 of an existing object, bind it first: `let run is async () is void = batch.run; spawn run();`",
             );
         }
         let ty = match Self::ty_of(&value) {

@@ -4,6 +4,579 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
+
+- Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).
+  One unused 32-byte field of `Runtime` reproduced the maps' +20% (d3896f905 plus the field: map-miss 176 → 211 ns),
+  and every later layout attempt moved other cells (boxed: array-plus +28.5%; `align(4096)`: string-length +12%;
+  `align(16384)`: string-length +50%). The cause, from perf and the disassembly: `worker::spawn` →
+  `worker_emulated::work` builds a `Runtime` by value, and inlined into `ops::rt_exec` (every generic instruction)
+  it put a whole `Runtime` on that frame: 13 KB, probed page by page on each call, its size and alignment deciding
+  the frame and every local's place. `worker::spawn` is `#[inline(never)] #[cold]` now; `rt_exec`'s frame is 0x1a0
+  bytes, and a dummy 32-byte field moves no cell. Layout seeds shuffle only functions, so the release A/B could not
+  tell this from a real cost.
+- Rule 1: no hot function (instruction, call, await or allocation path) holds a `Runtime` by value, inlined or not:
+  a path that builds one (workers, sessions, tests' helpers) stays out of line (`worker::spawn`,
+  `worker_emulated::work`). `layout_tests` checks `worker::spawn`'s attribute; `bench/micro/toolchain.sh` runs
+  `frame-check.sh` on every micro toolchain (`rt_exec`'s frame under 1 KiB, no stack probe; v0.7.2 had 12.7 KB,
+  84a86e391 13.2 KB, the fix 416 bytes). A one-time audit of the release binary found no other by-value struct in a
+  hot frame (the async path's frames are as in v0.7.2).
+- Rule 2: `Runtime` is `#[repr(C)]` (no extra alignment): the hot part first, in this order: heap, loaded program,
+  JIT, scratch vectors, invocations, constants, roots, globals, resources, scheduler queues (ready, spawned, running),
+  timers, async states, natives, external, intrinsics, held, host, io, stats, limits, poisoned, budget, interpreter;
+  then the cold part: session capacities and values, the closure bridge switch, fatal, uncaught, `let_go_failures`,
+  `failed_tasks`, created, worker command, emulated workers. Hot means read per instruction, call, await or
+  allocation; once per collection, at setup or at shutdown is cold. A new field goes to the cold end; a new hot field
+  at the end of the hot part, with a micro A/B. Growth of the inline hot sub-structs (`Heap` at offset 0, `Loaded`,
+  `Jit`, `Resources`, `Io`, `Limits`, `Budget`) shifts the hot fields after them: measure it the same way.
+  `runtime::layout_tests` pins the order and, on macOS aarch64 with the JIT, the cold part's offset and the size.
+- #1320's bookkeeping stays as ruled; its hot-path cost was allocations (a `Vec` per failed task, two per delivery):
+  the first task inline, the walk's lists on the stack, insert and walk out of line. A bare-`Cancelled` shortcut
+  (skip the map) is not exact: a record gains secondaries after `publish` (a group's `wait` links members' failures
+  into the first, a region close links destroy failures into its primary), so it was not taken. What it costs
+  `cancel` is measured: with the accounting stubbed the cell equals v0.7.2; a record without links skips the walk's
+  lists. Details: state.md.
+- Array `-` (ArrayDiff) with at most eight removed keys scans them with the keys' own equality (`Key`'s `Eq` is its
+  `Ord`), above that a `BTreeSet` as before: array-minus 135 → 94 ns, and the cell no longer depends on how the
+  inliner places the set's build (+10% after the `rt_exec` fix). `t/op/array-minus.ok` covers both sides.
+
+## A task's failure counts as received on delivery, not when waiting starts (#1320, owner's ruling 2026-12-04)
+
+- Replaces the old rule that a Future was `OBSERVED` as soon as something started waiting for it (`await`,
+  `driver_await`, a group `wait()`'s seal, a collection's, timeout's or completion stream's start): a waiter
+  cancelled before delivery left the failure unreported (exit 0). Ruling: a background task's failure delivered to no
+  one is reported (exit 1); a delivered or handled one is not repeated; #1318's order stands.
+- `OBSERVED` now means delivered. Set by `Runtime::delivered` when an `await` returns the failure (both engines,
+  `await_future`): the awaited Future, and every spawned or let-go task whose failure the record carries (itself,
+  cause, secondaries: what a wrapper such as `Within`, a collection or a group's `wait()` threw or attached), always,
+  for a spawned wrapper too. A collector passing a failure over by design delivers it the same way, through nested
+  wrappers: a race's loser settling after the winner, `FirstSuccessful`'s failures before its success (`consume`).
+  A failure that reached Okkama code as a secondary of a caught one is handled (Bible 11.14; coordinator and Fable).
+- The tasks are found through `Runtime::failed_tasks` (failure record → spawned or let-go tasks that failed with it,
+  filled by `publish` and `let_go_failed`, emptied on delivery, pruned with `spawned`): the walk costs the record's
+  size, never a scan of `spawned` (Fable's review: 2000 caught failures × 3 awaits with 5000 sleeping tasks, debug,
+  base 410 ms, fix 411 ms; the first version scanned `spawned` and took 770 ms). A task is marked only while the
+  record is still its failure (`get(task, FAILURE) == next`): a let-go close may give it a new one, and the old
+  record's address may be reused (defence; no deterministic test).
+- One record, one delivery: tasks that rethrew the same record (relays of one Future) are all delivered when it
+  reaches any `await`; the others are not reported (exit 0; before #1320 the unawaited relay was reported).
+  Test `delivery_a_record_delivered_through_one_task_is_delivered_for_every_task_that_carries_it`.
+- Reported (`undelivered`, shutdown and `prune_spawned`): a spawned task failed, not delivered, and not a plain
+  cancellation; a `Cancelled` carrying a secondary (a cleanup failed while it unwound) is reported.
+- Bible 10.x ("A failure is never lost") and 20.13 say a failure must reach someone (EN, RU).
+
+## When a task's failure ends the run, main's failure is its secondary (#1318, owner's ruling 2026-12-04)
+
+- Replaces the order recorded under #1315 below, where shutdown's report alone was the primary and `main`'s own
+  failure was dropped. Now: shutdown's report (§20.13) stays the primary and comes first; `main`'s own failure (the
+  root Future's, which already carries the failures of its scope's destroys as its secondaries) is linked to it as a
+  secondary, then let-go failures (#1317), then the root's destroys (#1315), each exactly once. Exit status
+  unchanged. Only main failing, or only a task failing, reports as before. Bible 20.13 says so (EN, RU).
+
+## A let-go member's failed result destroy is reported at the run's end (#1317, 2026-12-04; by #1309's rule)
+
+- Both let-go paths (`let_go`, a live group; `let_go_past_close`, a lingering member) record (member, failure) in
+  `Runtime::let_go_failures` (`let_go_failed`) and take the member out of `spawned`, so shutdown's search never sees
+  it. The run's end folds the list after the drain, in order: the primary when shutdown and `main` gave none, else
+  secondaries of it, skipping a member whose failure was delivered since (`observed`, #1320: an `await` returned it,
+  handled or rethrown, as for an awaited spawned task). Independent of the collector (`prune_spawned`), the
+  engine and whether the member ends before or at shutdown (Fable's review: the live path, a self-linked secondary
+  and a handled failure reported again, all fixed this way).
+- `SPARROW_TRACE_DESTROY`: a refused async destroy is `destroy refused: <Type> <serial>`, not a destroy (#1319).
+
+## The root closes on a failing exit too; its destroys' failures are secondaries (#1315, 2026-12-04; by Bible 11.4, 11.14, 20.9)
+
+- An async run's end (`run_function_with`): the primary failure is shutdown's report (a spawned task's unobserved
+  failure, §20.13), else the root Future's own failure (superseded by #1318 above: with both, main's follows as a
+  secondary). `drain_discarded` and `close_root(ctx, primary)` run on that
+  path as on a normal one (the root closes what it closes on a normal exit; a let-go member's failure stays on its
+  frame either way), and a destroy that fails is linked to the primary as a secondary (`region_close` with
+  `primary`). The primary is rooted across the close (shutdown let go of the spawned tasks). Exit status and the
+  report's first line stay the primary's. Before: a shutdown failure returned before `close_root` (the root's values
+  never destroyed), and a failing root destroy replaced `async main`'s own failure. `dev_left_owned_at_shutdown`
+  runs whenever the root closed (the engine did not stop the run).
+
+## std's HTTP peers and openings belong to their tasks (#1313 option A, 2026-12-04; std only)
+
+- With #1313's runtime fix, what a task reaches through a fresh receiver is pinned for the task's whole life, so a
+  task must reach nothing a scope that closes before it lends it. Two std shapes did, and are reworked:
+- **Server:** the peer is made fresh in its work's start expression
+  (`self.admit(HttpServerPeerWork(HttpServerPeer(made: made, ..).run()).settled())`), so the work's INPUTS own it and
+  it ends with its connection; `run` publishes `self` into `made` and joins the server (`enter`) first, then runs the
+  old body (`serve`). The peer has no group of its own (#1311): its work is named in an `Atomic` for `close()`
+  (`Future.cancel()`), `settled()` waits for the `ended` Event and rethrows a non-cancellation failure kept in `failed`
+  (the old `group.wait()` did). What it borrows of the server (state, handling, policy, clock) is pinned only while it
+  runs: the server settles its peers before it closes.
+- **Clients (HttpClient, HttpSharedClient):** a transport's opening is a task of its own in `transports`
+  (`transport.opening(connecting)`, named in the transport for `close()`): it borrows `connecting` (and through it
+  the route, resolver, TLS policy and clock) and ends once it has handed the connection over through the
+  transport's `Channel` (`send(await connecting.acquisition())`: the result of an awaited temporary is fresh, so it
+  moves into the channel's packet and on to the transport's frame). The transport's task reaches only its own state
+  and the connection, ends after its opening (`defer await opened.wait()`), and on `close()` cancels the opening and
+  closes its inbox (`HttpClientOpeningHalt`). The shared opening waits for the transport's permit (`granted`) first.
+  A failure to open is kept in `failed` as before. Not taken: a named Future's outcome (`await f`, or through a
+  wrapper) stays the Future's, so it cannot be handed to a task as owned.
+- Fable's review of b3bbc73f8 (two must-fixes, both std): (1) a failed attempt (connection timeout, a request
+  cancelled while connecting) left its connecting state for the group, and an HTTP/2 client closed right after one
+  went to the root: `HttpTransport.response()` now binds `connecting` to a `let` (the request's frame owns it and its
+  cleanup settles the operation first), and the shared operation remembers the transports it released (`left`) and
+  `settle()` awaits theirs through `HttpSharedClientTransportSettlement` (async destroy), as the H1 operation does.
+  (2) A handler's panic no longer ended the server (`catch e is Error` misses Panic and Program failures): `failed`
+  is gone; `quiet` is set when `serve()` returns or is cancelled, and `settled()` awaits the work when it is not quiet,
+  so the failure reaches the drain as on the base. Tests: cli `an_http_clients_connection_timeout_leaves_nothing_behind`
+  (bounded: it fails when an opening is not cancelled) and `a_handlers_panic_still_ends_the_server`.
+- Residue (20.9 as written): a client closed while a connection is still opening sends the opening's task to the root
+  with what it borrows of the closing scope (the clock among them) until the program ends.
+- Open (#1316, confirmed, not fixed): in the shared client, when the request that opened a conversation leaves
+  (timeout, failure, cancel) while other requests still wait on it, its connecting state is handed to the group and
+  kept until the client closes (h2 3 values, mixed 2 per case). A narrow fix is not available: waiting would stretch the
+  leaving request past its timeout, and closing the conversation for the waiters needs a retry path with one deadline
+  per request. Owner's decision.
+
+## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
+
+- No rule changes (Bible 20.9 as written). `lend`'s walk stops at what the surviving Future owns itself (its INPUTS,
+  its cache, and those of the Futures it passed), and `pin_stops` never pins those: they end with the child (#1252).
+  It now also looks *inside* them: the fields of an identity they own, and the retained inputs of a Future they own
+  (whose INPUTS and cache join the owned set), so `group.start(Reader(lamp).later(gate))`,
+  `spawn Reader(lamp).later(gate)` and `Wrap(Reader(lamp).later(gate)).settled()` pin `lamp` like a direct argument;
+  its owner's close hands it to the keeper (`hand_to_pin_holder`). The receiver itself is still not pinned.
+- A Future another owner keeps, found inside an owned value (made earlier and held by a fresh receiver, cold or
+  finished: `Holder(pending).later()`), is pinned there like the Futures the walk passes (`lend`'s frames loop, #1252
+  m2): owned by a region other than the keeper and the holder, or free and listed in a group (no program reaches the
+  latter today, as in the frames loop). Its owner's close hands it, with its outcome, to the keeper; a running one
+  would also survive on its own (detach). Fable's review of 1f35cb468 found the cold and finished cases.
+- The result edge (Fable's #1314 assessment, add-only): in a lent walk (`WalkInfo.lent`, set by `lend`) a finished
+  (DONE) Future reaches its result besides its retained arguments (`finished_result`), in `walk` and in `pin_stops`. A
+  child lent `spawn Caster(lamp).wrapped()` after it finished reads a `Shade(lamp)` whose only path to `lamp` was the
+  released receiver; `lamp` now stays with the child's keeper. In `pin_stops` a foreign Future is looked through as well
+  (its cache joins `own`, its result is pushed): a finished Future an outer group holds whose result reaches an inner
+  block's lamp, held by a fresh receiver (Fable's must-fix #3). Nothing goes earlier than before. Not taken: a failure's
+  payloads (error payloads are plain values, the checker refuses an object, so they reach nothing), a Future reaching
+  only its result once finished (#1314, rejected by Fable for 0.7.3), the regions' entries (Fable's F1314=2).
+- Runtime only: `lent.rs::pin_stops`, and the result edge in `walk`; the close and the frames loop are unchanged. The
+  retained-argument range (#931) is one helper, `retained_arguments`, read by `walk`, `lone_frame` and `pin_stops`;
+  `pin_stops` skips arrays of plain values as the walk does (`a_fresh_receivers_array_of_ints_costs_one_lent_step`).
+- Option A (owner's rule, 2026-12-04: no release with a known violation of a promised contract): std relied on the hole
+  (`HttpServerPeerWork(self.run())` reaches the peer, `HttpClientOpening(connecting)` the connecting state); with the
+  fix they are lent to the root or the discarding group. std is reworked separately so that the peer and the opening
+  belong to their task (section above); the runtime rule is not changed for it.
+- Timing: a value reached only through a fresh receiver or argument of a child still running when its owner closes now
+  lives to the group's close or the program's end instead of dying with the owner, as when the child borrows it
+  directly. A child that has finished keeps nothing (test `a_finished_child_with_a_fresh_receiver_…`).
+
+## The shared HTTP client pool hands out a busy HTTP/1.1 conversation only at its limit (#1310, 2026-12-04)
+
+- `HttpSharedClientState.take` (the HTTP/2 and mixed clients, and every client through a proxy) skips a conversation
+  that a request holds and that cannot take another at once (`HttpSharedClientTransport.occupied`: HTTP/1.1, or still
+  connecting unless the pool is HTTP/2-only, `multiplexing`), and opens a new connection, as the HTTP/1.1 client's
+  per-request permit does. Only when every one of `connections` is held and none is idle does a request wait for the
+  least used usable conversation of its origin (the H1 slot, outside header timing, as the ALPN contract in
+  okkama-docs `docs/std/http-alpn.md` says); no new timeout. A narrow selection fix: the transport's ownership is
+  #1309's, untouched.
+
+## A discarding group's cancelled member leaves the root when it ends; clients own their connections (#1309, 2026-12-04; Fable's ruling B narrowed)
+
+- **Rule** (runtime, internal discarding kind only): a discarding group that closes after its own `cancel()` marks its
+  RUNNING members with CANCEL_REQUESTED `LINGERING` (task flag 8192, set in `region_close_until` where the group's
+  packet is drained; the detach branch reads only the bit, never the group: the collector may reclaim it). Such a
+  member still goes to the root through `lend_survivor` (what it borrows of the closing scope stays with the root to
+  the end), is not counted as detached, and is let go (`let_go` → `let_go_past_close` → `close_future`) when it ends
+  DONE or with Cancelled without a secondary, has no async destroy and the root still owns it. A failure stays with the
+  root and is reported at shutdown. `drain_discarded` runs once more before `close_root`. Unchanged: a group without
+  `cancel()`, a member cancelled on its own, `FutureGroup`, an awaited member, #817's orphan start.
+- **Addition (worker, flagged for review):** a region drains its groups before it runs its objects' destroys, so an
+  owner whose destroy cancels the group (an `HttpClient` left in its scope) cancels it after the close. `group_cancel`
+  of a closed discarding group marks its root-owned members `LINGERING` too (`linger_after_close`; devtrace
+  `discarding group: cancelled after its close`); they were counted as detached at the close.
+- **std, both clients** (std/http/client.ok): the state owns `transports is DiscardingFutureGroup<bool>`, `close()`
+  ends with `transports.cancel()`. A transport is made fresh in its start expression and belongs to its task
+  (`HttpClientTransport(made).run()`, the shared one `.run(capacity.permit())`); it has no group, no reference to the
+  state, operation, connecting, policy or clock; `run` publishes `self` into `made` first. Superseded by #1313: the
+  fresh opening wrapper (`HttpClientOpening`) worked only through the hole #1313 closed; the opening is now a task of
+  its own that hands the connection over (section at the top). A failure to open is kept in the transport (`failed`)
+  and rethrown by `acquisition()`/`admitted()`, so the task ends quietly.
+  `settle()` waits for the `ended` Event. The shared operation's `bookings` group is gone (an ownership cycle, #1311):
+  `reserving` is awaited by `response` directly and named in an `Atomic` for `cancel()`.
+- **Devtrace (#1309, #1311, one implementation):** `identity reclaimed while owned: <name>` (`Resources::forget`) and
+  `identity left owned at shutdown: <name>` (after `close_root`), side-table identities only, names recorded at
+  registration (`dev_names`); their sum does not depend on the collector. `root entry at shutdown: <type>`.
+
+## `DiscardingFutureGroup` is internal to std (#1291, owner's decision 2026-12-04)
+
+- Option B goes into 0.7.3 (release/073) as a group internal to std: `std/async/internal/discarding.ok`, imported by
+  std/http's server.ok, http2_server.ok and http2_session.ok. Not exported from async/scope, not documented as public
+  API, no type of it in the Bible; the Bible and CHANGELOG state only the observable behaviour (finished connections
+  and HTTP/2 streams are let go, not kept to the end of the program).
+- Internality follows std's existing `internal/` convention (http/internal, compression/internal, locale/internal):
+  the header says programs do not import it; nothing enforces it. The Bible's std index skips paths with an
+  `internal` segment (build.py `std_index_refresh`); `okkama man` and the inventory (contract
+  STD.ASYNC.INTERNAL.DISCARDING) list internal modules like any other, as for http/internal.
+- Lowering binds it by module and name (`intrinsics::OBJECTS`, `ctx::group_decl`); its intrinsics keep the names
+  `okkama.scope.DiscardingFutureGroup.*` (`intrinsics::family`), since OIR's ownership reads the `okkama.scope.`
+  family; an intrinsic's thrown error enum may be one its module imports (FinishedFutureGroup from async/scope).
+
+## `DiscardingFutureGroup`: a group that lets go of a child when it finishes (#1291 option B, 2026-12-04; owner's decision, Fable's design B; integrated as internal, section above)
+
+- A new kind beside async/scope's FutureGroup (std/async/internal/discarding), not a FutureGroup option: `start` takes
+  the future. A member that settles with no waiter is queued by `publish` and let go by the scheduler between turns
+  (never inside publish): unlisted from entries/owned, its group's packet and the identity's groups, then closed when
+  the packet owned it (a member its lexical owner still holds is only unlisted; that owner closes it). Failures stay
+  listed and `wait()` reports them in registration order; a failure of the result's destroy is the child's; children the
+  group's own `cancel()` stops are let go; a running child at the group's close goes to the root (§20.9 unchanged);
+  values a closed scope lends a running child stay with the group to its close (devtrace "values kept until it closes",
+  by type), so std passes fresh values.
+- Prototype choices awaiting review: (1) "someone awaiting" excludes group waits (FutureGroup.wait, a scope's), which
+  read no result; (2) a finished member still owned by the closing scope that made it is closed there, not handed to
+  the group; (3) #817's orphan start leaves a child a live discarding group holds; a closed FutureGroup's wait treats a
+  let-go child as settled; (4) an outcome that may need an async destroy is kept to the group's close.
+- Fable's review (2026-12-04): accepted as a prototype, no must-fix, all four choices accepted. (4) is wider than
+  first written: an outcome owning runtime state (event, atomic, lock, channel, group) or a kept packet stays too.
+  (3) is part of the kind's contract (its module's notes state it), re-checked when #1303 lands: std no longer needs
+  it once the per-stream group is alive, the test of a really closed group still does. A scope's wait reads its body's
+  result: only its member waits count as group waits (`drivers::group_wait_reads`). Three limits are stated in the
+  module's maintainer notes.
+
+
+## A failed constructor's object is never destroyed (#1307, 2026-12-04; Fable's ruling, option (c))
+
+- The lowered `destroy` of an object that has `$pending` returns at once while `$pending` is unbound (Bible 12 as
+  written: the object never existed; its fields close). It is the destroy-side twin of `check_constructed`, uses
+  `obj.pending`, and covers whichever region closes the object. Objects without `$pending` keep identical IR.
+- Not taken: (a) the runtime reading `$pending` on every destroy path; (b) a new region op on the constructor's unwind.
+- Async destroys: superseded by #1308 below (the runtime skips them too).
+
+## An unfinished object has no destroy in the runtime either; `$pending` is a compiler–runtime convention (#1308, 2026-12-04; Fable's ruling, option (a) narrowed)
+
+- Sparrow finds the `bool` field named `$pending` per descriptor once at load (`failures::pending_fields`, beside
+  `descriptor_flags`; no SPB format change) and `destroy_one` returns before the async check when it is unbound: the
+  object never existed, so nothing is run, refused or awaited. The #1307 lowering prologue stays and covers the paths
+  that run the body directly (an async destroy handed to a settling close). The name is fixed at both ends
+  (`lowering::ctx::PENDING_FIELD`, `failures::pending_fields`); renaming it changes both.
+- A completed object with an async destroy released by a synchronous scope is still refused.
+- Not taken: (b) a region op on the constructor's unwind; (c) accepting a spurious cleanup failure.
+
+## A constructor's early `self` belongs to the constructor's root (#1303, 2026-12-04; worker's fix, Fable reviews)
+
+- Once a constructor uses `self` as a value (#279), the object built by `obj.new` is adopted by the constructor's root
+  region at once, like the field values it holds, and kept by the root's `leave keep` as before. No rule changes: the
+  first binding (the constructor's root) owns a fresh value; a Future, a task or a collaborator made from `self`
+  borrows it. A Future made from `Helper(self)` owns only `Helper` in its INPUTS.
+- Not taken: special-casing INPUTS or the keep walk for the object under construction (the defect was the lowering
+  leaving an owned graph's root free, not the runtime's walks).
+- A failed constructor still destroys the unfinished object when some region owns it (long-standing; #1307).
+
+## HTTP/2 receive credit is announced when what is held reaches what the peer has left (#1293, 2026-12-04; worker's fix, coordinator's brief: narrow fix once the cause is confirmed)
+
+- **Rule** (`Http2ReceiveFlow.return_credit`/`credit`, `Http2ReceivingSlot.hold`, std/http/internal/http2_receiving.ok):
+  credit a body returns goes into the ledger at once (`remaining()` counts it), but a WINDOW_UPDATE goes out only
+  when the credit held reaches what the peer has left of that window (ledger minus held): the connection's in the
+  flow, each stream's in its slot. With the body drained that is half the window (65535 → ~32 KiB updates); held
+  credit is always less than what the peer has left, so the peer can always send, on every stream. DATA is checked
+  against the announced windows (ledger minus held): FLOW_CONTROL_ERROR as before. RFC 9113 §6.9 leaves the timing
+  to the receiver; the advertised windows (65535) are unchanged. `Http2BodyBuffer`, the `Http2BodyEvents` role, the
+  session and the server are unchanged.
+- **Why**: per-read credit plus a sender that sends any credit it has (`Http2DataScheduler.reserve`) collapse into
+  ~500-byte DATA frames between two Okkama peers (silly window syndrome): 4 × 4 MiB PUT = 33 540 DATA frames and
+  67 072 WINDOW_UPDATEs, ~650 ms per 4 MiB; after: 1 536 and 1 024, ~40 ms. The sender was left as it is (nghttp2
+  batches its own credit; the fix belongs where the updates are made).
+- **Not taken**: holding credit per body for both windows (a first version): the connection's credit held by two
+  streams under half their windows starves the connection (test "credit held by streams does not starve the
+  connection"). Larger initial windows or SETTINGS_MAX_FRAME_SIZE (the run is CPU-bound, not window-bound; 16384 is
+  hard-coded in several places), sender-side SWS avoidance. The remaining per-frame cost is #1305.
+
+## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)
+
+- **Rule** (Bible 17.3, Book 25.2): a type parameter may stand for `void` when its object uses it only as a result
+  (the argument of `Future<…>`, an action's or action type's result, or a bare argument of another generic object
+  whose own parameter is used only so). It is inferred as `void` from a void future or a void action. Owner's limits:
+  no explicit `<void>`, no `FutureGroup<void>`, `void` is not a value type. Any other use (field, parameter, local,
+  element, key, `Maybe<T>`, role done, bound, any T-typed expression in a body, `await origin` returned as the result
+  included) refuses `void` at the specialization, naming the parameter and the use. Forwarding (`await origin` as
+  the result) is not admitted in 0.7.3.
+- **Shape.** `Ty::Void` is an internal marker, only ever a bare type argument: `Ty::subst` turns `Future<T>` into
+  `Future(None)`, `Ty::subst_result` a result `is T` into none (call.rs results, registry role actions, lowering's
+  `ir_result`). Two unify arms in check/generics.rs. `ParamInfo.value` (beside `key`, #242) holds the first value
+  use: declarations in `Registry::note_declared_value_uses` (start of `check_bodies`), bodies in `Checker::finish`
+  (locals and every expression type, `Ty::value_params`); `check_key_arguments` follows bare arguments through
+  `key_uses` (`follow_value_uses`) and reports. A variant's parameter is never inferred as `void` (variants.rs).
+- **FutureGroup/FutureScope**: children stay one value type; `start` with a void future says so (call.rs
+  `void_children`). A `FutureScope` whose body returns nothing (R = void) is admitted by the rule and runs (t/);
+  so are `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures (`Sequencing<Future<T>>`), while
+  `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
+  role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
+  `FutureGroup<void>` would need syntax: the owner's.
+
+## A race returns one outcome and destroys none (#1306, 2026-12-04; Fable's verdict (c), owner delegated)
+
+The contract stays and the runtime does not change. A losing origin of `Raced`/`FirstSuccessful` is still its own
+future: `Cancelled` when the cancellation reached it first, its own outcome when it had finished; a receive that had
+taken its message is finished and holds it, and the race does not return it. Keep the origins and await the losers;
+`SelectedReceiving` takes exactly one. Rejected: a committed loser wins (breaks "first settled wins", one result
+slot), refusing a race over taking origins (not decidable at compile time, breaks the pool.ok pattern), a diagnostic
+(a race cannot know whether the futures are kept). "The loser's outcome is discarded" (20.7, CHANGELOG) was wrong.
+
+## Taking waits are finished at the commit (#1304, 2026-12-04; Fable's ruling)
+
+Fable's review (2026-12-04): a driver that declines a delivered cancellation because it holds a committed taking
+outcome (Within/Before, `collect`'s `deliver` path) re-arms it: `Runtime::decline_cancel` marks the driver KEPT
+(`wake_waiter` keeps its waiter's AWAIT_SUSPENDED, so that await takes the outcome) and clears CANCEL_DELIVERED on
+the frame above whose request reached it; the task's next await raises. A losing committed receive of
+`Raced`/`FirstSuccessful` keeps its message in its own future; the race does not return it (Bible 20.7, #1306).
+Fable's re-review (2026-12-04): `committed_taking_below` stops at a spawned frame unless that frame is itself the
+committed taking driver (a receive started in a group, then awaited): the spawn flag is incidental, the wait finished
+at its commit. A spawned task with user code between keeps the structured rule (the child takes the value, the
+parent's await raises Cancelled once the child settled). KEPT is bit 4096; #1291's prototype renumbers its bit.
+
+A wait is *taking* when its completion hands this waiter something exclusive from a shared source: a channel
+receive, a selection, and the sender's half of the same hand-off (`drivers.rs::taking`: `Receive`, `SelectionItem`,
+`Send`). Event, timer, barrier, group waits and ordinary futures are not; lock guards and permits are not either,
+because a grant dropped with a cancelled acquire gives its permit back (checked: std/async/lock.ok, semaphore.ok).
+A taking wait is finished at its COMMIT (`complete_wait(…, COMPLETED, …)`), not at its driver's publication (Bible
+20.5, 20.6 "each value is received exactly once"). Deliver, never put back. Mechanism: `tasks.rs::cancel_running`,
+before it records the request, walks the await chain down as `deliver_cancel` does (a spawned or shielded frame ends
+the walk; `committed_taking_below`); a committed taking driver at the bottom (`drivers.rs::committed_taking`: RUNNING,
+resume COMPLETED) runs now and only publishes, so the waiter's `await` takes the outcome and #663's rule applies
+unchanged. `drivers.rs::timeout_committed_taking` (was `timeout_committed_selection`) keeps a committed taking origin
+under Within/Before. No std change; Bible 20.6 one sentence. #663 `cancel_before_settle` (Event.wait) and #940's
+selection tests unchanged. Reversal of #940's control (a plain receive consumed by the wrapper, the wrapper cancelled
+during timer cleanup: the value is now returned, not Cancelled) is a separate commit, approved by the owner on 2026-12-04 (an already received message is delivered; an
+external cancellation stays for the next await; before the receive, ordinary cancellation or timeout applies): the
+`consumed[0]` branch of `timeout_committed_taking` takes every taking origin, and the control keeps a non-taking
+origin (an ordinary settled future; `selection_tests::Origin::Ordinary`).
+
+## Published means delivered; a cancellation before publication means never published (#1302, 2026-12-04; Fable's ruling)
+
+Both orderings are right, each for its own; they never conflict (publication and a cancellation request are ordered on
+the VM thread). R1: in `drivers.rs::consume`, when a Within/Before timer's notification is consumed and the origin has
+already settled (DONE or failed), the origin is consumed first and wins, for any origin, not only `SelectionItem`
+(#940 keeps its committed-selection path for an origin still running). R2: `drivers.rs::native_io` treats a
+cancellation requested and not delivered (`Runtime::cancel_requested`: the frame's own, or of a frame awaiting it up
+to its task, the inverse of `deliver_cancel`'s walk; single-waiter chains without allocating) as delivered until it
+has published, and calls `host::cancel` instead of `host::poll`; `request_cancel` drops the unpublished result, so an
+extension job drops without `complete` (the SDK's give-back fires). Builtin requests too, no visible change for them.
+ABI text and `native_ext/asynchronous.rs` unchanged; #663 and #940 tests unchanged. A committed channel receive
+(plain or selection) under task cancellation, and a plain receive committed by a timer under Within, still lose the
+message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits vs plain wakes, #663's Event test).
+
+## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
+
+- #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an
+  answer the client decodes (okkama-docs http1-body-reading: cumulative; http-client §Compressed answers). Only the
+  std comments were wrong. Open for the owner: a separate (or no) limit for `reading()`, a ratio guard against
+  decompression bombs, and whether `br, gzip` is offered by default.
+- #1298: a module overview's first code block is the man SYNOPSIS; write it as a checked `okkama` fence so `run -t`
+  compiles it (not an indented block).
+- #1299: the strict RFC 5280 profile (OpenSSL `X509_STRICT` below the anchor) stays; a refusal's native message is
+  `code` or `code: rule`, `CertificateFailureCode` reads the part before ':'. The `CertificateFailure` enum is
+  unchanged (a new variant or a detail field is API, the owner's). Accepting leaves without AKI is the owner's
+  security-policy call.
+
+## The formatter keeps the remainder's spelling (#1296, 2026-12-04; coordinator's brief)
+
+- `case _ { … }`, `case _: value;` and `else { … }` all name a match's remainder (Bible Appendix A); `okkama fmt`
+  prints each as written, recorded in `MatchBody.else_case` (with `else_compact`), never rewrites one into
+  another. The formatter's token-preservation check stays strict.
+
+## A default value sees its generic object's type parameters (#1294, 2026-12-04; release defect, coordinator's task)
+
+- **Defaults may name `T`.** The Book (11.4) and the Bible (13.2) allow a default on any trailing parameter of an
+  action or a constructor; they never excluded the declaring object's type parameters (Bible 17.11's "no default
+  arguments" is about type parameters' defaults, `<T = int>`). So `c is Maybe<T> = Maybe<T>.none` is valid, and the
+  fix makes it compile; no new rule. Both books now say so.
+- **How.** `Checker::param_default` re-checks the default at each call (#149) with the declaring object's scope
+  (`generics`) and `Checker::bound`, its parameters → the call's type arguments (`DefaultRef::env`, from the shape's
+  substitution env); every type the body writes goes through `Checker::resolve_type` (resolve, then substitute).
+  Anonymous actions inherit both. In generic code the arguments are the caller's own parameters, which lowering's
+  body env substitutes as for any other type. The declaration check (`check_param_defaults`) is unchanged: an
+  ill-typed default is reported once, there.
+- **An anonymous action's body resolves in its module (Fable's review).** `Checker::new` moves the registry to the
+  object's module or, with no object (a default re-checked at a call), to the entry module; `closure` now sets the
+  registry back to the checker's module, so a default's closure names the declaring module's types across modules.
+- **A call-only failure is said at the call (Fable's should-fix).** The call-site re-check's errors are dropped, as
+  before, but the first one becomes `The default value of parameter "x" cannot be used in this call: …` in
+  `Registry::default_failures`, emitted after the bodies (and key arguments) only when no other error exists: no
+  cascade from a declaration error or a wrong type argument, and never an error type in lowering. Live case: a
+  synchronous action of an object with an async destroy leaving out `r is Res = Res(n: 1)`.
+
+## `Expect: 100-continue`: no upload after the wait in 0.7.3 (#1292, 2026-12-04; coordinator, contract stands)
+
+- **The contract wins over the comment.** okkama-docs `docs/std/http1-continue.md` ("Timeout raises TimedOut, closes
+  transport… There is no automatic upload-on-timeout") and the Book describe the code; the module header that said
+  "the body after a 100 or after a short wait" was wrong. 0.7.3 fixes the comments only (option B).
+- **Upload after the wait is the owner's call.** RFC 9110 §10.1.1 lets a client send the content without a 100 (curl,
+  Go do after a timeout); it is a behaviour change of public std. Option A is prepared on fix/continue-wait
+  592bc66c7; option C (a switch) would change the API. Not to be merged without the owner.
+
+## `run -t` refuses arguments after its files; spawn's diagnostic shows the bound form (#1280, #1288, 2026-12-04; coordinator's brief)
+
+- **#1280: an error, not a warning.** Tests read no program arguments (`sparrow_core::run_test_report_limited` takes
+  none; `core_tests` passes none), test workers put the files last (`workers::start`), process workers use `--worker`,
+  and no tool, CI job or check script (std-tests.py, Bible build.py/check.py, t/run.py) passes anything after the
+  file in `-t` mode. So any argument after the module's files is refused (exit 2), not only test options:
+  `main.rs::after_test_files` words an option, a missing `.ok` and a plain word differently. A lone trailing `--` is
+  allowed. Without `-t` nothing changes.
+- **#1288: documentation and diagnostic only.** Accepting `spawn local.action(…)` (the receiver borrowed for the
+  task) is a language change and the owner's decision; not implemented. The diagnostic keeps its first clause and
+  adds the bound form; language guide 3.10, style guide 7.2 and Bible 20.4 (example 20-started) show it.
+
+## An HTTP/2 stream's holding ends with its response; the request does not ride along (#1291, 2026-12-04; Fable's ruling)
+
+- The client's `Http2StreamHolding` (the task that owns a stream's entry) is kept by the response body
+  (`Http2SessionBody`, `Http2SessionReading`), not by `Http2SessionExchange.run`'s scope. Where an async edge exists and
+  the stream is already released, the exchange waits for the holding: the read that delivers the end
+  (`Http2SessionReading.bytes`), the head-only prime in `Http2SessionExchange.run` and `Http2ExchangeCleanup.close`
+  (an exchange that fails or times out before its response; Fable's should-fix) `await holding.settled()`, so a
+  finished member closes in place and nothing goes to the root. The entry's writer stops before taking the body when
+  the entry was closed while its head went out (`stopped`): the writer runs on to its next await (Bible 20.5), and
+  the emptied request would otherwise throw `Http2SessionClosed` instead of settling quietly (Fable's must-fix). Not when unreleased (the end would wait for an upload).
+- A response left unread, or a stream that ends after the response or never, cannot wait (a synchronous destroy closes
+  it), so its holding may still go to the root (Bible 20.9). It keeps no body: the holding and the entry hold the
+  request in an `Atomic`, emptied by `release()` (which `close(failure)` calls) and by the entry's `close()`.
+- Not taken: the root releasing finished unowned Futures (Fable: inconsistent with Bible 20.9: the root also keeps what
+  the work borrowed, destroys it at the end, and reports an unawaited failure there). Full fix awaits the owner:
+  (A) session- and server-owned workers fed by a Channel, one stream or connection per iteration, pool sizes from the
+  existing limits; (B) a FutureGroup that lets a child go when it finishes (Swift's discarding task group).
+- Residue (#1291), each kept until the program ends and long-standing (the same on v0.7.2, measured live heap under
+  GC stress, client and server in one process): one small Future per abandoned HTTP/2 response, about 5 KB per
+  HTTP/2 request (the server's stream task; 10 KB on 0.7.2), about 390 KB (HTTP/1.1) and 405 KB (HTTP/2) per
+  connection (client transports, server peers).
+- Devtrace: `root reaches bytes at shutdown` (`Heap::reached_bytes`, packed byte arrays reachable from the root's
+  entries, frames included) is the assertion that a detached Future keeps no body.
+
+## Per-exchange groups belong to the exchange; the root's rule stands (#1271, 2026-12-04; mine, by Bible 20.9)
+
+- A FutureGroup that must settle its members is bound by the scope that awaits them (or a field of an object that
+  owns it), never only named by an `Atomic`: an Atomic borrows, so a group made as a constructor local is dead when
+  the constructor returns, and every start into it is an orphan (`GroupStart`): a running member goes to the root
+  and stays, with what it reaches, until the program ends. `Http1Session.exchange` now binds the lease's `writes`
+  and `reads` groups and passes them to `Http1SessionLease`; `release_startup` and the settlements are unchanged.
+- The runtime's rule is not changed: the root keeps a detached Future until shutdown (Bible 20.9, D3 of #1252).
+  Releasing a finished detached Future that owns nothing would also cover HTTP/2 (#1291), but it is a model change
+  for the owner; std waits for its children instead.
+- `OKKAMA_DEV=runtime` counts `future detached to the root: <function>` at both detach sites
+  (`Runtime::dev_detached`) and `root entries at shutdown`: zero per-request entries is the check for a request path.
+
+## A Surrounding learns the matched route's template (#1268, 2026-12-04; scope by the owner, ruling by Fable)
+
+- **Scope (owner).** 0.7.3; a narrow API, the full template with scope prefixes, an explicit fallback, never the raw
+  URL in labels.
+- **Shape (Fable).** `enum WebRoute = (template(pattern is string), fallback);` in web/request and one action
+  `WebRequest.route() is WebRoute`; no string form (the caller matches, so the fallback is never taken for a path).
+  Route names are not exposed; labels are templates.
+- **Where (Fable).** Fixed at table construction, not at match time: `MethodRoute`, `Files` and `WebSocket` give
+  their compiled pattern's `string()` (the text `WebLinks` keeps for a named route) to their `WebEndpoint` /
+  `WebSocketEndpoint`, which builds the `WebRequest`; the table's fallback endpoint gets `WebRoute.fallback`.
+  `LinkScope` rebuilds the request and carries the route. http/routing unchanged; a HEAD answered by a GET route
+  runs GET's endpoint, so it gets GET's template.
+- **Seen and not seen (Fable).** 405, a malformed path and the slash redirect are answered by Routes before any
+  chain: no Surrounding runs (documented, not changed). A table served under another http table reports its own
+  template, without the outer prefix (documented). `WebRequest(…)` gains an optional `route:` defaulting to
+  `fallback`; Surrounding, ExceptionScope, AccessLog output and the WebApplication logger unchanged.
+
+## An index or a key fallback takes the general fallback's right side (#1267, 2026-12-04; owner: into 0.7.3, as documented)
+
+- **One right side.** `xs[i] else …` and `m[k] else …` accept exactly what `maybe else …` accepts: a value,
+  `panic "…"` (a unary form) or `throw value`. The parser has one function for it, `Parser::value_or_throw`
+  (`syntax/parser/expr.rs`), shared by the general fallback, the index postfix and a compact match case; the index
+  postfix used a plain `expression()` and refused `throw` although language.md §5 and Bible 7.5 document it.
+- **Nothing downstream changes.** The thrown fallback is the same `ExprKind::Throw` the general fallback builds: the
+  check types it as a diverging block (the index joins it with the element type, so the result is the element's
+  type; a value of another type stays "Branches produce different types"), and the lowering evaluates the fallback
+  only on the missing path (lazy: the error, its arguments and their side effects exist only there). Control flow
+  (`return`, `next`, `last`) is still not a fallback. Grammar appendix: `fallback = "throw" expression | expression`,
+  used by both the general and the index fallback.
+
+## A request log line carries the status on the wire (#1270, 2026-12-04; ruling by Fable; merge waits for the owner)
+
+- `http/internal/failure_response` holds the servers' tables: `Http1FailureStatus(failure, phase)` (0 head,
+  1 handling, 2 writing; the chain that was inline in `HttpServer.run()`) and `Http2FailureStatus(failure)`
+  (TimedOut 503, else 500; http2_server's handling catch uses it). Rethrow-and-catch inside expresses the table.
+- `HttpServerBodyTimedOut` is declared in http/server, which the internal module cannot import: its 408 arm stays in
+  `run()` and is repeated in `RequestLog.status`, pinned by the loopback test in web/app. The enum is not moved
+  (public path = owner's call).
+- `RequestLog.status(cause)` picks the table by `request::Head::version` (HttpRequestContext has no public version;
+  not added); `error()` and `AccessLog` use it. The `catch Exception.status` arm in `WebApplication.handling` is gone:
+  an escaped Exception logs 500 at error, itself as cause. Levels are not keyed on the status class.
+- A cancelled handler logs 500 with cause Cancelled; the wire has 503 (handling deadline) or nothing (client gone);
+  indistinguishable at this layer — documented, a real fix needs the server to report what it wrote (owner, #1281).
+  Over HTTP/2 a stream fault (rethrown, stream reset, no status) also logs 500; documented alike. Fable accepted
+  220c909a6 with the version taken from the request.
+- Owner approved #1270 for 0.7.3 (2026-12-04): escaped Exception → 500 at error; response and record format
+  unchanged; a 409 the table answers stays 409 at info. Condition: the version is the connection's, not the
+  client's. Pinned by tests: ParsedHttp1Version / ParsedHttp1RequestHead refuse HTTP/2.0, HTTP/2, HTTP/3, HTTP/1.2,
+  http/1.1, HTTP/1.10 and the PRI preface; an HTTP/1 server answers them 400 before handling; an `Upgrade: h2c`
+  offer stays HTTP/1.1 (no h2c upgrade path exists).
+- Changes visible log output (status token, one level) and Bible 24: not merged until the owner agrees.
+
+## WebTestClient answers a failure as the HTTP/1 server does (#1269, 2026-12-04; ruling by Fable, owner put it in 0.7.3)
+
+- WebTestClient catches the set HttpServer's HTTP/1 path catches around handling and answers the same response:
+  500, `Connection: close`, no body, from one internal value `http/internal/failure_response.FailureResponse`
+  (the server's handling catch and its `failure_response` use it too; no copy). It rethrows the same five the
+  server rethrows to its own answers: Cancelled, TimedOut (503), HttpServerBodyTimedOut (408), InvalidHttpMessage
+  (400 while handling), Http1LimitExceeded (413/431). No rethrow option: a test that wants the error calls the
+  table's `handling()`. The two catch lists are kept in step by a comment at each and by the tests.
+- Arounds see the error pass (not a reply); the 500 is made after the chain, in server and client alike.
+- An Exception that escapes the table (e.g. a `Responding.response()` that throws) is a 500 too: the server does
+  not know web exceptions. The application log still records the exception's own status (409) at info.
+- Bible 24: a `TimedOut` leaving an endpoint reaches the client as 503 (code: `run()` answers TimedOut after the
+  head is read with 503), not 500; the text was fixed, not the code.
+
+## `okkama check` validates literal Regex patterns (#1221, 2026-12-03; scope by the owner, design ruling by Fable, built by an agent)
+
+- **Scope (owner).** Only explicit `okkama check`; only a string literal passed straight to the standard
+  one-argument `Regex(expression)` of `regex/pattern`, positional or named. Not checked: a dynamic pattern, a
+  `const`, a concatenation, the flags overload, any other object named `Regex` (a user's, or a module
+  `regex/pattern` that shadows std: the object's file must be the one `ModuleLoader::resolve_std` finds, compared
+  by `identity`, as the docs gate does). Build, run, lazy construction, `Source` and dynamic patterns unchanged;
+  inspect (LSP, lint) untouched — showing it in the editor is a separate decision.
+- **One validator (Fable).** The front half of Sparrow's compile (pattern-length limit, parser, NFA compiler with
+  the state limit, `CompileFailure`) lives in the ungated `okkama_runtime_core::regex_dialect`; Sparrow's
+  `compile_pattern` wraps it into its `Program`. No second grammar; all four limits are reported. A recorded
+  differential test pins the move.
+- **A warning, exit 0 (Fable).** Construction is lazy and the throw catchable; std/regex/pattern.ok:571 builds
+  `Regex("a(b")` on purpose. Message: `Regex throws InvalidRegex at offset N: <prepare()'s text>` or `Regex throws
+  RegexLimitExceeded: the <RegexLimit case> limit is <bound>`; a test compares the words with pattern.ok.
+- **Where (Fable).** `commands::check_profile` → `lowering::check_linked_inspected` → `commands::regex::literal_patterns`
+  after a clean analysis and lowering check, over the THIR of the checked files (never the lowered IR: a defer
+  body is lowered twice); closures included; a default value expanded at several calls warns once (`seen`); the
+  production/test merge dedups by text. CLI and okkama-wasm reach it through `commands::check`. Follow-up
+  (Fable's review): a default value written in another file (THIR has it at the call, span of its declaration) is
+  scanned as that file's and checked only when that file is checked; check's warnings are listed by (file, position).
+- **Span (Fable).** The runtime's scalar offset is mapped back by the lexer's own scanner (`lexer::string_scalars`
+  records where each decoded scalar is spelled; an escape at its backslash); the end → the closing delimiter; a
+  limit, or `endl`, → the whole literal. A literal is direct when its source text is exactly one string token
+  whose value is the THIR constant.
+
+## Lint `accessor`: the plain getter of style guide 1.2 (#1195, 2026-12-03; rule set by the coordinator's brief, details by me)
+
+- One finding, `accessor`, a note (see the last item), on the action's name: a public action (not `hidden`, not async, no parameters,
+  with a result) of a public object (not `hidden object`, not a role's fake `Role$fake`) whose body is exactly one
+  statement, `field;` or `return field;`, reading a field of the receiver, through any coercion (a role, `any`).
+  Message: "action `a` of `O` only returns its field `f`; give `O` the action its callers need instead (tell,
+  don't ask: style guide 1.2)". No name lists and no guessing about domain words (owner, via the brief).
+- Read from THIR (`ExprKind::Field`), not the AST: `cents` and `self.cents` are the same `Field` there, while a
+  parameter, a local or a `const` of the same name is not; `returns_value` already excludes successors,
+  constructors and `void` actions.
+- Not reported, each for a structural reason: hidden actions and hidden objects (not the object's surface, as
+  `hidden-error` and `missing-docs` count it); actions with parameters (ignoring a parameter is another defect);
+  async actions (`needless-async` of #1195 is the finding there); caps (a deliberate grant, 1.5), constructors,
+  `destroy`, field defaults, `main` and tests (no action of an object; objects cannot be declared in a test); a
+  role's fake (test code, 11.5); an action that answers a role the object does (same name, no parameters): the role
+  asks the question, and the scan showed the guide's own patterns there (a composite's leaf, a decorator chain's
+  base, a fixed clock: Bible 02-decorators, 21-authority, 25-composite); `string() is string`, the conversion the
+  language calls for `...string` (the same predicate as `check::call::textual`; style 1.3 asks for it).
+- Generic objects (`Box<T>.get`), documented actions, bool fields and §11.4 cases (a name/value pair's `value()`,
+  an identifier) are reported: the rule is a review aid, there is no suppression mechanism and none was invented;
+  the finding marks the decision. No CI step runs `okkama lint` over std, examples, t/ or the guides (checked:
+  wave.yml, gate, examples/check.py, examples/bible/check.py, docs/agents/check.py).
+- Fable's review (2026-12-03) accepted the rule and both exclusions (an object cannot drop an action its role
+  requires; `string()` is the language's own protocol, one predicate `registry::converts_to_text` shared with
+  `check::call::textual`). M1, owner's ruling 2026-12-04, option (a): a third severity `Severity::Note`. A note is
+  printed by `okkama lint` (`note[accessor]`), shown as Information by the language server, and never sets lint's
+  exit status; errors and warnings keep exit status 1. `Severity::as_str` is the one word list (CLI, playground).
+
 ## A value lent to a child is pinned while the child can run (#1252, 2026-12-03; owner's D3 keeps Bible §20.9, design by Fable, built by me)
 
 - Runtime only (`sparrow-core/src/lent.rs`, a child of `failures`). At a region close, a Future that survives it
@@ -1000,12 +1573,14 @@ every declaration is open (#1005, owner decision).
   the program, as `+` and `join` do; `heap::length` stays the panic of last resort,
   caught only by `rt_exec` and `rt_native`. No `catch_unwind` per direct helper.
   Tests lower the limit per thread (`heap::MAX_LENGTH`, test builds only).
+
 ## A cut trace keeps its tail (#1034, 2026-11-26)
 
 - A failure trace past `TRACE_LIMIT` keeps the innermost `TRACE_LIMIT − TRACE_TAIL`
   activations and a ring of the 4096 outermost; the omitted ones are between the
   two. The renderers keep their `Fn(&[Site])` shape: the joined trace is rendered
   and one line after it counts the middle, for the root and for every cause.
+
 ## Argon2 memory is the provider's (#1026, 2026-11-26)
 
 - okkama-native never calls argon2's allocating entry points (`hash_password_into`,
@@ -1014,6 +1589,7 @@ every declaration is open (#1005, owner decision).
   checking mirror the crate's code over it (tests compare with the crate).
 - A crate whose `zeroize` feature a wrapper does not forward gets a direct
   dependency only to enable it (`ed25519` for `KeypairBytes`).
+
 ## Every new opcode bumps SPB (#1061, 2026-11-26)
 
 - `codec::VERSION` changes with every new instruction, operation-enum code or
@@ -1027,22 +1603,26 @@ every declaration is open (#1005, owner decision).
 
 - `Role::slot_name` returns `Option`, like the other lookups by index (`Module::role`, fields, enum cases): the
   printer must print a damaged module (#1003), so it never indexes; only code after `ir::verify` may unwrap.
+
 ## `^C` passes for `C` only on unwind edges (#1063, 2026-11-26)
 
 - The cleanup relaxation of OIR edge types (`^C` and `C` compatible) is for `block.unwind` targets only. The
   handler of `catch` and the `found` target of lookups also fill an implicit last parameter but are normal
   paths: a successor keeps its type there and its obligation is followed into the parameter.
+
 ## `blade new` writes only what it creates (#1039, 2026-11-26)
 
 - An existing `NAME` (any file or directory) is refused, like `cargo new`; an existing empty directory too.
   The name must pass `manifest::check_package_name`; the default output has one definition,
   `project::default_output`.
+
 ## A shift does not close type arguments (#1032, 2026-11-26)
 
 - `Name<…>` (#1004) is a type only when its closing `>` is a whole `>` token or the second half of a
   `>>`/`>>>` that a nested type closes too; a type closed by the first half of a shift would leave the
   other `>` comparing a type value, so the comparison reading wins (`Count < a >> 2` = `Count < (a >> 2)`).
   `>=` is not treated so: neither reading of `Count < a >= 2` is valid.
+
 ## undef stubs are checked by the SPB verifier (#1069, 2026-11-26)
 
 - A read of an `undef` stub is refused by the verifier, not checked by Sparrow: the JIT trusts the verifier's
@@ -1051,6 +1631,7 @@ every declaration is open (#1005, owner decision).
   bound on some arms and a `for` in value position: a `bool` guard false wherever the stub may remain, read by
   `br`. `obj.new`/`obj.init` may store stubs (a constructor whose `self` escapes early, #271, needs it: std/http
   breaks otherwise), so the heap is outside the rule.
+
 ## The register check refuses early writes (#1043, 2026-11-26)
 
 - An instruction's result and a terminator's edge value (the found value of `arr.lookup`/`map.lookup`, the
@@ -1062,6 +1643,7 @@ every declaration is open (#1005, owner decision).
   operands (#1006).
 - The current IR is OIR-2 in names and in its text (`oir 2 high`); "OIR-1 §N" stays where it cites a section
   of the OIR-1 specification (`okkama-docs/docs/compiler/OIR-1.md`), whose numbering the code still follows.
+
 ## One adopt for an awaited result; strict `--passes` (#1044, 2026-11-26)
 
 - The result of `await.take`, tracked as it is taken, then adopted by its binding: the adopt replaces the track
@@ -1072,6 +1654,7 @@ every declaration is open (#1005, owner decision).
 - `okkama ir --passes` refuses a name that selects nothing (usage error, as `--after`), through
   `lowering::unknown_passes`, the one list check; lowering warns once for `OKKAMA_IR_PASSES` or a list
   selected through the library and names which.
+
 ## Blade rebuilds by content, locks local paths from the project (#1040, 2026-11-26)
 
 - `blade run` decides by a stamp beside the output (`OUTPUT.blade-stamp`): SHA-256 of the input set (`.ok`
@@ -1383,6 +1966,7 @@ every declaration is open (#1005, owner decision).
   `cfg_attr(not(feature = "jit"), ignore = "#1122 …"/"#1121, #1122 …")`; the JIT's own tests (`jit/`,
   `ready_callees`, compile limits) are `cfg(feature = "jit")`; `interp_tests::engines` compares the interpreter
   with itself under GC stress when there is no JIT.
+
 ## The polling of a runtime is fixed at its first run (#1129, 2026-11-27, lead decision)
 
 - **Read at the same moment, not recompile.** Whether code polls the fuel cell is fixed when a runtime first runs

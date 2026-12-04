@@ -11,6 +11,13 @@ Reports every compile-time error of the program and its imports, one per line:
 The place is `file:line:column`; the kind is `syntax error`, `semantic error` or `import error`. Fix them in order:
 a later error is often a consequence of an earlier one. Exit status 0 means the program compiles.
 
+Without errors it prints its warnings, which keep exit status 0. One of them is check's own: a string literal given
+to `Regex(expression)` that is not Regex Dialect 1, at the place the constructor's `InvalidRegex` would name:
+
+    app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
+
+A pattern built at run time is validated when the regex is first used, as before.
+
 ## 2. `okkama fmt -w FILE.ok`
 
 Rewrites the file in the one canonical layout (4-space indentation, one statement or member per line, `else` and
@@ -20,15 +27,18 @@ and prints a unified diff of what `-w` would change (exit status 1 if anything w
 ## 3. `okkama lint FILE.ok`
 
 The checks of `check` plus lint rules: unused imports, lets and hidden members, unreachable code, snake_case
-names, non-exhaustive `match`, missing doc comments on public declarations, unresolved doc links. Output is
-`file:line:column: severity[rule]: message`; exit status 1 if anything was reported. A `let` whose name starts with
+names, non-exhaustive `match`, missing doc comments on public declarations, unresolved doc links; and, as a note,
+accessors (a public action without parameters whose body only returns a field, style guide 1.2). Output is
+`file:line:column: severity[rule]: message` (severity `error`, `warning` or `note`); exit status 1 if an error or a
+warning was reported. A note is a review aid and never fails the run. A `let` whose name starts with
 `_` is never reported as unused.
 
 ## 4. `okkama run -t FILE.ok`
 
 Runs the module's `test` blocks (they live next to the code they test) and its documentation examples: fenced
 `okkama` blocks in doc comments compile, `okkama,run` blocks run and must print exactly the adjacent `output` block.
-`--filter TEXT` runs only matching tests; `--seed N` fixes the order. A failure prints the test, the failure and a
+`--filter TEXT` runs only matching tests; `--seed N` fixes the order. Options go before the file
+(`okkama run -t --filter TEXT FILE.ok`); after it, the CLI refuses them. A failure prints the test, the failure and a
 trace in Okkama terms.
 
 ## 5. `okkama run FILE.ok [ARGS]`

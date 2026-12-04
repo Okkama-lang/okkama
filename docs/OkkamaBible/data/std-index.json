@@ -1,5 +1,5 @@
 {
- "version": "okkama 0.7.2",
+ "version": "okkama 0.7.3",
  "areas": {
   "archive": [
    [
@@ -716,7 +716,7 @@
    ],
    [
     "http/http1_continue",
-    "`Expect: 100-continue` on the client side: the head goes first, the body after a 100 or after a short wait."
+    "`Expect: 100-continue` on the client side: the head goes first, the body after a 100; with no response within the wait, TimedOut and no body."
    ],
    [
     "http/http1_framing",

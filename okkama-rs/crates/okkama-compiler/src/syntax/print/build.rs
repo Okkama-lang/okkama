@@ -206,7 +206,7 @@ fn action_node(decl: &ActionDecl) -> Node {
 }
 
 /// Layout hints that only `okkama fmt` reads (`shares_type` here, `compact`,
-/// `else_compact` and `case_spans` of a match) are not part of the dump (#989).
+/// `else_compact`, `else_case` and `case_spans` of a match) are not part of the dump (#989).
 fn param_node(param: &Param) -> Node {
     Node::new("Param", param.span)
         .field("name", name(&param.name))

@@ -92,6 +92,10 @@ pub struct Resources {
     pub(crate) leaf_capable: Vec<bool>,
     /// Per descriptor (#1250): may an instance be a packet member (P1: not builtin, no `once` slot)?
     pub(crate) packable: Vec<bool>,
+    /// Per descriptor (#1308): the index of the hidden `bool` field `$pending`, which the compiler adds to an object
+    /// whose constructor hands out `self` and binds only when construction completes (#271). A compiler–runtime
+    /// convention by name (`lowering::ctx::PENDING_FIELD`): unbound, the object never existed and has no destroy.
+    pub(crate) pending: Vec<Option<u32>>,
     serial: u64,
     identities: HashMap<Word, Identity>,
     /// Work list, visited set and open containers of `resource_graph`, reused.
@@ -132,8 +136,12 @@ pub struct Resources {
     /// Development measurement (OKKAMA_DEV=runtime, #909): per identity, the region that first owned it and
     /// whether it ever moved to another owner. Empty unless the category is on.
     origins: HashMap<Word, (Word, bool)>,
+    /// Development measurement (OKKAMA_DEV=runtime, #1309, #1311): per side-table identity, its type or function,
+    /// for `identity reclaimed while owned` and `identity left owned at shutdown`. Empty unless the category is on.
+    dev_names: HashMap<Word, String>,
     /// `SPARROW_TRACE_DESTROY=FILE`: one line per destroyed identity, type and
-    /// creation serial, the oracle for static ownership (#555).
+    /// creation serial, the oracle for static ownership (#555); a refused async destroy is `destroy refused: ` and
+    /// the same (#1319).
     trace: Option<std::fs::File>,
     /// #1250 kept packets, by token (`packets.rs`); the collector reads them as ephemerons.
     pub(crate) packets: HashMap<Word, packets::Packet>,
@@ -161,6 +169,13 @@ pub struct Resources {
     /// `fmax_max` (the largest `fmax` of a packet sealed in this epoch) starts a new epoch.
     seal_epoch: u64,
     fmax_max: u64,
+    /// #1291: members of discarding groups that settled with no waiter, for the scheduler's drain (a GC root).
+    pub(crate) discarded: Vec<Word>,
+    /// #1291: per member of a discarding group, the discarding groups that list it (dropped when it is let go, or
+    /// when the group is reclaimed).
+    discard_members: HashMap<Word, Vec<Word>>,
+    /// #1291: the packets of discarding groups (a survivor taken to one is counted, devtrace).
+    discarding_packets: HashSet<Word>,
 }
 
 /// A container whose elements `resource_graph` is walking: its subtree is
@@ -250,6 +265,7 @@ impl Resources {
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
             packable: program.objects.iter().map(|object| !object.builtin
                 && !object.fields.iter().any(|(name, _)| name.starts_with("$once"))).collect(),
+            pending: pending_fields(program),
             packets_on: crate::env_switch::enabled_or("SPARROW_CORE_PACKETS", true),
             packet_min: crate::env_switch::count("SPARROW_CORE_PACKET_MIN", PACKET_MIN_MAX).ok().flatten().unwrap_or(packets::PACKET_MIN).max(1),
             trace: std::env::var_os("SPARROW_TRACE_DESTROY")
@@ -265,6 +281,7 @@ impl Resources {
             && extended.inline.starts_with(&self.inline)
             && extended.leaf_capable.starts_with(&self.leaf_capable)
             && extended.packable.starts_with(&self.packable)
+            && extended.pending.starts_with(&self.pending)
     }
 
     /// #588: take an extended program's ownership metadata (checked by `metadata_prefix_of`); runtime state stays.
@@ -273,6 +290,7 @@ impl Resources {
         self.inline = extended.inline;
         self.leaf_capable = extended.leaf_capable;
         self.packable = extended.packable;
+        self.pending = extended.pending;
     }
 
     /// #909: machine code may count serials, write inline identities and destroy static resources itself when
@@ -292,6 +310,16 @@ impl Resources {
     /// Drop identities and summaries of objects the collector reclaimed.
     pub fn forget(&mut self, released: &[Word]) {
         for object in released {
+            // #1309, #1311: an identity a region still owns when the collector reclaims it was never destroyed.
+            if let Some(identity) = self.identities.get(object)
+                && matches!(identity.owner, Owner::Region(_))
+            {
+                okkama_devtrace::count!("runtime", format!(
+                    "identity reclaimed while owned: {}",
+                    self.dev_names.get(object).map_or("unnamed", String::as_str)
+                ));
+            }
+            self.dev_names.remove(object);
             self.identities.remove(object);
             self.summaries.remove(object);
             self.origins.remove(object);
@@ -307,6 +335,13 @@ impl Resources {
 /// Tweed #906: the children of a container that may hold an identity, in order.
 type StructureIndex = Box<[(Word, Repr)]>;
 
+/// #1308: per descriptor, the index of its `$pending` field (a `bool` named so by the compiler, #271), if any.
+fn pending_fields(program: &Program) -> Vec<Option<u32>> {
+    program.objects.iter().map(|object| object.fields.iter()
+        .position(|(name, ty)| name == "$pending" && matches!(program.ty(*ty), Some(Type::Bool)))
+        .map(|index| index as u32)).collect()
+}
+
 /// Closed-world reachability of destroy-bearing objects through declared
 /// types; a role reaches what the objects doing it reach.
 pub(crate) fn descriptor_flags(program: &Program) -> Vec<bool> {
@@ -317,7 +352,7 @@ pub(crate) fn descriptor_flags(program: &Program) -> Vec<bool> {
     let mut roles: HashMap<u32, Vec<usize>> = HashMap::default();
     for function in &program.functions {
         if let Some(intrinsic) = &function.intrinsic
-            && matches!(intrinsic.name.as_str(), "okkama.scope.FutureGroup.new" | "okkama.scope.FutureScope.outcome")
+            && matches!(intrinsic.name.as_str(), "okkama.scope.FutureGroup.new" | "okkama.scope.DiscardingFutureGroup.new" | "okkama.scope.FutureScope.outcome")
         {
             pending.push(offset + intrinsic.objects[0].0 as usize);
         }
@@ -453,6 +488,7 @@ impl Runtime {
             resources.identities.insert(object, Identity { serial: resources.serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
             self.heap.mark_identity(object);
             self.heap.watch(object);
+            self.dev_name_identity(object);
         }
     }
 
@@ -582,6 +618,7 @@ impl Runtime {
                 // A runtime whose resources were switched on by hand (tests): the side table, as before.
                 self.resources.identities.insert(frame, Identity { serial: self.resources.serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
                 self.heap.watch(frame);
+                self.dev_name_identity(frame);
             }
         }
     }
@@ -995,6 +1032,9 @@ impl Runtime {
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
+                    if self.discarding_packet(keeper) {
+                        self.dev_kept_by_discarding(identity);
+                    }
                 }
             }
             return Some(keeper);
@@ -1065,6 +1105,7 @@ impl Runtime {
             let serial = self.serial_of(future);
             self.resources.identities.insert(future, Identity { serial, owner: Owner::Free, cache_rehomed: false, groups: Vec::new() });
             self.heap.watch(future);
+            self.dev_name_identity(future);
         }
         let identity = self.resources.identities.get_mut(&future).expect("group entry");
         if !identity.groups.contains(&owned) { identity.groups.push(owned); }
@@ -1284,13 +1325,14 @@ impl Runtime {
                     // Retained inputs keep the #578 transfer rules even when
                     // the Future itself is already owned through another edge.
                     let function = heap::payload(header) as usize;
-                    let source = &self.loaded.program.functions[function];
                     let layout = &self.heap.layouts().frames[function];
-                    // The retained arguments end before the inline identity's two words (#931).
-                    let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
-                    let retained = end - source.params.len();
-                    for index in (retained..end).rev() {
+                    for index in self.retained_arguments(function).rev() {
                         pending.push((self.heap.field(object, index), layout[index]));
+                    }
+                    // #1313: a child lent a finished Future reads its result, which may reach what only its
+                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it too.
+                    if whole.as_ref().is_some_and(|info| info.lent) {
+                        pending.extend(self.finished_result(object));
                     }
                     continue;
                 }
@@ -1574,14 +1616,29 @@ impl Runtime {
         }
         let function = heap::payload(header) as usize;
         let layout = &self.heap.layouts().frames[function];
-        let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
-        let retained = end - self.loaded.program.functions[function].params.len();
-        for (index, repr) in layout.iter().enumerate().take(end).skip(retained) {
-            if repr.pointer(self.heap.field(value, index)).is_some_and(|pointer| self.may_reach_free(pointer)) {
+        for index in self.retained_arguments(function) {
+            if layout[index].pointer(self.heap.field(value, index)).is_some_and(|pointer| self.may_reach_free(pointer)) {
                 return None;
             }
         }
         Some((self.owner_of(value) == Some(Owner::Free)).then_some(value))
+    }
+
+    /// The frame slots of a Future of `function` that hold its retained arguments: they end before the inline
+    /// identity's two words (#931). Read by every walk through a Future (`walk`, `lone_frame`, lent's `pin_stops`).
+    pub(super) fn retained_arguments(&self, function: usize) -> std::ops::Range<usize> {
+        let layout = &self.heap.layouts().frames[function];
+        let end = layout.len() - if self.loaded.functions[function].identity_at.is_some() { 2 } else { 0 };
+        end - self.loaded.program.functions[function].params.len()..end
+    }
+
+    /// #1313: the result of Future `frame` once it has finished with one (DONE), with its representation; a lent
+    /// walk reads it. A failure's payloads are plain values (error payloads hold no object), so they reach nothing.
+    pub(super) fn finished_result(&self, frame: Word) -> Option<(Word, Repr)> {
+        (crate::tasks::get(frame, crate::tasks::STATE) == crate::tasks::DONE).then(|| {
+            let repr = self.heap.layouts().frames[self.function_of(frame)][1];
+            (crate::tasks::get(frame, crate::tasks::RESULT), repr)
+        })
     }
 
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline
@@ -1948,9 +2005,21 @@ impl Runtime {
         okkama_devtrace::count!("cleanup-count", "destroy_one");
         let descriptor = heap::payload(self.heap.header_of(object)) as usize;
         let Some(destroy) = self.loaded.program.objects[descriptor].destroy else { return DestroyStep::Next(primary) };
+        // #1308: an object whose construction never completed (`$pending` unbound) never existed: no destroy to run,
+        // refuse or await (Bible 12). The lowered destroy returns at once too (#1307); this also covers an async destroy
+        // released by a constructor's synchronous unwind, which is refused below before its body could run.
+        if let Some(field) = self.resources.pending[descriptor]
+            && self.heap.field(object, field as usize) == crate::word::unbound(Repr::Raw)
+        {
+            okkama_devtrace::count!("runtime", "destroy skipped: construction never completed");
+            return DestroyStep::Next(primary);
+        }
         if let Some(trace) = &mut self.resources.trace {
             use std::io::Write;
-            let _ = writeln!(trace, "{} {serial}", self.loaded.program.objects[descriptor].name);
+            // #1319: an async destroy a synchronous scope refuses (below) never runs: marked apart from a destroy.
+            let refused = !awaits && self.loaded.program.functions[destroy.0 as usize].is_async;
+            let mark = if refused { "destroy refused: " } else { "" };
+            let _ = writeln!(trace, "{mark}{} {serial}", self.loaded.program.objects[descriptor].name);
         }
         if self.loaded.program.functions[destroy.0 as usize].is_async {
             if awaits {
@@ -2001,6 +2070,16 @@ impl Runtime {
         self.resources.enabled && self.owner_of(object) == Some(Owner::Dead)
     }
 
+    /// Devtrace: a Future detached to the root, counted in all and by its function (#1271: what outlives its owner
+    /// stays until shutdown).
+    fn dev_detached(&self, future: Word) {
+        okkama_devtrace::count!("runtime", "future detached to the root");
+        okkama_devtrace::count!("runtime", format!(
+            "future detached to the root: {}",
+            self.loaded.program.functions[self.function_of(future)].symbol
+        ));
+    }
+
     /// #817: the root region, made on first use.
     fn root_region(&mut self) -> Word {
         if let Some(root) = self.resources.root {
@@ -2014,7 +2093,7 @@ impl Runtime {
     /// #817: a Future that outlives its owner (still running) or starts after its group's owner closed: the root
     /// owns it until shutdown.
     pub(crate) fn detach_to_root(&mut self, future: Word) {
-        okkama_devtrace::count!("runtime", "future detached to the root");
+        self.dev_detached(future);
         let root = self.root_region();
         self.set_owner(future, Owner::Region(root));
         self.region_push(root, future);
@@ -2028,12 +2107,68 @@ impl Runtime {
         self.region_close(ctx, region, &[], None)
     }
 
+    /// Devtrace: the name of a value's type for a counter by type: an object's, a frame's function, or its kind.
+    fn dev_type_name(&self, value: Word) -> String {
+        let header = self.heap.header_of(value);
+        match heap::kind(header) {
+            heap::FRAME => self.loaded.program.functions[self.function_of(value)].symbol.clone(),
+            heap::OBJECT => self.loaded.program.objects[heap::payload(header) as usize].name.clone(),
+            _ => "another value".to_string(),
+        }
+    }
+
+    /// Devtrace (#1309, #1311): every identity of the side table a region still owns when the program ends, by the
+    /// name recorded at its registration. With `identity reclaimed while owned` (`Resources::forget`) it counts the
+    /// identities whose region never closed (an ownership cycle): their sum does not depend on the collector.
+    pub(crate) fn dev_left_owned_at_shutdown(&self) {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+        if !GATE.on() {
+            return;
+        }
+        for (object, identity) in &self.resources.identities {
+            if matches!(identity.owner, Owner::Region(_)) {
+                okkama_devtrace::count("runtime", &format!(
+                    "identity left owned at shutdown: {}",
+                    self.resources.dev_names.get(object).map_or("unnamed", String::as_str)
+                ), 1);
+            }
+        }
+    }
+
+    /// Devtrace (#1309, #1311): the name of a side-table identity, recorded when it is registered (when the collector
+    /// reclaims it, the object is gone).
+    fn dev_name_identity(&mut self, object: Word) {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+        if GATE.on() {
+            let name = self.dev_type_name(object);
+            self.resources.dev_names.insert(object, name);
+        }
+    }
+
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
-    pub(crate) fn close_root(&mut self, ctx: *mut Ctx) -> Option<Word> {
-        let root = self.resources.root.take()?;
+    /// `primary`: the failure the run ends with, if any (#1315: the root closes on that path too, and a destroy's
+    /// failure is attached to it as a secondary, as on every close).
+    pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
+        let Some(root) = self.resources.root.take() else { return primary };
+        okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
+        {
+            // #1309: what the root keeps, by type.
+            static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
+            if GATE.on() {
+                for index in 0..self.region_len(root) {
+                    let entry = self.region_get(root, index);
+                    okkama_devtrace::count("runtime", &format!("root entry at shutdown: {}", self.dev_type_name(entry)), 1);
+                }
+            }
+        }
+        // #1291: the byte arrays what the root keeps reaches (a request body a detached Future names).
+        okkama_devtrace::count!("runtime", "root reaches bytes at shutdown", {
+            let entries: Vec<Word> = (0..self.region_len(root)).map(|index| self.region_get(root, index)).collect();
+            self.heap.reached_bytes(&entries)
+        });
         self.roots.push((root, Repr::Ref));
         self.resources.root_closing = true;
-        let failure = self.region_close(ctx, root, &[], None);
+        let failure = self.region_close(ctx, root, &[], primary);
         self.resources.root_closing = false;
         self.roots.pop();
         failure
@@ -2184,7 +2319,11 @@ impl Runtime {
                     // roots it, shields cancellation and links failures exactly as on the general path.
                     return match self.destroy_one(ctx, object, serial, primary, true) {
                         DestroyStep::Async(primary) => Closed::Async(object, primary),
-                        _ => unreachable!("the selected destroy is async"),
+                        // #1308: an object whose construction never completed has nothing to await.
+                        DestroyStep::Next(primary) | DestroyStep::Stop(primary) => {
+                            self.region_clear(region);
+                            Closed::Done(primary)
+                        }
                     };
                 }
                 self.region_clear(region);
@@ -2233,20 +2372,28 @@ impl Runtime {
                     self.lend_survivor(object, region, home, true);
                     continue;
                 }
-                okkama_devtrace::count!("runtime", "walk from: region close child");
-                for child in self.resource_graph(&[object], Some(region)) {
-                    self.set_owner(child, Owner::Region(home));
-                    self.region_push(home, child);
-                    self.dev_owned(child, home);
+                // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
+                if !(frame && self.let_go_at_close(object)) {
+                    okkama_devtrace::count!("runtime", "walk from: region close child");
+                    for child in self.resource_graph(&[object], Some(region)) {
+                        self.set_owner(child, Owner::Region(home));
+                        self.region_push(home, child);
+                        self.dev_owned(child, home);
+                    }
+                    continue;
                 }
-                continue;
             }
             if !group && !self.resources.root_closing && frame
                 && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
             {
                 // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
                 // of this region, and pins on what other owners keep (#1252).
-                okkama_devtrace::count!("runtime", "future detached to the root");
+                if crate::tasks::get(object, crate::tasks::FLAGS) & crate::tasks::LINGERING != 0 {
+                    // #1309: its discarding group told it to stop: the root keeps it only until it ends.
+                    okkama_devtrace::count!("runtime", "discarding group: member kept past its close");
+                } else {
+                    self.dev_detached(object);
+                }
                 let root = self.root_region();
                 self.lend_survivor(object, region, root, false);
                 continue;
@@ -2264,6 +2411,9 @@ impl Runtime {
                 Some(packet) => [Some(packet), None],
                 None => self.private_regions(object),
             };
+            // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
+            let lingering = group && matches!(self.states.get(&object),
+                Some(crate::primitives::State::Group(g)) if g.discarding && g.cancelled);
             for owned in regions.into_iter().flatten() {
                 self.release_pins(owned);
                 // Rehomed identities are no packet members (P1): its packets dissolve into it first.
@@ -2272,6 +2422,9 @@ impl Runtime {
                     let child = self.region_get(owned, index);
                     if group && let Some(identity) = self.resources.identities.get_mut(&child) {
                         identity.groups.retain(|&packet| packet != owned);
+                    }
+                    if lingering {
+                        self.mark_lingering(child);
                     }
                     if self.owner_of(child) == Some(Owner::Region(owned)) {
                         self.set_owner(child, Owner::Region(region));
@@ -3312,6 +3465,10 @@ mod packets;
 
 #[path = "lent.rs"]
 mod lent;
+
+#[path = "discarding.rs"]
+mod discarding;
+pub use discarding::{DISCARDED_STAT, LET_GO_STAT};
 pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
