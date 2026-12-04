@@ -11,7 +11,9 @@
 //! reported by `wait()` in registration order, as in `FutureGroup`, and so does a failure of the result's destroy.
 //! A running group wait treats a member let go (`DISCARDED`) as settled. The group's close is §20.9: a running child
 //! goes to the root, with what it borrows. One exception (#1309, Fable's ruling): a group closing after its own
-//! `cancel()` marks the members still unwinding that cancellation `LINGERING`; such a member is let go from the root
+//! `cancel()` marks the members still unwinding that cancellation `LINGERING`, and so does a `cancel()` that comes
+//! after the close (an owner's destroy runs after its region closed its groups: `linger_after_close` marks the members
+//! already at the root); such a member is let go from the root
 //! when it ends with a success or that cancellation (no secondary failure, no async destroy, the root still its
 //! owner), and shutdown drains them before the root closes. A failure stays with the root and is reported at the
 //! end; what it borrowed stays with the root. Values a closed scope handed to the group for a running child (#914,
@@ -202,17 +204,19 @@ impl Runtime {
 
     /// #1309: a group closing after its own `cancel()` marks `child`, a member still unwinding that cancellation, so
     /// that the root keeps it only until it ends (`let_go_past_close`).
-    pub(crate) fn mark_lingering(&self, child: Word) {
+    /// Whether it marked `child`.
+    pub(crate) fn mark_lingering(&self, child: Word) -> bool {
         if heap::kind(self.heap.header_of(child)) != heap::FRAME {
-            return;
+            return false;
         }
         let flags = tasks::get(child, tasks::FLAGS);
-        if tasks::get(child, tasks::STATE) == tasks::RUNNING
+        let marked = tasks::get(child, tasks::STATE) == tasks::RUNNING
             && flags & DISCARDING_MEMBER != 0
-            && flags & CANCEL_REQUESTED != 0
-        {
+            && flags & CANCEL_REQUESTED != 0;
+        if marked {
             tasks::set(child, tasks::FLAGS, flags | LINGERING);
         }
+        marked
     }
 
     /// #1309: a discarding group cancelled after it closed. A region closes its groups before it runs the destroys of
@@ -224,9 +228,8 @@ impl Runtime {
             return;
         }
         for &entry in entries {
-            if self.owner_of(entry) == Some(Owner::Region(root)) {
+            if self.owner_of(entry) == Some(Owner::Region(root)) && self.mark_lingering(entry) {
                 okkama_devtrace::count!("runtime", "discarding group: cancelled after its close");
-                self.mark_lingering(entry);
             }
         }
     }

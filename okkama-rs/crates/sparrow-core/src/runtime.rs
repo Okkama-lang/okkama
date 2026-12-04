@@ -1242,7 +1242,10 @@ impl Runtime {
                     self.drop_root(root);
                     return Err(Error(message));
                 }
-            self.dev_left_owned_at_shutdown();
+            // #1309, #1311: only after a run that ended normally (a failed one leaves its regions open).
+            if ctx.status == OK {
+                self.dev_left_owned_at_shutdown();
+            }
             if ctx.status == OK {
                 let state = unsafe { *((root + crate::tasks::STATE) as *const u64) };
                 if state == crate::tasks::FAILURE_STATE {

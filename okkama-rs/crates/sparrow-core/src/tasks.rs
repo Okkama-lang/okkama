@@ -83,7 +83,9 @@ pub const SELECTING: u64 = 2048;
 const KEPT: u64 = 4096;
 /// #1309: a member its discarding group cancelled (the group's own `cancel()`), still running when the group closed:
 /// the root keeps it only until it ends quietly (`Runtime::let_go`), not until the program ends. Set at the group's
-/// close (`region_close_until`), read at the detach, never looked up later (the collector may reclaim the group).
+/// close (`region_close_until`), or by a `cancel()` that comes after the close, as an owner's destroy does
+/// (`linger_after_close`, for members already at the root); read at the detach and at the let-go, never by looking
+/// the group up later (the collector may reclaim it).
 pub(crate) const LINGERING: u64 = 8192;
 /// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
 /// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.

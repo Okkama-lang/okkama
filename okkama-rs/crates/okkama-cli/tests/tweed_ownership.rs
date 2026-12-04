@@ -2000,7 +2000,10 @@ fn lingering_with(worker: &str, close: &str, pause: &str) -> (i32, String, Strin
     let program = LINGERING.replace("WORKER", worker).replace("CLOSE", close).replace("PAUSE", pause);
     let mut runs = Vec::new();
     for stress in ["0", "1"] {
-        let dir = std::env::temp_dir().join(format!("tweed-lingering-{worker}-{close}-{stress}-{}", std::process::id()));
+        // Two tests run the same worker and close with different pauses: the directory names the pause too.
+        let kind = if pause.is_empty() { "at-shutdown" } else { "paused" };
+        let dir = std::env::temp_dir()
+            .join(format!("tweed-lingering-{worker}-{close}-{kind}-{stress}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
@@ -2071,6 +2074,27 @@ fn a_discarding_group_cancelled_by_its_owners_destroy_lets_its_child_go() {
     assert_eq!(devtrace_count(&summary, "discarding group: cancelled after its close"), 1, "{summary}");
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.quiet"), 1, "{summary}");
     assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
+}
+
+/// #1309: the dropped twin of `a_cancelled_discarding_child_that_fails_stays_with_the_root_and_is_reported`: a member
+/// cancelled by its owner's destroy that ends with its own failure stays with the root and is reported (exit 1).
+#[test]
+fn a_dropped_owners_cancelled_child_that_fails_stays_with_the_root_and_is_reported() {
+    let (status, stdout, stderr, summary) = lingering("throwing", "dropped");
+    assert_eq!(status, 1, "{stdout}");
+    assert!(stderr.contains("Broken.cleanup"), "{stderr}");
+    assert!(stdout.ends_with("main ends\n"), "{stdout}");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
+}
+
+/// #1309: the dropped twin of `a_cancelled_discarding_childs_borrowed_value_stays_with_the_root`: what the member
+/// borrows stays with the root to the end; the member is let go when it ends.
+#[test]
+fn a_dropped_owners_cancelled_childs_borrowed_value_stays_with_the_root() {
+    let (status, stdout, stderr, summary) = lingering("borrowing", "dropped");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "round ends\ndestroyed worker\nmain ends\ndestroyed lamp\n");
+    assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.borrowing"), 1);
 }
 
 /// #1309, §20.9 unchanged without `cancel()`: the running member goes to the root, which keeps it (and destroys its
