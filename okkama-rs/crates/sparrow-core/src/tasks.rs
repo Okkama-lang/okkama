@@ -260,6 +260,10 @@ impl Runtime {
             }
             return;
         }
+        // #1291: a group's wait reads no result, so a member only group waits await is let go too.
+        if get(frame, FLAGS) & DISCARDING_MEMBER != 0 && self.only_group_waits(waiters) {
+            self.resources.discarded.push(frame);
+        }
         // One waiter, the common `await`, is the frame itself: woken without
         // a vector (#440). Several are a `Waiters` list.
         if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
@@ -270,6 +274,21 @@ impl Runtime {
         for waiter in list {
             self.wake_waiter(frame, waiter);
         }
+    }
+
+    /// #1291: are `waiters` (one frame or a `Waiters` list) all group waits (`FutureGroup.wait`, a scope's), which
+    /// never read a member's result?
+    fn only_group_waits(&self, waiters: Word) -> bool {
+        let group_wait = |waiter: Word| {
+            matches!(
+                self.intrinsics[self.function_of(waiter)],
+                Some(crate::intrinsics::Intrinsic::GroupWait | crate::intrinsics::Intrinsic::ScopeResult)
+            )
+        };
+        if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
+            return group_wait(waiters);
+        }
+        self.heap.payload::<Waiters>(waiters).is_some_and(|list| list.0.iter().all(|&waiter| group_wait(waiter)))
     }
 
     /// Wake `waiter`, which waited for the settled `frame`.

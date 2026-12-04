@@ -1809,7 +1809,7 @@ async main() is int {
 /// #1291: a DiscardingFutureGroup lets go of each child that finishes with no waiter: N children one after another
 /// leave the group listing a constant number of entries (`DISCARDED_STAT`), each child's result is destroyed when it
 /// finishes (before the group is waited for), and the children the group's own `cancel()` stops are let go as well
-/// (`LET_GO_STAT`), but for the one `wait()` is awaiting when it ends: delivered to it, it stays to the group's close.
+/// (`LET_GO_STAT` = all of them; the one `wait()` is awaiting when it ends too: a group's wait reads no result).
 #[test]
 fn a_discarding_group_lists_a_constant_number_of_finished_children() {
     let program = r#"module app v1.0.0;
@@ -1880,7 +1880,7 @@ async main() is int {
     let ((few_entries, few_gone), (many_entries, many_gone)) = (run(100), run(10_000));
     assert_eq!(few_entries, many_entries, "entries at once: {few_entries} for 100 children, {many_entries} for 10000");
     assert!(many_entries <= 5, "entries at once: {many_entries}");
-    assert_eq!((few_gone, many_gone), (102, 10_002), "children let go");
+    assert_eq!((few_gone, many_gone), (103, 10_003), "children let go");
 }
 
 /// #1291, Bible §20.9 unchanged: a DiscardingFutureGroup's child still running when the group's owner closes goes to
