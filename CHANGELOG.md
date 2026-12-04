@@ -51,6 +51,14 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **The HTTP client's body limit and compression documented as they behave (#1297, documentation).**
+  `HttpLimits.body_bytes()` said "Bytes in a body read whole", and `okkama man http/client` that a body is read
+  whole within the body limit "or piece by piece with reading()", as if `reading()` were unbounded. It is not, as the
+  okkama-docs contracts say: the limit bounds every response body, whole or streamed (HTTP/1.1 refuses a longer
+  Content-Length at the head and stops a chunked body at the limit), and a compressed answer the client decodes is
+  bounded by its decoded bytes (`CompressionLimitExceeded`). The page also never said that a request without an
+  `Accept-Encoding` of its own asks for `br, gzip`. Both now say so; behaviour is unchanged. A separate limit for
+  streamed bodies, or not offering compression by default, is a proposal for the owner.
 - **`okkama man net/failure` shows a pattern that compiles (#1298, documentation).** The module overview, and so
   the SYNOPSIS of `okkama man net/failure`, gave `catch NetworkFailure.detailed(kind, operation, code, message)`:
   four fields in the wrong order, copied from `DbFailure`, so copying it was "Wrong number of variant pattern

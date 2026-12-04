@@ -56,7 +56,8 @@ object HttpLimits {
         line_bytes;
     }
 
-    // Bytes in a body read whole.
+    // Bytes in a response body, whole or read piece by piece; in a compressed
+    // answer the client decodes, the decoded bytes.
     body_bytes() is int {
         body_bytes;
     }

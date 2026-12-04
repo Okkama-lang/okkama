@@ -19,8 +19,19 @@ module http/client v1.0.0;
 // MemoryCookieJar())`. Tests and local servers use `HttpClient(endpoints:
 // LoopbackEndpoints())`.
 //
-// A response body is read once: whole with bytes(), text() or json(), within
-// the body limit (1 GiB by default), or piece by piece with reading().
+// A response body is read once: whole with bytes(), text() or json(), or piece
+// by piece with reading(). Either way it is at most the body limit (1 GiB by
+// default, HttpLimits(body_bytes:)): a longer one fails as it is read, or at
+// once when its Content-Length says so.
+//
+// A request without an Accept-Encoding of its own goes out with
+// `Accept-Encoding: br, gzip` (gzip alone where Brotli is unavailable), and a
+// compressed answer comes back decoded, without Content-Encoding and
+// Content-Length. The body limit then counts the decoded bytes, reading()
+// included (CompressionLimitExceeded past it), so a small hostile answer
+// cannot fill the memory. A request that names its own Accept-Encoding gets
+// the answer as sent.
+//
 // Decorators such as Caching, BearerExchanging and Retrying wrap a client and
 // are clients themselves.
 //
