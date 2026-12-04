@@ -132,14 +132,14 @@ BUILD OPTIONS:
     -o, --output FILE      Output artifact path (required)
 
 RUN OPTIONS:
-    -t, --tests        Run inline tests and documentation examples. Fenced
+    -t, --tests           Run inline tests and documentation examples. Fenced
                           `okkama` examples compile by default; `okkama,ignore`
                           illustrates; `okkama,run` opts into isolated execution
                           and requires an adjacent `output` fence (exact stdout).
                           Indented and other-language examples illustrate.
                           Options go before FILE; after it come only the
-                          module's other files (tests take no arguments)
-    --filter TEXT        With -t: run only the tests whose name contains
+                          module's other files (tests take no arguments).
+    --filter TEXT         With -t: run only the tests whose name contains
                           TEXT (literally, case-sensitive); repeated, the
                           tests that contain any of the texts. TEST/CASE
                           runs a test whose name contains TEST, and of its
