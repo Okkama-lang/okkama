@@ -66,7 +66,7 @@ impl Runtime {
             }
             if discarding && child != future {
                 // #1291: what a discarding group keeps for a running child stays until the group closes.
-                okkama_devtrace::count!("runtime", "discarding group: values kept until it closes");
+                self.dev_kept_by_discarding(child);
             }
             self.set_owner(child, Owner::Region(keeper));
             self.region_push(keeper, child);

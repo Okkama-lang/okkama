@@ -127,14 +127,14 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 346 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 814 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 80 files, 42430 lines
+## sparrow — 80 files, 42442 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
 - `sparrow-core/src/clock.rs` 171 — Sparrow's clocks (#1124): the monotonic `Instant` of timers and statistics, the wall and monotonic clocks of
 - `sparrow-core/src/code_memory.rs` 207 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 499 — Load-time contracts of intrinsics: what the core assumes about the SPB
-- `sparrow-core/src/discarding.rs` 220 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
+- `sparrow-core/src/discarding.rs` 232 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1304 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/ext.rs` 328 — Trusted extension loading, descriptor validation and signature binding.
 - `sparrow-core/src/heap.rs` 3080 — Non-moving precise heap (decision R1). Every object starts with a header:

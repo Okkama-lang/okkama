@@ -54,6 +54,20 @@ impl Runtime {
                 .is_some_and(|groups| groups.iter().any(|&group| !self.owner_is_dead(group)))
     }
 
+    /// Devtrace: a value handed to a discarding group for a running child, kept until the group closes; by type.
+    pub(super) fn dev_kept_by_discarding(&self, value: Word) {
+        okkama_devtrace::count!("runtime", "discarding group: values kept until it closes");
+        okkama_devtrace::count!("runtime", {
+            let header = self.heap.header_of(value);
+            let name = match heap::kind(header) {
+                heap::FRAME => self.loaded.program.functions[self.function_of(value)].symbol.clone(),
+                heap::OBJECT => self.loaded.program.objects[heap::payload(header) as usize].name.clone(),
+                _ => "another value".to_string(),
+            };
+            format!("discarding group: values kept until it closes: {name}")
+        });
+    }
+
     /// Is `packet` a discarding group's (devtrace of the values handed to it)?
     pub(super) fn discarding_packet(&self, packet: Word) -> bool {
         !self.resources.discarding_packets.is_empty() && self.resources.discarding_packets.contains(&packet)

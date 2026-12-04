@@ -1003,7 +1003,7 @@ impl Runtime {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
                     if self.discarding_packet(keeper) {
-                        okkama_devtrace::count!("runtime", "discarding group: values kept until it closes");
+                        self.dev_kept_by_discarding(identity);
                     }
                 }
             }

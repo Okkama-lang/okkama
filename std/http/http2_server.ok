@@ -506,14 +506,22 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
                 stream,
                 "request target limit"
             );
-        let entry = Http2ServerStream(owner: self, block: block, head: head, declared: declared);
         sender.value()[0].open(stream);
         flow.register(stream);
+        // The stream's task owns its entry, which ends with it (#1291).
+        self.admit(
+            Http2ServerStreamTask(
+                Http2ServerStream(owner: self, block: block, head: head, declared: declared)
+            ).run()
+        );
+    }
+
+    // A stream's entry joins the active ones, from its own task.
+    enter(entry is Http2ServerStream) is void {
         let old = active.value();
         let following is @Http2ServerStream = old + [entry];
         active.replace(following);
         publications.replace([entry]);
-        entry.start();
     }
 
     async published() is bool {
@@ -741,8 +749,13 @@ hidden object Http2ServerStream {
         block.stream();
     }
 
-    start() is void {
-        let work = self.run();
+    // Joins the active streams.
+    enter() is void {
+        owner.enter(self);
+    }
+
+    // Keeps work, this stream's run, in its session and in its own group.
+    hold(work is Future<bool>) is void {
         owner.admit(work);
         group.start(work);
     }
@@ -1183,6 +1196,28 @@ hidden object Http2ServerBodyReading does BodyReading {
 
 // One memoized informational write per admitted request. A complete body
 // permits skipping100; construction and body opening alone emit nothing.
+// A stream's work in its session's discarding group: it owns the entry, so the
+// entry ends with the stream, not with the connection (#1291).
+hidden object Http2ServerStreamTask {
+    has entry is Http2ServerStream;
+
+    Http2ServerStreamTask(entry is Http2ServerStream) {
+        self.entry = entry;
+    }
+
+    async run() is bool {
+        entry.enter();
+        let work = entry.run();
+        entry.hold(work);
+        try {
+            await entry.settled();
+        }
+        catch e is Error {
+            false;
+        }
+    }
+}
+
 hidden object Http2ServerContinue {
     has entry is Http2ServerStream;
 
