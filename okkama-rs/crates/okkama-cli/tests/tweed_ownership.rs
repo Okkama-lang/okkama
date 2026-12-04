@@ -286,6 +286,125 @@ async main() is int {
         "stderr: {}", String::from_utf8_lossy(&output.stderr));
 }
 
+#[test]
+fn a_group_child_reads_a_lamp_through_its_fresh_receiver_after_the_starter_ends() {
+    // #1313 (Bible 20.9): the lamp reaches the running child only through the receiver its Future owns; it stays
+    // with the group until the group closes, while the receiver itself ends with the child.
+    through_a_fresh_receiver(
+        "group",
+        "let lamp = Lamp(name: \"lent\");\n        group.start(Reader(lamp).later(gate, done));",
+        "lend ends\nreads lent\nreader ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_group_child_started_in_an_inner_block_reads_a_lamp_of_the_action_through_its_fresh_receiver() {
+    // #1313: the block that leaves the child running does not own the lamp; the action that owns it closes later,
+    // while the child still waits, and must not destroy what the child reads.
+    through_a_fresh_receiver(
+        "block",
+        "let lamp = Lamp(name: \"lent\");\n        { group.start(Reader(lamp).later(gate, done)); }",
+        "lend ends\nreads lent\nreader ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_spawned_task_reads_a_lamp_through_its_fresh_receiver_after_the_spawner_ends() {
+    // #1313: a running task detached to the root keeps what its fresh receiver borrows until the program ends.
+    through_a_fresh_receiver(
+        "spawn",
+        "let lamp = Lamp(name: \"lent\");\n        let task = spawn Reader(lamp).later(gate, done);",
+        "lend ends\nreads lent\nreader ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_group_child_reads_a_lamp_through_a_future_its_fresh_receiver_holds() {
+    // #1313: the receiver's Future is the survivor's own too; what that Future's receiver borrows is lent as well.
+    through_a_fresh_receiver(
+        "nested",
+        "let lamp = Lamp(name: \"lent\");\n        group.start(Wrap(Reader(lamp).later(gate, done)).settled());",
+        "lend ends\nreads lent\nreader ends\nmain ends\noff: lent\n",
+    );
+}
+
+#[test]
+fn a_finished_child_with_a_fresh_receiver_keeps_nothing_past_its_starters_end() {
+    // #1313, the other side: a child that has ended reads nothing more, so the lamp closes with `lend`'s scope.
+    through_a_fresh_receiver(
+        "finished",
+        "let lamp = Lamp(name: \"lent\");\n        group.start(Reader(lamp).later(gate, done));\n        \
+         gate.set();\n        await done.wait();",
+        "reads lent\nreader ends\nlend ends\noff: lent\nmain ends\n",
+    );
+}
+
+/// #1313: `lend` starts a child whose fresh receiver holds a lamp of `lend` (`start`; `Wrap` holds such a child);
+/// the child reads it after `gate`. Run with the linearity check on, with and without collector stress; the log is the order of events.
+fn through_a_fresh_receiver(name: &str, start: &str, expected: &str) {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+object Lamp {
+    has name is string;
+    Lamp(:name);
+    label() is string { name; }
+    destroy { Stdout().writeln("off: " + name); }
+}
+object Reader {
+    has lamp is Lamp;
+    Reader(lamp is Lamp) { self.lamp = lamp; }
+    async later(gate is Event, done is Event) is int {
+        await gate.wait();
+        Stdout().writeln("reads " + lamp.label());
+        done.set();
+        1;
+    }
+    destroy { Stdout().writeln("reader ends"); }
+}
+object Wrap {
+    has inner is Future<int>;
+    Wrap(inner is Future<int>) { self.inner = inner; }
+    async settled() is int { await inner; }
+}
+object Desk {
+    Desk();
+    async lend(group is FutureGroup<int>, gate is Event, done is Event) is void {
+        START
+        Stdout().writeln("lend ends");
+    }
+}
+async main() is int {
+    let gate = Event();
+    let done = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    await Desk().lend(group, gate, done);
+    gate.set();
+    await done.wait();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#
+    .replace("START", start);
+    let dir = std::env::temp_dir().join(format!("tweed-1313-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("receiver.ok");
+    std::fs::write(&file, &program).unwrap();
+    for stress in ["0", "1"] {
+        let output = tree::okkama()
+            .args(["run", file.to_str().unwrap()])
+            .env("OKKAMA_VERIFY_OWNERSHIP", "1")
+            .env("SPARROW_CORE_GC_STRESS", stress)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "stress {stress}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "stress {stress}, start: {start}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #909 2b: whether `symbol` destroys its resources directly (no region operations left).
 fn is_static(module: &ir::Module, symbol: &str) -> bool {
     let function = module.functions.iter().find(|function| function.symbol == symbol).expect(symbol);
