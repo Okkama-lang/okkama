@@ -262,6 +262,10 @@ impl Runtime {
             set(frame, RESULT, value);
         } else {
             set(frame, FAILURE, value);
+            // #1320: a spawned task's failure, findable by its record until delivered.
+            if get(frame, FLAGS) & SPAWNED != 0 {
+                self.failed_tasks.entry(value).or_default().push(frame);
+            }
         }
         let waiters = get(frame, WAITER);
         set(frame, WAITER, UNBOUND);
@@ -735,6 +739,20 @@ impl Runtime {
             }
         }
         self.spawned = kept;
+        self.forget_failed_tasks();
+    }
+
+    /// #1320: drop from `failed_tasks` the tasks neither `spawned` nor `let_go_failures` keeps alive any more.
+    pub(crate) fn forget_failed_tasks(&mut self) {
+        if self.failed_tasks.is_empty() {
+            return;
+        }
+        let alive: std::collections::HashSet<Word> =
+            self.spawned.iter().copied().chain(self.let_go_failures.iter().map(|&(frame, _)| frame)).collect();
+        self.failed_tasks.retain(|_, tasks| {
+            tasks.retain(|task| alive.contains(task));
+            !tasks.is_empty()
+        });
     }
 
     pub(crate) fn observe(future: Word) {
@@ -746,31 +764,30 @@ impl Runtime {
         get(future, FLAGS) & OBSERVED != 0
     }
 
-    /// #1320: an `await` of `future` returned `failure` to its frame. `future` is delivered, and so is every task
-    /// whose own failure the record carries (it, its causes and secondaries): the member failures a group's `wait()`
-    /// or a collection throws or attaches. Allocates nothing.
+    /// #1320: `failure`, the outcome of `future`, was delivered: an `await` returned it, or a collector consumed it.
+    /// `future` is delivered, and so is every spawned or let-go task whose own failure the record carries (it, its
+    /// causes and secondaries): what a wrapper (`Within`, a collection, a group's `wait()`) threw or attached. The
+    /// walk costs the record's size: the tasks are found in `failed_tasks`, never by scanning `spawned`.
     pub(crate) fn delivered(&mut self, future: Word, failure: Word) {
         Self::observe(future);
-        let lone = self.failure(failure).is_some_and(|record| record.cause.is_none() && record.secondary.is_empty());
-        // A spawned task's own lone failure is no other task's (one that rethrew it awaited it first).
-        if (lone && get(future, FLAGS) & SPAWNED != 0) || (self.spawned.is_empty() && self.let_go_failures.is_empty()) {
+        if self.failed_tasks.is_empty() {
             return;
         }
-        let mut chain: std::collections::HashSet<Word> = std::collections::HashSet::new();
+        let mut seen: Vec<Word> = Vec::new();
         let mut pending = vec![failure];
         while let Some(next) = pending.pop() {
-            if !chain.insert(next) {
+            if seen.contains(&next) {
                 continue;
+            }
+            seen.push(next);
+            if let Some(tasks) = self.failed_tasks.remove(&next) {
+                for task in tasks {
+                    Self::observe(task);
+                }
             }
             if let Some(record) = self.failure(next) {
                 pending.extend(record.cause);
                 pending.extend(record.secondary.iter().copied());
-            }
-        }
-        let let_go = self.let_go_failures.iter().map(|&(frame, _)| frame);
-        for task in self.spawned.iter().copied().chain(let_go) {
-            if get(task, STATE) == FAILURE_STATE && chain.contains(&get(task, FAILURE)) {
-                Self::observe(task);
             }
         }
     }
@@ -783,6 +800,7 @@ impl Runtime {
         }
         let failure = self.shutdown_report();
         self.spawned.clear();
+        self.forget_failed_tasks();
         failure
     }
 

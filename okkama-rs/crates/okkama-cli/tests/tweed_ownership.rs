@@ -3580,3 +3580,74 @@ async main() is int {
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "winner 2\nfirst success 3\n", "{stderr}");
 }
+
+/// #1320 (Fable's review): the program of the wrapper `delivery_*` tests. `Source.broken()` fails at once; `bounded`
+/// makes a `Within` around it; `main` runs `MAIN`.
+const WRAPPED: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/collect" take AllFutures, Raced, FirstSuccessful;
+import "async/scope" take FutureGroup;
+import "async/timeout" take Within;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+enum Refused is Error = (because(reason is string));
+object Source {
+    Source();
+    async value(v is int) is int { v; }
+    async broken() is int { throw Refused.because("origin"); }
+}
+object Wrap {
+    Wrap();
+    bounded() is Within<int> {
+        Within(origin: Source().broken(), limit: Duration(seconds: rat(10, 1)), clock: SystemClock());
+    }
+}
+async main() is int {
+    MAIN
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+fn wrapped(name: &str, main: &str) -> (i32, String, String) {
+    let (status, stdout, stderr, _, _) = three_engines(&format!("wrapped-{name}"), &WRAPPED.replace("MAIN", main));
+    (status, stdout, stderr)
+}
+
+/// #1320 (Fable's review): a spawned wrapper (`Within`, `AllFutures`, a wrapper started in a group) whose origin's
+/// failure `main` awaits and catches: delivered through the wrapper to the origin too, so not reported (exit 0).
+#[test]
+fn delivery_a_spawned_wrappers_caught_failure_is_not_reported() {
+    let cases = [
+        ("within", "let w = spawn Wrap().bounded().outcome();
+            try { await w; } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+        ("all", "let origins is @Future<int> = [Source().value(1), Source().broken()];
+            let w = spawn AllFutures(origins: origins).results();
+            try { await w; } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+        ("group", "let group is FutureGroup<int> = FutureGroup();
+            group.start(Wrap().bounded().outcome());
+            try { await group.wait(); } catch e is Refused { Stdout().writeln(\"caught\"); }"),
+    ];
+    for (name, main) in cases {
+        let (status, stdout, stderr) = wrapped(name, main);
+        assert_eq!(status, 0, "{name}: {stderr}");
+        assert_eq!(stdout, "caught\nmain ends\n", "{name}: {stderr}");
+    }
+}
+
+/// #1320 (Fable's review): a collector passing over a nested wrapper's failure delivers the origin's too: a race
+/// lost by a `Within` and `FirstSuccessful` past one are not reported (exit 0).
+#[test]
+fn delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin() {
+    let cases = [
+        ("race", "let race is @Future<int> = [Source().value(2), Wrap().bounded().outcome()];
+            Stdout().writeln(\"winner \" + (await Raced(origins: race).winner()).string());"),
+        ("first", "let mixed is @Future<int> = [Wrap().bounded().outcome(), Source().value(3)];
+            Stdout().writeln(\"winner \" + (await FirstSuccessful(origins: mixed).outcome()).string());"),
+    ];
+    for (name, main) in cases {
+        let (status, stdout, stderr) = wrapped(name, main);
+        assert_eq!(status, 0, "{name}: {stderr}");
+        assert!(stdout.starts_with("winner ") && stdout.ends_with("main ends\n"), "{name}: {stdout}");
+    }
+}

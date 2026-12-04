@@ -1231,8 +1231,8 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     let mut cancel = false;
     // #1320: a failure the collector passes over by design (a race's loser, an entry settling after the winner) is
     // delivered to it; one it throws or attaches is delivered with its result.
-    if ignore {
-        Runtime::observe(entry);
+    if ignore && let Err(failure) = result {
+        runtime.delivered(entry, failure);
     }
     let c = collection(runtime, frame);
     match result {
@@ -1245,7 +1245,7 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
                 let consumed = c.consumed.clone();
                 for (entry, consumed) in entries.into_iter().zip(consumed) {
                     if consumed && tasks::get(entry, tasks::STATE) == FAILURE_STATE {
-                        Runtime::observe(entry);
+                        runtime.delivered(entry, tasks::get(entry, tasks::FAILURE));
                     }
                 }
             }

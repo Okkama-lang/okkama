@@ -11,10 +11,15 @@ the session's memory; older rulings live in the commits and tickets named.
   cancelled before delivery left the failure unreported (exit 0). Ruling: a background task's failure delivered to no
   one is reported (exit 1); a delivered or handled one is not repeated; #1318's order stands.
 - `OBSERVED` now means delivered. Set by `Runtime::delivered` when an `await` returns the failure (both engines,
-  `await_future`): the awaited Future, and every spawned or let-go task whose failure the record carries (cause,
-  secondaries: what a group's `wait()` or a collection threw or attached). A collector passing a failure over by
-  design delivers it too: a race's loser settling after the winner, `FirstSuccessful`'s failures before its success
-  (`consume`). A failure that reached Okkama code as a secondary of a caught one is handled (Bible 11.14).
+  `await_future`): the awaited Future, and every spawned or let-go task whose failure the record carries (itself,
+  cause, secondaries: what a wrapper such as `Within`, a collection or a group's `wait()` threw or attached), always,
+  for a spawned wrapper too. A collector passing a failure over by design delivers it the same way, through nested
+  wrappers: a race's loser settling after the winner, `FirstSuccessful`'s failures before its success (`consume`).
+  A failure that reached Okkama code as a secondary of a caught one is handled (Bible 11.14; coordinator and Fable).
+- The tasks are found through `Runtime::failed_tasks` (failure record → spawned or let-go tasks that failed with it,
+  filled by `publish` and `let_go_failed`, emptied on delivery, pruned with `spawned`): the walk costs the record's
+  size, never a scan of `spawned` (Fable's review: 2000 caught failures × 3 awaits with 5000 sleeping tasks, debug,
+  base 410 ms, fix 411 ms; the first version scanned `spawned` and took 770 ms).
 - Reported (`undelivered`, shutdown and `prune_spawned`): a spawned task failed, not delivered, and not a plain
   cancellation; a `Cancelled` carrying a secondary (a cleanup failed while it unwound) is reported.
 - Bible 10.x ("A failure is never lost") and 20.13 say a failure must reach someone (EN, RU).

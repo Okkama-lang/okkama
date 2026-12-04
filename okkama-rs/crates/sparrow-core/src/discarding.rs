@@ -210,6 +210,11 @@ impl Runtime {
     fn let_go_failed(&mut self, frame: Word, failure: Word) {
         self.spawned.retain(|&task| task != frame);
         self.let_go_failures.push((frame, failure));
+        // #1320: findable by its record until delivered (a DONE member's let-go failure is new to `failed_tasks`).
+        let tasks = self.failed_tasks.entry(failure).or_default();
+        if !tasks.contains(&frame) {
+            tasks.push(frame);
+        }
     }
 
     /// #1309: a group closing after its own `cancel()` marks `child`, a member still unwinding that cancellation, so

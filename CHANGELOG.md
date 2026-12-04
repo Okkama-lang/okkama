@@ -20,7 +20,8 @@ carries the status the server answers, an HTTP/1.1 or HTTP/2 client request no l
 ends, nor a server its finished connections and HTTP/2 streams, nor a client its connections, and HTTP/2 bodies no
 longer shrink to tiny frames.
 Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295, #1304 and #1320 (a spawned
-task's failure that reached no one, because every waiter was cancelled first, now fails the run).
+task's failure that reached no one now fails the run: every waiter was cancelled first, or a failed completion taken
+from `FutureCompletions` was never awaited).
 
 ### Added
 

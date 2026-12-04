@@ -152,6 +152,10 @@ pub struct Runtime {
     /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
     /// order, to report at the end of the run unless someone awaited the member since (roots).
     pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
+    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
+    /// record carries without scanning `spawned`.
+    pub(crate) failed_tasks: crate::word::FastMap<Word, Vec<Word>>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).
@@ -496,6 +500,7 @@ impl Runtime {
             spawned: Vec::new(),
             running: Vec::new(),
             let_go_failures: Vec::new(),
+            failed_tasks: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -1261,6 +1266,7 @@ impl Runtime {
             // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
             // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
             // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
+            self.failed_tasks.clear();
             for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
                 if ctx.status == OK && !Self::observed(frame) {
                     primary = Some(match primary {

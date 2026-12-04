@@ -23,7 +23,14 @@ start, a cancellation with a secondary quiet, a race loser or FirstSuccessful's 
 Base (d3896f905) vs fix over every program of examples, the Bible's examples, t/ and conformance L03–L13 (cases run
 in place, cleaned between runs), JIT and interpreter: 0 changed outputs, no `.expected` or case.json touched. std
 async (all modules), http server/client/http2_server green; tweed_ownership 108, future_outcomes 61. Bible 10 and
-20.13 (EN, RU); md, HTML, PDF rebuilt, `--check` of chapters 10 and 20 green.
+20.13 (EN, RU); md, HTML, PDF rebuilt, `--check` of chapters 10 and 20 green. Fable's review (two regressions, one
+root): a spawned wrapper's caught failure was reported (the walk skipped a spawned Future's lone record) and a
+collector passing over a nested wrapper left its origin unmarked; now the walk always runs through `failed_tasks`
+(no scan of `spawned`) and `consume` calls `delivered`. Tests
+`delivery_a_spawned_wrappers_caught_failure_is_not_reported` (Within, AllFutures, group-started),
+`delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin` (Raced, FirstSuccessful); mutants caught:
+the spawned shortcut, entry-only marks in both `consume` sites, no walk, a let-go failure missing from the map. Cost
+scenario 410 → 411 ms (debug).
 
 ## #1318: main's failure follows a task's as a secondary — fix/1318-main-secondary, local (2026-12-04)
 
