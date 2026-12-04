@@ -2660,9 +2660,15 @@ fn devtrace_counts_ownership_by_site_and_function() {
 
 /// Runs `args` under `OKKAMA_DEV=runtime` and gives the summary's counters (#1271).
 fn runtime_counters(args: &[&str], name: &str) -> String {
+    runtime_counters_with(args, name, &[])
+}
+
+/// `runtime_counters` with more environment variables (#1309: collector stress).
+fn runtime_counters_with(args: &[&str], name: &str, env: &[(&str, &str)]) -> String {
     let out = std::env::temp_dir().join(format!("okkama-dev-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    let output = okkama().args(args).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
+    let output = okkama().args(args).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out)
+        .envs(env.iter().copied()).output().unwrap();
     assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
     let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
     let _ = std::fs::remove_dir_all(&out);
@@ -2755,23 +2761,51 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
 }
 
-/// #1309: an HTTP client's connections end with the client. Against a local std server over HTTP/1.1 and h2c, clients
-/// speaking HTTP/1.1, HTTP/2 and both open, ask twice and close, or ask once and leave their scope without close: no
-/// client transport goes to the root, and the root's entries at shutdown do not grow with the number of clients.
-/// Ignored until the owner's ruling on #1309: a close followed by the end of the client's scope in the same turn leaves
-/// each transport's task running when its owner closes (Bible 20.9), so std alone cannot let it go.
+/// #1309: an HTTP client's connections end with the client (Fable's ruling: a discarding group's member it cancelled
+/// leaves the root when it ends). Against a local std server over HTTP/1.1 and h2c, clients speaking HTTP/1.1, HTTP/2
+/// and both open, ask twice and close, or ask once and leave their scope without close (their destroy closes them
+/// after the scope closed their group, so their tasks go to the root first): every transport's task is let go, the
+/// root keeps nothing at shutdown, nothing is kept for the group, and no identity is left to a region that never
+/// closes: the sum of `identity reclaimed while owned` and `identity left owned at shutdown` is 0, which does not depend
+/// on the collector, checked also under collector stress.
 #[test]
-#[ignore = "#1309: awaits the owner's ruling"]
 fn http_clients_leave_nothing_to_the_root() {
-    let entries = |count: usize| {
+    let summary = |count: usize, stress: &str| {
         let source = HTTP_CLIENTS.replace("COUNT", &count.to_string());
-        let program = TempFile::new(&format!("clients-{count}.ok"), source.as_bytes());
-        let summary = runtime_counters(&["run", program.path()], &format!("clients-{count}"));
-        assert!(!summary.contains("future detached to the root: http.client::"), "{summary}");
-        summary.lines().find(|line| line.trim_start().starts_with("root entries at shutdown"))
-            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0)
+        let program = TempFile::new(&format!("clients-{count}-{stress}.ok"), source.as_bytes());
+        runtime_counters_with(&["run", program.path()], &format!("clients-{count}-{stress}"),
+            &[("SPARROW_CORE_GC_STRESS", stress)])
     };
-    assert_eq!(entries(1), entries(3));
+    for (count, stress) in [(1, "0"), (3, "0"), (1, "1")] {
+        let summary = summary(count, stress);
+        let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+        // Six clients a round (three protocols, closed and dropped), one connection each.
+        assert_eq!(counter("discarding group: member let go after its close") as usize, 6 * count, "{summary}");
+        assert!(counter("discarding group: member let go after its close: http.client::HttpClientTransport.run") > 0);
+        assert!(counter("discarding group: member let go after its close: http.client::HttpSharedClientTransport.run") > 0);
+        assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+        let never_closed: u64 = summary.lines().map(str::trim_start)
+            .filter(|line| line.starts_with("identity reclaimed while owned:")
+                || line.starts_with("identity left owned at shutdown:"))
+            .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+        assert_eq!(never_closed, 0, "{summary}");
+    }
+}
+
+/// #1309: a client's own clock and resolver (here with a destroy) are destroyed with the client's scope, closed or
+/// left: no connection's task keeps them to the end of the program.
+#[test]
+fn an_http_clients_clock_and_resolver_end_with_its_scope() {
+    let program = TempFile::new("clients-marked.ok", HTTP_CLIENTS.replace("COUNT", "1").as_bytes());
+    let output = okkama().args(["run", program.path()]).output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let printed = stdout(&output);
+    let (before, after) = printed.split_once("main ends\n").expect("main ends");
+    assert_eq!(before.matches("clock destroyed\n").count(), 6, "{printed}");
+    assert_eq!(before.matches("resolver destroyed\n").count(), 6, "{printed}");
+    assert_eq!(after, "", "{printed}");
 }
 
 /// The program of `http_clients_leave_nothing_to_the_root` (#1309); `COUNT` is the number of rounds per protocol.
@@ -2789,14 +2823,63 @@ import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/version" take HttpVersion;
 import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
 import "net/tcp" take TcpListening;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
+import "io/stdout" take Stdout;
 
 object Hello does Handling {
     Hello();
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
         ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+// A clock of the program's own, with a destroy.
+object MarkedClock does Timing {
+    has inner is SystemClock;
+
+    MarkedClock() {
+        inner = SystemClock();
+    }
+
+    instant() is Instant {
+        inner.instant();
+    }
+
+    monotonic_instant() is MonotonicInstant {
+        inner.monotonic_instant();
+    }
+
+    async wait(duration is Duration) is void {
+        await inner.wait(duration);
+    }
+
+    destroy {
+        Stdout().writeln("clock destroyed");
+    }
+}
+
+// A resolver of the program's own, with a destroy: localhost is 127.0.0.1.
+object MarkedResolver does Resolving {
+    MarkedResolver();
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
     }
 }
 
@@ -2810,7 +2893,12 @@ object Clients {
     }
 
     async closed() is int {
-        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
+        let client = HttpClient(
+            resolver: MarkedResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            clock: MarkedClock()
+        );
         let first = (await (await client.get(base + "/a")).text()).length();
         let length = first + (await (await client.get(base + "/b")).text()).length();
         client.close();
@@ -2818,7 +2906,12 @@ object Clients {
     }
 
     async dropped() is int {
-        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
+        let client = HttpClient(
+            resolver: MarkedResolver(),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            clock: MarkedClock()
+        );
         (await (await client.get(base + "/c")).text()).length();
     }
 
@@ -2841,7 +2934,7 @@ object Served {
 
     async total(count is int) is int {
         let listener = await TcpListening(port: 0).listener();
-        let base = "http://127.0.0.1:" + listener::Local::port.string();
+        let base = "http://localhost:" + listener::Local::port.string();
         let policy = ServerPolicy(
             protocols: server,
             limits: HttpLimits(),
@@ -2864,6 +2957,7 @@ async main() is int {
     let total = (await Served(server: h1, client: h1).total(count))
         + (await Served(server: h2, client: h2).total(count))
         + (await Served(server: h1, client: both).total(count));
+    Stdout().writeln("main ends");
     if total == 45 * count { 0; } else { 1; }
 }
 "#;
