@@ -81,6 +81,13 @@ pub const SELECTING: u64 = 2048;
 /// A driver that declined a delivered cancellation because it holds a committed taking outcome (#1304): the await
 /// of it takes that outcome, and the request was re-armed for the next await (`decline_cancel`).
 const KEPT: u64 = 4096;
+// 8192 is free.
+/// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
+/// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
+pub(crate) const DISCARDING_MEMBER: u64 = 16384;
+/// #1291: let go by its discarding group (unlisted; closed when the group's packet owned it). A running group wait
+/// treats it as settled.
+pub(crate) const DISCARDED: u64 = 32768;
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
@@ -251,7 +258,15 @@ impl Runtime {
         let waiters = get(frame, WAITER);
         set(frame, WAITER, UNBOUND);
         if waiters == UNBOUND {
+            // #1291: a discarding group's member nobody awaits is let go between turns, not here.
+            if get(frame, FLAGS) & DISCARDING_MEMBER != 0 {
+                self.resources.discarded.push(frame);
+            }
             return;
+        }
+        // #1291: a group's wait reads no result, so a member only group waits await is let go too.
+        if get(frame, FLAGS) & DISCARDING_MEMBER != 0 && self.only_group_waits(frame, waiters) {
+            self.resources.discarded.push(frame);
         }
         // One waiter, the common `await`, is the frame itself: woken without
         // a vector (#440). Several are a `Waiters` list.
@@ -263,6 +278,23 @@ impl Runtime {
         for waiter in list {
             self.wake_waiter(frame, waiter);
         }
+    }
+
+    /// #1291: are `waiters` (one frame or a `Waiters` list) all group waits of `frame` (`FutureGroup.wait`, a
+    /// scope's while it waits for its members), which never read a member's result? A scope does read its body's
+    /// result (`drivers::group_wait_reads`): that wait keeps the member. No program reaches that today (a scope's body
+    /// is made inside the scope's driver, out of reach of a discarding group's `start`); the guard keeps the rule
+    /// exact if one ever does.
+    fn only_group_waits(&self, frame: Word, waiters: Word) -> bool {
+        let group_wait = |waiter: Word| match self.intrinsics[self.function_of(waiter)] {
+            Some(crate::intrinsics::Intrinsic::GroupWait) => true,
+            Some(crate::intrinsics::Intrinsic::ScopeResult) => !crate::drivers::group_wait_reads(self, waiter, frame),
+            _ => false,
+        };
+        if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
+            return group_wait(waiters);
+        }
+        self.heap.payload::<Waiters>(waiters).is_some_and(|list| list.0.iter().all(|&waiter| group_wait(waiter)))
     }
 
     /// Wake `waiter`, which waited for the settled `frame`.
@@ -616,6 +648,13 @@ impl Runtime {
                     return;
                 }
             self.poll_io();
+            // #1291: members discarding groups let go, between turns.
+            if !self.resources.discarded.is_empty() {
+                self.drain_discarded(ctx);
+                if unsafe { (*ctx).status } != OK {
+                    return;
+                }
+            }
             let Some(frame) = self.ready.pop_front() else {
                 if self.wait_external() {
                     continue;

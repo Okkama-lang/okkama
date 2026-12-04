@@ -19,6 +19,57 @@ Refused alone, `res 1`) and control `a_completed_object_with_an_async_destroy_is
 Full. Mutant (no skip) fails the first. t/ 162 files on 4 configs (persistence 06/07 timed out once under load, green
 on rerun) and Full green.
 
+## #1291 option B into 0.7.3, group internal to std — fix/1291-b-internal, local (2026-12-04)
+
+Owner's decision (decisions.md): option B into release/073, `DiscardingFutureGroup` internal to std. Worktree
+okkama-work/p-0730-b from release/073 3d067b6e4 + merge of proto/1291-discarding-group a9adf00e7; target
+t-0730-b (dev, release); Docker volume okkama-gate-target-p-0730-b (debug okkama for std's loopback tests); remove all
+with the worktree. Not pushed or merged: waits for review. The group moved to `std/async/internal/discarding.ok`
+(maintainer notes, both inline tests); async/scope is back to its 0.7.2 text, STD.ASYNC.SCOPE's title too; the
+inventory lists STD.ASYNC.INTERNAL.DISCARDING as it lists http/internal. Lowering: `intrinsics::OBJECTS`,
+`ctx::group_decl` name the new module, `intrinsics::family` keeps `okkama.scope.DiscardingFutureGroup.*`, a thrown
+error enum may be imported. CHANGELOG #1291/#1303/summary and Bible 20.9 (EN, RU: one sentence, no type named).
+Tests: future_outcomes 61 (plain and Full), tweed_ownership 51, cli #1291 3, intrinsic_contracts 4, compiler lib
+`intrinsic` 3, sparrow-core lib selection_tests 25, `timeout` 7, `group` 2; std discarding/scope/http2_server/
+http2_session/server 30 tests in Docker, plain and Full; mutant (family not mapped) fails tweed_ownership's 2.
+Frame flags: KEPT 4096, DISCARDING_MEMBER 16384, DISCARDED 32768, 8192 free.
+
+## #1291 option B: `DiscardingFutureGroup` prototype — proto/1291-discarding-group, local (2026-12-04; integrated above)
+
+Worktree okkama-work/p-0730-1291b from release/073 08b252f89 (base worktree p-0730-1291b-base, detached at 08b252f89);
+Docker volumes okkama-gate-target-p-0730-1291b(-base) (gate okkama), toolchains for micro A/B in the scratchpad
+(volumes okkama-gate-target-p-0730-1291b{,-base}-seed{1,2}); local targets t-0730-1291b (dev), t-0730-1291b-rel.
+Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B (decisions.md).
+- API (prototype; now internal, above): `async/scope.DiscardingFutureGroup<T> does Supervising<T>` (FutureGroup's four
+  actions; intrinsics `okkama.scope.DiscardingFutureGroup.*`); inventory written. Runtime:
+  `sparrow-core/src/discarding.rs` (flag on Group, frame flags DISCARDING_MEMBER/DISCARDED, queue drained by `schedule`
+  between turns, let-go = unlist from entries/owned, packet, identity groups, then `close_future` when the packet owned
+  it). Additions to the design (review needed): a member only group waits await is let go too (a group's wait reads no
+  result; without it the 0.7.3 client settle kept every holding); a finished member still held by the scope that made it
+  is closed with that scope; an orphan start (#817) leaves a child a live discarding group holds; a closed FutureGroup's
+  wait counts a let-go child as settled; an outcome with an async destroy is kept to the group's close.
+- std http: HttpServerState.connections, Http2ServerState.streams (Http2ServerStreamTask owns its entry),
+  Http2SessionState.holdings; each work Future also stays in its object's own FutureGroup (cancel, settle unchanged).
+- Tests: future_outcomes 11 `discarding_group_*`, tweed_ownership 2, cli devtrace + abandoned-body test, scope.ok 2;
+  8 mutants caught. Unchanged: future_outcomes (61, also OKKAMA_VERIFY_OWNERSHIP=1), tweed_ownership 46,
+  intrinsic_contracts, sparrow-core lib group/task/lent, t/ (157 files) on sparrow, passes-off, interp, gc-stress and
+  sparrow with Full; std http/web module tests (Docker loopback, also Full).
+- Numbers (Docker, gate build, one process): HTTP/2, one connection, 10^5 requests: peak RSS 2172 → 250 MiB (unread
+  responses 2147 → 233); HTTP/1.1 10^5: 252 → 246. Live heap at the end, h2 8/40 requests: 485608/651496 →
+  429480/429480. Root entries per run: server peers, server streams and client holdings 0 (were 1 per
+  connection/stream); left: client transports (`HttpClientTransport.run`, `HttpSharedClientTransport.run`, one per
+  client), not in scope.
+- Fresh client per request (2000 PUTs, client transports dominate): h1 1167 → 1165 MiB, h2 1335 → 1334 MiB.
+- Micro A/B (21 cells: ladder async, HTTP; n=10^5, A1 B1 B2 A2, seeds 1/2; results in the scratchpad, not in
+  okkama-docs): geomean +0.1%; nearly every cell INCONCLUSIVE (another worker's container ran meanwhile);
+  async-future-group +11% (samples overlap: 353–1006 base, 359–616 proto), channel −11%: rerun on a quiet machine.
+- Quiet micro A/B against release/073 765ed19f0 (tip 440aa246d; 21 cells, n=10^5, 3 × A1 B1 B2 A2, 6 campaigns a
+  side): geomean −0.2%; async-future-group −1.5%, channel +0.7% (ranges overlap: no effect); http2-session-exchange
+  +1.9% with ranges apart (106.6–107.5 µs vs 108.6–109.9 µs: the holding's extra start in the session's group).
+  HTTP/1.1 10^5 RSS, 3 runs alternating: base 224/244/234, prototype 229/230/236 MiB (no difference).
+- Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
+  h2 server per-stream root residue).
+
 ## #1307: a failed constructor's object is never destroyed — fix/1307-pending-destroy, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1307 from fix/1303-ctor-future-self ceda23a40; targets t-0730-1303 (release, now this

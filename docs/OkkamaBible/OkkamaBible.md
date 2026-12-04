@@ -18769,7 +18769,10 @@ The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
-(`await group.wait()`, a `FutureScope`) when that matters.
+(`await group.wait()`, a `FutureScope`) when that matters. The standard
+library's HTTP server and HTTP/2 client look after their own work: a server's
+connection and an HTTP/2 stream are let go when they end, with what they held,
+instead of waiting for the end of the program.
 
 The rule does not depend on where the child is bound or whose value it reads
 (issue #882). A child created in the same expression that starts it,

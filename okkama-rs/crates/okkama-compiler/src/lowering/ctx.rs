@@ -1813,10 +1813,15 @@ fn decl_plain_ty(ty: &Ty, objects: &[bool], roles: &[bool]) -> bool {
     }
 }
 
-/// A group's intrinsic registration retains Futures outside its declared fields.
+/// A group's intrinsic registration retains Futures outside its declared fields: `async/scope`'s FutureGroup and std's
+/// internal DiscardingFutureGroup (#1291).
 fn group_decl(reg: &Registry<'_>, object: usize) -> bool {
-    reg.objects.get(object).is_some_and(|info|
-        info.name == "FutureGroup" && reg.modules[info.module].name == "async/scope")
+    reg.objects.get(object).is_some_and(|info| {
+        matches!(
+            (reg.modules[info.module].name.as_str(), info.name.as_str()),
+            ("async/scope", "FutureGroup") | ("async/internal/discarding", "DiscardingFutureGroup")
+        )
+    })
 }
 
 /// The channel capabilities of `async/channel`, which own their unread messages (#587).

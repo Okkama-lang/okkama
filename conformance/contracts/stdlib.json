@@ -439,6 +439,21 @@
       }
     },
     {
+      "id": "STD.ASYNC.INTERNAL.DISCARDING",
+      "title": "std async/internal/discarding public contract (DiscardingFutureGroup)",
+      "family": "Standard library: async",
+      "spec_refs": [
+        "std/async/internal/discarding.ok"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CHECKSUM.ADLER32",
       "title": "std checksum/adler32 public contract (Adler32)",
       "family": "Standard library: checksum",

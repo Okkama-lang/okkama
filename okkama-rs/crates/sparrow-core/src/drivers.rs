@@ -640,6 +640,13 @@ impl Payload for GroupWait {
     }
 }
 
+/// #1291: does group wait `waiter` (`GroupWait` or `ScopeResult`) read `child`'s result? Only a scope reads one, its
+/// body's (phase 1); a group's members are only observed. A wait without its state yet has not started reading.
+pub(crate) fn group_wait_reads(runtime: &Runtime, waiter: Word, child: Word) -> bool {
+    let slot = tasks::get(waiter, runtime.driver_slot(waiter));
+    slot != UNBOUND && runtime.heap.payload::<GroupWait>(slot).is_some_and(|wait| wait.body == child)
+}
+
 /// `FutureGroup.wait` and `FutureScope.outcome`: run the scope body (scope
 /// only), then wait for every member; a failure from outside (the body's, a
 /// cancellation) cancels the group and is reported after it.
@@ -761,6 +768,11 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
         let Some(&child) = s.entries.get(s.index) else {
             break;
         };
+        // #1291: a child its discarding group let go has settled (and may be closed): nothing to wait for.
+        if tasks::get(child, tasks::FLAGS) & tasks::DISCARDED != 0 {
+            s.index += 1;
+            continue;
+        }
         let outcome = if deliver {
             deliver = false;
             runtime.remove_waiter(child, frame);
@@ -798,6 +810,8 @@ fn group_members(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, scope: bool,
             for (entry, owned) in entries.into_iter().zip(owned) {
                 match tasks::get(entry, tasks::STATE) {
                     DONE => {}
+                    // #1291: let go (and closed) by a discarding group that also listed it: settled.
+                    _ if tasks::get(entry, tasks::FLAGS) & tasks::DISCARDED != 0 => {}
                     FAILURE_STATE => {
                         let failure = tasks::get(entry, tasks::FAILURE);
                         let quiet = runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled) && f.secondary.is_empty());

@@ -4,6 +4,42 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `DiscardingFutureGroup` is internal to std (#1291, owner's decision 2026-12-04)
+
+- Option B goes into 0.7.3 (release/073) as a group internal to std: `std/async/internal/discarding.ok`, imported by
+  std/http's server.ok, http2_server.ok and http2_session.ok. Not exported from async/scope, not documented as public
+  API, no type of it in the Bible; the Bible and CHANGELOG state only the observable behaviour (finished connections
+  and HTTP/2 streams are let go, not kept to the end of the program).
+- Internality follows std's existing `internal/` convention (http/internal, compression/internal, locale/internal):
+  the header says programs do not import it; nothing enforces it. The Bible's std index skips paths with an
+  `internal` segment (build.py `std_index_refresh`); `okkama man` and the inventory (contract
+  STD.ASYNC.INTERNAL.DISCARDING) list internal modules like any other, as for http/internal.
+- Lowering binds it by module and name (`intrinsics::OBJECTS`, `ctx::group_decl`); its intrinsics keep the names
+  `okkama.scope.DiscardingFutureGroup.*` (`intrinsics::family`), since OIR's ownership reads the `okkama.scope.`
+  family; an intrinsic's thrown error enum may be one its module imports (FinishedFutureGroup from async/scope).
+
+## `DiscardingFutureGroup`: a group that lets go of a child when it finishes (#1291 option B, 2026-12-04; owner's decision, Fable's design B; integrated as internal, section above)
+
+- A new kind beside async/scope's FutureGroup (std/async/internal/discarding), not a FutureGroup option: `start` takes
+  the future. A member that settles with no waiter is queued by `publish` and let go by the scheduler between turns
+  (never inside publish): unlisted from entries/owned, its group's packet and the identity's groups, then closed when
+  the packet owned it (a member its lexical owner still holds is only unlisted; that owner closes it). Failures stay
+  listed and `wait()` reports them in registration order; a failure of the result's destroy is the child's; children the
+  group's own `cancel()` stops are let go; a running child at the group's close goes to the root (§20.9 unchanged);
+  values a closed scope lends a running child stay with the group to its close (devtrace "values kept until it closes",
+  by type), so std passes fresh values.
+- Prototype choices awaiting review: (1) "someone awaiting" excludes group waits (FutureGroup.wait, a scope's), which
+  read no result; (2) a finished member still owned by the closing scope that made it is closed there, not handed to
+  the group; (3) #817's orphan start leaves a child a live discarding group holds; a closed FutureGroup's wait treats a
+  let-go child as settled; (4) an outcome that may need an async destroy is kept to the group's close.
+- Fable's review (2026-12-04): accepted as a prototype, no must-fix, all four choices accepted. (4) is wider than
+  first written: an outcome owning runtime state (event, atomic, lock, channel, group) or a kept packet stays too.
+  (3) is part of the kind's contract (its module's notes state it), re-checked when #1303 lands: std no longer needs
+  it once the per-stream group is alive, the test of a really closed group still does. A scope's wait reads its body's
+  result: only its member waits count as group waits (`drivers::group_wait_reads`). Three limits are stated in the
+  module's maintainer notes.
+
+
 ## A failed constructor's object is never destroyed (#1307, 2026-12-04; Fable's ruling, option (c))
 
 - The lowered `destroy` of an object that has `$pending` returns at once while `$pending` is unbound (Bible 12 as

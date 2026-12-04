@@ -17,8 +17,8 @@ may name its object's type parameters. Runtime: a cancellation no longer loses a
 that was committed (#1302, #1304), and a constructor that hands out `self` keeps its group and resources and never
 destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns which route matched, a request log line
 carries the status the server answers, an HTTP/1.1 or HTTP/2 client request no longer keeps its body until the program
-ends, and HTTP/2 bodies no longer shrink to tiny frames. Programs that relied on the old behaviour should read the
-entries of #1270, #1280, #1295 and #1304.
+ends, nor a server its finished connections and HTTP/2 streams, and HTTP/2 bodies no longer shrink to tiny frames.
+Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295 and #1304.
 
 ### Added
 
@@ -93,9 +93,8 @@ entries of #1270, #1280, #1295 and #1304.
   ended; a resource the object holds was destroyed while a child could still read it. The object now belongs to the
   constructor's root from the moment it is built, like its fields; a Future made from it owns only the collaborator
   and borrows the object. The HTTP/2 server's stream (`Http2ServerStream`) has this shape: its child no longer starts
-  orphaned, but it still goes to the root when `headers()` returns, since the stream's entry is held only by an
-  `Atomic` there (#1291). Found alongside: #1307 (a constructor that fails after `self` escaped runs the unfinished
-  object's `destroy`; long-standing).
+  orphaned, and with #1291 it no longer goes to the root when `headers()` returns either. Found alongside: #1307 (a
+  constructor that fails after `self` escaped runs the unfinished object's `destroy`; long-standing).
 - **A settled await keeps its value under `Within`, `Before` and cancellation (#1302).** Bible 20.5 says a value that
   arrived is not discarded, but two orderings dropped one. Under `Within`/`Before`, when the timer's notification was
   queued just before the origin's, the outcome was `TimedOut` although the origin had already settled; now an origin
@@ -219,16 +218,20 @@ entries of #1270, #1280, #1295 and #1304.
   there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
   PUTs peak at about 280 MiB, as 4 do; HTTP/2 is the next entry (#1291). `OKKAMA_DEV=runtime`
   counts the Futures left to the root by function (`future detached to the root: <function>`).
-- **An HTTP/2 client request no longer keeps its body until the program ends (#1291).** Over HTTP/2 each request left
-  its stream's task to the root, which keeps it until the program ends (Bible 20.9), and the task named the request:
-  4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now ends with the response that keeps it: the read that
-  delivers the end of the body, the exchange when the answer is a head alone, and an exchange that fails or times out
-  before its response wait for a stream that is over, so nothing is left behind; the same 32 PUTs peak at about
-  250 MiB, as 4 do. A response left unread, or a stream that ends after its response or never, cannot wait, but its
-  task no longer names the request (32 unread responses: 539 → 262 MiB). Known residue, kept until the program ends as
-  on 0.7.2: one small task per abandoned HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about
-  400 KB per connection (client and server sides together); the full fix awaits a decision (#1291).
-  `OKKAMA_DEV=runtime` reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
+- **An HTTP/2 client request no longer keeps its body until the program ends, nor a server its finished connections
+  and streams (#1291).** Over HTTP/2 each request left its stream's task to the root, which keeps it until the program
+  ends (Bible 20.9), and the task named the request: 4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now
+  ends with the response that keeps it: the read that delivers the end of the body, the exchange when the answer is a
+  head alone, and an exchange that fails or times out before its response wait for a stream that is over, so nothing
+  is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a stream that ends after
+  its response or never, cannot wait; its task no longer names the request (32 unread responses: 539 → 262 MiB), and
+  it is now let go as soon as it finishes, instead of staying until the program ends. So are the HTTP/2 server's
+  streams and every server connection, HTTP/1.1 too: one HTTP/2 connection carrying 10^5 requests peaks at 250 MiB
+  instead of 2172 MiB, and the server's root entries at shutdown for 8 and 40 requests fall from 25 and 121 to none. A
+  failure of that work is still reported when the server or session closes. What remains: each `HttpClient` still
+  leaves its connection's transport task to the root, one per client (not per request), which #1309 tracks. The cost
+  is within noise on the micro A/B (geomean −0.2%), except one HTTP/2 session exchange, +1.9%. `OKKAMA_DEV=runtime`
+  reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
 - **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
   or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
   reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the

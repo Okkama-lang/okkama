@@ -136,6 +136,9 @@ pub struct Group {
     /// Cancelled by the group itself (its Cancelled failure is not reported).
     pub owned: Vec<bool>,
     pub result: Option<Result<Word, Word>>,
+    /// #1291 (`DiscardingFutureGroup`): a member that settles with no waiter is let go between turns (unlisted, and
+    /// closed when the group's packet owns it) instead of staying listed until the group closes.
+    pub discarding: bool,
 }
 
 impl State {
