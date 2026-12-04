@@ -24,8 +24,22 @@ the session's memory; older rulings live in the commits and tickets named.
   closes its inbox (`HttpClientOpeningHalt`). The shared opening waits for the transport's permit (`granted`) first.
   A failure to open is kept in `failed` as before. Not taken: a named Future's outcome (`await f`, or through a
   wrapper) stays the Future's, so it cannot be handed to a task as owned.
+- Fable's review of b3bbc73f8 (two must-fixes, both std): (1) a failed attempt (connection timeout, a request
+  cancelled while connecting) left its connecting state for the group, and an HTTP/2 client closed right after one
+  went to the root: `HttpTransport.response()` now binds `connecting` to a `let` (the request's frame owns it and its
+  cleanup settles the operation first), and the shared operation remembers the transports it released (`left`) and
+  `settle()` awaits theirs through `HttpSharedClientTransportSettlement` (async destroy), as the H1 operation does.
+  (2) A handler's panic no longer ended the server (`catch e is Error` misses Panic and Program failures): `failed`
+  is gone; `quiet` is set when `serve()` returns or is cancelled, and `settled()` awaits the work when it is not quiet,
+  so the failure reaches the drain as on the base. Tests: cli `an_http_clients_connection_timeout_leaves_nothing_behind`
+  (bounded: it fails when an opening is not cancelled) and `a_handlers_panic_still_ends_the_server`.
 - Residue (20.9 as written): a client closed while a connection is still opening sends the opening's task to the root
   with what it borrows of the closing scope (the clock among them) until the program ends.
+- Open (#1316, confirmed, not fixed): in the shared client, when the request that opened a conversation leaves
+  (timeout, failure, cancel) while other requests still wait on it, its connecting state is handed to the group and
+  kept until the client closes (h2 3 values, mixed 2 per case). A narrow fix is not available: waiting would stretch the
+  leaving request past its timeout, and closing the conversation for the waiters needs a retry path with one deadline
+  per request. Owner's decision.
 
 ## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
 

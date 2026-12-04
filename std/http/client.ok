@@ -578,17 +578,18 @@ object HttpTransport does Exchanging, Closing {
                 published: published
             );
             defer await cleanup.close();
+            let connecting = Http2ConversationConnecting(
+                Http2Connecting(
+                    route: route,
+                    policy: tls,
+                    local: Http2Settings(),
+                    limits: policy.limits(),
+                    clock: clock
+                )
+            );
             let reserving = operation.acquisition(
                 HttpClientKey(direct.url()).string(),
-                Http2ConversationConnecting(
-                    Http2Connecting(
-                        route: route,
-                        policy: tls,
-                        local: Http2Settings(),
-                        limits: policy.limits(),
-                        clock: clock
-                    )
-                ),
+                connecting,
                 policy.timeouts().connection_timeout(),
                 clock
             );
@@ -677,14 +678,15 @@ object HttpTransport does Exchanging, Closing {
         let published = Event();
         let cleanup = HttpClientStartupCleanup(operation: operation, published: published);
         defer await cleanup.close();
+        let connecting = Http1Connecting(
+            route: route,
+            policy: tls,
+            limits: policy.limits().http1(),
+            clock: clock
+        );
         let lease = await operation.acquisition(
             HttpClientKey(direct.url()).string(),
-            Http1Connecting(
-                route: route,
-                policy: tls,
-                limits: policy.limits().http1(),
-                clock: clock
-            ),
+            connecting,
             policy.timeouts().connection_timeout(),
             clock
         );
@@ -1798,6 +1800,8 @@ hidden object HttpSharedClientOperation does Closing {
     has position is int;
     has stopped, finished, entered is Event;
     has transports is Atomic<@HttpSharedClientTransport>;
+    // The conversations it released; settle() waits for those that closed.
+    has left is Atomic<@HttpSharedClientTransport>;
     has held is Atomic<@HttpConversationExchange>;
     // The reservation its request awaits, named for cancel(); not in a group
     // of this operation, which would own its own receiver (#1309).
@@ -1813,6 +1817,7 @@ hidden object HttpSharedClientOperation does Closing {
         entered = Event();
         let empty_transports is @HttpSharedClientTransport = [];
         transports = Atomic(empty_transports);
+        left = Atomic(empty_transports);
         let empty_exchanges is @HttpConversationExchange = [];
         held = Atomic(empty_exchanges);
         let no_reservation is @Future<HttpSharedClientAcquired> = [];
@@ -1902,6 +1907,8 @@ hidden object HttpSharedClientOperation does Closing {
             }
             transport.release();
         }
+        let gone is @HttpSharedClientTransport = left.value() + leases;
+        left.replace(gone);
         owner.remove(position);
     }
 
@@ -1934,10 +1941,25 @@ hidden object HttpSharedClientOperation does Closing {
     }
 
     async settle() is void {
+        let retention = HttpSharedClientTransportSettlement(left.value());
         let b = HttpSharedSessionWait(acquisitions);
         defer await b.close();
         let c = HttpSharedSessionWait(exchanges);
         defer await c.close();
+    }
+}
+
+hidden object HttpSharedClientTransportSettlement {
+    has origins is @HttpSharedClientTransport;
+
+    HttpSharedClientTransportSettlement(origins is @HttpSharedClientTransport) {
+        self.origins = origins;
+    }
+
+    async destroy {
+        for origins -> origin {
+            await origin.settle();
+        }
     }
 }
 

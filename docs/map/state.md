@@ -19,7 +19,12 @@ resolvers destroyed before `main ends`. Tests green: cli `http` filter (5, #1271
 http/server and http/client (plain, OKKAMA_VERIFY_OWNERSHIP=1, GC stress), web testing/request_log/app, http proxy,
 cache, websocket_client, retry, sse (Full); inventory --check, fmt --check. Peak RSS, 200 sequential closed clients,
 native gate build, base 5766f739a vs this: h1 197/201 vs 193/200 MiB, h2 198/201 vs 203/196 MiB (noise). No session
-read/write path touched.
+read/write path touched. Then Fable's two std must-fixes (decisions.md) and runtime b8c268291 merged: the #1309
+program unchanged (root 0, kept 0, N=1/3, GC stress), a connection-timeout program on all three clients root 0 / kept
+0 (was 32 / 24), cli `http`+`panic` 7, tweed_ownership 81, std server/client under VERIFY and GC stress, web/http
+modules under VERIFY. Mutations killed: `defer await opened.wait()` (cli timeout test), the cancel in
+`HttpClientOpeningHalt.close()` (cli timeout test, bounded at 40 s), `sending.close()` (client.ok "a default client
+reaches public endpoints only"). #1316 confirmed (kept 5), not fixed: needs a design (decisions.md).
 
 ## #1313: a child keeps what its fresh receiver borrows — fix/1313-lent-inputs, local (2026-12-04)
 

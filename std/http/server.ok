@@ -519,7 +519,9 @@ hidden object HttpServerPeer {
     // Its own work, named for close() (not in a group of its own, which would
     // own its receiver, #1311).
     has work is Atomic<@Future<bool>>;
-    has failed is Atomic<@Error>;
+    // Whether serve() returned or was cancelled: then settled() has no
+    // failure to read.
+    has quiet is Atomic<bool>;
     has cancelled is Cancellation;
     has destinations is @UrlParts;
     has tls is @TlsServerPolicy;
@@ -551,8 +553,7 @@ hidden object HttpServerPeer {
         self.clock = clock;
         let no_work is @Future<bool> = [];
         work = Atomic(no_work);
-        let no_failure is @Error = [];
-        failed = Atomic(no_failure);
+        quiet = Atomic(false);
         cancelled = Cancellation();
         sent = Atomic(false);
         departed = Atomic(false);
@@ -599,12 +600,16 @@ hidden object HttpServerPeer {
         }
     }
 
-    // Waits until its work has ended; a failure of the work that is not a
-    // cancellation is thrown here, as the server's drain reads it.
+    // Waits until its work has ended. When serve() neither returned nor was
+    // cancelled (a failure, a panic among them), it awaits the work too, so
+    // the failure is thrown here and the server's drain or run reads it, as
+    // when the peer's own group was awaited.
     async settled() is bool {
         await ended.wait();
-        for failed.value() -> failure {
-            throw failure;
+        if !quiet.value() {
+            for work.value() -> running {
+                await running;
+            }
         }
         true;
     }
@@ -615,13 +620,12 @@ hidden object HttpServerPeer {
         defer ended.set();
         server.enter(self);
         try {
-            await self.serve();
+            let served = await self.serve();
+            quiet.replace(true);
+            served;
         }
         catch e is Cancelled {
-            throw;
-        }
-        catch e is Error {
-            failed.replace([e]);
+            quiet.replace(true);
             throw;
         };
     }
