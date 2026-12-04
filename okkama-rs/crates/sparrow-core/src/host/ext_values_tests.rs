@@ -505,17 +505,23 @@ fn ext_values_large_bytes_new_and_reserve_are_whole() {
 unsafe extern "C" fn large_failures(c: *mut okk_call, args: *const okk_slot, out: *mut okk_slot) -> u32 {
     unsafe {
         let h = &*(*c).host;
+        let mut data = ptr::null_mut();
         match (*args).bits {
-            // Refused before anything is allocated: a missing buffer, then the budget.
+            // Refused before anything is allocated: a missing buffer, then the budget, each in a run of its own (a
+            // stop is sticky: a second call would return STOPPED before its own preflight).
             0 => { require!((h.bytes_new)(c, ptr::null(), LARGE, out) == OKK_RANGE); }
-            1 => {
-                require!((h.bytes_new)(c, pattern(LARGE).as_ptr(), LARGE, out) == OKK_STOPPED);
-                let mut data = ptr::null_mut();
+            1 => { require!((h.bytes_new)(c, pattern(LARGE).as_ptr(), LARGE, out) == OKK_STOPPED); }
+            2 => { require!((h.bytes_reserve)(c, LARGE, &mut data, out) == OKK_STOPPED); }
+            // A reserve preflights its one array, not two: under a budget of one and a half arrays the first fits
+            // and the second stops.
+            3 => {
+                let mut first = okk_slot::default();
+                require!((h.bytes_reserve)(c, LARGE, &mut data, &mut first) == OKK_OK);
                 require!((h.bytes_reserve)(c, LARGE, &mut data, out) == OKK_STOPPED);
             }
             // Whole arrays, then a failure: they are garbage that the next collection frees.
             _ => {
-                let (mut made, mut reserved, mut data) = (okk_slot::default(), okk_slot::default(), ptr::null_mut());
+                let (mut made, mut reserved) = (okk_slot::default(), okk_slot::default());
                 ok!((h.bytes_new)(c, pattern(LARGE).as_ptr(), LARGE, &mut made));
                 ok!((h.bytes_reserve)(c, LARGE, &mut data, &mut reserved));
                 ok!((h.fail)(c, b"late".as_ptr(), 4, b"after the arrays".as_ptr(), 16));
@@ -528,21 +534,28 @@ unsafe extern "C" fn large_failures(c: *mut okk_call, args: *const okk_slot, out
 }
 #[test]
 fn ext_values_large_bytes_failures_leave_no_partial_array() {
-    for mode in [0, 1, 2] {
+    for mode in [0, 1, 2, 3, 4] {
         let mut r = custom(c"(int) -> int", large_failures, &[0], 0);
         r.heap.set_stress(true);
-        if mode == 1 {
+        let room = match mode { 1 | 2 => Some(1 << 20), 3 => Some(LARGE + LARGE / 2), _ => None };
+        if let Some(room) = room {
             r.limits.memory_scope = crate::budget::MemoryScope::Runtime;
-            r.limits.memory = Some(r.heap.held_bytes() as u64 + (1 << 20));
+            r.limits.memory = Some((r.heap.held_bytes() + room) as u64);
         }
         let large = r.heap.stats().large;
         let n = r.heap.int(mode);
         let result = r.run_function_with(1, &[n], 1 << 24);
         match mode {
             0 => { result.unwrap(); assert_eq!(r.heap.stats().large, large, "nothing allocated for RANGE"); }
-            1 => {
+            1 | 2 => {
+                assert!(result.unwrap_err().0.contains("budget exhausted: memory"), "mode {mode}");
+                assert_eq!(r.heap.stats().large, large, "nothing allocated past the budget, mode {mode}");
+            }
+            3 => {
                 assert!(result.unwrap_err().0.contains("budget exhausted: memory"));
-                assert_eq!(r.heap.stats().large, large, "nothing allocated past the budget");
+                assert_eq!(r.heap.stats().large, large + 1, "the first reserve, alone");
+                r.heap.collect(|_| {});
+                assert_eq!(r.heap.stats().large, large);
             }
             _ => {
                 assert!(result.unwrap_err().0.contains("after the arrays"));
