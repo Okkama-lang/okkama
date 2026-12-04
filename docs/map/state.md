@@ -2,11 +2,15 @@
 
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
-#1221 (2936bf587, Fable accepted, Wave 47181642849 green) and #1195 (e2332e6c4; owner's ruling: a `note` severity,
-lint's exit status unchanged for notes; Fable accepted twice) merged; version 0.7.3 (70b1b3582), CHANGELOG [0.7.3];
-the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.py --check` rc 0, examples/bible
-248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
-smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
+Final candidate after the first one (ea8bf5be1, superseded, never released): beyond #1221 and #1195 it holds
+#1267–#1271, #1280/#1288, #1291 (option B, std-internal async/internal/discarding), #1292–#1299, #1302–#1304 (87f9906be
+approved), #1306 (Fable's verdict: docs and tests), #1307–#1310, #1313 (option A: runtime + std HTTP), #1315,
+#1317–#1320, each reviewed by Fable. Known limitations: #1311/#1312 (cycle; fix awaits a decision), #1316. Bible rebuilt
+on the final tree with okkama 0.7.3 (std index, HTML, PDF; EN, RU), `build.py --check` rc 0; §20.7, §20.9 and §20.13
+checked in HTML and PDF. Next: push release/073 and a wave branch, CI/Audit/Miri/Wave (both suites)/Packages with gate
+on the exact SHA, micro A/B against 0.7.2, smoke of the artifacts; then merge #1258, a new tag v0.7.3, tagged Packages,
+assets and checksums, smoke of the published archives. Not in 0.7.3: the ABI work of milestone 36, Docker, SDK, ICU;
+#1305, #1311, #1312, #1314, #1316 stay open.
 
 ## #1320: a task's failure counts as received on delivery — fix/1320-undelivered-failure, local (2026-12-04)
 
