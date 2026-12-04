@@ -2547,7 +2547,8 @@ fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
 
 /// #1317 and #1315: the program of the `let_go_*` tests. `Round` starts a worker in std's internal discarding group
 /// and cancels it, so the worker lingers at the root (#1309) until it ends with an `Outcome`; the outcome's destroy
-/// fails when `SPOILED`. `PAUSE` lets it end before `main` does (else it ends while shutdown settles the tasks);
+/// fails when `SPOILED`. `PAUSE` waits until it has ended (`ended`, set as it returns; the group lets it go between
+/// turns, before `main` runs again), else it ends while shutdown settles the tasks;
 /// `CHILD` may start a spawned child that fails when shutdown cancels it; `main` ends with `END`.
 const LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
@@ -2568,11 +2569,13 @@ object Outcome {
 object Worker {
     has stopped is Event;
     has spoiled is bool;
-    Worker(:stopped, :spoiled);
+    has ended is Event;
+    Worker(:stopped, :spoiled, :ended);
     async run() is Outcome {
         try { await stopped.wait(); } catch e is Cancelled {
             await SystemClock().wait(Duration(seconds: rat(1, 1000)));
         }
+        ended.set();
         Outcome(spoiled: spoiled);
     }
 }
@@ -2580,12 +2583,19 @@ object Owner {
     has group is DiscardingFutureGroup<Outcome>;
     has stopped is Event;
     Owner() { group = DiscardingFutureGroup(); stopped = Event(); }
-    start(spoiled is bool) is void { group.start(Worker(stopped: stopped, spoiled: spoiled).run()); }
+    start(spoiled is bool, ended is Event) is void {
+        group.start(Worker(stopped: stopped, spoiled: spoiled, ended: ended).run());
+    }
     cancel() is void { group.cancel(); }
 }
 object Round {
     Round();
-    async one(spoiled is bool) is int { let owner = Owner(); owner.start(spoiled); owner.cancel(); 1; }
+    async one(spoiled is bool, ended is Event) is int {
+        let owner = Owner();
+        owner.start(spoiled, ended);
+        owner.cancel();
+        1;
+    }
 }
 object Child {
     Child();
@@ -2596,8 +2606,9 @@ object Child {
 }
 async main() is int {
     let gate = Event();
+    let ended = Event();
     CHILD
-    await Round().one(SPOILED);
+    await Round().one(SPOILED, ended);
     Stdout().writeln("round ends");
     PAUSE
     Stdout().writeln("main ends");
@@ -2608,7 +2619,7 @@ async main() is int {
 /// `LET_GO` with its outcome `spoiled`, the worker ending `early` (before `main` ends) or at shutdown, a failing
 /// spawned `child`, and `main`'s `end`, on the three engines.
 fn let_go(spoiled: bool, early: bool, child: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
-    let pause = if early { "await SystemClock().wait(Duration(seconds: rat(1, 50)));" } else { "" };
+    let pause = if early { "await ended.wait();" } else { "" };
     let spawn = if child { "let child = spawn Child().fails(gate);" } else { "" };
     let program = LET_GO.replace("SPOILED", &spoiled.to_string()).replace("PAUSE", pause).replace("CHILD", spawn)
         .replace("END", end);
@@ -2724,6 +2735,7 @@ async main() is int { User().use(Slow()) - 1; }
 /// #1317 (Fable's review): the live group's path. `Owner` keeps its discarding group to the end of `main`; its member
 /// ends with an `Outcome` whose destroy fails as the group lets it go. `main` then `WAIT`s.
 const LIVE_LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;
@@ -2731,19 +2743,21 @@ import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
 object Worker {
-    Worker();
-    async run() is Outcome { await SystemClock().wait(Duration(seconds: rat(1, 1000))); Outcome(); }
+    has ended is Event;
+    Worker(:ended);
+    async run() is Outcome { await SystemClock().wait(Duration(seconds: rat(1, 1000))); ended.set(); Outcome(); }
 }
 object Owner {
     has group is DiscardingFutureGroup<Outcome>;
     Owner() { group = DiscardingFutureGroup(); }
-    start() is void { group.start(Worker().run()); }
+    start(ended is Event) is void { group.start(Worker(ended: ended).run()); }
     async settle() is void { await group.wait(); }
 }
 async main() is int {
     let owner = Owner();
-    owner.start();
-    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    let ended = Event();
+    owner.start(ended);
+    await ended.wait();
     WAIT
     Stdout().writeln("main ends");
     0;
@@ -2787,11 +2801,13 @@ enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
 object Worker {
     has stopped is Event;
-    Worker(:stopped);
+    has ended is Event;
+    Worker(:stopped, :ended);
     async run() is Outcome {
         try { await stopped.wait(); } catch e is Cancelled {
             await SystemClock().wait(Duration(seconds: rat(1, 1000)));
         }
+        ended.set();
         Outcome();
     }
 }
@@ -2813,9 +2829,9 @@ object Owner {
 }
 object Round {
     Round();
-    async one(gate is Event) is int {
+    async one(gate is Event, ended is Event) is int {
         let owner = Owner();
-        let work = Worker(stopped: owner.stop()).run();
+        let work = Worker(stopped: owner.stop(), ended: ended).run();
         owner.add(work);
         owner.cancel();
         let reader = spawn Reader().reads(work, gate);
@@ -2824,8 +2840,9 @@ object Round {
 }
 async main() is int {
     let gate = Event();
-    await Round().one(gate);
-    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    let ended = Event();
+    await Round().one(gate, ended);
+    await ended.wait();
     gate.set();
     await SystemClock().wait(Duration(seconds: rat(1, 50)));
     Stdout().writeln("main ends");
