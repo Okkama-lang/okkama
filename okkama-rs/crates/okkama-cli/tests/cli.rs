@@ -2755,6 +2755,119 @@ fn an_abandoned_http2_response_keeps_no_request_body() {
     assert!(count("discarding group: member let go: Http2StreamHolding.run").is_some_and(|gone| gone > 0), "{summary}");
 }
 
+/// #1309: an HTTP client's connections end with the client. Against a local std server over HTTP/1.1 and h2c, clients
+/// speaking HTTP/1.1, HTTP/2 and both open, ask twice and close, or ask once and leave their scope without close: no
+/// client transport goes to the root, and the root's entries at shutdown do not grow with the number of clients.
+/// Ignored until the owner's ruling on #1309: a close followed by the end of the client's scope in the same turn leaves
+/// each transport's task running when its owner closes (Bible 20.9), so std alone cannot let it go.
+#[test]
+#[ignore = "#1309: awaits the owner's ruling"]
+fn http_clients_leave_nothing_to_the_root() {
+    let entries = |count: usize| {
+        let source = HTTP_CLIENTS.replace("COUNT", &count.to_string());
+        let program = TempFile::new(&format!("clients-{count}.ok"), source.as_bytes());
+        let summary = runtime_counters(&["run", program.path()], &format!("clients-{count}"));
+        assert!(!summary.contains("future detached to the root: http.client::"), "{summary}");
+        summary.lines().find(|line| line.trim_start().starts_with("root entries at shutdown"))
+            .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0)
+    };
+    assert_eq!(entries(1), entries(3));
+}
+
+/// The program of `http_clients_leave_nothing_to_the_root` (#1309); `COUNT` is the number of rounds per protocol.
+const HTTP_CLIENTS: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening;
+import "time/duration" take Duration;
+
+object Hello does Handling {
+    Hello();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+object Clients {
+    has base is string;
+    has protocols is Set<HttpVersion>;
+
+    Clients(base is string, protocols is Set<HttpVersion>) {
+        self.base = base;
+        self.protocols = protocols;
+    }
+
+    async closed() is int {
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
+        let first = (await (await client.get(base + "/a")).text()).length();
+        let length = first + (await (await client.get(base + "/b")).text()).length();
+        client.close();
+        length;
+    }
+
+    async dropped() is int {
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
+        (await (await client.get(base + "/c")).text()).length();
+    }
+
+    async rounds(count is int) is int {
+        if count == 0 {
+            return 0;
+        }
+        (await self.closed()) + (await self.dropped()) + (await self.rounds(count - 1));
+    }
+}
+
+object Served {
+    has server is Set<HttpVersion>;
+    has client is Set<HttpVersion>;
+
+    Served(server is Set<HttpVersion>, client is Set<HttpVersion>) {
+        self.server = server;
+        self.client = client;
+    }
+
+    async total(count is int) is int {
+        let listener = await TcpListening(port: 0).listener();
+        let base = "http://127.0.0.1:" + listener::Local::port.string();
+        let policy = ServerPolicy(
+            protocols: server,
+            limits: HttpLimits(),
+            timeouts: ServerTimeouts(),
+            connections: 64,
+            ranges: 16
+        );
+        let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
+        let total = await Clients(base: base, protocols: client).rounds(count);
+        await serving.drain(limit: Duration(seconds: 2.rat()));
+        total;
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let count = COUNT;
+    let total = (await Served(server: h1, client: h1).total(count))
+        + (await Served(server: h2, client: h2).total(count))
+        + (await Served(server: h1, client: both).total(count));
+    if total == 45 * count { 0; } else { 1; }
+}
+"#;
+
 /// #552: an async body with many awaits keeps its registers in its frame (no copy per await). Ints, strings (heap
 /// values), floats (bit-cast in the frame), a loop and a failure caught across an await keep their values, also
 /// when the collector runs at every chance.
