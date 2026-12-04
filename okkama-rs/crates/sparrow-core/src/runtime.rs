@@ -115,7 +115,15 @@ impl Invocation {
     }
 }
 
+/// The runtime of one program.
+///
+/// Layout rule (0.7.3 micro regression, #1320; docs/map/decisions.md): `repr(C)` keeps the declared order, so the hot
+/// fields (read per instruction, call, await or allocation) come first and keep their offsets when a field is added.
+/// A new field goes into the cold part at the end; a new hot field at the end of the hot part, with a micro A/B. A hot
+/// path never holds a `Runtime` by value (`worker::spawn` is out of line for this): on `ops::rt_exec`'s frame its size
+/// set the stack every generic instruction probed. `layout_tests` guards the order.
 #[derive(Debug)]
+#[repr(C)]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,
@@ -127,12 +135,6 @@ pub struct Runtime {
     pub(crate) scratch_words: Vec<Word>,
     /// Stable allocation embedded in machine code; code is 0 until compiled.
     pub invocations: Box<[Invocation]>,
-    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
-    capacities: Option<Capacities>,
-    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
-    session: (Option<Word>, Option<Word>),
-    /// Same-binary diagnostic control, read once at runtime construction.
-    pub(crate) closure_bridge_reference: bool,
     /// Constants embedded in machine code; always roots.
     pub constants: Vec<(Word, Repr)>,
     /// Values held by Rust while machine code runs (entry arguments, results).
@@ -140,22 +142,12 @@ pub struct Runtime {
     /// `const` arrays and maps (#153), built at their first read; each is
     /// then also in `constants`, so it stays a root.
     pub globals: Vec<Option<Word>>,
-    pub fatal: Option<String>,
-    /// The last failure `describe` reported, as the OCS protocol sees it.
-    pub uncaught: Option<crate::Uncaught>,
     pub resources: crate::failures::Resources,
     /// Async frames ready to resume; spawned tasks; frames running on the
     /// machine stack (innermost last). All are roots.
     pub ready: std::collections::VecDeque<Word>,
     pub spawned: Vec<Word>,
     pub running: Vec<Word>,
-    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
-    /// order, to report at the end of the run unless someone awaited the member since (roots).
-    pub(crate) let_go_failures: Vec<(Word, Word)>,
-    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
-    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
-    /// record carries without scanning `spawned`.
-    pub(crate) failed_tasks: crate::word::FastMap<Word, Vec<Word>>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).
@@ -172,15 +164,6 @@ pub struct Runtime {
     pub io: crate::io::Io,
     /// Event counts by name when `SPARROW_CORE_STATS` is set (diagnostics).
     pub stats: Option<Box<std::collections::HashMap<String, u64>>>,
-    /// When this runtime was made: `--stats` reports the run's wall time, so
-    /// machine code ≈ run − compile − collection (#55).
-    created: crate::clock::Instant,
-    /// The command (`sparrow`, FILE.spb) process workers run; empty
-    /// when the embedder configured none.
-    pub worker_command: Vec<std::ffi::OsString>,
-    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
-    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
-    pub emulated_workers: bool,
     /// Budgets of the next run (`budget::Limits`); set before it starts.
     pub limits: crate::budget::Limits,
     /// A native panicked: the runtime's state is unknown and it runs nothing more.
@@ -190,6 +173,32 @@ pub struct Runtime {
     /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
     /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
     pub(crate) interp: Option<Box<crate::interp::Interp>>,
+    // ---- Cold: off the per-op path (setup, shutdown, diagnostics, rare async bookkeeping). ----
+    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
+    capacities: Option<Capacities>,
+    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
+    session: (Option<Word>, Option<Word>),
+    /// Same-binary diagnostic control, read once at runtime construction.
+    pub(crate) closure_bridge_reference: bool,
+    pub fatal: Option<String>,
+    /// The last failure `describe` reported, as the OCS protocol sees it.
+    pub uncaught: Option<crate::Uncaught>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
+    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
+    /// record carries without scanning `spawned`.
+    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
+    /// When this runtime was made: `--stats` reports the run's wall time, so
+    /// machine code ≈ run − compile − collection (#55).
+    created: crate::clock::Instant,
+    /// The command (`sparrow`, FILE.spb) process workers run; empty
+    /// when the embedder configured none.
+    pub worker_command: Vec<std::ffi::OsString>,
+    /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
+    /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
+    pub emulated_workers: bool,
 }
 
 /// Budget state of the current run.
@@ -1563,6 +1572,47 @@ pub(crate) fn held_objects(program: &okkama_sparrow::Program) -> Vec<bool> {
         }
     }
     held
+}
+
+/// The layout rule of `Runtime` (docs/map/decisions.md, 0.7.3 micro regression): a change here moves the fields the
+/// per-op paths read; re-measure the micro A/B (v0.7.2 against the candidate, both seeds) and then update the numbers.
+#[cfg(test)]
+mod layout_tests {
+    use super::Runtime;
+    use std::mem::offset_of;
+
+    #[test]
+    fn layout_runtime_keeps_the_hot_part_first() {
+        assert_eq!(offset_of!(Runtime, heap), 0, "the heap leads the hot part");
+        assert!(offset_of!(Runtime, loaded) < offset_of!(Runtime, resources), "the hot part keeps its declared order");
+        assert!(offset_of!(Runtime, interp) < offset_of!(Runtime, capacities), "the hot part ends before the cold one");
+    }
+
+    /// `ops::rt_exec` runs every generic instruction; a `Runtime` built by value on its frame (an emulated worker's,
+    /// through an inlined `worker::spawn`) made the runtime's size the cost of each call. The attribute is the guard.
+    #[test]
+    fn layout_worker_spawn_stays_out_of_rt_exec() {
+        let source = include_str!("worker.rs");
+        assert!(
+            source.contains("#[inline(never)]\n#[cold]\npub fn spawn("),
+            "worker::spawn must stay out of line: it builds a Runtime by value"
+        );
+    }
+
+    /// Pinned on macOS aarch64 with the default features (`jit`, and `host`: `Io` has host fields) in the test build
+    /// (`Jit` has a test-only field, so they exceed a release build's by a constant). Other targets and feature sets
+    /// are guarded only by the test above.
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn layout_runtime_hot_part_and_size_are_pinned() {
+        assert_eq!(offset_of!(Runtime, capacities), PINNED_COLD, "the hot part changed: re-measure the micro A/B");
+        assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
+    }
+
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_COLD: usize = 5920;
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_SIZE: usize = 6216;
 }
 
 #[cfg(test)]

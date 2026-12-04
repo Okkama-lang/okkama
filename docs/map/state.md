@@ -12,6 +12,20 @@ on the exact SHA, micro A/B against 0.7.2, smoke of the artifacts; then merge #1
 assets and checksums, smoke of the published archives. Not in 0.7.3: the ABI work of milestone 36, Docker, SDK, ICU;
 #1305, #1311, #1312, #1314, #1316 stay open.
 
+## 0.7.3 micro regression (#1320) — fix/073-micro-regression, local (2026-12-04)
+
+Worktree okkama-work/p-0730-perf from release/073 e7e51ad90; target t-0730-perf; toolchains tc-0730-perf-s1/-s2. Not
+pushed or merged. Bisect (release toolchain, seed 1) put map-merge-overlap, map-miss, map-replace and cancel on
+05f0e7836 (#1320); d3896f905 is at v0.7.2. Cause (decisions.md): an emulated worker's `Runtime` built by value on
+`ops::rt_exec`'s frame through an inlined `worker::spawn`, so `Runtime`'s size set every generic instruction's stack
+probing; plus, for cancel, #1320's allocations per failed task. Fix: `worker::spawn` out of line, `Runtime`
+`repr(C)` hot part first and cold part last, `FailedTasks` inline first task and in-place retain, the delivery walk
+on the stack and out of line, a linkless record skips them; ArrayDiff scans up to eight removed keys;
+`runtime::layout_tests`, `bench/micro/frame-check.sh`, `t/op/array-minus.ok`. string-rest's +7% in 84a86e391 was the
+same mechanism. Reviewed by Fable (c173685f0, aa01ffe76: accept). A/B: commit messages and the report to the
+coordinator; map-merge-overlap's remaining few % is codegen only (same runtime counters, ops/maps unchanged since
+v0.7.2).
+
 ## #1320: a task's failure counts as received on delivery — fix/1320-undelivered-failure, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1320 from release/073 d3896f905 (#1315, #1317, #1318, #1319 merged); target t-0730-1320

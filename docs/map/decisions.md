@@ -4,6 +4,42 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
+
+- Why: the 0.7.3 release A/B put map-miss, map-replace, map-merge-overlap and cancel +16–23% on #1320 (05f0e7836).
+  One unused 32-byte field of `Runtime` reproduced the maps' +20% (d3896f905 plus the field: map-miss 176 → 211 ns),
+  and every later layout attempt moved other cells (boxed: array-plus +28.5%; `align(4096)`: string-length +12%;
+  `align(16384)`: string-length +50%). The cause, from perf and the disassembly: `worker::spawn` →
+  `worker_emulated::work` builds a `Runtime` by value, and inlined into `ops::rt_exec` (every generic instruction)
+  it put a whole `Runtime` on that frame: 13 KB, probed page by page on each call, its size and alignment deciding
+  the frame and every local's place. `worker::spawn` is `#[inline(never)] #[cold]` now; `rt_exec`'s frame is 0x1a0
+  bytes, and a dummy 32-byte field moves no cell. Layout seeds shuffle only functions, so the release A/B could not
+  tell this from a real cost.
+- Rule 1: no hot function (instruction, call, await or allocation path) holds a `Runtime` by value, inlined or not:
+  a path that builds one (workers, sessions, tests' helpers) stays out of line (`worker::spawn`,
+  `worker_emulated::work`). `layout_tests` checks `worker::spawn`'s attribute; `bench/micro/toolchain.sh` runs
+  `frame-check.sh` on every micro toolchain (`rt_exec`'s frame under 1 KiB, no stack probe; v0.7.2 had 12.7 KB,
+  84a86e391 13.2 KB, the fix 416 bytes). A one-time audit of the release binary found no other by-value struct in a
+  hot frame (the async path's frames are as in v0.7.2).
+- Rule 2: `Runtime` is `#[repr(C)]` (no extra alignment): the hot part first, in this order: heap, loaded program,
+  JIT, scratch vectors, invocations, constants, roots, globals, resources, scheduler queues (ready, spawned, running),
+  timers, async states, natives, external, intrinsics, held, host, io, stats, limits, poisoned, budget, interpreter;
+  then the cold part: session capacities and values, the closure bridge switch, fatal, uncaught, `let_go_failures`,
+  `failed_tasks`, created, worker command, emulated workers. Hot means read per instruction, call, await or
+  allocation; once per collection, at setup or at shutdown is cold. A new field goes to the cold end; a new hot field
+  at the end of the hot part, with a micro A/B. Growth of the inline hot sub-structs (`Heap` at offset 0, `Loaded`,
+  `Jit`, `Resources`, `Io`, `Limits`, `Budget`) shifts the hot fields after them: measure it the same way.
+  `runtime::layout_tests` pins the order and, on macOS aarch64 with the JIT, the cold part's offset and the size.
+- #1320's bookkeeping stays as ruled; its hot-path cost was allocations (a `Vec` per failed task, two per delivery):
+  the first task inline, the walk's lists on the stack, insert and walk out of line. A bare-`Cancelled` shortcut
+  (skip the map) is not exact: a record gains secondaries after `publish` (a group's `wait` links members' failures
+  into the first, a region close links destroy failures into its primary), so it was not taken. What it costs
+  `cancel` is measured: with the accounting stubbed the cell equals v0.7.2; a record without links skips the walk's
+  lists. Details: state.md.
+- Array `-` (ArrayDiff) with at most eight removed keys scans them with the keys' own equality (`Key`'s `Eq` is its
+  `Ord`), above that a `BTreeSet` as before: array-minus 135 → 94 ns, and the cell no longer depends on how the
+  inliner places the set's build (+10% after the `rt_exec` fix). `t/op/array-minus.ok` covers both sides.
+
 ## A task's failure counts as received on delivery, not when waiting starts (#1320, owner's ruling 2026-12-04)
 
 - Replaces the old rule that a Future was `OBSERVED` as soon as something started waiting for it (`await`,

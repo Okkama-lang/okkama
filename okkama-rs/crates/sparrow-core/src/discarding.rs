@@ -212,7 +212,7 @@ impl Runtime {
         self.let_go_failures.push((frame, failure));
         // #1320: findable by its record until delivered (a DONE member's let-go failure is new to `failed_tasks`).
         let tasks = self.failed_tasks.entry(failure).or_default();
-        if !tasks.contains(&frame) {
+        if !tasks.contains(frame) {
             tasks.push(frame);
         }
     }
