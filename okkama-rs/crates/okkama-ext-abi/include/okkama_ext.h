@@ -1,4 +1,4 @@
-/* Extension ABI 1. Keep in sync with src/ext.rs. */
+/* Extension ABI 1. Keep in sync with src/lib.rs of the okkama-ext-abi crate; tests/header.rs checks both. */
 #ifndef OKKAMA_EXT_H
 #define OKKAMA_EXT_H
 #include <stddef.h>
@@ -26,8 +26,9 @@ typedef uint32_t (*okk_sync)(okk_call *, const okk_slot *, okk_slot *);
  * drop runs exactly once after complete, or instead of complete on cancellation,
  * a rejected successful prepare, or teardown; never concurrently with execute.
  * drop may run on the VM or a pool thread and must not use the host API.
- * cancelled() is valid only during execute; it stays 1 after task cancellation
- * or the run's timeout/interrupt. Cancellation waits for execute to return,
+ * cancelled() is valid only until execute returns; until then it may be called
+ * from any thread, as often as needed (it reads an atomic flag). It stays 1
+ * after task cancellation or the run's timeout/interrupt. Cancellation waits for execute to return,
  * skips complete, drops the job, then resolves the Future as Cancelled.
  * Tokens, call pointers and views cannot be stored in a job. Copy inputs.
  * A state payload can be read in prepare, but release may run during execute:

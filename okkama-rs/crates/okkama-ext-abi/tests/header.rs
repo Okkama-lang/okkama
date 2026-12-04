@@ -178,3 +178,42 @@ fn the_header_and_the_rust_definitions_agree() {
     assert!(output.status.success(), "the header disagrees with the Rust definitions ({}):\n{}",
         source.display(), String::from_utf8_lossy(&output.stderr));
 }
+
+/// The header without comments, one space between tokens: what a C compiler reads.
+fn declarations(header: &str) -> String {
+    let mut text = String::new();
+    let mut rest = header;
+    while let Some(at) = rest.find("/*") {
+        text.push_str(&rest[..at]);
+        text.push(' ');
+        rest = &rest[at + 2..];
+        rest = &rest[rest.find("*/").expect("a closed comment") + 2..];
+    }
+    text.push_str(rest);
+    let text: String = text.lines().map(|l| l.split("//").next().unwrap()).collect::<Vec<_>>().join("\n");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// FNV-1a, 64 bits: enough to notice any change; the crate has no dependencies to bring a cryptographic hash.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// ABI 1 as released (Okkama 0.6.8 to 0.7.3): the header's declarations, comments aside. header.rs above keeps the
+/// header and the Rust definitions together and src/lib.rs pins the layouts; this pins the header itself, so a change
+/// made to both sides at once still fails here. A change to the declarations is a new wire ABI: raise
+/// OKKAMA_EXT_ABI and give the new ABI its own reference; never change ABI 1's.
+#[test]
+fn abi_1_is_the_released_abi_1() {
+    const ABI_1: u64 = 13_883_779_889_942_409_171; // v0.6.8, v0.7.0 and v0.7.3 give this value too
+    let header = std::fs::read_to_string(header_dir().join("okkama_ext.h")).unwrap();
+    assert_eq!(OKKAMA_EXT_ABI, 1, "a new wire ABI needs its own reference");
+    assert_eq!(fnv1a(&declarations(&header)), ABI_1, "the declarations of okkama_ext.h differ from ABI 1's:\n{}",
+        declarations(&header));
+}
+
+#[test]
+fn declarations_ignore_comments_and_spacing() {
+    assert_eq!(declarations("/* a */ int  x; // b\n/* c\n d */ int\ty;"), "int x; int y;");
+    assert_ne!(fnv1a("int x;"), fnv1a("int y;"));
+}
