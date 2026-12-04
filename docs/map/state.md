@@ -25,6 +25,10 @@ Future as a value position, the bound check skip, the FutureGroup hint, `ir_resu
 17-void-result, 17-void-rejected), 13.1, 20.7 (20-deadline-void) EN/RU, md rebuilt (HTML/PDF at release);
 Book 25.2 and the void rule EN/RU; CHANGELOG [0.7.3] Added. A role done with `T` counts as a value use (stricter
 than the rule's "or role"; widen with forwarding later). FutureScope with a void body (R = void) is admitted and runs.
+Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule quote narrowed to objects (role
+argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
+lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
+(Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
 
 ## #1297–#1299 (ClickHouse findings) — fix/1297-1299-std, local (2026-12-04)
 

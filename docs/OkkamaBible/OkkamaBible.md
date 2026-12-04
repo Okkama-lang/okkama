@@ -14403,14 +14403,15 @@ declared `is void` gives a `Future<void>`, and a void action has no result.
 Since 0.7.3 a parameter may stand for `void` when its object uses it only as a
 result (#1295):
 
-> A type parameter may stand for `void` when its object or role uses it only
-> as a result: as the argument of `Future<…>`, as the result of an action or
-> of an action type, or as the argument of another generic type that uses its
-> own parameter only so. Such a parameter is inferred as `void` from a void
+> A type parameter of an object may stand for `void` when the object uses it
+> only as a result: as the argument of `Future<…>`, as the result of an action
+> or of an action type, or as the argument of another generic object that uses
+> its own parameter only so. Such a parameter is inferred as `void` from a void
 > future or a void action. `void` is still not a type of values and cannot be
 > written as a type argument. Any other use of the parameter (a field, a
-> parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression
-> of type `T` in a body) makes `void` an error at the specialization.
+> parameter, a local, an element, a key, `Maybe<T>`, the argument of a role,
+> among them a role the object does, a bound, any expression of type `T` in a
+> body) makes `void` an error at the specialization.
 
 ```okkama
 module bible/void_result v1.0.0;
@@ -14491,8 +14492,9 @@ The compiler answers:
 ```
 
 The uses are found in the declaration and in every body of the object.
-`let x = await origin;` uses `T` as a value, and so does `await origin;` as an
-action's final expression, because the expression has the type `T`. A
+`let x = await origin;` uses `T` as a value, and so does a bare
+`await origin;` anywhere in a body, even when its value is discarded: the
+expression has the type `T`. A
 parameter passed on to another generic object follows that object: in
 `Wrap<U> { has inner is Kept<U>; }`, `U` cannot be void either, and the error
 says `it is passed on as "T" of "Kept"`. A variant's parameter is never
@@ -18021,7 +18023,12 @@ second flush: timed out
 The first flush finishes within the limit. The second one is cancelled when
 the limit passes, its cleanup runs (`journal: flush withdrawn`), and
 `TimedOut` reaches the caller. A failure of the action itself arrives as it
-is, as with any other `Within`.
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
 
 The other collectors and the two owners of a changing set of children
 follow.

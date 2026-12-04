@@ -230,14 +230,15 @@ declared `is void` gives a `Future<void>`, and a void action has no result.
 Since 0.7.3 a parameter may stand for `void` when its object uses it only as a
 result (#1295):
 
-> A type parameter may stand for `void` when its object or role uses it only
-> as a result: as the argument of `Future<…>`, as the result of an action or
-> of an action type, or as the argument of another generic type that uses its
-> own parameter only so. Such a parameter is inferred as `void` from a void
+> A type parameter of an object may stand for `void` when the object uses it
+> only as a result: as the argument of `Future<…>`, as the result of an action
+> or of an action type, or as the argument of another generic object that uses
+> its own parameter only so. Such a parameter is inferred as `void` from a void
 > future or a void action. `void` is still not a type of values and cannot be
 > written as a type argument. Any other use of the parameter (a field, a
-> parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression
-> of type `T` in a body) makes `void` an error at the specialization.
+> parameter, a local, an element, a key, `Maybe<T>`, the argument of a role,
+> among them a role the object does, a bound, any expression of type `T` in a
+> body) makes `void` an error at the specialization.
 
 {{example:17-void-result}}
 
@@ -256,8 +257,9 @@ names the parameter and the use:
 {{example:17-void-rejected}}
 
 The uses are found in the declaration and in every body of the object.
-`let x = await origin;` uses `T` as a value, and so does `await origin;` as an
-action's final expression, because the expression has the type `T`. A
+`let x = await origin;` uses `T` as a value, and so does a bare
+`await origin;` anywhere in a body, even when its value is discarded: the
+expression has the type `T`. A
 parameter passed on to another generic object follows that object: in
 `Wrap<U> { has inner is Kept<U>; }`, `U` cannot be void either, and the error
 says `it is passed on as "T" of "Kept"`. A variant's parameter is never

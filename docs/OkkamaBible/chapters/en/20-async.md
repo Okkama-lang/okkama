@@ -443,7 +443,12 @@ void action too:
 The first flush finishes within the limit. The second one is cancelled when
 the limit passes, its cleanup runs (`journal: flush withdrawn`), and
 `TimedOut` reaches the caller. A failure of the action itself arrives as it
-is, as with any other `Within`.
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
 
 The other collectors and the two owners of a changing set of children
 follow.

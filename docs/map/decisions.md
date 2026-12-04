@@ -20,7 +20,10 @@ the session's memory; older rulings live in the commits and tickets named.
   (locals and every expression type, `Ty::value_params`); `check_key_arguments` follows bare arguments through
   `key_uses` (`follow_value_uses`) and reports. A variant's parameter is never inferred as `void` (variants.rs).
 - **FutureGroup/FutureScope**: children stay one value type; `start` with a void future says so (call.rs
-  `void_children`). A `FutureScope` whose body returns nothing (R = void) is admitted by the rule and runs (t/).
+  `void_children`). A `FutureScope` whose body returns nothing (R = void) is admitted by the rule and runs (t/);
+  so are `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures (`Sequencing<Future<T>>`), while
+  `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
+  role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
   `FutureGroup<void>` would need syntax: the owner's.
 
 ## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)

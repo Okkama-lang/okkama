@@ -7,9 +7,11 @@ module t v1.0.0;
 // with its cleanup run. Within<int> and the void form share a program; a user
 // generic that only passes Future<T> on, a generic caller specialized through
 // it, an action-typed field `async () is T`, and a FutureScope whose body is
-// void are each specialized for void and for int.
+// void are each specialized for void and for int. By the same inference std's
+// Raced, FirstSuccessful and FutureCompletions take void futures.
 import "tap" take Tap;
 import "async/timeout" take Within, Before, TimedOut;
+import "async/collect" take Raced, FirstSuccessful, FutureCompletions;
 import "async/scope" take FutureScope, Supervising;
 import "async/atomic" take Atomic;
 import "time/clock" take SystemClock;
@@ -91,7 +93,7 @@ object Batch {
 }
 
 async main() is int {
-    let t = Tap(13);
+    let t = Tap(16);
     let clock = SystemClock();
     let long = Duration(seconds: 30.rat());
     let done = Atomic(0);
@@ -146,5 +148,22 @@ async main() is int {
 
     await FutureScope(action: Batch(done: done).run).outcome();
     t = t.is(done.value(), 6, "a FutureScope whose body is void");
+
+    await Raced(origins: [job.stall(), job.run()]).winner();
+    t = t.ok(done.value() == 7 && cleaned.value() == 3, "Raced over void futures: the first wins, the other is cancelled");
+    let refused = try {
+        await FirstSuccessful(origins: [job.fail(), job.run()]).outcome();
+        "succeeded";
+    }
+    catch error is Broken {
+        "refused";
+    };
+    t = t.ok(refused == "succeeded" && done.value() == 8, "FirstSuccessful over void futures skips a failure");
+    let completions = FutureCompletions(origins: [job.run(), job.run()]);
+    let first = await completions.completion();
+    await first;
+    let second = await completions.completion();
+    await second;
+    t = t.ok(done.value() == 10 && completions.remaining_count() == 0, "FutureCompletions over void futures");
     t.done();
 }

@@ -60,7 +60,9 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   naming the parameter and the use (`Generic parameter "T" for object "Kept" cannot be void: field "latest" has type
   Maybe<T>, and void stands only for a result`). `void` stays a result marker: `Within<void>` cannot be written, a
   variant's parameter is never `void`, and a void future and an `int` one at once is the usual conflict. User
-  generics that pass a `Future<T>` on, and `FutureScope` with a body that returns nothing, gain the same.
+  generics that pass a `Future<T>` on, std's `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures,
+  and `FutureScope` with a body that returns nothing gain the same (`AllFutures`, whose `results()` holds values,
+  refuses void).
   `FutureGroup` and `FutureScope` children stay one value type: `start` with a void future now says so. Compiler only
   (analysis and the specialization's result in lowering); no syntax or runtime change.
 

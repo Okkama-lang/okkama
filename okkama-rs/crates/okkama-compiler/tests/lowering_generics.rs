@@ -230,3 +230,69 @@ fn a_future_group_refuses_a_void_child_and_says_why() {
         );
     }
 }
+
+/// The repository's std, by import path.
+struct Stdlib;
+
+impl okkama_compiler::lowering::ModuleLoader for Stdlib {
+    fn load(&mut self, path: &str, _importer: &str) -> Result<Option<okkama_compiler::lowering::LoadedModule>, String> {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std").join(format!("{path}.ok"));
+        if !file.is_file() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        let source = SourceFile::new(file.to_string_lossy().into_owned(), text).expect("std source");
+        let program = syntax::parse(&source, &ParseOptions::default()).map_err(|error| format!("{error:?}"))?;
+        Ok(Some(okkama_compiler::lowering::LoadedModule {
+            id: source.name().to_string(),
+            source,
+            program: prune::strip_test_items(program),
+        }))
+    }
+}
+
+fn lower_with_std(text: &str) -> Result<ir::Module, okkama_compiler::lowering::LinkError> {
+    let source = SourceFile::new("main.ok", text).expect("small source");
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    okkama_compiler::lowering::lower_linked(&prune::strip_test_items(program), source.name(), &mut Stdlib)
+}
+
+/// #1295's wider reach: std's `Raced`, `FirstSuccessful` and `FutureCompletions` use `T` only in
+/// `Sequencing<Future<T>>`, results and `Future<T>`, so an array of void futures makes them `<void>`, with void
+/// `winner()`/`outcome()` and a `Future<void>` completion; `AllFutures`, whose `results()` is `Sequencing<T>`,
+/// refuses void and names that use.
+#[test]
+fn std_collectors_over_void_futures_lower_and_all_futures_refuses() {
+    let module = lower_with_std(
+        "module app v1.0.0; import \"async/collect\" take Raced, FirstSuccessful, FutureCompletions; \
+         object W { W() {} async run() is void {} } \
+         async main() is int { await Raced(origins: [W().run(), W().run()]).winner(); \
+         await FirstSuccessful(origins: [W().run()]).outcome(); \
+         let completions = FutureCompletions(origins: [W().run()]); let first = await completions.completion(); \
+         await first; 0; }",
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    ir::verify(&module).expect("valid IR");
+    let names: Vec<&str> = module.objects.iter().map(|object| object.name.as_str()).collect();
+    for expected in ["Raced<void>", "FirstSuccessful<void>", "FutureCompletions<void>"] {
+        assert!(names.iter().any(|name| name.ends_with(expected)), "{expected} in {names:?}");
+    }
+    let text = module.to_string();
+    for expected in ["Raced<void>.winner(", "FirstSuccessful<void>.outcome(", "FutureCompletions<void>.completion("] {
+        let line = text.lines().find(|line| line.starts_with("func @") && line.contains(expected));
+        let line = line.unwrap_or_else(|| panic!("{expected} in\n{text}"));
+        let wanted = if expected.contains("completion") { "-> future<void>" } else { "-> void" };
+        assert!(line.contains(wanted), "{line}");
+    }
+    let error = lower_with_std(
+        "module app v1.0.0; import \"async/collect\" take AllFutures; object W { W() {} async run() is void {} } \
+         async main() is int { let all = AllFutures(origins: [W().run()]); 0; }",
+    )
+    .expect_err("AllFutures refuses void");
+    let shown = format!("{error:?}");
+    assert!(
+        // Debug quotes the message: its quotes are escaped.
+        shown.contains(r#"Generic parameter \"T\" for object \"AllFutures\" cannot be void: action \"results\" returns Sequencing<T>"#),
+        "{shown}"
+    );
+}
