@@ -166,7 +166,11 @@ replaces crates.io; the check used a Cargo
 holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
 package`, leaves first) and the crates.io releases they depend on, with this in
 `$CARGO_HOME/config.toml` (`tools/sdk/check.py` builds such a registry from a
-commit and runs this walkthrough):
+commit and runs this walkthrough). The crates stay `publish = false` in the
+repository until publication is approved, and Cargo verifies `okkama-ext` against
+the two packaged leaves only for publishable packages (otherwise it looks for
+`okkama-ext-abi` on crates.io); check.py therefore lifts the flag in a throwaway
+`git archive` copy and packages there with verification, never `--no-verify`:
 
 ```toml
 [source.crates-io]
