@@ -14,6 +14,15 @@ module crypto/x509/trust v1.0.0;
 // Roots come from the system, from given certificates or from PEM text; an
 // empty store trusts nothing. Only the TLS server and client purposes are
 // verified.
+//
+// Below the root the path follows RFC 5280 strictly, as `openssl verify
+// -x509_strict` does: a certificate that is not self-issued names its issuer's
+// key in authorityKeyIdentifier, and a CA certificate has a critical
+// basicConstraints, keyUsage and subjectKeyIdentifier. A leaf made by
+// `openssl x509 -req` without `authorityKeyIdentifier=keyid` among its
+// extensions fails as invalid_chain. The root is not held to these rules.
+// The failure's cause, which a diagnostic shows under "Caused by", names the
+// rule a certificate broke.
 
 import "crypto/x509/certificate" take Certificate, CertificateChain, CertificatePurpose,
     CertificateBackendUnavailable, CertificateLimitExceeded;
@@ -194,27 +203,29 @@ object CertificateFailureCode {
         self.origin = origin;
     }
 
-    // What it means.
+    // What it means. A verifier's message is the code, alone or followed by
+    // ": " and the rule that failed (#1299).
     failure() is CertificateFailure {
-        if origin == "untrusted" {
+        let code = origin.split(":")[0];
+        if code == "untrusted" {
             return CertificateFailure.untrusted;
         }
-        if origin == "invalid_signature" {
+        if code == "invalid_signature" {
             return CertificateFailure.invalid_signature;
         }
-        if origin == "invalid_name" {
+        if code == "invalid_name" {
             return CertificateFailure.invalid_name;
         }
-        if origin == "invalid_purpose" {
+        if code == "invalid_purpose" {
             return CertificateFailure.invalid_purpose;
         }
-        if origin == "unknown_critical_extension" {
+        if code == "unknown_critical_extension" {
             return CertificateFailure.unknown_critical_extension;
         }
-        if origin == "not_yet_valid" {
+        if code == "not_yet_valid" {
             return CertificateFailure.not_yet_valid;
         }
-        if origin == "expired" {
+        if code == "expired" {
             return CertificateFailure.expired;
         }
         CertificateFailure.invalid_chain;
@@ -345,4 +356,15 @@ test "certificate identities preserve nominal DNS and IP selection" {
     test.ok(dns.kind() == CertificateIdentityKind.dns && ip.kind() == CertificateIdentityKind.ip);
     test.is(dns.string(), "example.test");
     test.is(ip.string(), "127.0.0.1");
+}
+
+test "a verifier's code is read with or without the rule that failed" {
+    test.is(CertificateFailureCode("expired").failure(), CertificateFailure.expired);
+    test.is(CertificateFailureCode("invalid_signature: detail").failure(), CertificateFailure.invalid_signature);
+    test.is(
+        CertificateFailureCode("invalid_chain: the leaf has no authorityKeyIdentifier").failure(),
+        CertificateFailure.invalid_chain
+    );
+    test.is(CertificateFailureCode("not_yet_valid:").failure(), CertificateFailure.not_yet_valid);
+    test.is(CertificateFailureCode("").failure(), CertificateFailure.invalid_chain);
 }

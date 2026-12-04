@@ -51,6 +51,28 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
 
 ### Fixed
 
+- **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
+  the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
+  it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
+  `NativeFailure` a diagnostic shows under "Caused by") now names the rule, for example "invalid_chain: the leaf has
+  no authorityKeyIdentifier (strict RFC 5280 profile)", and so does every other strict, CA and path refusal; the
+  `CertificateFailure` value is unchanged. `crypto/x509/trust` documents the strict profile and the OpenSSL recipe.
+  Whether to accept such leaves is a security-policy question for the owner; verification is unchanged.
+- **The HTTP client's body limit and compression documented as they behave (#1297, documentation).**
+  `HttpLimits.body_bytes()` said "Bytes in a body read whole", and `okkama man http/client` that a body is read
+  whole within the body limit "or piece by piece with reading()", as if `reading()` were unbounded. It is not, as the
+  okkama-docs contracts say: the limit bounds every response body, whole or streamed (HTTP/1.1 refuses a longer
+  Content-Length at the head and stops a chunked body at the limit), and a compressed answer the client decodes is
+  bounded by its decoded bytes (`CompressionLimitExceeded`). The page also never said that a request without an
+  `Accept-Encoding` of its own asks for `br, gzip`. Both now say so; behaviour is unchanged. A separate limit for
+  streamed bodies, or not offering compression by default, is a proposal for the owner.
+- **`okkama man net/failure` shows a pattern that compiles (#1298, documentation).** The module overview, and so
+  the SYNOPSIS of `okkama man net/failure`, gave `catch NetworkFailure.detailed(kind, operation, code, message)`:
+  four fields in the wrong order, copied from `DbFailure`, so copying it was "Wrong number of variant pattern
+  bindings". `NetworkFailure.detailed` has three, `(operation, kind, message)`, as the comment on the enum said.
+  The overview now gives a checked `okkama` fence, which `okkama run -t` (and the std gate) compiles, so it cannot
+  drift again. A scan of every `Enum.variant(…)` in std comments against its declaration found no other wrong
+  synopsis; `smtp_session`'s `SmtpFailure.rejected(hello)` now reads `rejected(SmtpStep.hello, …)`.
 - **`okkama fmt` keeps a `case _ { … }` remainder (#1296).** A `match` whose remainder arm was written
   `case _ { … }` (a block body) passed `okkama check`, but `okkama fmt` printed it as `else { … }`, its own
   token check refused the result, and `fmt --check` failed with "formatting would change tokens … Case became
