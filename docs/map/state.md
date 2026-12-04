@@ -8,6 +8,17 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1310: a mixed HTTP/1.1+HTTP/2 client no longer hangs on a second request — fix/1310-mixed-client, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1310 from release/073 b62f3ccb2; Docker volumes okkama-gate-target-p-0730-1310 (debug
+okkama) and okkama-work-p-0730-1310 (tree copy); remove all with the worktree. Not pushed or merged. Not a regression
+(released 0.7.2 hangs alike). Std only (http/client.ok): busy HTTP/1.1 conversations are skipped while a new
+connection fits; at the limit the request waits for the least used one (decisions.md). Tests: client.ok
+`a mixed client opens a second connection while the first body is unread (#1310)` and `at its connection limit a mixed
+client waits for the conversation in use (#1310)`; each fails under its own mutant (busy handed out / no wait at the
+limit). std client/server/proxy/cache/retry/client_policy/client_protocols/web app/testing green in Docker (client also
+Full); cli #1271/#1291 5 green. No micro cell builds an HttpClient.
+
 ## #1309: a client's transport task goes to the root — fix/1309-client-transport, local, BLOCKED on a ruling (2026-12-04)
 
 Worktree okkama-work/p-0730-1309 from release/073 b62f3ccb2; Docker volume okkama-gate-target-p-0730-1309 (debug
