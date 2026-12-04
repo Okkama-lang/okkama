@@ -32,6 +32,9 @@ async main() is int {
     confirm increment(counter: counter) == 42;
     release(counter: counter);
     Stdout().writeln(drops());
+    let reserved = buffer(size: 1048576);
+    confirm buffer_size(buffer: reserved) >= 1048576;
+    free_buffer(buffer: reserved);
     confirm await borrowed(value: "borrowed text") == "borrowed text";
     Stdout().writeln(await uppercase(value: "async bird"));
     Stdout().writeln(await shared(image: image(value: "shared bird"), suffix: [byte(0), byte(255)]));
