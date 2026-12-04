@@ -389,6 +389,68 @@ struct Page {
     idle: Option<Reserved>,
 }
 
+/// #1328: heap memory addressed by integer `Word`s (the collector, the allocator and machine code): a raw
+/// allocation of `words` u64s with `Layout::array::<u64>(words)`, freed by its drop. A `Box<[u64]>` is retagged as
+/// unique whenever it moves or is reborrowed, and that invalidates the integer addresses taken from it under Rust's
+/// aliasing models (Miri's Stacked and Tree Borrows); a raw allocation has no owner but its exposed address.
+#[derive(Debug)]
+struct Block {
+    base: Word,
+    words: usize,
+}
+
+impl Block {
+    fn layout(words: usize) -> std::alloc::Layout {
+        std::alloc::Layout::array::<u64>(words).expect("heap block size")
+    }
+
+    /// `words` (at least one) words, zeroed or uninitialised.
+    fn new(words: usize, zeroed: bool) -> Self {
+        assert!(words > 0, "an empty heap block");
+        let layout = Self::layout(words);
+        // SAFETY: a non-zero layout.
+        let pointer = unsafe { if zeroed { std::alloc::alloc_zeroed(layout) } else { std::alloc::alloc(layout) } };
+        if pointer.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        // The cast exposes the allocation's provenance: every access goes through this integer address.
+        Self { base: pointer as Word, words }
+    }
+
+    /// Take over a raw allocation of `words` words.
+    /// # Safety
+    /// `base` came from the global allocator with `Layout::array::<u64>(words)`, and nothing else frees it.
+    unsafe fn from_raw(base: Word, words: usize) -> Self {
+        Self { base, words }
+    }
+
+    fn as_ptr(&self) -> *const u64 {
+        self.base as *const u64
+    }
+
+    fn as_mut_ptr(&mut self) -> *mut u64 {
+        self.base as *mut u64
+    }
+
+    /// Its length in words.
+    fn len(&self) -> usize {
+        self.words
+    }
+
+    /// The header of the cell it holds (a large object).
+    fn header(&self) -> u64 {
+        // SAFETY: a live block whose first word is written before the block is kept.
+        unsafe { *self.as_ptr() }
+    }
+}
+
+impl Drop for Block {
+    fn drop(&mut self) {
+        // SAFETY: allocated with this layout (`new`, `from_raw`); dropped once.
+        unsafe { std::alloc::dealloc(self.base as *mut u8, Self::layout(self.words)) };
+    }
+}
+
 /// #1149: copy `source` to `to`; a short piece by two overlapping word or half-word moves instead of a call to
 /// memcpy (most pieces of split, replace and `+` are a few bytes).
 ///
@@ -475,7 +537,7 @@ pub struct Heap {
     pub(crate) idle_pages_kept: u64,
     /// #1114: general pages the sweeps took back whole by the liveness map, without reading a cell.
     pub(crate) dead_pages_unread: u64,
-    large: Vec<Box<[u64]>>,
+    large: Vec<Block>,
     /// Bytes of the large objects, live or not yet swept.
     large_bytes: usize,
     /// Allocation pressure since the last collection, in two parts (#331):
@@ -819,7 +881,7 @@ impl Heap {
             }
         }
         for memory in &self.large {
-            visit(memory.as_ptr() as Word, memory[0], memory.len() * 8, &mut next);
+            visit(memory.as_ptr() as Word, memory.header(), memory.len() * 8, &mut next);
         }
         let [ol, yl, od, yd, ml] = counts;
         eprintln!(
@@ -862,14 +924,14 @@ impl Heap {
     pub fn allocate(&mut self, words: usize) -> Word {
         okkama_devtrace::count!("runtime", "heap words allocated", words);
         let Some(class) = Self::class_of(words) else {
-            return self.adopt_large(vec![0u64; words].into_boxed_slice());
+            return self.adopt_large(Block::new(words, true));
         };
         self.allocate_class(class)
     }
 
     /// Count and keep a large object. Its words are initialised (in Rust's sense; `allocate`'s caller still writes
     /// the header and its words): from here on the collector can see it.
-    fn adopt_large(&mut self, mut memory: Box<[u64]>) -> Word {
+    fn adopt_large(&mut self, mut memory: Block) -> Word {
         let bytes = memory.len() * 8;
         self.allocated += bytes;
         self.large_bytes += bytes;
@@ -1667,10 +1729,9 @@ impl Heap {
         let array = self.resize_large_buffer(buffer, old, words);
         let position = self.builder_large.iter().position(|&(address, _)| address == array).expect("a large builder buffer");
         self.builder_large.swap_remove(position);
-        // SAFETY: a global allocation of exactly `words` u64s with `Layout::array::<u64>(words)`, the layout a boxed
-        // slice of that length frees with; the header and the array's elements are written.
-        let memory = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(array as *mut u64, words)) };
-        self.large.push(memory);
+        // SAFETY: a global allocation of exactly `words` u64s with `Layout::array::<u64>(words)`, no longer a builder
+        // buffer; the header and the array's elements are written.
+        self.large.push(unsafe { Block::from_raw(array, words) });
         array
     }
 
@@ -2025,16 +2086,18 @@ impl Heap {
             // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
             // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
             okkama_devtrace::count!("runtime", "heap words allocated", words);
-            let mut memory = Box::<[u64]>::new_uninit_slice(words);
-            memory[0].write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
-            // The padding after the last byte; the copy then overwrites the start of this word (a large array has
-            // more than one word).
-            memory[words - 1].write(0);
-            // SAFETY: bytes 8..8 + len lie inside the fresh allocation of `words` words, which `bytes` cannot alias.
-            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), memory.as_mut_ptr().cast::<u8>().add(8), bytes.len()) };
-            // SAFETY: every word is initialised: word 0 is the header; words 1..words - 1 lie inside the copied bytes
-            // 8..8 + len (8 * (words - 1) <= 8 + len); the last word was zeroed before the copy wrote its start.
-            return self.adopt_large(unsafe { memory.assume_init() });
+            let mut memory = Block::new(words, false);
+            let base = memory.as_mut_ptr();
+            // SAFETY: a fresh block of `words` words (more than one: a large array), which `bytes` cannot alias.
+            // Every word is written before the block is kept: word 0 is the header; the last word, the padding after
+            // the last byte, is zeroed first; the copy then writes bytes 8..8 + len, which cover words 1..words - 1
+            // (8 * (words - 1) <= 8 + len) and the start of the last word.
+            unsafe {
+                base.write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
+                base.add(words - 1).write(0);
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), base.cast::<u8>().add(8), bytes.len());
+            }
+            return self.adopt_large(memory);
         };
         // As `allocate`, with the size class already known: the small path does the work it did before #1326.
         okkama_devtrace::count!("runtime", "heap words allocated", words);
@@ -2056,8 +2119,9 @@ impl Heap {
         if Self::class_of(words).is_none() {
             okkama_devtrace::count!("runtime", "heap words allocated", words);
             // Zeroed by the allocator, in one pass (fresh pages cost nothing until written).
-            let mut memory = vec![0u64; words].into_boxed_slice();
-            memory[0] = header;
+            let mut memory = Block::new(words, true);
+            // SAFETY: the block's first word.
+            unsafe { memory.as_mut_ptr().write(header) };
             return self.adopt_large(memory);
         }
         let array = self.allocate(words);
@@ -2695,9 +2759,10 @@ impl Heap {
         });
         self.large.retain_mut(|memory| {
             let address = memory.as_mut_ptr() as Word;
-            let header = memory[0];
+            let header = memory.header();
             if header & MARK != 0 {
-                memory[0] = header & !MARK;
+                // SAFETY: the block's header word.
+                unsafe { memory.as_mut_ptr().write(header & !MARK) };
                 live += memory.len() * 8;
                 if let Some(allocations) = &mut self.allocations {
                     census(&mut allocations.live_dense, header, memory.len() * 8);
