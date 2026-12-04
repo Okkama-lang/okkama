@@ -36,6 +36,8 @@ struct Probe {
     executed: AtomicUsize,
     completed: AtomicUsize,
     dropped: AtomicUsize,
+    /// `completed` when the job was dropped (#1302: complete runs before drop or never).
+    completed_at_drop: AtomicUsize,
     state_dropped: AtomicUsize,
     cancelled: AtomicBool,
     leave: AtomicBool,
@@ -220,6 +222,7 @@ unsafe extern "C" fn complete(c: *mut okk_call, p: *mut c_void, out: *mut okk_sl
 unsafe extern "C" fn drop_job(p: *mut c_void) {
     let job = unsafe { Box::from_raw(p.cast::<Job>()) };
     if job.executed && !job.returned { job.probe.early_drop.store(true, Ordering::SeqCst); }
+    job.probe.completed_at_drop.store(job.probe.completed.load(Ordering::SeqCst), Ordering::SeqCst);
     job.probe.dropped.fetch_add(1, Ordering::SeqCst);
 }
 static CALLBACKS: okk_async = okk_async { prepare, execute, complete, drop: drop_job };
@@ -556,6 +559,108 @@ fn ext_async_cancel_completed_execute_before_publication() {
     drop(request);
     drop(r);
     assert_clean(&p, 1, 0);
+}
+/// #1302: `runtime()`'s echo and an async function whose frame stands in for
+/// a task awaiting it.
+fn awaiting_runtime() -> Box<Runtime> {
+    let p = okkama_sparrow::assemble(r#"sparrow 19
+module "async_ext" "1"
+type t0 int
+function f0 "echo" async native "async_ext@0::echo/1" {
+ registers [t0]
+ params [r0]
+ result t0
+}
+function f1 "task" async {
+ registers [t0]
+ params [r0]
+ result t0
+ 0: ret r0
+}
+"#).unwrap();
+    Box::new(Runtime::with_limits(Loaded::new(p), limits("int")).unwrap())
+}
+/// An echo's frame whose job has finished: execute returned and its waker
+/// fired, so the scheduler queued the frame, which has not run since.
+fn woken_echo(r: &mut Runtime, p: &Probe) -> Word {
+    use crate::{drivers::drive, tasks};
+    let value = r.heap.int(42);
+    let echo = r.future_new(0, &[value]);
+    tasks::set(echo, tasks::STATE, tasks::RUNNING);
+    // The start suspends its caller once and wakes it at once; the first poll
+    // finds execute still running and parks the frame.
+    assert!(drive(r, ptr::null_mut(), echo));
+    r.poll_io();
+    r.ready.retain(|&frame| frame != echo);
+    wait_for(|| p.executed.load(Ordering::SeqCst) == 1);
+    assert!(drive(r, ptr::null_mut(), echo));
+    assert!(Runtime::parked(echo));
+    p.leave.store(true, Ordering::SeqCst);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while Runtime::parked(echo) {
+        assert!(std::time::Instant::now() < deadline, "the finished job never woke its frame");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        r.poll_io();
+    }
+    assert!(p.returned.load(Ordering::SeqCst) && r.ready.contains(&echo));
+    assert_eq!(p.completed.load(Ordering::SeqCst), 0);
+    echo
+}
+/// A frame of `awaiting_runtime()`'s task awaiting `echo`.
+fn awaiting(r: &mut Runtime, echo: Word) -> Word {
+    use crate::tasks;
+    let value = r.heap.int(0);
+    let task = r.future_new(1, &[value]);
+    tasks::set(task, tasks::STATE, tasks::RUNNING);
+    tasks::set(task, tasks::AWAITING, echo);
+    r.listen(echo, task);
+    task
+}
+/// #1302: a cancellation requested while the frame of a finished job is queued
+/// (not parked, so not delivered) comes before publication: the result is
+/// withdrawn, `complete` never runs, the job drops and the future is Cancelled.
+/// Requested on the future itself (as a Within or a collection cancels its
+/// inputs) and on the task awaiting it.
+#[test]
+fn ext_async_cancellation_before_publication_drops_the_job_without_complete() {
+    use crate::{drivers::drive, tasks};
+    for on_task in [false, true] {
+        let p = install(Probe::default());
+        let mut r = awaiting_runtime();
+        let echo = woken_echo(&mut r, &p);
+        let cancelled = if on_task { awaiting(&mut r, echo) } else { echo };
+        r.cancel(ptr::null_mut(), cancelled);
+        assert!(!Runtime::parked(echo), "the request is not delivered to a queued frame");
+        assert!(!drive(&mut r, ptr::null_mut(), echo));
+        assert_eq!(tasks::get(echo, tasks::STATE), tasks::FAILURE_STATE, "on_task {on_task}");
+        assert!(r.is_cancelled(tasks::get(echo, tasks::FAILURE)), "on_task {on_task}");
+        assert_eq!(p.completed.load(Ordering::SeqCst), 0, "on_task {on_task}");
+        assert_eq!(p.dropped.load(Ordering::SeqCst), 1, "on_task {on_task}");
+        drop(r);
+        assert_clean(&p, 1, 0);
+    }
+}
+/// The mirror: the frame runs first and publishes; a cancellation after that
+/// keeps the value, and the job drops after `complete`.
+#[test]
+fn ext_async_cancellation_after_publication_keeps_the_value() {
+    use crate::{drivers::drive, tasks};
+    for on_task in [false, true] {
+        let p = install(Probe::default());
+        let mut r = awaiting_runtime();
+        let echo = woken_echo(&mut r, &p);
+        let task = on_task.then(|| awaiting(&mut r, echo));
+        assert!(!drive(&mut r, ptr::null_mut(), echo));
+        assert_eq!(tasks::get(echo, tasks::STATE), tasks::DONE);
+        assert_eq!(p.completed.load(Ordering::SeqCst), 1);
+        assert_eq!(p.dropped.load(Ordering::SeqCst), 1);
+        assert_eq!(p.completed_at_drop.load(Ordering::SeqCst), 1, "drop after complete");
+        r.cancel(ptr::null_mut(), task.unwrap_or(echo));
+        assert_eq!(tasks::get(echo, tasks::STATE), tasks::DONE);
+        assert_eq!(r.small_or_big(tasks::get(echo, tasks::RESULT)), Some(42));
+        drop(r);
+        assert_clean(&p, 1, 1);
+    }
 }
 #[test]
 fn ext_async_work_is_not_charged_steps() {

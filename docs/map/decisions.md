@@ -18,11 +18,79 @@ the session's memory; older rulings live in the commits and tickets named.
   the group; (3) #817's orphan start leaves a child a live discarding group holds; a closed FutureGroup's wait treats a
   let-go child as settled; (4) an outcome that may need an async destroy is kept to the group's close.
 
+
+## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)
+
+- **Rule** (Bible 17.3, Book 25.2): a type parameter may stand for `void` when its object uses it only as a result
+  (the argument of `Future<…>`, an action's or action type's result, or a bare argument of another generic object
+  whose own parameter is used only so). It is inferred as `void` from a void future or a void action. Owner's limits:
+  no explicit `<void>`, no `FutureGroup<void>`, `void` is not a value type. Any other use (field, parameter, local,
+  element, key, `Maybe<T>`, role done, bound, any T-typed expression in a body, `await origin` returned as the result
+  included) refuses `void` at the specialization, naming the parameter and the use. Forwarding (`await origin` as
+  the result) is not admitted in 0.7.3.
+- **Shape.** `Ty::Void` is an internal marker, only ever a bare type argument: `Ty::subst` turns `Future<T>` into
+  `Future(None)`, `Ty::subst_result` a result `is T` into none (call.rs results, registry role actions, lowering's
+  `ir_result`). Two unify arms in check/generics.rs. `ParamInfo.value` (beside `key`, #242) holds the first value
+  use: declarations in `Registry::note_declared_value_uses` (start of `check_bodies`), bodies in `Checker::finish`
+  (locals and every expression type, `Ty::value_params`); `check_key_arguments` follows bare arguments through
+  `key_uses` (`follow_value_uses`) and reports. A variant's parameter is never inferred as `void` (variants.rs).
+- **FutureGroup/FutureScope**: children stay one value type; `start` with a void future says so (call.rs
+  `void_children`). A `FutureScope` whose body returns nothing (R = void) is admitted by the rule and runs (t/);
+  so are `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures (`Sequencing<Future<T>>`), while
+  `AllFutures` (`results() is Sequencing<T>`) refuses. Fable's review (2026-12-04) accepted: a role argument and a
+  role done count as value uses; any T-typed expression refuses, a discarded `await work;` included.
+  `FutureGroup<void>` would need syntax: the owner's.
+## Published means delivered; a cancellation before publication means never published (#1302, 2026-12-04; Fable's ruling)
+
+Both orderings are right, each for its own; they never conflict (publication and a cancellation request are ordered on
+the VM thread). R1: in `drivers.rs::consume`, when a Within/Before timer's notification is consumed and the origin has
+already settled (DONE or failed), the origin is consumed first and wins, for any origin, not only `SelectionItem`
+(#940 keeps its committed-selection path for an origin still running). R2: `drivers.rs::native_io` treats a
+cancellation requested and not delivered (`Runtime::cancel_requested`: the frame's own, or of a frame awaiting it up
+to its task, the inverse of `deliver_cancel`'s walk; single-waiter chains without allocating) as delivered until it
+has published, and calls `host::cancel` instead of `host::poll`; `request_cancel` drops the unpublished result, so an
+extension job drops without `complete` (the SDK's give-back fires). Builtin requests too, no visible change for them.
+ABI text and `native_ext/asynchronous.rs` unchanged; #663 and #940 tests unchanged. A committed channel receive
+(plain or selection) under task cancellation, and a plain receive committed by a timer under Within, still lose the
+message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits vs plain wakes, #663's Event test).
+
+## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
+
+- #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an
+  answer the client decodes (okkama-docs http1-body-reading: cumulative; http-client §Compressed answers). Only the
+  std comments were wrong. Open for the owner: a separate (or no) limit for `reading()`, a ratio guard against
+  decompression bombs, and whether `br, gzip` is offered by default.
+- #1298: a module overview's first code block is the man SYNOPSIS; write it as a checked `okkama` fence so `run -t`
+  compiles it (not an indented block).
+- #1299: the strict RFC 5280 profile (OpenSSL `X509_STRICT` below the anchor) stays; a refusal's native message is
+  `code` or `code: rule`, `CertificateFailureCode` reads the part before ':'. The `CertificateFailure` enum is
+  unchanged (a new variant or a detail field is API, the owner's). Accepting leaves without AKI is the owner's
+  security-policy call.
 ## The formatter keeps the remainder's spelling (#1296, 2026-12-04; coordinator's brief)
 
 - `case _ { … }`, `case _: value;` and `else { … }` all name a match's remainder (Bible Appendix A); `okkama fmt`
   prints each as written, recorded in `MatchBody.else_case` (with `else_compact`), never rewrites one into
   another. The formatter's token-preservation check stays strict.
+## A default value sees its generic object's type parameters (#1294, 2026-12-04; release defect, coordinator's task)
+
+- **Defaults may name `T`.** The Book (11.4) and the Bible (13.2) allow a default on any trailing parameter of an
+  action or a constructor; they never excluded the declaring object's type parameters (Bible 17.11's "no default
+  arguments" is about type parameters' defaults, `<T = int>`). So `c is Maybe<T> = Maybe<T>.none` is valid, and the
+  fix makes it compile; no new rule. Both books now say so.
+- **How.** `Checker::param_default` re-checks the default at each call (#149) with the declaring object's scope
+  (`generics`) and `Checker::bound`, its parameters → the call's type arguments (`DefaultRef::env`, from the shape's
+  substitution env); every type the body writes goes through `Checker::resolve_type` (resolve, then substitute).
+  Anonymous actions inherit both. In generic code the arguments are the caller's own parameters, which lowering's
+  body env substitutes as for any other type. The declaration check (`check_param_defaults`) is unchanged: an
+  ill-typed default is reported once, there.
+- **An anonymous action's body resolves in its module (Fable's review).** `Checker::new` moves the registry to the
+  object's module or, with no object (a default re-checked at a call), to the entry module; `closure` now sets the
+  registry back to the checker's module, so a default's closure names the declaring module's types across modules.
+- **A call-only failure is said at the call (Fable's should-fix).** The call-site re-check's errors are dropped, as
+  before, but the first one becomes `The default value of parameter "x" cannot be used in this call: …` in
+  `Registry::default_failures`, emitted after the bodies (and key arguments) only when no other error exists: no
+  cascade from a declaration error or a wrong type argument, and never an error type in lowering. Live case: a
+  synchronous action of an object with an async destroy leaving out `r is Res = Res(n: 1)`.
 
 ## `Expect: 100-continue`: no upload after the wait in 0.7.3 (#1292, 2026-12-04; coordinator, contract stands)
 

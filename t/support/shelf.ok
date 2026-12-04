@@ -1,0 +1,84 @@
+module shelf v1.0.0;
+
+// A support module for t/lang/generic-defaults.ok (#1294): defaults whose
+// anonymous actions name this module's generic types, which the importer
+// does not take: they resolve in this module at the importer's calls.
+
+enum Slot<T> = (empty, full(item is T));
+
+object Blank<T> {
+    Blank() {}
+
+    slot() is Slot<T> {
+        Slot<T>.empty;
+    }
+}
+
+object Shelf<T> {
+    has items is @T;
+
+    Shelf(:items);
+
+    made(make is () is Slot<T> = () is Slot<T> {
+        Slot<T>.empty;
+    }) is bool {
+        match make() {
+            case Slot.empty {
+                true;
+            }
+            else {
+                false;
+            }
+        }
+    }
+
+    declared(make is () is Slot<T> = () is Slot<T> {
+        let slot is Slot<T> = Slot<T>.empty;
+        slot;
+    }) is bool {
+        match make() {
+            case Slot.empty {
+                true;
+            }
+            else {
+                false;
+            }
+        }
+    }
+
+    built(make is () is Slot<T> = () is Slot<T> {
+        let blank is Blank<T> = Blank();
+        blank.slot();
+    }) is bool {
+        match make() {
+            case Slot.empty {
+                true;
+            }
+            else {
+                false;
+            }
+        }
+    }
+
+    concrete(make is () is int = () is int {
+        let blank is Blank<int> = Blank();
+        let slot is Slot<int> = Slot<int>.full(2);
+        match blank.slot() {
+            case Slot.empty {
+                match slot {
+                    case Slot.full(item) {
+                        item;
+                    }
+                    else {
+                        0;
+                    }
+                }
+            }
+            else {
+                0;
+            }
+        }
+    }) is int {
+        make();
+    }
+}

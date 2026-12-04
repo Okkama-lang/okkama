@@ -1070,8 +1070,7 @@ impl Checker<'_, '_> {
 
     /// Тип `catch`: объект, делающий `Error`, error enum или роль `Error`.
     fn catch_type(&mut self, ty: &ast::TypeExpr) -> Option<CatchType> {
-        let generics = self.generics.clone();
-        let resolved = self.reg.resolve(ty, &generics);
+        let resolved = self.resolve_type(ty);
         if resolved.is_error() {
             return None;
         }

@@ -16,6 +16,8 @@ import "async/event" take Event;
 import "collections/ordering" take SortedBy;
 import "compare" take Order;
 import "runtime/time" take clock_domain;
+import "async/timeout" take Within, Before, TimedOut;
+import "async/channel" take Channel;
 
 // Test-context-only owner, no host clock or sleeping. State publication precedes
 // every wake. Nested advance during wake dispatch is explicitly rejected.
@@ -296,4 +298,145 @@ test "manual clock changes no host clock" {
     defer clock.close();
     clock.advance(Duration(seconds: 2.rat()));
     test.is(clock.monotonic_instant().reading()::Span::seconds, 2.rat());
+}
+
+// An origin that settles when released: with a value or a failure.
+hidden object HeldOrigin {
+    has gate is Event;
+
+    HeldOrigin() {
+        gate = Event();
+    }
+
+    async value() is int {
+        await gate.wait();
+        7;
+    }
+
+    async failure() is int {
+        await gate.wait();
+        throw HeldFailure.released;
+    }
+
+    release() is void {
+        gate.set();
+    }
+}
+
+hidden enum HeldFailure is Error = (released);
+
+// Sends one value once its gate is set.
+hidden object GatedSender {
+    has gate is Event;
+    has channel is Channel<int>;
+
+    GatedSender(:gate, :channel);
+
+    async run() is void {
+        await gate.wait();
+        await channel.sending().send(5);
+    }
+}
+
+// #1302: the clock is advanced, then the origin released, in one turn. A
+// manual wait and the origin each take two scheduler turns (the event's wait,
+// then the body), so the timer settles first and its notification is queued
+// first, and the origin has settled too when the outcome runs. A settled
+// origin is not undone (Bible 20.5): its value or its failure wins.
+async test "an origin that settles with its timer wins over Within and Before" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let limit = Duration(seconds: 1.rat());
+    let held = HeldOrigin();
+    let within is Within<int> = Within(origin: held.value(), limit: limit, clock: clock);
+    let within_outcome is async () is int = within.outcome;
+    let bounded = spawn within_outcome();
+    clock.advance(limit);
+    held.release();
+    test.is(
+        try {
+            (await bounded).string();
+        }
+        catch error is TimedOut {
+            "timed out";
+        },
+        "7"
+    );
+    let failing = HeldOrigin();
+    let before is Before<int> = Before(
+        origin: failing.failure(),
+        deadline: clock.monotonic_instant() + limit,
+        clock: clock
+    );
+    let before_outcome is async () is int = before.outcome;
+    let deadline = spawn before_outcome();
+    clock.advance(limit);
+    failing.release();
+    test.is(
+        try {
+            (await deadline).string();
+        }
+        catch error is TimedOut {
+            "timed out";
+        }
+        catch error is HeldFailure {
+            "its failure";
+        },
+        "its failure"
+    );
+}
+
+// The sender's gate is set before the clock moves, so the sender runs after
+// the timer's event and before the timer's body: the receive settles after
+// the timer and before the outcome runs.
+async test "a channel receive that settles with its timer wins over Within" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let limit = Duration(seconds: 1.rat());
+    let channel is Channel<int> = Channel(capacity: 0);
+    let gate = Event();
+    let send is async () is void = GatedSender(gate: gate, channel: channel).run;
+    let sender = spawn send();
+    let within is Within<int> = Within(
+        origin: channel.receiving().item(),
+        limit: limit,
+        clock: clock
+    );
+    let within_outcome is async () is int = within.outcome;
+    let bounded = spawn within_outcome();
+    gate.set();
+    clock.advance(limit);
+    test.is(
+        try {
+            (await bounded).string();
+        }
+        catch error is TimedOut {
+            "timed out";
+        },
+        "5"
+    );
+    await sender;
+}
+
+async test "an origin still running when its timer settles is cancelled" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let limit = Duration(seconds: 1.rat());
+    let held = HeldOrigin();
+    let origin = held.value();
+    let within is Within<int> = Within(origin: origin, limit: limit, clock: clock);
+    let within_outcome is async () is int = within.outcome;
+    let bounded = spawn within_outcome();
+    clock.advance(limit);
+    test.is(
+        try {
+            (await bounded).string();
+        }
+        catch error is TimedOut {
+            "timed out";
+        },
+        "timed out"
+    );
+    test.ok(origin.cancelled());
+    held.release();
 }

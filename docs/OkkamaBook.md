@@ -1123,7 +1123,9 @@ cash.add_bonus(bonus: 10);
   A call may leave them out — positionally from the end, or by name in any
   combination — and each left-out parameter takes its value, evaluated at
   that call in the *declaring* module: it sees module names, not the caller's
-  locals or `self`. A parameter after a defaulted one needs a default too;
+  locals or `self`. In a generic object a default may name the object's type
+  parameters, `pick(c is Maybe<T> = Maybe<T>.none)`: `T` is the call's type
+  argument (#1294). A parameter after a defaulted one needs a default too;
   variadic actions, role signatures, natives and enum payloads have none.
 - Anonymous actions are ordinary expression values and use the same call
   syntax; their grammar, lexical capture and explicit signatures are covered
@@ -2173,7 +2175,12 @@ result declaration: `is <type>` or `is void`. The module entry point is
 restricted to `main() is int` (optionally `async`); `is void` is forbidden
 there. Omitting a result declaration is a syntax error.
 `void` is a result marker, not a type or a value: it cannot be used for fields,
-parameters, variables, array elements, map entries or generic arguments.
+parameters, variables, array elements, map entries, and it cannot be written as
+a generic argument. A type parameter that its object uses only as a result
+(the argument of `Future<…>`, an action's result, or such a parameter of
+another generic object) is inferred as `void` from a void future or a void
+action, so `Within(origin: journal.flush(), …)` is a `Within<void>`; any other
+use of the parameter makes that specialization an error (§25.2, #1295).
 A synchronous void call, or an await of an async void call, may run for its
 effects. Using its absent result as a value (including an initializer, argument,
 operator operand, chained receiver or typed result) is a semantic error when
@@ -3631,6 +3638,16 @@ cursors are `Cursor<T>`, so a plain array is evidence for a role-typed
 generic parameter: `Extremes([3, 9, 4])` infers `T = int` from the
 element tag (or, for an untagged literal, from its elements). An untagged
 empty literal still has no evidence.
+
+A void future or a void action is evidence too, for a parameter the object
+uses only as a result (#1295): `origin is Future<T>` met with `job.run()`,
+declared `async run() is void`, gives `T = void`, and so does a field
+`work is async () is T` met with a void action. Such a specialization is
+valid only while no field, parameter, local, element, key, `Maybe<T>`, bound
+or expression of type `T` in a body uses `T` as a value, including through
+another generic object that `T` is passed to; otherwise construction fails
+and the error names the parameter and that use. `void` itself is never
+written as a type argument, and a variant's parameter is never `void`.
 
 ### 25.3 Specialization is identity
 

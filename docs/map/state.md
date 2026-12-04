@@ -40,6 +40,66 @@ Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B 
 - Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
   h2 server per-stream root residue).
 
+## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1295 from release/073 d33522975; targets okkama-work/t-0730-1295 (dev, release) and
+t-0730-1295-test. Not pushed or merged; Fable reviews next. Fable's option (a), owner approved (decisions.md): a type
+parameter used only as a result is inferred as `void`; analysis (ty.rs `Ty::Void`, `subst_result`,
+`value_params`; generics.rs unify arms; registry.rs `ParamInfo.value`, `note_declared_value_uses`,
+`follow_value_uses`, the check in `check_key_arguments`; check/mod.rs body uses in `finish`; call.rs result
+substitution and the FutureGroup `start` hint; variants.rs no void) and lowering's `ir_result`. Tests: analysis
+`a_parameter_used_only_as_a_result_is_inferred_as_void`, `void_is_refused_where_the_parameter_stands_for_a_value`;
+lowering_generics `void_results_lower_per_specialization`, `a_future_group_refuses_a_void_child_and_says_why`; ide
+`a_void_specialization_hovers_as_void`; t/lang/void-results.ok 13 checks on sparrow, sparrow-passes-off,
+sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1. Mutants caught (13): either unify arm,
+the void check, transitive following, body uses, declaration uses, Future/result substitution, the variant guard,
+Future as a value position, the bound check skip, the FutureGroup hint, `ir_result`. Bible 17.3 (rule, examples
+17-void-result, 17-void-rejected), 13.1, 20.7 (20-deadline-void) EN/RU, md rebuilt (HTML/PDF at release);
+Book 25.2 and the void rule EN/RU; CHANGELOG [0.7.3] Added. A role done with `T` counts as a value use (stricter
+than the rule's "or role"; widen with forwarding later). FutureScope with a void body (R = void) is admitted and runs.
+Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule quote narrowed to objects (role
+argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
+lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
+(Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1302 from release/073 d33522975; targets okkama-work/t-0730-1302 (dev), t-0730-1302-rel
+(release), t-0730-1302-probe (the #1302 soak extension built from a `git archive` of fix/1290-1289-sdk b1e17ffed, and
+the micro extension). Not pushed or merged. Fable's R1/R2 (decisions.md): `drivers.rs::consume` (a settled origin
+wins over the timer), `drivers.rs::native_io` + `tasks.rs::cancel_requested` (a cancellation requested before
+publication withdraws the result). Tests: std/testing/time.ok (ManualClock; async/timeout and async/channel cannot
+import testing/time: module cycle through testing/check → diff) "an origin that settles with its timer wins over
+Within and Before" (value; failure), "a channel receive that settles with its timer wins over Within", "an origin
+still running when its timer settles is cancelled"; sparrow-core ext_async_tests
+`ext_async_cancellation_before_publication_drops_the_job_without_complete` (on the future and on the awaiting task:
+complete 0, drop 1, Cancelled) and `ext_async_cancellation_after_publication_keeps_the_value` (complete 1, drop after
+it). Mutants caught: R1 off (2 std tests), R2 off, `cancel_requested` without the waiter walk (task case). Green:
+testing/time, async/timeout, async/channel on sparrow, passes-off, gc-stress, interp and OKKAMA_VERIFY_OWNERSHIP=1;
+t/lang 27 files × 4 configs + Full; sparrow-core lib selection/tasks/drivers/ext_async, future_outcomes (50),
+tweed_ownership (44); Bible ch. 20 examples. Soak (#1302's 400-pull probe, SDK give-back): base 2 of 3 Within runs lose
+one published value; fixed 12 + 12 runs (Within, cancel) 400/400, none published but not received. Quick local micro
+(release build, A B B A ×3, n=10⁵): async cells within their spreads (ext-async +1.8 % at 12 %). Bible 20.7 EN/RU:
+time wins only over an origin that has not settled (md rebuilt; HTML/PDF at release). Finding #1304 (Hotfixes TBD):
+a committed channel receive is lost under task cancellation (plain, selection, buffered) and a plain receive
+committed by a timer under Within.
+
+## #1297–#1299 (ClickHouse findings) — fix/1297-1299-std, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1297 from release/073 7458e5548; targets okkama-work/t-0730-1297 (dev),
+t-0730-1297-rel (release), Docker volume okkama-gate-target-p-0730-1297 (Linux release for the loopback repro;
+remove with the worktree). Not pushed or merged; one commit per ticket.
+#1298 (43ce40d01): net/failure overview → checked `okkama` fence (doctest compiles it; the old 4-field pattern fails
+it); a scan of `Enum.variant(…)` in std comments vs declarations found only that one (+ smtp prose).
+#1297 (48de535ac, docs only): loopback repro in Docker, body_bytes 1 MiB, 3 MiB answers: gzip →
+CompressionLimitExceeded; identity chunked → Http1LimitExceeded after 1048576 bytes; identity Content-Length →
+Http1LimitExceeded at the head. So the limit is cumulative for every body (contract), not only compressed ones (the
+issue's "uncompressed reads to the end" does not hold on 0.7.3 HTTP/1.1). Behaviour options wait for the owner.
+#1299: native x509 refusals carry the rule (`invalid_chain: the leaf has no authorityKeyIdentifier …`), shown under
+"Caused by"; trust.ok documents the strict profile, CertificateFailureCode reads the code before ':'. Fixtures
+okkama-runtime-core/tests/x509-search/strict (gen.sh). Tests: x509 `a_strict_refusal_names_the_rule_it_broke`
+(+ 5 module tests), trust.ok `a verifier's code is read …`; conformance L12.x509-path-search-budget output identical.
+Mutants caught: AKI check off, plain message, no prefix parsing. Verification policy unchanged (owner).
+
 ## #1296: `fmt` keeps `case _ { … }` — fix/1296-fmt-case-remainder, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1296 from release/073 97b182b72; targets okkama-work/t-0730-1296 (dev) and
@@ -50,6 +110,24 @@ syntax/format/tests.rs (block, compact, else, nested, comments, only a remainder
 Release build: `fmt --check` std 505/505 clean; examples 79 clean, 264 diff; t/ 32 clean, 34 diff; no formatter
 errors. `fmt` output over all 914 files is byte-identical to release/073 97b182b72 (no corpus file uses `case _ {`);
 the issue's repro: base rc 1 (token error), fixed rc 0.
+## #1294: a default naming a generic object's type parameter — fix/1294-generic-default, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1294 from release/073 97b182b72; target okkama-work/t-0730-1294 (dev). Not pushed or
+merged. Cause: `param_default` re-checked a default at the call with `generics` emptied, so `Maybe<T>` became an
+error type whose errors were dropped (reported at the declaration only) → `internal compiler error: type <error>
+reached lowering`. Fix in analysis/check (call.rs `param_default`/`DefaultRef::env`/closure, mod.rs `bound` +
+`resolve_type`, stmt/variants/expr use it); decisions.md has the shape. Tests: analysis
+`defaults_name_the_declaring_objects_type_parameters`, `an_ill_typed_generic_default_is_reported_at_its_declaration`,
+lowering_generics `defaults_naming_type_parameters_lower_per_specialization`; t/lang/generic-defaults.ok 27 checks on
+sparrow, sparrow-passes-off, sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1; check, fmt,
+LSP stdio smoke clean. Mutants caught: scope left empty (ICE back), no substitution, closure without the scope.
+Book 11.4 EN/RU, Bible 13.2 EN/RU (md rebuilt; HTML/PDF at release), CHANGELOG [0.7.3] Fixed.
+Fable's review (second commit): closure registry module (must-fix), call-site diagnostic deferred to the end of the
+bodies (should-fix), Bible 17 "default type arguments" (nit). New tests: lowering_generics
+`a_default_closure_resolves_types_in_its_declaring_module` (two modules), analysis
+`a_default_that_fails_only_at_a_call_is_reported_there`; t/support/shelf.ok + 5 checks in generic-defaults.ok (32);
+Fable's probes v1–v7, y, a3, k1–k3, r1 pass under Full (k1/k2 their own key error). Mutants caught: registry module
+not set, failure not recorded, failure said despite other errors.
 
 ## #1292: `Expect: 100-continue` without a 100 — docs fixed (fix/1292-continue-docs), behaviour change parked (2026-12-04)
 

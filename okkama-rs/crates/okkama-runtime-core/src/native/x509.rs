@@ -1264,7 +1264,9 @@ fn system_certificates(native: Native) -> Result<Value, Error> {
 
 // ---- проверка цепочки ----
 
-/// Исход проверки, не связанный с данными: `permission_denied`.
+/// Исход проверки, не связанный с данными: `permission_denied`. Сообщение
+/// отказа — код причины (`CertificateFailure`), за ним может идти `: ` и
+/// нарушенное правило (#1299); код читает `CertificateFailureCode`.
 enum Stop {
     Rejected(&'static str),
     Bad(Bad),
@@ -1896,26 +1898,42 @@ impl<'a> Builder<'a> {
                 return if named { "invalid_signature" } else { "untrusted" };
             };
             if self.anchor[next] {
-                return "invalid_chain";
+                return "invalid_chain: no path to a trusted root keeps the path rules \
+                        (issuer key identifiers, CA and keyUsage, path length, name constraints, critical extensions)";
             }
             current = next;
         }
-        "invalid_chain"
+        "invalid_chain: the issuers found by name lead to no trusted root within 32 certificates"
     }
 }
 
-/// Профиль RFC 5280 под `X509_V_FLAG_X509_STRICT` OpenSSL.
-fn strict(candidate: &Candidate) -> Result<(), Stop> {
+/// Профиль RFC 5280 под `X509_V_FLAG_X509_STRICT` OpenSSL; отказ называет
+/// нарушенное правило (#1299).
+fn strict(candidate: &Candidate, leaf: bool) -> Result<(), Stop> {
     let facts = candidate.facts();
     let (ca, _) = constraints(facts)?;
-    if ca && (!critical_extension(facts, "2.5.29.19") || !present(facts, "2.5.29.15") || !present(facts, "2.5.29.14")) {
-        return Err(Stop::Rejected("invalid_chain"));
+    if ca {
+        if !critical_extension(facts, "2.5.29.19") {
+            return Err(Stop::Rejected("invalid_chain: a CA certificate's basicConstraints is not critical (strict RFC 5280 profile)"));
+        }
+        if !present(facts, "2.5.29.15") {
+            return Err(Stop::Rejected("invalid_chain: a CA certificate has no keyUsage (strict RFC 5280 profile)"));
+        }
+        if !present(facts, "2.5.29.14") {
+            return Err(Stop::Rejected("invalid_chain: a CA certificate has no subjectKeyIdentifier (strict RFC 5280 profile)"));
+        }
     }
     if !candidate.self_issued() && !present(facts, "2.5.29.35") {
-        return Err(Stop::Rejected("invalid_chain"));
+        return Err(Stop::Rejected(if leaf {
+            "invalid_chain: the leaf has no authorityKeyIdentifier (strict RFC 5280 profile)"
+        } else {
+            "invalid_chain: an intermediate has no authorityKeyIdentifier (strict RFC 5280 profile)"
+        }));
     }
     if facts.subject.is_empty() && !critical_extension(facts, "2.5.29.17") {
-        return Err(Stop::Rejected("invalid_chain"));
+        return Err(Stop::Rejected(
+            "invalid_chain: a certificate with an empty subject has no critical subjectAltName (strict RFC 5280 profile)",
+        ));
     }
     Ok(())
 }
@@ -1938,10 +1956,10 @@ fn purpose(facts: &Facts, wanted: &str, leaf: bool) -> Result<(), Stop> {
         }
     } else {
         if !constraints(facts)?.0 {
-            return Err(Stop::Rejected("invalid_chain"));
+            return Err(Stop::Rejected("invalid_chain: an issuing certificate is not a CA (basicConstraints)"));
         }
         if !usage.is_empty() && !usage.contains(&5) {
-            return Err(Stop::Rejected("invalid_chain"));
+            return Err(Stop::Rejected("invalid_chain: an issuing certificate's keyUsage has no keyCertSign"));
         }
     }
     Ok(())
@@ -2116,7 +2134,7 @@ fn verified(
             if critical(facts) {
                 return Err(Stop::Rejected("unknown_critical_extension"));
             }
-            strict(candidate)?;
+            strict(candidate, index == 0)?;
             purpose(facts, wanted, index == 0)?;
         }
         out.push(candidate.der.clone());
@@ -2219,8 +2237,15 @@ mod tests {
         assert!(read_facts(&shallow).is_err(), "not a map, but read without overflow");
     }
 
-    /// Проверка на сервер `host` в момент `at` с якорем `root`; отказ — его причина.
+    /// Проверка на сервер `host` в момент `at` с якорем `root`; отказ — его код
+    /// (`CertificateFailure`), без нарушенного правила.
     fn verify(chain: &[String], root: &str, host: &str, at: &str) -> (Result<Vec<String>, &'static str>, Duration) {
+        let (result, spent) = explained(chain, root, host, at);
+        (result.map_err(|message| message.split(':').next().unwrap_or(message)), spent)
+    }
+
+    /// То же, но отказ — сообщение целиком, с нарушенным правилом (#1299).
+    fn explained(chain: &[String], root: &str, host: &str, at: &str) -> (Result<Vec<String>, &'static str>, Duration) {
         let start = Instant::now();
         let all = ders(chain);
         let roots = ders(&[root.to_string()]);
@@ -2311,5 +2336,29 @@ mod tests {
         first.extend(numbered("ca-forged-", 8));
         assert_eq!(check(&first, "search.invalid", AT).0, expected);
         assert_eq!(check(&["ca-leaf".into(), "ca-forged-00".into()], "search.invalid", AT).0, Err("invalid_signature"));
+    }
+
+    /// #1299: the strict profile refuses a leaf without authorityKeyIdentifier
+    /// (OpenSSL's `-x509_strict` agrees, its default does not) and an issuing
+    /// CA without keyUsage, and each refusal names the rule; the same leaf with
+    /// the identifier verifies.
+    #[test]
+    fn a_strict_refusal_names_the_rule_it_broke() {
+        let names = |list: &[&str]| list.iter().map(|name| format!("strict/{name}")).collect::<Vec<_>>();
+        let (with_identifier, _) = verify(&names(&["leaf-aki"]), "strict/root", "strict.invalid", AT);
+        assert_eq!(with_identifier, Ok(vec!["strict/leaf-aki".to_string(), "strict/root".to_string()]));
+        let (bare, _) = explained(&names(&["leaf-bare"]), "strict/root", "strict.invalid", AT);
+        assert_eq!(bare, Err("invalid_chain: the leaf has no authorityKeyIdentifier (strict RFC 5280 profile)"));
+        let (code, _) = verify(&names(&["leaf-bare"]), "strict/root", "strict.invalid", AT);
+        assert_eq!(code, Err("invalid_chain"));
+        let (inter, _) = explained(&names(&["inter-leaf", "inter-noku"]), "strict/root", "strict.invalid", AT);
+        assert_eq!(inter, Err("invalid_chain: a CA certificate has no keyUsage (strict RFC 5280 profile)"));
+        let dead_end = ["leaf".to_string(), "peer-00".to_string(), "dead-end".to_string()];
+        let message = explained(&dead_end, "root", "search.invalid", AT).0.expect_err("no valid path");
+        assert!(message.starts_with("invalid_chain: no path to a trusted root keeps the path rules"), "{message}");
+        let mut peers = vec!["leaf".to_string()];
+        peers.extend(numbered("peer-", 12));
+        let message = explained(&peers, "root", "search.invalid", AT).0.expect_err("no path");
+        assert!(message.starts_with("invalid_chain: the issuers found by name lead to no trusted root"), "{message}");
     }
 }

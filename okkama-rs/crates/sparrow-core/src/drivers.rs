@@ -160,7 +160,12 @@ fn native_io(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize,
     use crate::host::Start;
     let started = match runtime.io.requests.get(&frame) {
         Some(&id) => {
-            if deliver {
+            // A cancellation requested before the result is published counts as
+            // delivered, though this frame was woken rather than parked when it
+            // came (#1302): the result is withdrawn, never published, so the
+            // provider takes it back (an extension's job drops without
+            // `complete`). Publication happens only in this frame's own turn.
+            if deliver || runtime.cancel_requested(frame) {
                 // A cleanup may need the reactor whatever woke the body.
                 runtime.io.off_reactor.remove(&frame);
                 if !crate::host::cancel(runtime, id) {
@@ -1159,10 +1164,21 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     // even if its timer notification was queued before origin publication.
     if index == 1 {
         let c = collection(runtime, frame);
-        if c.strategy == Strategy::Timeout && !c.finishing
+        if c.strategy == Strategy::Timeout && !c.finishing && !c.consumed[0]
             && tasks::get(c.entries[1], tasks::STATE) == DONE
         {
-            timeout_committed_selection(runtime, ctx, frame, function);
+            // Published means delivered (#1302, Bible 20.5): an origin that has
+            // settled, with a value or a failure, wins over a timer whose
+            // notification was queued first, whatever the origin is.
+            let origin = c.entries[0];
+            if matches!(tasks::get(origin, tasks::STATE), DONE | FAILURE_STATE) {
+                consume(runtime, ctx, frame, function, 0);
+                let c = collection(runtime, frame);
+                c.ready.retain(|&index| index != 0);
+                c.inbox.retain(|&entry| entry != origin);
+            } else {
+                timeout_committed_selection(runtime, ctx, frame, function);
+            }
         }
     }
     let entry = collection(runtime, frame).entries[index];

@@ -1,0 +1,27 @@
+module bible/void_result v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void { Stdout().writeln("ledger: flushed"); }
+    async total() is int { 42; }
+}
+
+// T stands only for a result: a Future<T> comes in and goes out.
+object Logged<T> {
+    has origin is Future<T>;
+    Logged(:origin);
+    started() is Future<T> {
+        Stdout().writeln("logged: started");
+        origin;
+    }
+}
+
+async main() is int {
+    let ledger = Ledger();
+    await Logged(origin: ledger.flush()).started();
+    let total = await Logged(origin: ledger.total()).started();
+    Stdout().writeln("total " + total.string());
+    0;
+}

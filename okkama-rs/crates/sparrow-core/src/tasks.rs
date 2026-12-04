@@ -487,6 +487,46 @@ impl Runtime {
         None
     }
 
+    /// True when a cancellation that would reach driver `frame` is requested
+    /// and not delivered: its own (a task, or an input a collection cancels),
+    /// or one of the frames awaiting it up to their task, as `deliver_cancel`
+    /// walks them down. A driver woken but not run yet is not parked, so the
+    /// request stays here; a driver that has not published its result treats
+    /// it as delivered (#1302). The single-waiter chain, the common `await`,
+    /// is walked without allocating.
+    pub(crate) fn cancel_requested(&self, frame: Word) -> bool {
+        let flags = get(frame, FLAGS);
+        if flags & CANCEL_REQUESTED != 0 {
+            return flags & CANCEL_DELIVERED == 0;
+        }
+        // Another task's cancellation reaches a task only through
+        // `cancel_running`, which sets its own request.
+        if flags & (SPAWNED | SHIELDED) != 0 {
+            return false;
+        }
+        let mut awaited = frame;
+        loop {
+            let waiter = get(awaited, WAITER);
+            if waiter == UNBOUND {
+                return false;
+            }
+            if heap::kind(self.heap.header_of(waiter)) != heap::FRAME {
+                return self.requested_above(awaited).is_some();
+            }
+            if get(waiter, AWAITING) != awaited {
+                return false;
+            }
+            let flags = get(waiter, FLAGS);
+            if flags & CANCEL_REQUESTED != 0 && flags & CANCEL_DELIVERED == 0 {
+                return true;
+            }
+            if flags & (SPAWNED | SHIELDED) != 0 {
+                return false;
+            }
+            awaited = waiter;
+        }
+    }
+
     /// Push the waiters of `frame`, each paired with `frame`, so that the
     /// first waiter is popped first.
     fn push_waiters(&self, frame: Word, pending: &mut Vec<(Word, Word)>) {

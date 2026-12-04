@@ -48,9 +48,59 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   pass no `Surrounding`, and a table served under another http table reports its own template, without the outer
   prefix. `WebRequest(…)` takes an optional `route:` (default `WebRoute.fallback`); `AccessLog` and the
   `WebApplication` logger write what they wrote before.
+- **A deadline on a void action: a type parameter used only as a result is inferred as `void` (#1295).**
+  `Within(origin: txn.commit(), limit: …, clock: …).outcome()` over an `async commit() is void` was
+  `Cannot infer generic parameter "T" for object "Within"`; it is now a `Within<void>`, its `outcome()` is a void
+  action, the action's own failure arrives as itself, and the limit cancels it, runs its cleanup and throws
+  `TimedOut`; `Before` likewise. The rule (owner's approval of the reviewer's option (a), Bible 17.3): a parameter
+  that its object uses only as the argument of `Future<…>`, as an action's or action type's result, or as such a
+  parameter of another generic object is inferred as `void` from a void future or a void action; any other use (a
+  field, a parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression of type `T` in a body,
+  `let x = await origin;` included, or passing it to an object that uses it so) refuses `void` at the construction,
+  naming the parameter and the use (`Generic parameter "T" for object "Kept" cannot be void: field "latest" has type
+  Maybe<T>, and void stands only for a result`). `void` stays a result marker: `Within<void>` cannot be written, a
+  variant's parameter is never `void`, and a void future and an `int` one at once is the usual conflict. User
+  generics that pass a `Future<T>` on, std's `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures,
+  and `FutureScope` with a body that returns nothing gain the same (`AllFutures`, whose `results()` holds values,
+  refuses void).
+  `FutureGroup` and `FutureScope` children stay one value type: `start` with a void future now says so. Compiler only
+  (analysis and the specialization's result in lowering); no syntax or runtime change.
 
 ### Fixed
 
+- **A settled await keeps its value under `Within`, `Before` and cancellation (#1302).** Bible 20.5 says a value that
+  arrived is not discarded, but two orderings dropped one. Under `Within`/`Before`, when the timer's notification was
+  queued just before the origin's, the outcome was `TimedOut` although the origin had already settled; now an origin
+  that has settled wins, with its value or its failure, whatever it is (until now only a channel selection, #940). And a
+  native async call (an extension's job or a builtin request) whose result was ready but not yet published could be
+  published after a cancellation was requested, by a `Within` that had given up or of the task awaiting it: the
+  extension's `complete` ran and the value was lost. A cancellation requested before publication now withdraws the
+  result: the call fails with `Cancelled` without `complete`, and the job's `drop` lets the extension take the value
+  back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
+  of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
+  has the same hole under task cancellation (#1304).
+- **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
+  the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
+  it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
+  `NativeFailure` a diagnostic shows under "Caused by") now names the rule, for example "invalid_chain: the leaf has
+  no authorityKeyIdentifier (strict RFC 5280 profile)", and so does every other strict, CA and path refusal; the
+  `CertificateFailure` value is unchanged. `crypto/x509/trust` documents the strict profile and the OpenSSL recipe.
+  Whether to accept such leaves is a security-policy question for the owner; verification is unchanged.
+- **The HTTP client's body limit and compression documented as they behave (#1297, documentation).**
+  `HttpLimits.body_bytes()` said "Bytes in a body read whole", and `okkama man http/client` that a body is read
+  whole within the body limit "or piece by piece with reading()", as if `reading()` were unbounded. It is not, as the
+  okkama-docs contracts say: the limit bounds every response body, whole or streamed (HTTP/1.1 refuses a longer
+  Content-Length at the head and stops a chunked body at the limit), and a compressed answer the client decodes is
+  bounded by its decoded bytes (`CompressionLimitExceeded`). The page also never said that a request without an
+  `Accept-Encoding` of its own asks for `br, gzip`. Both now say so; behaviour is unchanged. A separate limit for
+  streamed bodies, or not offering compression by default, is a proposal for the owner.
+- **`okkama man net/failure` shows a pattern that compiles (#1298, documentation).** The module overview, and so
+  the SYNOPSIS of `okkama man net/failure`, gave `catch NetworkFailure.detailed(kind, operation, code, message)`:
+  four fields in the wrong order, copied from `DbFailure`, so copying it was "Wrong number of variant pattern
+  bindings". `NetworkFailure.detailed` has three, `(operation, kind, message)`, as the comment on the enum said.
+  The overview now gives a checked `okkama` fence, which `okkama run -t` (and the std gate) compiles, so it cannot
+  drift again. A scan of every `Enum.variant(…)` in std comments against its declaration found no other wrong
+  synopsis; `smtp_session`'s `SmtpFailure.rejected(hello)` now reads `rejected(SmtpStep.hello, …)`.
 - **`okkama fmt` keeps a `case _ { … }` remainder (#1296).** A `match` whose remainder arm was written
   `case _ { … }` (a block body) passed `okkama check`, but `okkama fmt` printed it as `else { … }`, its own
   token check refused the result, and `fmt --check` failed with "formatting would change tokens … Case became
@@ -121,6 +171,16 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   HTTP/2 response, about 5 KB per HTTP/2 request on the server, and about 400 KB per connection (client and server
   sides together); the full fix awaits a decision (#1291). `OKKAMA_DEV=runtime` reports `root reaches bytes at
   shutdown`, the byte arrays the root's Futures keep alive.
+- **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
+  or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
+  reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
+  declaring module, and that check saw none of the object's type parameters. It now sees them, standing for the
+  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included,
+  and an anonymous action's types resolve in the declaring module even where the caller did not import them (before,
+  `internal compiler error: unreachable expression reached lowering`, also for `Slot<int>`). A default that fits no
+  type argument is still reported once, at its declaration; one that fits there but not at a call (a synchronous
+  action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
+  instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
 
 ## [0.7.2] — 2026-12-03
 
