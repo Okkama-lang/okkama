@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SDK lower bounds are tested, not guessed (#1325, 2026-12-05; by me under #1238)
+
+- A dependency's lower bound in the SDK's manifests must resolve and build with `-Z direct-minimal-versions`
+  (`tools/sdk/check.py --minimal-versions`); a bound below what another direct dependency needs (syn 2.0.119 →
+  quote 1.0.35, proc-macro2 1.0.91) is a defect. Nightly-only, so it is not a Wave gate.
+
 ## Waitable cancellation: SDK watcher now, host push is the owner's call (#1289, 2026-12-04; Fable)
 
 - Now (ABI 1, released hosts): one shared watcher per extension inside the SDK, polling only registered calls, tick

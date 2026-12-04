@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1290/#1289 SDK parts in 0.7.4 — feature/1290-1289-sdk-074, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1290 from release/074 09bfbfb6c; target t-0740-1290. Cherry-picked 639067260 (Taken<T>,
+#1290), b1e17ffed and d5c1398a9 (watcher: on_cancel, fd, wait, #1289) over #1238's narrowed surface (macro output via
+`__private::abi`, cancel_watch.rs takes C names from okkama-ext-abi); no ABI or host change (#1289's host part and
+#1300 are #1321, the owner's). check.py's conformance extension gains Taken (delivered, given back after a Within
+cancel) and the watcher (on_cancel, wait); package-files.txt lists watch.rs and cancel_watch.rs. #1325:
+okkama-ext-macros' lower bounds quote 1.0.35 / proc-macro2 1.0.91 (direct-minimal-versions failed); check.py
+--minimal-versions (nightly, not in Wave). `cargo +nightly doc` with `--cfg docsrs -D warnings` clean for the three;
+okkama_ext's docs show no okk_* names. External packages (grpc, image, kafka, memcached, mongodb, rabbitmq, redb;
+not mysql/redis) built against the candidate from a local registry (their crates.io locks, 371 crates) on Rust
+1.97.1: all build, `ext declare` matches each package's src/native.ok; `--locked` fails for 5 of 7 only because their
+Cargo.lock has okkama-ext without source/checksum (regenerate after publication). Work in okkama-work/ext-sdk-074
+(pkgs-work, final-1290.log). check.py green at 084ebb2e9 on 1.97.0 and stable with the released 0.7.3.
+
 ## #1289 SDK: one cancellation watcher per extension — done locally, not pushed (2026-12-04)
 
 Same worktree/branch as #1290 (p-1290, fix/1290-1289-sdk). okkama-ext/src/watch.rs: `Cancel` gets a lazy

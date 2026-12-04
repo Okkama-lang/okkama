@@ -55,7 +55,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `missing_docs` gets no warning. `tools/sdk/check.py` (also a Wave job, on Rust 1.97.0 and stable) packages the
   three crates from a commit, serves them from a local registry that replaces crates.io in an empty `CARGO_HOME`,
   runs the unpacked packages' tests and builds consumers that name `okkama-ext = "0.1.0"` only; with a released
-  host it also runs a conformance extension and the guide's Blade walkthrough. Checked with the released Okkama
+  host it also runs a conformance extension (including `Cancel`, the cancellation watcher and `Taken`) and the
+  guide's Blade walkthrough, and with `--minimal-versions` resolves each package to its minimal direct versions on
+  nightly: `okkama-ext-macros` now asks for the quote 1.0.35 and proc-macro2 1.0.91 that syn 2.0.119 needs, where it
+  asked for any 1.x (#1325). Checked with the released Okkama
   0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
   tested combinations. Nothing is published to crates.io yet.
 
