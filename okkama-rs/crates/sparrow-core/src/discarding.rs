@@ -9,11 +9,15 @@
 //! closes. A member whose lexical owner still holds it is only unlisted: that owner closes it as any Future. A member
 //! someone awaits when it settles is delivered and stays listed until the group closes; a failure stays listed and is
 //! reported by `wait()` in registration order, as in `FutureGroup`, and so does a failure of the result's destroy.
-//! A running group wait treats a member let go (`DISCARDED`) as settled. The group's close is §20.9 unchanged: a
-//! running child goes to the root. Values a closed scope handed to the group for a running child (#914, #1252) stay
-//! with the group until it closes; `discarding group: values kept until it closes` counts them (devtrace).
+//! A running group wait treats a member let go (`DISCARDED`) as settled. The group's close is §20.9: a running child
+//! goes to the root, with what it borrows. One exception (#1309, Fable's ruling): a group closing after its own
+//! `cancel()` marks the members still unwinding that cancellation `LINGERING`; such a member is let go from the root
+//! when it ends with a success or that cancellation (no secondary failure, no async destroy, the root still its
+//! owner), and shutdown drains them before the root closes. A failure stays with the root and is reported at the
+//! end; what it borrowed stays with the root. Values a closed scope handed to the group for a running child (#914,
+//! #1252) stay with the group until it closes; `discarding group: values kept until it closes` counts them (devtrace).
 use super::*;
-use crate::tasks::{self, DISCARDED, DISCARDING_MEMBER};
+use crate::tasks::{self, CANCEL_REQUESTED, DISCARDED, DISCARDING_MEMBER, LINGERING};
 
 /// The `SPARROW_CORE_STATS` line of the most entries a discarding group listed at once (#1291: finished children
 /// must not pile up).
@@ -110,7 +114,8 @@ impl Runtime {
             return;
         }
         tasks::set(frame, tasks::FLAGS, flags & !DISCARDING_MEMBER);
-        let Some(groups) = self.resources.discard_members.remove(&frame) else { return };
+        // A lingering member's closed groups may be reclaimed already (#1309): its mark is on the frame.
+        let groups = self.resources.discard_members.remove(&frame).unwrap_or_default();
         let state = tasks::get(frame, tasks::STATE);
         let quiet = state == tasks::FAILURE_STATE && self.failure(tasks::get(frame, tasks::FAILURE))
             .is_some_and(|failure| matches!(failure.kind, FailureKind::Cancelled) && failure.secondary.is_empty());
@@ -127,6 +132,9 @@ impl Runtime {
             }
         }
         if leaving.is_empty() {
+            if flags & LINGERING != 0 {
+                self.let_go_past_close(ctx, frame, state == tasks::DONE || quiet);
+            }
             return;
         }
         let packets: Vec<Word> = leaving.iter().filter_map(|&(_, packet)| packet).collect();
@@ -187,6 +195,79 @@ impl Runtime {
         okkama_devtrace::count!("runtime", "discarding group: member let go");
         okkama_devtrace::count!("runtime", format!(
             "discarding group: member let go: {}",
+            self.loaded.program.functions[self.function_of(frame)].symbol
+        ));
+        self.count(|_| LET_GO_STAT.to_string());
+    }
+
+    /// #1309: a group closing after its own `cancel()` marks `child`, a member still unwinding that cancellation, so
+    /// that the root keeps it only until it ends (`let_go_past_close`).
+    pub(crate) fn mark_lingering(&self, child: Word) {
+        if heap::kind(self.heap.header_of(child)) != heap::FRAME {
+            return;
+        }
+        let flags = tasks::get(child, tasks::FLAGS);
+        if tasks::get(child, tasks::STATE) == tasks::RUNNING
+            && flags & DISCARDING_MEMBER != 0
+            && flags & CANCEL_REQUESTED != 0
+        {
+            tasks::set(child, tasks::FLAGS, flags | LINGERING);
+        }
+    }
+
+    /// #1309: a discarding group cancelled after it closed. A region closes its groups before it runs the destroys of
+    /// its objects, so an owner whose destroy calls `cancel()` (a client left in its scope) cancels a group whose
+    /// running members went to the root at its close: they are marked as if it had closed cancelled.
+    pub(crate) fn linger_after_close(&self, group: Word, entries: &[Word]) {
+        let Some(root) = self.resources.root else { return };
+        if !self.owner_is_dead(group) {
+            return;
+        }
+        for &entry in entries {
+            if self.owner_of(entry) == Some(Owner::Region(root)) {
+                okkama_devtrace::count!("runtime", "discarding group: cancelled after its close");
+                self.mark_lingering(entry);
+            }
+        }
+    }
+
+    /// #1309: a member kept past its group's close has ended. A success, or the cancellation the group asked for
+    /// with no secondary failure, leaves the root and is closed; anything else stays with the root, which reports a
+    /// failure at the end (§20.9). What it borrowed stays with the root, as for any detached Future.
+    fn let_go_past_close(&mut self, ctx: *mut Ctx, frame: Word, quiet: bool) {
+        tasks::set(frame, tasks::FLAGS, tasks::get(frame, tasks::FLAGS) & !LINGERING);
+        let Some(root) = self.resources.root else { return };
+        if !quiet || self.owner_of(frame) != Some(Owner::Region(root)) {
+            return;
+        }
+        if self.holds_async_destroy(frame, 0) {
+            okkama_devtrace::count!("runtime", "discarding group: kept to the end, an async destroy");
+            return;
+        }
+        self.region_remove(root, frame);
+        self.roots.push((frame, Repr::Ref));
+        let failure = self.close_future(ctx, frame);
+        self.roots.pop();
+        if unsafe { (*ctx).status } != OK {
+            return;
+        }
+        if let Some(failure) = failure {
+            // The outcome's destroy failed: the child's failure, back with the root, which reports it at the end.
+            okkama_devtrace::count!("runtime", "discarding group: a result's destroy failed");
+            tasks::set(frame, tasks::RESULT, UNBOUND);
+            tasks::set(frame, tasks::FAILURE, failure);
+            tasks::set(frame, tasks::STATE, tasks::FAILURE_STATE);
+            self.set_owner(frame, Owner::Region(root));
+            self.region_push(root, frame);
+            return;
+        }
+        tasks::set(frame, tasks::RESULT, UNBOUND);
+        tasks::set(frame, tasks::FAILURE, UNBOUND);
+        tasks::set(frame, tasks::STATE, tasks::CONSUMED);
+        tasks::set(frame, tasks::FLAGS, tasks::get(frame, tasks::FLAGS) | DISCARDED);
+        okkama_devtrace::count!("runtime", "discarding group: member let go after its close");
+        okkama_devtrace::count!("runtime", format!(
+            "discarding group: member let go after its close: {}",
             self.loaded.program.functions[self.function_of(frame)].symbol
         ));
         self.count(|_| LET_GO_STAT.to_string());

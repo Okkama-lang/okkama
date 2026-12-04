@@ -410,8 +410,9 @@ impl Runtime {
         if std::mem::replace(&mut group.cancelled, true) {
             return;
         }
+        let discarding = group.discarding;
         let entries = group.entries.clone();
-        for (index, entry) in entries.into_iter().enumerate() {
+        for (index, &entry) in entries.iter().enumerate() {
             let owned = match tasks::get(entry, tasks::STATE) {
                 tasks::DONE => false,
                 tasks::FAILURE_STATE => self.is_cancelled(tasks::get(entry, tasks::FAILURE)),
@@ -421,6 +422,9 @@ impl Runtime {
             if owned {
                 self.cancel(ctx, entry);
             }
+        }
+        if discarding {
+            self.linger_after_close(object, &entries);
         }
     }
 

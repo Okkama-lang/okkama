@@ -1231,6 +1231,10 @@ impl Runtime {
                     self.drop_root(root);
                     return Err(Error(message));
                 }
+            // #1309: members that ended while shutdown settled the tasks leave the root before it closes.
+            if ctx.status == OK && !self.resources.discarded.is_empty() {
+                self.drain_discarded(&mut ctx);
+            }
             // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
             if ctx.status == OK
                 && let Some(failure) = self.close_root(&mut ctx) {
@@ -1238,6 +1242,7 @@ impl Runtime {
                     self.drop_root(root);
                     return Err(Error(message));
                 }
+            self.dev_left_owned_at_shutdown();
             if ctx.status == OK {
                 let state = unsafe { *((root + crate::tasks::STATE) as *const u64) };
                 if state == crate::tasks::FAILURE_STATE {

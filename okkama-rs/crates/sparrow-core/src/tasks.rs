@@ -53,7 +53,7 @@ pub enum Held {
 
 const SPAWNED: u64 = 1;
 const OBSERVED: u64 = 2;
-const CANCEL_REQUESTED: u64 = 4;
+pub(crate) const CANCEL_REQUESTED: u64 = 4;
 const CANCEL_DELIVERED: u64 = 8;
 /// Resumed to receive its task's cancellation at the pending `await`.
 pub const DELIVER_NOW: u64 = 16;
@@ -81,7 +81,10 @@ pub const SELECTING: u64 = 2048;
 /// A driver that declined a delivered cancellation because it holds a committed taking outcome (#1304): the await
 /// of it takes that outcome, and the request was re-armed for the next await (`decline_cancel`).
 const KEPT: u64 = 4096;
-// 8192 is free.
+/// #1309: a member its discarding group cancelled (the group's own `cancel()`), still running when the group closed:
+/// the root keeps it only until it ends quietly (`Runtime::let_go`), not until the program ends. Set at the group's
+/// close (`region_close_until`), read at the detach, never looked up later (the collector may reclaim the group).
+pub(crate) const LINGERING: u64 = 8192;
 /// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
 /// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
 pub(crate) const DISCARDING_MEMBER: u64 = 16384;
