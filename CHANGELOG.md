@@ -288,6 +288,9 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
   channel's capability likewise, #1312). Long-standing; the fix changes when some values are destroyed and awaits a
   decision. To avoid it, start the Future from an action of the object itself (`op.launch()` whose body calls
   `group.start(self.run())`), which keeps the object with its caller.
+- In the HTTP/2 and mixed clients, when several requests wait for one connection that is still opening and the first of
+  them gives up (its timeout or a cancellation), a few small values of that opening (2 to 3 per such event) stay until
+  the client is closed or leaves its scope; nothing is kept past that (#1316).
 
 ## [0.7.2] — 2026-12-03
 
