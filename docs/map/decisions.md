@@ -2442,3 +2442,11 @@ every declaration is open (#1005, owner decision).
   arguments of candidate block parameters; a parameter an edge fills itself, or of an unwind target, is never
   split. No in-place reuse (a missed alias would corrupt silently; Fable: no gain after scalar replacement).
 
+## 0.7.3 micro residue accepted (owner, 2026-12-04)
+
+The comparable full A/B of the final candidate (main run and a rerun with the same binaries, seeds 1 and 2) has no slower
+cell. Direct three-run checks still show cancel about +8 ns (+3%; #1320's own cost, the stub without it equals 0.7.2)
+and ±5% shifts of cancel-async-cleanup and map-plus that move with unrelated edits inside `ops::execute` (codegen
+placement, same runtime counters). The owner took option 1: these are the price of a correct #1320 and of codegen
+placement; #1320 and the HTTP/2 speedups stay; no further optimisation cycle for these numbers. Outlining generic op
+bodies (so one op's edit cannot move another) is the structural option if it returns.

@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## 0.7.3 released; 0.7.4 started (release/074, 2026-12-05)
+
+v0.7.3 = 51678609f, the merge of PR #1258 (tree identical to the candidate 99781aac4), annotated tag pushed 2026-12-04.
+On 99781aac4: CI, Audit, Miri (PR and dispatch), Wave and Packages with the gate were green, smoke passed on macOS arm64
+and Linux x86_64, and the Bible `build.py --check` passed with the packaged binary (256 examples). Tagged Packages:
+macos-aarch64 and the main CI's macOS tests were cancelled because GitHub had no Apple silicon runner ("not acquired by
+Runner"); a rerun of the failed jobs on the same SHA was green, and Publish followed. The GitHub Release is Latest with
+20 assets; all 10 sha256 match on an anonymous download, and the published archives pass the smoke. Micro: the owner
+chose option 1 (decisions.md). release/074 starts from v0.7.3: #1238 SDK from the prototype d208221d1
+(feature/1238-sdk-074), Fable's architecture review (accept with changes), then #1256, #1257, #1290/#1289; MySQL #4
+native Linux x86_64 in okkama-mysql; #1321 ABI evolution awaits the owner. Nothing is published to crates.io.
+
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
 Final candidate after the first one (ea8bf5be1, superseded, never released): beyond #1221 and #1195 it holds
