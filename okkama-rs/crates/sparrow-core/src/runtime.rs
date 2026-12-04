@@ -640,6 +640,10 @@ impl Runtime {
             // #1324: what the states that outlived this collection declared, now held.
             let native = host.released(&released);
             self.heap.settle_native(native);
+        } else {
+            // A provider has the host (`with_host`), and no collection runs inside one: here the host would miss
+            // its released handles and the heap the settled native bytes it subtracts on a later release (#1324).
+            debug_assert!(false, "a collection while a native provider holds the host");
         }
         if let (Some(allocations), Some(started)) = (&mut self.heap.allocations, started) {
             allocations.around_nanos += started.elapsed().as_nanos() as u64;
@@ -668,7 +672,8 @@ impl Runtime {
             ("collections".to_string(), heap.collections as u64),
             // Rust memory owned by heap objects, estimated (#331).
             ("owned Rust bytes charged, estimate".to_string(), heap.external_allocated_bytes as u64),
-            ("owned Rust bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
+            // #1324: with the bytes live extension states declared.
+            ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
         ];
         #[cfg(feature = "jit")]

@@ -118,6 +118,8 @@ def bytes_pass(binary, program, repeats, stdlib):
     wanted = {
         "heap live bytes, mean after collection": "live_mean_bytes",
         "owned Rust bytes live after the last collection, estimate": "external_live_bytes",
+        # #1324: the label since 0.7.4; older binaries print the one above.
+        "owned Rust and declared native bytes live after the last collection, estimate": "external_live_bytes",
         "heap bytes allocated": "allocated_bytes",
         "collections triggered by owned Rust memory": "collections_by_owned_memory",
     }

@@ -439,6 +439,11 @@ fn ext_states_runtime_collections_release_dead_state_bytes() {
     let collections = r.heap.stats().collections;
     // `kept` is among the drops: released explicitly.
     let collected = drops as usize - 1;
+    // What the heap holds beyond its pages is the live states' bytes, settled after `released` dropped the dead
+    // ones in the runtime's own collection, and the little Rust memory the program's objects own.
+    let pages = r.heap.stats().pages * crate::heap::PAGE_BYTES;
+    let beyond = r.heap.held_bytes() - pages - r.host.as_ref().unwrap().native;
+    assert!(beyond < MIB, "held beyond pages and live states: {beyond}");
     assert!(collected >= 80, "dead states dropped by collections: {collected}");
     assert_eq!(r.host.as_ref().unwrap().native, (100 - collected) * 8 * MIB, "only the states not yet collected are held");
     assert!((5..=30).contains(&collections), "collections: {collections}");
