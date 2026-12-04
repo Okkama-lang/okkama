@@ -10692,7 +10692,11 @@ The returned object itself stays alive for the caller.</li>
 behind it. A field, a parameter, a variable or a collection element
 cannot have it as a type. Using the absent result of a void call as a
 value is a compile error. The final expression of a void body is
-evaluated and discarded.</p>
+evaluated and discarded. A generic object may still be specialized for a
+void action or a void future: a type parameter it uses only as a result
+is inferred as <code>void</code> (Section 17.3), which is how
+<code>Within</code> and <code>Before</code> bound a void action (Section
+20.7). <code>void</code> is never written as a type argument.</p>
 <p>An action that returns its own receiver says so:
 <code>touch() is Cash { self; }</code>. That is the only way to return
 <code>self</code>, and it needs both the explicit result and the
@@ -10835,7 +10839,11 @@ name. A parameter after a defaulted one needs a default too.</li>
 <li><strong>Where a default is computed.</strong> The default is
 evaluated at each call, in the <em>declaring</em> module. It sees module
 names, not the caller's locals and not <code>self</code>. Moving a call
-to another module never changes what a default means.</li>
+to another module never changes what a default means. In a generic
+object it may name the object's type parameters: with
+<code>pick(c is Maybe&lt;T&gt; = Maybe&lt;T&gt;.none)</code>, a call on
+a <code>Show&lt;string&gt;</code> gets a
+<code>Maybe&lt;string&gt;</code>.</li>
 <li><strong>Evaluation order.</strong> The receiver and the arguments
 are evaluated once, left to right, in the caller's scope.</li>
 </ul>
@@ -14934,6 +14942,109 @@ evidence for a generic parameter. This is how the standard library's
 <code>K = int</code>. Before 0.4.1 an anonymous action could not declare
 its result, and the same call needed
 <code>let quickest is SortedBy&lt;Job, int&gt; = …</code> (#214).</p>
+<h3 id="a-parameter-that-stands-for-a-result-void">A parameter that
+stands for a result: <code>void</code></h3>
+<p><code>void</code> is a result marker, not a type (Section 13.1), so
+no equation can give <code>T = void</code> from a value. A future and an
+action are different: an async action declared <code>is void</code>
+gives a <code>Future&lt;void&gt;</code>, and a void action has no
+result. Since 0.7.3 a parameter may stand for <code>void</code> when its
+object uses it only as a result (#1295):</p>
+<blockquote>
+<p>A type parameter of an object may stand for <code>void</code> when
+the object uses it only as a result: as the argument of
+<code>Future&lt;…&gt;</code>, as the result of an action or of an action
+type, or as the argument of another generic object that uses its own
+parameter only so. Such a parameter is inferred as <code>void</code>
+from a void future or a void action. <code>void</code> is still not a
+type of values and cannot be written as a type argument. Any other use
+of the parameter (a field, a parameter, a local, an element, a key,
+<code>Maybe&lt;T&gt;</code>, the argument of a role, among them a role
+the object does, a bound, any expression of type <code>T</code> in a
+body) makes <code>void</code> an error at the specialization.</p>
+</blockquote>
+<pre class="okkama"><code><span class="k">module</span> bible/void_result v1.<span class="n">0.0</span>;
+
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+
+<span class="k">object</span> <span class="t">Ledger</span> {
+    <span class="t">Ledger</span>() {}
+    <span class="k">async</span> flush() <span class="k">is</span> void { <span class="t">Stdout</span>().writeln(<span class="s">&quot;ledger: flushed&quot;</span>); }
+    <span class="k">async</span> total() <span class="k">is</span> int { <span class="n">42</span>; }
+}
+
+<span class="c">// T stands only for a result: a Future&lt;T&gt; comes in and goes out.</span>
+<span class="k">object</span> <span class="t">Logged</span>&lt;<span class="t">T</span>&gt; {
+    <span class="k">has</span> origin <span class="k">is</span> <span class="t">Future</span>&lt;<span class="t">T</span>&gt;;
+    <span class="t">Logged</span>(:origin);
+    started() <span class="k">is</span> <span class="t">Future</span>&lt;<span class="t">T</span>&gt; {
+        <span class="t">Stdout</span>().writeln(<span class="s">&quot;logged: started&quot;</span>);
+        origin;
+    }
+}
+
+<span class="k">async</span> main() <span class="k">is</span> int {
+    <span class="k">let</span> ledger = <span class="t">Ledger</span>();
+    <span class="k">await</span> <span class="t">Logged</span>(origin: ledger.flush()).started();
+    <span class="k">let</span> total = <span class="k">await</span> <span class="t">Logged</span>(origin: ledger.total()).started();
+    <span class="t">Stdout</span>().writeln(<span class="s">&quot;total &quot;</span> + total.string());
+    <span class="n">0</span>;
+}</code></pre>
+
+<p class="lead-in">Output:</p>
+<pre class="text"><code>logged: started
+ledger: flushed
+logged: started
+total 42</code></pre>
+<p><code>Logged(origin: ledger.flush())</code> meets
+<code>origin is Future&lt;T&gt;</code> with a
+<code>Future&lt;void&gt;</code> and is a
+<code>Logged&lt;void&gt;</code>; <code>started()</code> hands on a
+<code>Future&lt;void&gt;</code>, and awaiting it gives no value, as
+awaiting any void action does. The same object built from
+<code>ledger.total()</code> is a <code>Logged&lt;int&gt;</code>, in the
+same program. This is what lets <code>Within</code> and
+<code>Before</code> put a deadline on <code>commit()</code>,
+<code>close()</code> or <code>flush()</code> (Section 20.7). A void
+future and an <code>int</code> one at once
+(<code>Pair(a: job.run(), b: job.count())</code>) is the usual conflict:
+<code>Generic parameter "T" for object "Pair" cannot be both void and int</code>.</p>
+<p class="lead-in">Any use of <code>T</code> as a value refuses <code>void</code> at the
+construction, and the error names the parameter and the use:</p>
+<pre class="okkama"><code><span class="k">module</span> bible/void_rejected v1.<span class="n">0.0</span>;
+
+<span class="k">object</span> <span class="t">Ledger</span> {
+    <span class="t">Ledger</span>() {}
+    <span class="k">async</span> flush() <span class="k">is</span> void {}
+}
+
+<span class="c">// T is also the type of a field here: a value, which void is not.</span>
+<span class="k">object</span> <span class="t">Kept</span>&lt;<span class="t">T</span>&gt; {
+    <span class="k">has</span> origin <span class="k">is</span> <span class="t">Future</span>&lt;<span class="t">T</span>&gt;;
+    <span class="k">has</span> latest <span class="k">is</span> <span class="t">Maybe</span>&lt;<span class="t">T</span>&gt; = <span class="t">Maybe</span>&lt;<span class="t">T</span>&gt;.<span class="k">none</span>;
+    <span class="t">Kept</span>(:origin);
+}
+
+main() <span class="k">is</span> int {
+    <span class="k">let</span> kept = <span class="t">Kept</span>(origin: <span class="t">Ledger</span>().flush());
+    <span class="n">0</span>;
+}</code></pre>
+
+<p class="lead-in">The compiler answers:</p>
+<pre class="text"><code>17-void-rejected.ok:16:16: semantic error: Generic parameter &quot;T&quot; for object &quot;Kept&quot; cannot be void: field &quot;latest&quot; has type Maybe&lt;T&gt;, and void stands only for a result</code></pre>
+<p>The uses are found in the declaration and in every body of the
+object. <code>let x = await origin;</code> uses <code>T</code> as a
+value, and so does a bare <code>await origin;</code> anywhere in a body,
+even when its value is discarded: the expression has the type
+<code>T</code>. A parameter passed on to another generic object follows
+that object: in
+<code>Wrap&lt;U&gt; { has inner is Kept&lt;U&gt;; }</code>,
+<code>U</code> cannot be void either, and the error says
+<code>it is passed on as "T" of "Kept"</code>. A variant's parameter is
+never inferred as void, and <code>FutureGroup</code> and
+<code>FutureScope</code> do not supervise void futures: their children
+share one value type, and <code>FutureGroup&lt;void&gt;</code> cannot be
+written (Section 20.7).</p>
 <h3 id="no-explicit-specialization">No explicit specialization</h3>
 <p>There is no syntax to specialize at the call:
 <code>Box&lt;int&gt;(value: 7)</code> is an error
@@ -15012,8 +15123,8 @@ arithmetic between categories needs explicit conversion. Generic
 arithmetic is written with the operator roles of Section 14.7,
 <code>Adding&lt;T, R&gt;</code> and its siblings, which an object
 implements per operand type.</li>
-<li><strong>No bounds on role parameters</strong> yet, no defaults, no
-variance annotations.</li>
+<li><strong>No bounds on role parameters</strong> yet, no default type
+arguments, no variance annotations.</li>
 </ul>
 <h2 id="175-parameters-used-as-map-keys"><span class="num">17.5</span> Parameters used as map keys</h2>
 <p class="lead-in">A map key must be a scalar, an enum without payloads, a string or a
@@ -15400,11 +15511,15 @@ a <code>Box&lt;Shape&gt;</code>. Declare the target type at construction
 instead.</li>
 <li><strong>One bound, on objects only.</strong> No multiple bounds, no
 bounds on role parameters, no category bounds such as
-<code>T: number</code>, no default arguments, no higher-kinded
-parameters.</li>
+<code>T: number</code>, no default type arguments
+(<code>&lt;T = int&gt;</code>), no higher-kinded parameters.</li>
 <li><strong>No call-site specialization.</strong>
 <code>Box&lt;int&gt;(…)</code> is not valid source; the specialization
 comes from the arguments or from a declared target.</li>
+<li><strong><code>void</code> only by inference, only for a
+result.</strong> <code>Box&lt;void&gt;</code> cannot be written, and a
+parameter used as a value is never <code>void</code> (Section
+17.3).</li>
 <li><strong>Polymorphic recursion requiring unbounded specializations is
 rejected.</strong></li>
 </ul>
@@ -17235,20 +17350,20 @@ above it, and a <em>project</em> is a package that is not installed
 inside another project. <code>blade new demo</code> creates one in a new
 directory <code>demo</code> (it refuses a name that exists already or
 that is not a package name, such as <code>my-app</code>):</p>
-<div class="sourceCode" id="cb196"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb196-1"><a href="#cb196-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
-<span id="cb196-2"><a href="#cb196-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
-<span id="cb196-3"><a href="#cb196-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
-<span id="cb196-4"><a href="#cb196-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb196-5"><a href="#cb196-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
-<span id="cb196-6"><a href="#cb196-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
-<span id="cb196-7"><a href="#cb196-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
-<span id="cb196-8"><a href="#cb196-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb196-9"><a href="#cb196-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
-<span id="cb196-10"><a href="#cb196-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
-<span id="cb196-11"><a href="#cb196-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
-<span id="cb196-12"><a href="#cb196-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb196-13"><a href="#cb196-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb198"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb198-1"><a href="#cb198-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">module</span><span class="kw">]</span></span>
+<span id="cb198-2"><a href="#cb198-2" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;demo&quot;</span></span>
+<span id="cb198-3"><a href="#cb198-3" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;1.0.0&quot;</span></span>
+<span id="cb198-4"><a href="#cb198-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb198-5"><a href="#cb198-5" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">build</span><span class="kw">]</span></span>
+<span id="cb198-6"><a href="#cb198-6" aria-hidden="true" tabindex="-1"></a><span class="dt">entry</span> <span class="op">=</span> <span class="st">&quot;src/main.ok&quot;</span></span>
+<span id="cb198-7"><a href="#cb198-7" aria-hidden="true" tabindex="-1"></a><span class="dt">output</span> <span class="op">=</span> <span class="st">&quot;target/demo.spb&quot;</span></span>
+<span id="cb198-8"><a href="#cb198-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb198-9"><a href="#cb198-9" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">run</span><span class="kw">]</span></span>
+<span id="cb198-10"><a href="#cb198-10" aria-hidden="true" tabindex="-1"></a><span class="dt">args</span> <span class="op">=</span> <span class="op">[]</span></span>
+<span id="cb198-11"><a href="#cb198-11" aria-hidden="true" tabindex="-1"></a><span class="dt">env</span> <span class="op">=</span> <span class="op">{}</span></span>
+<span id="cb198-12"><a href="#cb198-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb198-13"><a href="#cb198-13" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span></code></pre></div>
 <pre class="okkama"><code><span class="k">module</span> demo;
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
@@ -17314,9 +17429,9 @@ that executes is one the project calls.</p>
 installs it:</p>
 <pre><code>blade add json https://example.org/okkama/json 1.4.0</code></pre>
 <p class="lead-in">writes</p>
-<div class="sourceCode" id="cb199"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb199-1"><a href="#cb199-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb199-2"><a href="#cb199-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb201"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb201-1"><a href="#cb201-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb201-2"><a href="#cb201-2" aria-hidden="true" tabindex="-1"></a><span class="dt">json</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">git</span><span class="op"> =</span> <span class="st">&quot;https://example.org/okkama/json&quot;</span><span class="op">, </span><span class="dt">version</span><span class="op"> =</span> <span class="st">&quot;1.4.0&quot;</span> <span class="op">}</span></span></code></pre></div>
 <p>Without <code>MIN</code> the minimum is the repository's newest tag,
 so a new dependency starts current and the manifest says which version
 that was. A local directory is declared by hand,
@@ -17928,6 +18043,61 @@ awaited. The form is narrow on purpose: only
 spawn target, not a block or an arbitrary expression, so what crosses
 the process boundary is always a receiver and arguments that the
 compiler has checked.</p>
+<p class="lead-in">The bound action value is how an object made earlier is spawned. A
+long-lived object that owns a background loop, such as a batch exporter
+that a tracer shares, is made first and started later;
+<code>spawn batch.run()</code> names a local, not a fresh receiver, and
+the compiler refuses it, saying how to bind it. The action is bound to a
+typed name first, and its call is spawned:</p>
+<pre class="okkama"><code><span class="k">module</span> bible/started v1.<span class="n">0.0</span>;
+
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+
+<span class="k">object</span> <span class="t">Batch</span> {
+    <span class="k">has</span> name <span class="k">is</span> string;
+
+    <span class="t">Batch</span>(name <span class="k">is</span> string) {
+        <span class="k">self</span>.name = name;
+    }
+
+    <span class="k">async</span> run() <span class="k">is</span> void {
+        <span class="t">Stdout</span>().writeln(name + <span class="s">&quot;: exporting&quot;</span>);
+    }
+
+    describe() <span class="k">is</span> string {
+        <span class="s">&quot;batch &quot;</span> + name;
+    }
+}
+
+<span class="k">object</span> <span class="t">Tracer</span> {
+    <span class="k">has</span> batch <span class="k">is</span> <span class="t">Batch</span>;
+
+    <span class="t">Tracer</span>(batch <span class="k">is</span> <span class="t">Batch</span>) {
+        <span class="k">self</span>.batch = batch;
+    }
+
+    describe() <span class="k">is</span> string {
+        <span class="s">&quot;tracer over &quot;</span> + batch.describe();
+    }
+}
+
+<span class="k">async</span> main() <span class="k">is</span> int {
+    <span class="k">let</span> batch = <span class="t">Batch</span>(<span class="s">&quot;spans&quot;</span>);
+    <span class="k">let</span> tracer = <span class="t">Tracer</span>(batch);
+    <span class="c">// `spawn batch.run()` is refused: bind the action, then spawn the call.</span>
+    <span class="k">let</span> run <span class="k">is</span> <span class="k">async</span> () <span class="k">is</span> void = batch.run;
+    <span class="k">let</span> exporting = <span class="k">spawn</span> run();
+    <span class="t">Stdout</span>().writeln(tracer.describe());
+    <span class="k">await</span> exporting;
+    <span class="n">0</span>;
+}</code></pre>
+
+<p class="lead-in">Output:</p>
+<pre class="text"><code>spans: exporting
+tracer over batch spans</code></pre>
+<p>The task runs at once, until its first suspension, so its line comes
+first; <code>batch</code> stays the tracer's, and <code>exporting</code>
+is the future to await or cancel at shutdown.</p>
 <p>(This chapter's examples do not start worker processes; they run in a
 sandbox that forbids it. The program above is the specification's.)</p>
 <p>A spawned task must be accounted for. When <code>async main</code>
@@ -18208,7 +18378,11 @@ the failure of a task that used it. The owner closes it, usually in a
 <code>defer</code>;</li>
 <li>cancelling a task blocked in <code>send</code> or
 <code>item()</code> ends its wait, and the next value goes to the next
-waiter.</li>
+waiter. A hand-off that the other side has already committed is finished
+and not undone: the cancelled task's <code>await</code> takes the value
+(or the send's success), the cancellation waits for its next
+<code>await</code>, and under <code>Within</code> or <code>Before</code>
+the committed receive wins over the deadline.</li>
 </ul>
 <p>There is no <code>try_send</code>, no <code>try_receive</code>, no
 <code>closed()</code>: a task that wants to know whether it can proceed
@@ -18370,9 +18544,69 @@ cancelled and their cleanup awaited before the failure is thrown.</li>
 <li><code>Within(origin:, limit:, clock:).outcome()</code> gives the
 courier 20 milliseconds. When time wins, the courier's request is
 cancelled and its cleanup runs (<code>courier: request withdrawn</code>)
-before <code>TimedOut</code> is thrown. <code>Before</code> is the same
-with a deadline computed once and shared by several operations.</li>
+before <code>TimedOut</code> is thrown. Time wins only over a courier
+that has not finished: one that settled in the same turn as the timer
+keeps its value or its failure, as in Section 20.5. <code>Before</code>
+is the same with a deadline computed once and shared by several
+operations.</li>
 </ul>
+<p class="lead-in">A deadline on an action that returns nothing, such as
+<code>flush()</code>, <code>commit()</code> or <code>close()</code>, is
+written the same way. <code>Within&lt;T&gt;</code> uses <code>T</code>
+only as a result, so a void action makes it a
+<code>Within&lt;void&gt;</code> (Section 17.3), and its
+<code>outcome()</code> is a void action too:</p>
+<pre class="okkama"><code><span class="k">module</span> bible/deadline_void v1.<span class="n">0.0</span>;
+
+<span class="k">import</span> <span class="s">&quot;async/timeout&quot;</span> <span class="k">take</span> <span class="t">Within</span>, <span class="t">TimedOut</span>;
+<span class="k">import</span> <span class="s">&quot;time/clock&quot;</span> <span class="k">take</span> <span class="t">SystemClock</span>;
+<span class="k">import</span> <span class="s">&quot;time/duration&quot;</span> <span class="k">take</span> <span class="t">Duration</span>;
+<span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;
+
+<span class="k">object</span> <span class="t">Journal</span> {
+    <span class="t">Journal</span>() {}
+    <span class="k">async</span> flush() <span class="k">is</span> void {
+        <span class="t">Stdout</span>().writeln(<span class="s">&quot;journal: flushed&quot;</span>);
+    }
+    <span class="k">async</span> stall() <span class="k">is</span> void {
+        <span class="k">defer</span> <span class="t">Stdout</span>().writeln(<span class="s">&quot;journal: flush withdrawn&quot;</span>);
+        <span class="k">await</span> <span class="t">SystemClock</span>().wait(<span class="t">Duration</span>(seconds: <span class="n">30</span>.rat()));
+    }
+}
+
+<span class="k">async</span> main() <span class="k">is</span> int {
+    <span class="k">let</span> clock = <span class="t">SystemClock</span>();
+    <span class="k">let</span> limit = <span class="t">Duration</span>(seconds: rat(<span class="n">20</span>, <span class="n">1000</span>));
+    <span class="k">let</span> journal = <span class="t">Journal</span>();
+    <span class="k">await</span> <span class="t">Within</span>(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    <span class="k">let</span> second = <span class="k">try</span> {
+        <span class="k">await</span> <span class="t">Within</span>(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        <span class="s">&quot;flushed&quot;</span>;
+    }
+    <span class="k">catch</span> error <span class="k">is</span> <span class="t">TimedOut</span> {
+        <span class="s">&quot;timed out&quot;</span>;
+    };
+    <span class="t">Stdout</span>().writeln(<span class="s">&quot;second flush: &quot;</span> + second);
+    <span class="n">0</span>;
+}</code></pre>
+
+<p class="lead-in">Output:</p>
+<pre class="text"><code>journal: flushed
+journal: flush withdrawn
+second flush: timed out</code></pre>
+<p>The first flush finishes within the limit. The second one is
+cancelled when the limit passes, its cleanup runs
+(<code>journal: flush withdrawn</code>), and <code>TimedOut</code>
+reaches the caller. A failure of the action itself arrives as it is, as
+with any other <code>Within</code>. By the same inference
+<code>Raced</code>, <code>FirstSuccessful</code> and
+<code>FutureCompletions</code> take void futures (<code>winner()</code>
+and <code>outcome()</code> are then void actions, and a completion is a
+<code>Future&lt;void&gt;</code>), and a <code>FutureScope</code> may
+have a body that returns nothing. The children of a
+<code>FutureGroup</code> or a <code>FutureScope</code> still refuse
+void, and so does <code>AllFutures</code>, whose <code>results()</code>
+is a sequence of values.</p>
 <p>The other collectors and the two owners of a changing set of children
 follow.</p>
 <h3 id="the-first-to-finish-raced-and-firstsuccessful">The first to
@@ -18449,6 +18683,16 @@ failures (Section 20.13).</li>
 <li>With no origins at all, both throw <code>NoFutures</code>.
 <code>AllFutures</code> of nothing is an empty result instead, since all
 of nothing has succeeded.</li>
+<li>A race returns one outcome and destroys none. Every origin is still
+its own future: a loser settles with <code>Cancelled</code> when the
+cancellation reaches it first, and with its own outcome when it had
+already finished. A channel receive that had already taken its message
+is finished (Section 20.6), so a losing receive holds that message. Keep
+the origins and <code>await</code> the losers after the race to get what
+they hold; a loser that nobody awaits takes its message with it. A race
+of receives takes a message from every channel that has one. To take
+exactly one and leave the others in their channels, use
+<code>SelectedReceiving</code> (Section 20.6).</li>
 </ul>
 <h3 id="in-the-order-they-finish-futurecompletions">In the order they
 finish: <code>FutureCompletions</code></h3>
@@ -18631,10 +18875,13 @@ every child has finished (<code>a done</code>, <code>b done</code>, then
 <code>outcome batch</code>). When the body fails, the scope cancels the
 children it started, waits for their cleanup (<code>c done</code>), and
 then throws the body's failure. A scope owns children of one result
-type; children of another type get a nested scope. The Trio and Kotlin
-nurseries of Section 20.5 have the same shape. Okkama's version names
-the capability the body gets (<code>Supervising</code>), so the body
-cannot finish the scope it runs in.</p>
+type; children of another type get a nested scope. The children's type
+is a value type: a void future cannot be started in a group or a scope
+(#1295), while a body that returns nothing makes a scope whose
+<code>outcome()</code> is void. The Trio and Kotlin nurseries of Section
+20.5 have the same shape. Okkama's version names the capability the body
+gets (<code>Supervising</code>), so the body cannot finish the scope it
+runs in.</p>
 <p>Each of these objects follows the rule of Section 20.5: a child it
 cancels is waited for, so when its <code>results()</code>,
 <code>winner()</code>, <code>outcome()</code> or <code>wait()</code>
@@ -19053,7 +19300,12 @@ until the program ends, not until the child finishes, because two
 children can borrow the same value. A server that starts one detached
 child per request and lets each borrow a large value keeps all of them
 alive. Wait for the children (<code>await group.wait()</code>, a
-<code>FutureScope</code>) when that matters.</p>
+<code>FutureScope</code>) when that matters. The standard library's HTTP
+server and client look after their own work: a server's connection, an
+HTTP/2 stream and a client's connections are let go when they end, with
+what they held, instead of waiting for the end of the program. Closing a
+client, or letting it leave its scope, ends its connections; their work
+stops on the scheduler's next turns.</p>
 <p>The rule does not depend on where the child is bound or whose value
 it reads (issue #882). A child created in the same expression that
 starts it, <code>group.start(Reader().later(lamp, gate))</code>, leaves
@@ -19227,12 +19479,12 @@ be async:</p>
 PASS</code></pre>
 <p>The second test spawns two greeters and awaits both.
 <code>spawn</code> needs a call of the form
-<code>Receiver(…).action(…)</code> (or a typed bound action value): the
-receiver is built in the <code>spawn</code> itself, so what the task
-runs on is never a local that the spawning code still uses. An async
-test runs on the same scheduler as <code>async main</code>; when it
-ends, its spawned tasks are cancelled and drained, and a failure nobody
-awaited fails the test.</p>
+<code>Receiver(…).action(…)</code> or of a typed bound action value: in
+the first form the receiver is built in the <code>spawn</code> itself,
+and an object made earlier is spawned through its bound action (Section
+20.4). An async test runs on the same scheduler as
+<code>async main</code>; when it ends, its spawned tasks are cancelled
+and drained, and a failure nobody awaited fails the test.</p>
 <h3 id="async-actions-as-values">Async actions as values</h3>
 <p class="lead-in">A bound async action is a value of type
 <code>async (T, …) is R</code>. A policy that should not know what it
@@ -19640,7 +19892,11 @@ and prints the payment's failure on stderr:
 still running, waits for their cleanup, and then looks for a spawned
 task that failed and was never awaited. The first one found in spawn
 order fails the run. A failure cancelled away is not one of them:
-<code>Cancelled</code> is what the scheduler asked for.</p>
+<code>Cancelled</code> is what the scheduler asked for. When
+<code>main</code> has failed as well, its failure is not lost: the
+task's failure comes first, and <code>main</code>'s own failure, with
+the failures of its cleanup, follows it as a secondary (Section
+11.14).</p>
 <p>The rule is the asynchronous form of the one in Chapter 10: a failure
 is either handled or reported, never lost on the way. A program that
 really does not care whether a background task failed says so where it
@@ -20451,9 +20707,9 @@ application are in <code>examples/extensions/</code>.</p>
 <p class="lead-in"><strong>Loading is the host's decision.</strong> An import cannot
 choose or load a library. The command line names each trusted library
 explicitly:</p>
-<div class="sourceCode" id="cb235"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb235-1"><a href="#cb235-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
-<span id="cb235-2"><a href="#cb235-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
+<div class="sourceCode" id="cb239"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb239-1"><a href="#cb239-1" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--ext</span> path/to/library.so main.ok</span>
+<span id="cb239-2"><a href="#cb239-2" aria-hidden="true" tabindex="-1"></a><span class="ex">okkama</span> run <span class="at">--no-native</span> <span class="at">--ext</span> path/to/library.so main.ok</span></code></pre></div>
 <p>On macOS the library normally ends in <code>.dylib</code>.
 <code>--ext</code> may be repeated; <code>--no-native</code> suppresses
 extension loading regardless of option order, without disabling std
@@ -20461,14 +20717,14 @@ natives. A declaration without a provider still fails only when
 called.</p>
 <p class="lead-in">Blade carries the same decision through packages (Chapter 19). The
 package's manifest names its source crate:</p>
-<div class="sourceCode" id="cb236"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb236-1"><a href="#cb236-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb236-2"><a href="#cb236-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb240"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb240-1"><a href="#cb240-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
+<span id="cb240-2"><a href="#cb240-2" aria-hidden="true" tabindex="-1"></a><span class="dt">crate</span> <span class="op">=</span> <span class="st">&quot;native&quot;</span></span></code></pre></div>
 <p class="lead-in">The root project's manifest explicitly allows the native packages it
 trusts, including any transitive dependencies:</p>
-<div class="sourceCode" id="cb237"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb237-1"><a href="#cb237-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
-<span id="cb237-2"><a href="#cb237-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
+<div class="sourceCode" id="cb241"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb241-1"><a href="#cb241-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">native</span><span class="kw">]</span></span>
+<span id="cb241-2"><a href="#cb241-2" aria-hidden="true" tabindex="-1"></a><span class="dt">allow</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;imagekit&quot;</span><span class="op">]</span></span></code></pre></div>
 <p><code>blade sync</code> records native packages without building
 them. <code>blade build</code> builds the allowed libraries;
 <code>blade run</code> builds as needed and passes their paths to
@@ -20480,36 +20736,36 @@ code.</p>
 is not on crates.io yet: a crate depends on it by path, in a checkout of
 the Okkama repository at the release tag (here <code>v0.6.8</code>). A
 minimal library is one <code>cdylib</code> crate:</p>
-<div class="sourceCode" id="cb238"><pre
-class="sourceCode toml"><code class="sourceCode toml"><span id="cb238-1"><a href="#cb238-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
-<span id="cb238-2"><a href="#cb238-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
-<span id="cb238-3"><a href="#cb238-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
-<span id="cb238-4"><a href="#cb238-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
-<span id="cb238-5"><a href="#cb238-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
-<span id="cb238-6"><a href="#cb238-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-7"><a href="#cb238-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
-<span id="cb238-8"><a href="#cb238-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
-<span id="cb238-9"><a href="#cb238-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb238-10"><a href="#cb238-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
-<span id="cb238-11"><a href="#cb238-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">path</span><span class="op"> =</span> <span class="st">&quot;/path/to/okkama/okkama-rs/crates/okkama-ext&quot;</span> <span class="op">}</span></span></code></pre></div>
-<div class="sourceCode" id="cb239"><pre
-class="sourceCode rust"><code class="sourceCode rust"><span id="cb239-1"><a href="#cb239-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
-<span id="cb239-2"><a href="#cb239-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
-<span id="cb239-3"><a href="#cb239-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb239-4"><a href="#cb239-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb239-5"><a href="#cb239-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
-<span id="cb239-6"><a href="#cb239-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
-<span id="cb239-7"><a href="#cb239-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb239-8"><a href="#cb239-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb239-9"><a href="#cb239-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
-<span id="cb239-10"><a href="#cb239-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
-<span id="cb239-11"><a href="#cb239-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
-<span id="cb239-12"><a href="#cb239-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
-<span id="cb239-13"><a href="#cb239-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb239-14"><a href="#cb239-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
-<span id="cb239-15"><a href="#cb239-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb239-16"><a href="#cb239-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb239-17"><a href="#cb239-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb242"><pre
+class="sourceCode toml"><code class="sourceCode toml"><span id="cb242-1"><a href="#cb242-1" aria-hidden="true" tabindex="-1"></a><span class="co"># native/Cargo.toml</span></span>
+<span id="cb242-2"><a href="#cb242-2" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">package</span><span class="kw">]</span></span>
+<span id="cb242-3"><a href="#cb242-3" aria-hidden="true" tabindex="-1"></a><span class="dt">name</span> <span class="op">=</span> <span class="st">&quot;greet&quot;</span></span>
+<span id="cb242-4"><a href="#cb242-4" aria-hidden="true" tabindex="-1"></a><span class="dt">version</span> <span class="op">=</span> <span class="st">&quot;0.1.0&quot;</span></span>
+<span id="cb242-5"><a href="#cb242-5" aria-hidden="true" tabindex="-1"></a><span class="dt">edition</span> <span class="op">=</span> <span class="st">&quot;2024&quot;</span></span>
+<span id="cb242-6"><a href="#cb242-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb242-7"><a href="#cb242-7" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">lib</span><span class="kw">]</span></span>
+<span id="cb242-8"><a href="#cb242-8" aria-hidden="true" tabindex="-1"></a><span class="dt">crate-type</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;cdylib&quot;</span><span class="op">]</span></span>
+<span id="cb242-9"><a href="#cb242-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb242-10"><a href="#cb242-10" aria-hidden="true" tabindex="-1"></a><span class="kw">[</span><span class="dt">dependencies</span><span class="kw">]</span></span>
+<span id="cb242-11"><a href="#cb242-11" aria-hidden="true" tabindex="-1"></a><span class="dt">okkama-ext</span> <span class="op">=</span> <span class="op">{ </span><span class="dt">path</span><span class="op"> =</span> <span class="st">&quot;/path/to/okkama/okkama-rs/crates/okkama-ext&quot;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb243"><pre
+class="sourceCode rust"><code class="sourceCode rust"><span id="cb243-1"><a href="#cb243-1" aria-hidden="true" tabindex="-1"></a><span class="co">// native/src/lib.rs</span></span>
+<span id="cb243-2"><a href="#cb243-2" aria-hidden="true" tabindex="-1"></a><span class="kw">use</span> <span class="pp">okkama_ext::</span><span class="op">{</span>extension<span class="op">,</span> native<span class="op">,</span> <span class="cn">Failure</span><span class="op">};</span></span>
+<span id="cb243-3"><a href="#cb243-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb243-4"><a href="#cb243-4" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb243-5"><a href="#cb243-5" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> add(a<span class="op">:</span> <span class="dt">i64</span><span class="op">,</span> b<span class="op">:</span> <span class="dt">i64</span>) <span class="op">-&gt;</span> <span class="dt">i64</span> <span class="op">{</span></span>
+<span id="cb243-6"><a href="#cb243-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">+</span> b</span>
+<span id="cb243-7"><a href="#cb243-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb243-8"><a href="#cb243-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb243-9"><a href="#cb243-9" aria-hidden="true" tabindex="-1"></a><span class="at">#[</span>native<span class="at">]</span></span>
+<span id="cb243-10"><a href="#cb243-10" aria-hidden="true" tabindex="-1"></a><span class="kw">fn</span> greeting(name<span class="op">:</span> <span class="op">&amp;</span><span class="dt">str</span>) <span class="op">-&gt;</span> <span class="dt">Result</span><span class="op">&lt;</span><span class="dt">String</span><span class="op">,</span> <span class="cn">Failure</span><span class="op">&gt;</span> <span class="op">{</span></span>
+<span id="cb243-11"><a href="#cb243-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> name<span class="op">.</span>is_empty() <span class="op">{</span></span>
+<span id="cb243-12"><a href="#cb243-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="cn">Err</span>(<span class="cn">Failure</span><span class="pp">::</span>new(<span class="st">&quot;empty_name&quot;</span><span class="op">,</span> <span class="st">&quot;a greeting needs a name&quot;</span>))<span class="op">;</span></span>
+<span id="cb243-13"><a href="#cb243-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb243-14"><a href="#cb243-14" aria-hidden="true" tabindex="-1"></a>    <span class="cn">Ok</span>(<span class="pp">format!</span>(<span class="st">&quot;Hello, {name}!&quot;</span>))</span>
+<span id="cb243-15"><a href="#cb243-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb243-16"><a href="#cb243-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb243-17"><a href="#cb243-17" aria-hidden="true" tabindex="-1"></a><span class="pp">extension!</span>(<span class="st">&quot;greet&quot;</span><span class="op">,</span> [add<span class="op">,</span> greeting]<span class="op">,</span> states<span class="op">:</span> [])<span class="op">;</span></span></code></pre></div>
 <p><code>#[native]</code> derives each signature from the Rust types
 (<code>i64</code> is <code>int</code>, <code>&amp;str</code> and
 <code>String</code> are <code>string</code>,
@@ -20523,14 +20779,14 @@ descriptor the host reads. <code>cargo build --release</code> in
 Linux.</p>
 <p class="lead-in"><code>okkama ext declare</code> reads that descriptor, calling
 nothing, and prints a module to start from:</p>
-<div class="sourceCode" id="cb240"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb240-1"><a href="#cb240-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
-<span id="cb240-2"><a href="#cb240-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
-<span id="cb240-3"><a href="#cb240-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
-<span id="cb240-4"><a href="#cb240-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb240-5"><a href="#cb240-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
-<span id="cb240-6"><a href="#cb240-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb240-7"><a href="#cb240-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb244"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb244-1"><a href="#cb244-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama ext declare native/target/release/libgreet.dylib <span class="op">&gt;</span> greet.ok</span>
+<span id="cb244-2"><a href="#cb244-2" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> cat greet.ok</span>
+<span id="cb244-3"><a href="#cb244-3" aria-hidden="true" tabindex="-1"></a><span class="ex">module</span> greet<span class="kw">;</span></span>
+<span id="cb244-4"><a href="#cb244-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb244-5"><a href="#cb244-5" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> add<span class="er">(</span><span class="ex">a</span> is int, b is int<span class="kw">)</span> <span class="ex">is</span> int<span class="kw">;</span></span>
+<span id="cb244-6"><a href="#cb244-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb244-7"><a href="#cb244-7" aria-hidden="true" tabindex="-1"></a><span class="ex">native</span> greeting<span class="er">(</span><span class="ex">name</span> is string<span class="kw">)</span> <span class="ex">is</span> string<span class="kw">;</span></span></code></pre></div>
 <p class="lead-in">The symbols are <code>greet@0::add/2</code> and
 <code>greet@0::greeting/1</code>: a module without a version has major
 0, and a library of <code>module@N</code> gets
@@ -20548,12 +20804,12 @@ main() <span class="k">is</span> int {
     <span class="n">0</span>;
 }</code></pre>
 
-<div class="sourceCode" id="cb241"><pre
-class="sourceCode sh"><code class="sourceCode bash"><span id="cb241-1"><a href="#cb241-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
-<span id="cb241-2"><a href="#cb241-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
-<span id="cb241-3"><a href="#cb241-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
-<span id="cb241-4"><a href="#cb241-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
-<span id="cb241-5"><a href="#cb241-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
+<div class="sourceCode" id="cb245"><pre
+class="sourceCode sh"><code class="sourceCode bash"><span id="cb245-1"><a href="#cb245-1" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run <span class="at">--ext</span> native/target/release/libgreet.dylib main.ok</span>
+<span id="cb245-2"><a href="#cb245-2" aria-hidden="true" tabindex="-1"></a><span class="ex">42</span></span>
+<span id="cb245-3"><a href="#cb245-3" aria-hidden="true" tabindex="-1"></a><span class="ex">Hello,</span> Okkama!</span>
+<span id="cb245-4"><a href="#cb245-4" aria-hidden="true" tabindex="-1"></a><span class="ex">$</span> okkama run main.ok</span>
+<span id="cb245-5"><a href="#cb245-5" aria-hidden="true" tabindex="-1"></a><span class="ex">RuntimeError:</span> Native symbol <span class="st">&quot;greet@0::add/2&quot;</span> is not registered</span></code></pre></div>
 <p>A <code>Failure</code> reaches the program as an ordinary
 <code>NativeFailure</code>: <code>greeting("")</code> fails with code
 <code>empty_name</code>, domain <code>greet</code> and operation
@@ -23462,11 +23718,15 @@ goes to them, so it must never carry internal diagnostics.</p>
 subject of the next section: the store refuses in its own terms, and an
 exception scope turns the refusal into a status.</p>
 <p><strong>Bugs</strong> are not caught. Any other error reaches the
-server, which answers 500 without a body. The client learns that the
-request failed and nothing about why, which is both the safe answer and
-the honest one. A failure of the database itself, a lost connection or a
-timeout, takes the same path: it is not the client's mistake, and
-nothing the client could change would fix it.</p>
+server, which answers 500 without a body (over HTTP/1.1 with
+<code>Connection: close</code>, closing the connection; HTTP/2 has no
+such field). The client learns that the request failed and nothing about
+why, which is both the safe answer and the honest one. A failure of the
+database itself or a lost connection takes the same path: it is not the
+client's mistake, and nothing the client could change would fix it. A
+timeout is answered alike, with another status: a <code>TimedOut</code>
+that leaves the endpoint gets 503 Service Unavailable, the answer the
+server also gives when its own deadline for the handler runs out.</p>
 <h2 id="246-exception-scopes"><span class="num">24.6</span> Exception scopes</h2>
 <p>The store refuses a duplicate title with
 <code>StoreRefusal.duplicate(title)</code>, an error of its own. It
@@ -23529,14 +23789,28 @@ reply carries. <code>web/routing</code> puts them in the table with
 that does <code>Surrounding</code>: it receives the request and the rest
 of the chain as <code>inner</code>, and may call it, work with its
 reply, or answer by itself.</p>
+<p>An endpoint's <code>Exception</code> reaches the arounds as its
+problem reply already. Any other error passes through them on its way
+out: <code>await inner(request)</code> throws it, and an around may
+catch it, record it and throw it on. The server's 500 is made after the
+whole chain, so no around sees that reply; an around that counts failed
+requests counts the errors.</p>
 <p>For request logging, pass the application's <code>Logger</code> as
 <code>WebApplication(routes: routes, logger: log)</code>. It logs every
 completed request, including 404s and fallbacks, at info:
 <code>GET /notes?limit=5 200 0.412 ms</code>. The client address is the
 <code>address</code> field; elapsed time uses the application's
-<code>clock</code>. An <code>Exception</code> keeps its status at info;
-another error is logged as 500 at error with its cause attached, then
-propagates. Without <code>logger:</code>, the application logs nothing.
+<code>clock</code>. An <code>Exception</code> the routes answer keeps
+its status at info. An error that leaves the routes, an
+<code>Exception</code> that escapes them included, is logged at error
+with its cause attached and the status the server answers it with, then
+propagates: 500, or 503 for a <code>TimedOut</code>, and over HTTP/1.1
+the server's own statuses for a broken or too large request (400, 408,
+413, 431). Two outcomes only the server knows are logged as 500: a
+handler that was cancelled, which the server answers 503 when its own
+deadline cancelled it and not at all when the client went away, and over
+HTTP/2 a stream fault, for which the server resets the stream without
+any status. Without <code>logger:</code>, the application logs nothing.
 <code>AccessLog</code> remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 <code>WebTestClient(application)</code> tests the application's logging
@@ -23675,6 +23949,14 @@ reply of an <code>Exception</code> thrown further in; an exception scope
 sees only the errors that an endpoint throws, and only the ones it
 names. Logging and authentication are arounds; translating a layer's
 errors is a scope.</p>
+<p>An around at the top of the table also learns which route matched:
+<code>request.route()</code> is a <code>WebRoute</code>,
+<code>template("/notes/:id")</code> with every <code>Scope</code> and
+<code>Resource</code> prefix, or <code>fallback</code> for a request no
+route matched. Metrics and traces label by it rather than by the path,
+so <code>/notes/7</code> and <code>/notes/8</code> count as one series.
+Requests the table answers before any chain (405, a malformed path, the
+redirect to a declared final slash) pass no around at all.</p>
 <p>An around is where cross-cutting code goes, and only there. An
 endpoint that checks a token itself, or writes its own log line, is the
 "same <code>defer</code> around every use" smell of Section 25.7 in HTTP
@@ -23840,7 +24122,7 @@ the first request needs one. <code>PoolOptions</code> bounds the pool,
 at most eight connections here, replaced after five idle minutes or
 thirty in service, and a request that cannot get a connection within
 five seconds fails with <code>TimedOut</code>, which reaches the client
-as a 500, not as a hang.</p>
+as a 503, not as a hang.</p>
 <p>The tests of this chapter run over <code>MemoryStore</code>, in the
 book's sandbox, with no database. They check the HTTP contract, which is
 the same for both stores. What they cannot check is that the SQL is
@@ -23997,6 +24279,14 @@ link. It never builds a URL of its own after the first.</li>
 <code>async</code> actions.</li>
 <li>Nothing here listens on a port, so the tests run in parallel with
 others, in the book's sandbox, and in CI without a network.</li>
+<li>A failure comes back as a real client sees it. An error that is not
+an <code>Exception</code> is the server's HTTP/1.1 500 with
+<code>Connection: close</code> and no body, the very value the server
+writes, after the arounds have seen the error pass. Five errors that the
+server answers from the state of its connection reach the test instead:
+<code>Cancelled</code>, <code>TimedOut</code>,
+<code>HttpServerBodyTimedOut</code>, <code>InvalidHttpMessage</code> and
+<code>Http1LimitExceeded</code>.</li>
 </ul>
 <p>The last test is about concurrency. <code>Poster</code> is one client
 creating one note, and <code>spawn Poster(…).run()</code> starts it as a
@@ -26269,43 +26559,43 @@ to the object behind it (Section 14.3).</p>
 <h2 id="2614-a-port-step-by-step"><span class="num">26.14</span> A port, step by step</h2>
 <p class="lead-in">The rules are easiest to compare on one small class. Here is a bank
 account in Java, written the way a Java course would write it:</p>
-<div class="sourceCode" id="cb294"><pre
-class="sourceCode java"><code class="sourceCode java"><span id="cb294-1"><a href="#cb294-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
-<span id="cb294-2"><a href="#cb294-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
-<span id="cb294-3"><a href="#cb294-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb294-4"><a href="#cb294-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
-<span id="cb294-5"><a href="#cb294-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
-<span id="cb294-6"><a href="#cb294-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
-<span id="cb294-7"><a href="#cb294-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb294-8"><a href="#cb294-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb294-9"><a href="#cb294-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
-<span id="cb294-10"><a href="#cb294-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
-<span id="cb294-11"><a href="#cb294-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
-<span id="cb294-12"><a href="#cb294-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb294-13"><a href="#cb294-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb294-14"><a href="#cb294-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb294-15"><a href="#cb294-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
-<span id="cb294-16"><a href="#cb294-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
-<span id="cb294-17"><a href="#cb294-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb294-18"><a href="#cb294-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb294-19"><a href="#cb294-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
-<span id="cb294-20"><a href="#cb294-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb294-21"><a href="#cb294-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb294-22"><a href="#cb294-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
-<span id="cb294-23"><a href="#cb294-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
-<span id="cb294-24"><a href="#cb294-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
-<span id="cb294-25"><a href="#cb294-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
-<span id="cb294-26"><a href="#cb294-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb294-27"><a href="#cb294-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
-<span id="cb294-28"><a href="#cb294-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb294-29"><a href="#cb294-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
-<span id="cb294-30"><a href="#cb294-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
-<span id="cb294-31"><a href="#cb294-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb294-32"><a href="#cb294-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
-<span id="cb294-33"><a href="#cb294-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
-<span id="cb294-34"><a href="#cb294-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
-<span id="cb294-35"><a href="#cb294-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb294-36"><a href="#cb294-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb298"><pre
+class="sourceCode java"><code class="sourceCode java"><span id="cb298-1"><a href="#cb298-1" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">HashMap</span><span class="op">;</span></span>
+<span id="cb298-2"><a href="#cb298-2" aria-hidden="true" tabindex="-1"></a><span class="kw">import</span> <span class="im">java</span><span class="op">.</span><span class="im">util</span><span class="op">.</span><span class="im">Map</span><span class="op">;</span></span>
+<span id="cb298-3"><a href="#cb298-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb298-4"><a href="#cb298-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Account <span class="op">{</span></span>
+<span id="cb298-5"><a href="#cb298-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">final</span> <span class="bu">String</span> owner<span class="op">;</span></span>
+<span id="cb298-6"><a href="#cb298-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">long</span> cents<span class="op">;</span></span>
+<span id="cb298-7"><a href="#cb298-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb298-8"><a href="#cb298-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Account</span><span class="op">(</span><span class="bu">String</span> owner<span class="op">,</span> <span class="dt">long</span> cents<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb298-9"><a href="#cb298-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalArgumentException</span><span class="op">(</span><span class="st">&quot;negative balance&quot;</span><span class="op">);</span></span>
+<span id="cb298-10"><a href="#cb298-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">owner</span> <span class="op">=</span> owner<span class="op">;</span></span>
+<span id="cb298-11"><a href="#cb298-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">cents</span> <span class="op">=</span> cents<span class="op">;</span></span>
+<span id="cb298-12"><a href="#cb298-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb298-13"><a href="#cb298-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb298-14"><a href="#cb298-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">withdraw</span><span class="op">(</span><span class="dt">long</span> amount<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb298-15"><a href="#cb298-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>amount <span class="op">&gt;</span> cents<span class="op">)</span> <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">IllegalStateException</span><span class="op">(</span><span class="st">&quot;overdrawn: &quot;</span> <span class="op">+</span> cents <span class="op">+</span> <span class="st">&quot; &lt; &quot;</span> <span class="op">+</span> amount<span class="op">);</span></span>
+<span id="cb298-16"><a href="#cb298-16" aria-hidden="true" tabindex="-1"></a>        cents <span class="op">-=</span> amount<span class="op">;</span></span>
+<span id="cb298-17"><a href="#cb298-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb298-18"><a href="#cb298-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb298-19"><a href="#cb298-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="bu">String</span> <span class="fu">shown</span><span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> owner <span class="op">+</span> <span class="st">&quot; &quot;</span> <span class="op">+</span> cents<span class="op">;</span> <span class="op">}</span></span>
+<span id="cb298-20"><a href="#cb298-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb298-21"><a href="#cb298-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">static</span> <span class="dt">void</span> <span class="fu">main</span><span class="op">(</span><span class="bu">String</span><span class="op">[]</span> args<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb298-22"><a href="#cb298-22" aria-hidden="true" tabindex="-1"></a>        <span class="bu">Map</span><span class="op">&lt;</span><span class="bu">String</span><span class="op">,</span> Account<span class="op">&gt;</span> accounts <span class="op">=</span> <span class="kw">new</span> <span class="bu">HashMap</span><span class="op">&lt;&gt;();</span></span>
+<span id="cb298-23"><a href="#cb298-23" aria-hidden="true" tabindex="-1"></a>        accounts<span class="op">.</span><span class="fu">put</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="kw">new</span> <span class="fu">Account</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">,</span> <span class="dv">1000</span><span class="op">));</span></span>
+<span id="cb298-24"><a href="#cb298-24" aria-hidden="true" tabindex="-1"></a>        Account ada <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">);</span></span>
+<span id="cb298-25"><a href="#cb298-25" aria-hidden="true" tabindex="-1"></a>        ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">300</span><span class="op">);</span></span>
+<span id="cb298-26"><a href="#cb298-26" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>ada<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb298-27"><a href="#cb298-27" aria-hidden="true" tabindex="-1"></a>        Account bob <span class="op">=</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;bob&quot;</span><span class="op">);</span></span>
+<span id="cb298-28"><a href="#cb298-28" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span>bob <span class="op">==</span> <span class="kw">null</span> <span class="op">?</span> <span class="st">&quot;no bob&quot;</span> <span class="op">:</span> bob<span class="op">.</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb298-29"><a href="#cb298-29" aria-hidden="true" tabindex="-1"></a>        <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb298-30"><a href="#cb298-30" aria-hidden="true" tabindex="-1"></a>            ada<span class="op">.</span><span class="fu">withdraw</span><span class="op">(</span><span class="dv">5000</span><span class="op">);</span></span>
+<span id="cb298-31"><a href="#cb298-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">catch</span> <span class="op">(</span><span class="bu">IllegalStateException</span> e<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb298-32"><a href="#cb298-32" aria-hidden="true" tabindex="-1"></a>            <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;refused: &quot;</span> <span class="op">+</span> e<span class="op">.</span><span class="fu">getMessage</span><span class="op">());</span></span>
+<span id="cb298-33"><a href="#cb298-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb298-34"><a href="#cb298-34" aria-hidden="true" tabindex="-1"></a>        <span class="bu">System</span><span class="op">.</span><span class="fu">out</span><span class="op">.</span><span class="fu">println</span><span class="op">(</span><span class="st">&quot;in the map: &quot;</span> <span class="op">+</span> accounts<span class="op">.</span><span class="fu">get</span><span class="op">(</span><span class="st">&quot;ada&quot;</span><span class="op">).</span><span class="fu">shown</span><span class="op">());</span></span>
+<span id="cb298-35"><a href="#cb298-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb298-36"><a href="#cb298-36" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p class="lead-in">Run with Java 26, it prints:</p>
 <pre class="text"><code>ada 700
 no bob
@@ -28657,7 +28947,8 @@ lines and trailer fields.</td>
 <tr class="even">
 <td><code>http/http1_continue</code></td>
 <td><code>Expect: 100-continue</code> on the client side: the head goes
-first, the body after a 100 or after a short wait.</td>
+first, the body after a 100; with no response within the wait, TimedOut
+and no body.</td>
 </tr>
 <tr class="odd">
 <td><code>http/http1_framing</code></td>

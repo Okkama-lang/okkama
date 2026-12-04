@@ -2800,19 +2800,23 @@ async main() is int {
 /// stderr, the destroy trace and the devtrace summary. The three runs must agree on all but the summary.
 fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
     let program = LENT_AT_FAILURE.replace("CHILD", child).replace("FAILING", &failing.to_string()).replace("END", end);
+    three_engines(&format!("lent-at-failure-{child}-{failing}-{}", end.len()), &program)
+}
+
+/// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
+/// names its directory.
+fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
     let mut runs = Vec::new();
     for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
     {
         // One directory for the three runs, so that the report's paths agree.
-        let dir = std::env::temp_dir().join(format!(
-            "tweed-lent-at-failure-{child}-{failing}-{}-{}", end.len(), std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
-        std::fs::write(&file, &program).unwrap();
+        std::fs::write(&file, program).unwrap();
         let trace = dir.join("destroys.txt");
         let output = tree::okkama()
             .args(["run", file.to_str().unwrap()])
@@ -2907,4 +2911,480 @@ fn a_value_lent_to_a_quiet_spawned_child_is_destroyed_once_at_a_normal_end() {
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "lend ends\nmain ends\noff: lent\n");
     assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1315 (Fable's review) and #1318 (owner, 2026-12-04): when `main` and a spawned child both fail, the root still
+/// closes, the lent lamp destroyed exactly once; the child's failure is primary, `main`'s follows it as a secondary,
+/// then the lamp's failing destroy.
+#[test]
+fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
+    let (status, stdout, stderr, destroyed, _) =
+        lent_at_failure("at_shutdown", true, "throw Refused.because(\"main gives up\");");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"cancelled reading lent\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
+    assert_lamp_destroyed_once(&destroyed);
+}
+
+/// #1317 and #1315: the program of the `let_go_*` tests. `Round` starts a worker in std's internal discarding group
+/// and cancels it, so the worker lingers at the root (#1309) until it ends with an `Outcome`; the outcome's destroy
+/// fails when `SPOILED`. `PAUSE` waits until it has ended (`ended`, set as it returns; the group lets it go between
+/// turns, before `main` runs again), else it ends while shutdown settles the tasks;
+/// `CHILD` may start a spawned child that fails when shutdown cancels it; `main` ends with `END`.
+const LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (cleanup);
+object Outcome {
+    has spoiled is bool;
+    Outcome(:spoiled);
+    destroy {
+        Stdout().writeln("outcome destroyed");
+        if spoiled { throw Broken.cleanup; }
+    }
+}
+object Worker {
+    has stopped is Event;
+    has spoiled is bool;
+    has ended is Event;
+    Worker(:stopped, :spoiled, :ended);
+    async run() is Outcome {
+        try { await stopped.wait(); } catch e is Cancelled {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        ended.set();
+        Outcome(spoiled: spoiled);
+    }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    has stopped is Event;
+    Owner() { group = DiscardingFutureGroup(); stopped = Event(); }
+    start(spoiled is bool, ended is Event) is void {
+        group.start(Worker(stopped: stopped, spoiled: spoiled, ended: ended).run());
+    }
+    cancel() is void { group.cancel(); }
+}
+object Round {
+    Round();
+    async one(spoiled is bool, ended is Event) is int {
+        let owner = Owner();
+        owner.start(spoiled, ended);
+        owner.cancel();
+        1;
+    }
+}
+object Child {
+    Child();
+    async fails(gate is Event) is int {
+        try { await gate.wait(); } catch e is Cancelled { throw Refused.because("child"); }
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    let ended = Event();
+    CHILD
+    await Round().one(SPOILED, ended);
+    Stdout().writeln("round ends");
+    PAUSE
+    Stdout().writeln("main ends");
+    END
+}
+"#;
+
+/// `LET_GO` with its outcome `spoiled`, the worker ending `early` (before `main` ends) or at shutdown, a failing
+/// spawned `child`, and `main`'s `end`, on the three engines.
+fn let_go(spoiled: bool, early: bool, child: bool, end: &str) -> (i32, String, String, Vec<String>, String) {
+    let pause = if early { "await ended.wait();" } else { "" };
+    let spawn = if child { "let child = spawn Child().fails(gate);" } else { "" };
+    let program = LET_GO.replace("SPOILED", &spoiled.to_string()).replace("PAUSE", pause).replace("CHILD", spawn)
+        .replace("END", end);
+    three_engines(&format!("let-go-{spoiled}-{early}-{child}-{}", end.len()), &program)
+}
+
+/// The outcome's destroy ran exactly once.
+fn assert_outcome_destroyed_once(destroyed: &[String]) {
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Outcome ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1317: a lingering member whose outcome's destroy fails when it ends before `main` does fails the run, on every
+/// engine and under collector stress (which used to drop the finished frame from the spawned tasks first: exit 0).
+#[test]
+fn a_let_go_members_failing_destroy_before_shutdown_fails_the_run() {
+    let (status, stdout, stderr, destroyed, _) = let_go(true, true, false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "round ends\noutcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+    assert_outcome_destroyed_once(&destroyed);
+}
+
+/// #1317: the same when the member ends while shutdown settles the tasks (it used to be lost: exit 0).
+#[test]
+fn a_let_go_members_failing_destroy_at_shutdown_fails_the_run() {
+    let (status, stdout, stderr, destroyed, summary) = let_go(true, false, false, "0;");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
+    assert_outcome_destroyed_once(&destroyed);
+    assert_eq!(devtrace_count(&summary, "discarding group: a result's destroy failed"), 1, "{summary}");
+}
+
+/// #1317: on a failing exit the let-go failure is a secondary of `main`'s failure, at shutdown and before it.
+#[test]
+fn a_let_go_members_failing_destroy_is_a_secondary_of_mains_failure() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, false, "throw Refused.because(\"main\");");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(
+            "Refused: Refused.because(\"main\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+        ), "early {early}: {stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+    }
+}
+
+/// #1317: and a secondary of a spawned child's unobserved failure (§20.13).
+#[test]
+fn a_let_go_members_failing_destroy_is_a_secondary_of_a_spawned_childs_failure() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "0;");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(
+            "Refused: Refused.because(\"child\")\nSecondary cleanup failure:\n  Broken: Broken.cleanup\n"
+        ), "early {early}: {stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+    }
+}
+
+/// #1315 (Fable's review): on a failing exit shutdown's drain still lets a lingering member go before the root
+/// closes, as on a normal exit: it is let go (not closed by the root), its outcome destroyed once.
+#[test]
+fn a_lingering_member_ending_at_shutdown_is_let_go_on_a_failing_exit_too() {
+    for (child, end) in [(false, "throw Refused.because(\"main\");"), (true, "0;")] {
+        let (status, stdout, stderr, destroyed, summary) = let_go(false, false, child, end);
+        assert_eq!(status, 1, "{stdout}");
+        assert_eq!(stdout, "round ends\nmain ends\noutcome destroyed\n", "{stderr}");
+        assert!(stderr.starts_with("Refused: Refused.because(") && !stderr.contains("Secondary"), "{stderr}");
+        assert_outcome_destroyed_once(&destroyed);
+        assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.run"), 1,
+            "child {child}: {summary}");
+        assert_eq!(devtrace_count(&summary, "root entry at shutdown: Worker.run"), 0, "child {child}: {summary}");
+    }
+}
+
+/// #1319: `SPARROW_TRACE_DESTROY` marks an async destroy a synchronous scope refuses (its body never runs) as
+/// `destroy refused:`, so a census does not count it as destroyed; the synchronous destroy of its field is a plain
+/// line. Both engines.
+#[test]
+fn the_destroy_trace_marks_a_refused_async_destroy_apart() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+object Res { has n is int; Res(:n); destroy { Stdout().writeln("res " + n.string()); } }
+object Slow {
+    has res is Res;
+    Slow() { res = Res(n: 1); }
+    async destroy { Stdout().writeln("slow destroy"); }
+}
+object User { User(); use(s is Slow) is int { 1; } }
+async main() is int { User().use(Slow()) - 1; }
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-refused-trace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    for interpret in ["0", "1"] {
+        let trace = dir.join(format!("destroys-{interpret}.txt"));
+        let output = tree::okkama().args(["run", file.to_str().unwrap()])
+            .env("SPARROW_TRACE_DESTROY", &trace).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!output.status.success() && !stdout.contains("slow destroy"), "{stdout}");
+        assert!(stderr.contains("an object with an async destroy was released in a synchronous scope"), "{stderr}");
+        let lines: Vec<String> = std::fs::read_to_string(&trace).unwrap().lines().map(str::to_string).collect();
+        assert_eq!(lines.iter().filter(|line| line.starts_with("destroy refused: Slow ")).count(), 1, "{lines:?}");
+        assert!(!lines.iter().any(|line| line.starts_with("Slow ")), "{lines:?}");
+        assert_eq!(lines.iter().filter(|line| line.starts_with("Res ")).count(), 1, "{lines:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #1317 (Fable's review): the live group's path. `Owner` keeps its discarding group to the end of `main`; its member
+/// ends with an `Outcome` whose destroy fails as the group lets it go. `main` then `WAIT`s.
+const LIVE_LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Broken is Error = (cleanup);
+object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
+object Worker {
+    has ended is Event;
+    Worker(:ended);
+    async run() is Outcome { await SystemClock().wait(Duration(seconds: rat(1, 1000))); ended.set(); Outcome(); }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    Owner() { group = DiscardingFutureGroup(); }
+    start(ended is Event) is void { group.start(Worker(ended: ended).run()); }
+    async settle() is void { await group.wait(); }
+}
+async main() is int {
+    let owner = Owner();
+    let ended = Event();
+    owner.start(ended);
+    await ended.wait();
+    WAIT
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1317: a live group's member whose outcome's destroy fails as the group lets it go, nobody calling `wait()`:
+/// the run fails with it on every engine and under collector stress (which used to drop the finished frame first).
+#[test]
+fn a_live_groups_let_go_member_with_a_failing_destroy_fails_the_run() {
+    let (status, stdout, stderr, _, _) = three_engines("live-let-go-none", &LIVE_LET_GO.replace("WAIT", ""));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1317: `wait()` reports that failure in the member's place; handled there, it is not the run's (exit 0), and
+/// unhandled it is reported once.
+#[test]
+fn a_live_groups_let_go_failure_that_wait_reports_is_not_reported_again() {
+    let caught = "try { await owner.settle(); } catch e is Broken { Stdout().writeln(\"caught by wait\"); }";
+    let (status, stdout, stderr, _, _) = three_engines("live-let-go-caught", &LIVE_LET_GO.replace("WAIT", caught));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "outcome destroyed\ncaught by wait\nmain ends\n", "{stderr}");
+    let (status, stdout, stderr, _, _) =
+        three_engines("live-let-go-thrown", &LIVE_LET_GO.replace("WAIT", "await owner.settle();"));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1317 (Fable's review): a lingering member's Future lent to a spawned `Reader`, which awaits it after the root let
+/// it go and its outcome's destroy failed; the reader `READS` it.
+const LENT_LET_GO: &str = r#"module app v1.0.0;
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+enum Broken is Error = (cleanup);
+object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
+object Worker {
+    has stopped is Event;
+    has ended is Event;
+    Worker(:stopped, :ended);
+    async run() is Outcome {
+        try { await stopped.wait(); } catch e is Cancelled {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        ended.set();
+        Outcome();
+    }
+}
+object Reader {
+    Reader();
+    async reads(work is Future<Outcome>, gate is Event) is int {
+        await gate.wait();
+        READS
+        1;
+    }
+}
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    has stopped is Event;
+    Owner() { group = DiscardingFutureGroup(); stopped = Event(); }
+    add(work is Future<Outcome>) is void { group.start(work); }
+    cancel() is void { group.cancel(); }
+    stop() is Event { stopped; }
+}
+object Round {
+    Round();
+    async one(gate is Event, ended is Event) is int {
+        let owner = Owner();
+        let work = Worker(stopped: owner.stop(), ended: ended).run();
+        owner.add(work);
+        owner.cancel();
+        let reader = spawn Reader().reads(work, gate);
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    let ended = Event();
+    await Round().one(gate, ended);
+    await ended.wait();
+    gate.set();
+    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1317 (Fable's review): a let-go failure delivered to an awaiter that handles it is that awaiter's, as an
+/// awaited spawned task's failure is: the run ends normally.
+#[test]
+fn a_let_go_failure_an_awaiter_handles_is_not_the_runs() {
+    let reads = "try { await work; } catch e is Broken { Stdout().writeln(\"caught\"); }";
+    let (status, stdout, stderr, _, _) = three_engines("lent-let-go-caught", &LENT_LET_GO.replace("READS", reads));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "outcome destroyed\ncaught\nmain ends\n", "{stderr}");
+}
+
+/// #1317 (Fable's review): rethrown by the awaiter, it fails the run once, through the awaiter's failure: never as a
+/// secondary of itself.
+#[test]
+fn a_let_go_failure_an_awaiter_rethrows_is_reported_once() {
+    let (status, stdout, stderr, _, _) =
+        three_engines("lent-let-go-thrown", &LENT_LET_GO.replace("READS", "await work;"));
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "outcome destroyed\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1318: the program of the `ending_*` tests. `main` holds a `Guard` whose destroy fails when `GUARD`, and lends a
+/// lamp whose destroy fails when `LAMP` to a spawned child that fails when shutdown cancels it when `CHILD`; `main`
+/// fails when `MAIN`.
+const ENDING: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (guard, lamp);
+object Lamp {
+    has failing is bool;
+    Lamp(:failing);
+    destroy { Stdout().writeln("lamp off"); if failing { throw Broken.lamp; } }
+}
+object Guard {
+    has failing is bool;
+    Guard(:failing);
+    destroy { Stdout().writeln("guard off"); if failing { throw Broken.guard; } }
+}
+object Reader {
+    Reader();
+    async reads(lamp is Lamp, gate is Event, fails is bool) is int {
+        try { await gate.wait(); } catch e is Cancelled { if fails { throw Refused.because("child"); } }
+        1;
+    }
+}
+object Desk {
+    Desk();
+    async lend(gate is Event, fails is bool, failing is bool) is void {
+        let lamp = Lamp(failing: failing);
+        let child = spawn Reader().reads(lamp, gate, fails);
+    }
+}
+async main() is int {
+    let gate = Event();
+    let guard = Guard(failing: GUARD);
+    await Desk().lend(gate, CHILD, LAMP);
+    Stdout().writeln("main ends");
+    if MAIN { throw Refused.because("main"); }
+    0;
+}
+"#;
+
+/// `ENDING` with a failing `child`, `main`, guard and lamp, on the three engines: the status, stdout and stderr.
+fn ending(child: bool, main: bool, guard: bool, lamp: bool) -> (i32, String, String) {
+    let program = ENDING.replace("CHILD", &child.to_string()).replace("MAIN", &main.to_string())
+        .replace("GUARD", &guard.to_string()).replace("LAMP", &lamp.to_string());
+    let name = format!("ending-{child}-{main}-{guard}-{lamp}");
+    let (status, stdout, stderr, destroyed, _) = three_engines(&name, &program);
+    assert_eq!(stdout, "main ends\nguard off\nlamp off\n", "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ") || line.starts_with("Guard ")).count(), 2,
+        "{destroyed:?}");
+    (status, stdout, stderr)
+}
+
+/// Each of `parts` appears exactly once among the report's failures (its head, before the primary's source excerpt).
+fn assert_once(stderr: &str, parts: &[&str]) {
+    let head = stderr.split("\n  --> ").next().unwrap_or_default();
+    for part in parts {
+        assert_eq!(head.matches(part).count(), 1, "{part}: {stderr}");
+    }
+}
+
+/// #1318 (owner, 2026-12-04): when a task's failure ends the run and `main` failed too, the task's failure stays
+/// first; `main`'s failure and its scope's failing destroy follow as secondaries, then the root's, each once. The exit
+/// status is unchanged.
+#[test]
+fn ending_with_a_tasks_failure_keeps_mains_failure_and_its_cleanup_as_secondaries() {
+    let (status, _, stderr) = ending(true, true, true, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "\"main\"", "Broken.guard", "Broken.lamp"]);
+    // A succeeding `main` whose scope's destroy fails has failed as well: that failure follows the task's.
+    let (status, _, stderr) = ending(true, false, true, false);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "Broken.guard"]);
+}
+
+/// #1318: `main` failing alone is reported as before: its failure, its scope's failing destroy, then the root's.
+#[test]
+fn ending_with_mains_failure_alone_is_unchanged() {
+    let (status, _, stderr) = ending(false, true, true, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+        "  --> ",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"main\"", "Broken.guard", "Broken.lamp"]);
+}
+
+/// #1318: a task failing alone is reported as before: its failure, then the root's failing destroy.
+#[test]
+fn ending_with_a_tasks_failure_alone_is_unchanged() {
+    let (status, _, stderr) = ending(true, false, false, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+        "  --> ",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "Broken.lamp"]);
+}
+
+/// #1318 with #1317: a task's failure, `main`'s and a let-go member's failing destroy, before or at shutdown: the
+/// task's first, then `main`'s, then the let-go failure, each once.
+#[test]
+fn ending_with_a_tasks_and_mains_failure_and_a_let_go_failure_reports_each_once() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "throw Refused.because(\"main\");");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(concat!(
+            "Refused: Refused.because(\"child\")\n",
+            "Secondary cleanup failure:\n  Refused: Refused.because(\"main\")\n",
+            "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+            "  --> ",
+        )), "early {early}: {stderr}");
+        assert_once(&stderr, &["\"child\"", "\"main\"", "Broken.cleanup"]);
+        assert_outcome_destroyed_once(&destroyed);
+    }
 }

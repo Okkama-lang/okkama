@@ -870,7 +870,9 @@ payment's failure on stderr: `Refused: Refused.because("card expired")`. When
 waits for their cleanup, and then looks for a spawned task that failed and
 was never awaited. The first one found in spawn order fails the run. A
 failure cancelled away is not one of them: `Cancelled` is what the scheduler
-asked for.
+asked for. When `main` has failed as well, its failure is not lost: the
+task's failure comes first, and `main`'s own failure, with the failures of
+its cleanup, follows it as a secondary (Section 11.14).
 
 The rule is the asynchronous form of the one in Chapter 10: a failure is
 either handled or reported, never lost on the way. A program that really does

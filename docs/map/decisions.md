@@ -4,10 +4,30 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## When a task's failure ends the run, main's failure is its secondary (#1318, owner's ruling 2026-12-04)
+
+- Replaces the order recorded under #1315 below, where shutdown's report alone was the primary and `main`'s own
+  failure was dropped. Now: shutdown's report (§20.13) stays the primary and comes first; `main`'s own failure (the
+  root Future's, which already carries the failures of its scope's destroys as its secondaries) is linked to it as a
+  secondary, then let-go failures (#1317), then the root's destroys (#1315), each exactly once. Exit status
+  unchanged. Only main failing, or only a task failing, reports as before. Bible 20.13 says so (EN, RU).
+
+## A let-go member's failed result destroy is reported at the run's end (#1317, 2026-12-04; by #1309's rule)
+
+- Both let-go paths (`let_go`, a live group; `let_go_past_close`, a lingering member) record (member, failure) in
+  `Runtime::let_go_failures` (`let_go_failed`) and take the member out of `spawned`, so shutdown's search never sees
+  it. The run's end folds the list after the drain, in order: the primary when shutdown and `main` gave none, else
+  secondaries of it, skipping a member someone awaited since (`observed`: a `wait()` or an `await` delivered the
+  failure, handled or rethrown, as for an awaited spawned task). Independent of the collector (`prune_spawned`), the
+  engine and whether the member ends before or at shutdown (Fable's review: the live path, a self-linked secondary
+  and a handled failure reported again, all fixed this way).
+- `SPARROW_TRACE_DESTROY`: a refused async destroy is `destroy refused: <Type> <serial>`, not a destroy (#1319).
+
 ## The root closes on a failing exit too; its destroys' failures are secondaries (#1315, 2026-12-04; by Bible 11.4, 11.14, 20.9)
 
 - An async run's end (`run_function_with`): the primary failure is shutdown's report (a spawned task's unobserved
-  failure, §20.13), else the root Future's own failure. `drain_discarded` and `close_root(ctx, primary)` run on that
+  failure, §20.13), else the root Future's own failure (superseded by #1318 above: with both, main's follows as a
+  secondary). `drain_discarded` and `close_root(ctx, primary)` run on that
   path as on a normal one (the root closes what it closes on a normal exit; a let-go member's failure stays on its
   frame either way), and a destroy that fails is linked to the primary as a secondary (`region_close` with
   `primary`). The primary is rooted across the close (shutdown let go of the spawned tasks). Exit status and the

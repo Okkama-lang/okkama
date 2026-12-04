@@ -149,6 +149,9 @@ pub struct Runtime {
     pub ready: std::collections::VecDeque<Word>,
     pub spawned: Vec<Word>,
     pub running: Vec<Word>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
     /// Sleeping drivers by deadline; roots.
     pub timers: Vec<(crate::clock::Instant, Word)>,
     /// Async primitive state by owning object (see `primitives`).
@@ -492,6 +495,7 @@ impl Runtime {
             ready: std::collections::VecDeque::new(),
             spawned: Vec::new(),
             running: Vec::new(),
+            let_go_failures: Vec::new(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -561,6 +565,8 @@ impl Runtime {
         let mut kept: Vec<Word> = self.resources.root.into_iter().collect();
         // #1291: members discarding groups have yet to let go.
         kept.extend(self.resources.discarded.iter().copied());
+        // #1317: let-go failures still to report.
+        kept.extend(self.let_go_failures.iter().flat_map(|&(frame, failure)| [frame, failure]));
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
@@ -1230,12 +1236,20 @@ impl Runtime {
             // 11.4), and a destroy that fails there is attached to that failure as a secondary.
             let mut primary = if ctx.status == OK { self.shutdown(&mut ctx) } else { None };
             if ctx.status == OK
-                && primary.is_none()
                 && unsafe { *((root + crate::tasks::STATE) as *const u64) } == crate::tasks::FAILURE_STATE
             {
-                primary = Some(unsafe { *((root + crate::tasks::FAILURE) as *const u64) });
+                let failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
+                // #1318 (owner, 2026-12-04): when a task's failure ends the run, main's own failure follows it as a
+                // secondary, with the failures of its scope's destroys already linked to it (linking allocates
+                // nothing).
+                primary = Some(match primary {
+                    Some(primary) if primary != failure => self.failure_link(primary, failure, true),
+                    Some(primary) => primary,
+                    None => failure,
+                });
             }
             // Shutdown let go of the spawned tasks: the failure stays alive while the root's destroys run.
+            let mut rooted = primary.is_some();
             if let Some(failure) = primary {
                 self.roots.push((failure, Repr::Ref));
             }
@@ -1244,9 +1258,24 @@ impl Runtime {
             if ctx.status == OK && !self.resources.discarded.is_empty() {
                 self.drain_discarded(&mut ctx);
             }
+            // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
+            // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
+            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
+            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+                if ctx.status == OK && !Self::observed(frame) {
+                    primary = Some(match primary {
+                        Some(primary) => self.failure_link(primary, failure, true),
+                        None => failure,
+                    });
+                }
+            }
+            if !rooted && let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+                rooted = true;
+            }
             // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
             let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
-            if primary.is_some() {
+            if rooted {
                 self.roots.pop();
             }
             // #1309, #1311: after the root closed (a run the engine stopped leaves its regions open).
