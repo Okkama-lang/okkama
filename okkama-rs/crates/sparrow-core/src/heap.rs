@@ -2084,21 +2084,7 @@ impl Heap {
         let words = 1 + bytes.len().div_ceil(8);
         self.counted("bytes", 0, words);
         let Some(class) = Self::class_of(words) else {
-            // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
-            // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
-            okkama_devtrace::count!("runtime", "heap words allocated", words);
-            let mut memory = Block::new(words, false);
-            let base = memory.as_mut_ptr();
-            // SAFETY: a fresh block of `words` words (more than one: a large array), which `bytes` cannot alias.
-            // Every word is written before the block is kept: word 0 is the header; the last word, the padding after
-            // the last byte, is zeroed first; the copy then writes bytes 8..8 + len, which cover words 1..words - 1
-            // (8 * (words - 1) <= 8 + len) and the start of the last word.
-            unsafe {
-                base.write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
-                base.add(words - 1).write(0);
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), base.cast::<u8>().add(8), bytes.len());
-            }
-            return self.adopt_large(memory);
+            return self.allocate_large_bytes(bytes, words);
         };
         // As `allocate`, with the size class already known: the small path does the work it did before #1326.
         okkama_devtrace::count!("runtime", "heap words allocated", words);
@@ -2109,6 +2095,26 @@ impl Heap {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), (array + 8) as *mut u8, bytes.len());
         }
         array
+    }
+
+    /// `allocate_bytes` for a large array, out of line: the small path stays as short as before #1328.
+    #[inline(never)]
+    fn allocate_large_bytes(&mut self, bytes: &[u8], words: usize) -> Word {
+        // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
+        // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        let mut memory = Block::new(words, false);
+        let base = memory.as_mut_ptr();
+        // SAFETY: a fresh block of `words` words (more than one: a large array), which `bytes` cannot alias.
+        // Every word is written before the block is kept: word 0 is the header; the last word, the padding after
+        // the last byte, is zeroed first; the copy then writes bytes 8..8 + len, which cover words 1..words - 1
+        // (8 * (words - 1) <= 8 + len) and the start of the last word.
+        unsafe {
+            base.write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
+            base.add(words - 1).write(0);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), base.cast::<u8>().add(8), bytes.len());
+        }
+        self.adopt_large(memory)
     }
 
     /// A byte array of `len` zero bytes, made in place (#1326: `bytes_reserve` no longer copies in a temporary
