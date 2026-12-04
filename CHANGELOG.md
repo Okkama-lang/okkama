@@ -74,6 +74,8 @@ Programs that relied on the old behaviour should read the entries of #1270, #128
 
 ### Fixed
 
+- **When a task's failure ends the run, `main`'s own failure is no longer lost (#1318)**: it follows the task's, with
+  its cleanup failures, as a secondary (Bible 20.13); the exit status and the first line are unchanged.
 - **A failing `destroy` of the result of a task that std's internal discarding group lets go is reported once,
   independently of the collector (#1317)**: exit 1 with it, a secondary of the run's own failure, or its awaiter's.
 - **`SPARROW_TRACE_DESTROY` marks a refused async destroy as `destroy refused:` instead of a destroy (#1319).**

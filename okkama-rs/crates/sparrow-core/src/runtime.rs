@@ -1236,10 +1236,17 @@ impl Runtime {
             // 11.4), and a destroy that fails there is attached to that failure as a secondary.
             let mut primary = if ctx.status == OK { self.shutdown(&mut ctx) } else { None };
             if ctx.status == OK
-                && primary.is_none()
                 && unsafe { *((root + crate::tasks::STATE) as *const u64) } == crate::tasks::FAILURE_STATE
             {
-                primary = Some(unsafe { *((root + crate::tasks::FAILURE) as *const u64) });
+                let failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
+                // #1318 (owner, 2026-12-04): when a task's failure ends the run, main's own failure follows it as a
+                // secondary, with the failures of its scope's destroys already linked to it (linking allocates
+                // nothing).
+                primary = Some(match primary {
+                    Some(primary) if primary != failure => self.failure_link(primary, failure, true),
+                    Some(primary) => primary,
+                    None => failure,
+                });
             }
             // Shutdown let go of the spawned tasks: the failure stays alive while the root's destroys run.
             let mut rooted = primary.is_some();

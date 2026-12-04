@@ -8,6 +8,19 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1318: main's failure follows a task's as a secondary — fix/1318-main-secondary, local (2026-12-04)
+
+Branch on fix/1317-lingering-failure 44c4b8a3d (Fable's review of #1317, then its early-ending tests made to wait
+for an Event, not a timer: one GC-stress flake in six full runs), same worktree and target; not pushed or merged.
+Owner's ruling (decisions.md): runtime.rs `run_function_with` links the root Future's failure to shutdown's primary
+as a secondary (`failure_link`, skipped when it is the same word). Tests (tweed_ownership, three engines):
+`ending_*` 4 (both fail with main's scope and the root's failing destroys in order; main alone and a task alone
+pinned as before; with a let-go failure at both timings), and
+`a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail` now asserts the order. Mutants caught: the
+old behaviour (main dropped; the "alone" tests pass under it), main as primary. Base vs fix over every failing
+program of examples, the Bible's examples, t/ and conformance L03–L13 on the JIT and interpreter: 1454 programs, 0
+changed. Bible 20.13 (EN, RU) one sentence; md, HTML and PDF rebuilt, `--check` of chapter 20 green.
+
 ## #1317, #1319 and #1315's missing tests — fix/1317-lingering-failure, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1317 from release/073 4350663de; target t-0730-1317 (dev); remove both with the

@@ -2531,17 +2531,22 @@ fn a_value_lent_to_a_quiet_spawned_child_is_destroyed_once_at_a_normal_end() {
     assert_lamp_destroyed_once(&destroyed);
 }
 
-/// #1315 (Fable's review): when `main` and a spawned child both fail, the root still closes: the lent lamp is
-/// destroyed exactly once and its failing destroy is one secondary failure. Which of the two failures is primary is
-/// #1318's (an owner's decision), so this test does not say.
+/// #1315 (Fable's review) and #1318 (owner, 2026-12-04): when `main` and a spawned child both fail, the root still
+/// closes, the lent lamp destroyed exactly once; the child's failure is primary, `main`'s follows it as a secondary,
+/// then the lamp's failing destroy.
 #[test]
 fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
     let (status, stdout, stderr, destroyed, _) =
         lent_at_failure("at_shutdown", true, "throw Refused.because(\"main gives up\");");
     assert_eq!(status, 1, "{stdout}");
     assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\noff: lent\n", "{stderr}");
-    assert!(stderr.starts_with("Refused: Refused.because("), "{stderr}");
-    assert_eq!(stderr.matches("Secondary cleanup failure:\n  Broken: Broken.cleanup\n").count(), 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"cancelled reading lent\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
     assert_lamp_destroyed_once(&destroyed);
 }
 
@@ -2869,4 +2874,135 @@ fn a_let_go_failure_an_awaiter_rethrows_is_reported_once() {
     assert_eq!(status, 1, "{stdout}");
     assert_eq!(stdout, "outcome destroyed\nmain ends\n", "{stderr}");
     assert!(stderr.starts_with("Broken: Broken.cleanup\n") && !stderr.contains("Secondary"), "{stderr}");
+}
+
+/// #1318: the program of the `ending_*` tests. `main` holds a `Guard` whose destroy fails when `GUARD`, and lends a
+/// lamp whose destroy fails when `LAMP` to a spawned child that fails when shutdown cancels it when `CHILD`; `main`
+/// fails when `MAIN`.
+const ENDING: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+enum Refused is Error = (because(reason is string));
+enum Broken is Error = (guard, lamp);
+object Lamp {
+    has failing is bool;
+    Lamp(:failing);
+    destroy { Stdout().writeln("lamp off"); if failing { throw Broken.lamp; } }
+}
+object Guard {
+    has failing is bool;
+    Guard(:failing);
+    destroy { Stdout().writeln("guard off"); if failing { throw Broken.guard; } }
+}
+object Reader {
+    Reader();
+    async reads(lamp is Lamp, gate is Event, fails is bool) is int {
+        try { await gate.wait(); } catch e is Cancelled { if fails { throw Refused.because("child"); } }
+        1;
+    }
+}
+object Desk {
+    Desk();
+    async lend(gate is Event, fails is bool, failing is bool) is void {
+        let lamp = Lamp(failing: failing);
+        let child = spawn Reader().reads(lamp, gate, fails);
+    }
+}
+async main() is int {
+    let gate = Event();
+    let guard = Guard(failing: GUARD);
+    await Desk().lend(gate, CHILD, LAMP);
+    Stdout().writeln("main ends");
+    if MAIN { throw Refused.because("main"); }
+    0;
+}
+"#;
+
+/// `ENDING` with a failing `child`, `main`, guard and lamp, on the three engines: the status, stdout and stderr.
+fn ending(child: bool, main: bool, guard: bool, lamp: bool) -> (i32, String, String) {
+    let program = ENDING.replace("CHILD", &child.to_string()).replace("MAIN", &main.to_string())
+        .replace("GUARD", &guard.to_string()).replace("LAMP", &lamp.to_string());
+    let name = format!("ending-{child}-{main}-{guard}-{lamp}");
+    let (status, stdout, stderr, destroyed, _) = three_engines(&name, &program);
+    assert_eq!(stdout, "main ends\nguard off\nlamp off\n", "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ") || line.starts_with("Guard ")).count(), 2,
+        "{destroyed:?}");
+    (status, stdout, stderr)
+}
+
+/// Each of `parts` appears exactly once among the report's failures (its head, before the primary's source excerpt).
+fn assert_once(stderr: &str, parts: &[&str]) {
+    let head = stderr.split("\n  --> ").next().unwrap_or_default();
+    for part in parts {
+        assert_eq!(head.matches(part).count(), 1, "{part}: {stderr}");
+    }
+}
+
+/// #1318 (owner, 2026-12-04): when a task's failure ends the run and `main` failed too, the task's failure stays
+/// first; `main`'s failure and its scope's failing destroy follow as secondaries, then the root's, each once. The exit
+/// status is unchanged.
+#[test]
+fn ending_with_a_tasks_failure_keeps_mains_failure_and_its_cleanup_as_secondaries() {
+    let (status, _, stderr) = ending(true, true, true, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "\"main\"", "Broken.guard", "Broken.lamp"]);
+    // A succeeding `main` whose scope's destroy fails has failed as well: that failure follows the task's.
+    let (status, _, stderr) = ending(true, false, true, false);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "Broken.guard"]);
+}
+
+/// #1318: `main` failing alone is reported as before: its failure, its scope's failing destroy, then the root's.
+#[test]
+fn ending_with_mains_failure_alone_is_unchanged() {
+    let (status, _, stderr) = ending(false, true, true, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.guard\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+        "  --> ",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"main\"", "Broken.guard", "Broken.lamp"]);
+}
+
+/// #1318: a task failing alone is reported as before: its failure, then the root's failing destroy.
+#[test]
+fn ending_with_a_tasks_failure_alone_is_unchanged() {
+    let (status, _, stderr) = ending(true, false, false, true);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"child\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.lamp\n",
+        "  --> ",
+    )), "{stderr}");
+    assert_once(&stderr, &["\"child\"", "Broken.lamp"]);
+}
+
+/// #1318 with #1317: a task's failure, `main`'s and a let-go member's failing destroy, before or at shutdown: the
+/// task's first, then `main`'s, then the let-go failure, each once.
+#[test]
+fn ending_with_a_tasks_and_mains_failure_and_a_let_go_failure_reports_each_once() {
+    for early in [false, true] {
+        let (status, _, stderr, destroyed, _) = let_go(true, early, true, "throw Refused.because(\"main\");");
+        assert_eq!(status, 1, "{stderr}");
+        assert!(stderr.starts_with(concat!(
+            "Refused: Refused.because(\"child\")\n",
+            "Secondary cleanup failure:\n  Refused: Refused.because(\"main\")\n",
+            "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+            "  --> ",
+        )), "early {early}: {stderr}");
+        assert_once(&stderr, &["\"child\"", "\"main\"", "Broken.cleanup"]);
+        assert_outcome_destroyed_once(&destroyed);
+    }
 }
