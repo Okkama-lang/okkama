@@ -555,6 +555,16 @@ host. It is read once, at creation: ABI 1 has no
 call to report growth (#1321), so report the size the state will keep. Hosts
 before 0.7.4 count it only until the next collection (#1324).
 
+- The method runs on the VM thread when the state is created: in a
+  `#[native(blocking)]` function, in `complete`. Keep it cheap, and do not block
+  or panic there. A panic stops the run as any panic does; a `Taken` state goes
+  back to its source.
+- The host stops counting a `shared` state's bytes when the state is released,
+  even if a blocking job still holds its `Arc` and so its memory.
+- Under a memory budget, a state left to the collector counts until a
+  collection finds it dead, and the budget does not collect before it stops
+  the run. Release states explicitly (`destroy { release(state); }`).
+
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is

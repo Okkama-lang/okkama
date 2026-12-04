@@ -226,7 +226,12 @@ impl Call {
     /// #1290: as `state`, but a refused `state_new` hands the value back instead of dropping it.
     pub fn state_kept<T: State>(&self, value: T) -> Result<okk_slot, (u32, T)> {
         // #1301: the box and what the value says it owns, once, as the host's ABI 1 takes it (at most u32::MAX).
-        let bytes = std::mem::size_of::<Payload<T>>().saturating_add(value.native_bytes()).min(u32::MAX as usize);
+        // The user's method may panic: the value is still the caller's then, so a `Taken` gives it back (#1290).
+        let declared = match catch_unwind(AssertUnwindSafe(|| value.native_bytes())) {
+            Ok(declared) => declared,
+            Err(payload) => { std::mem::forget(payload); return Err((OKK_PANIC, value)); }
+        };
+        let bytes = std::mem::size_of::<Payload<T>>().saturating_add(declared).min(u32::MAX as usize);
         let payload = Box::new(if T::SHARED { Payload::Shared(RefCell::new(Some(Arc::new(value)))) }
             else { Payload::Plain(RefCell::new(Some(value))) });
         let ptr = Box::into_raw(payload);

@@ -141,8 +141,13 @@ impl Picture { fn held(&self) -> usize { self.0.capacity() } }
 impl Frame { fn held(&self) -> usize { if self.0.is_empty() { usize::MAX } else { self.0.capacity() } } }
 #[native] fn picture(size: i64) -> Picture { Picture(Vec::with_capacity(size as usize)) }
 #[native(blocking)] fn frame(size: i64) -> Frame { Frame(vec![1; size as usize]) }
+/// #1301 × #1290: a `bytes` method that panics while a `Taken` delivers its state.
+#[state(bytes = boom)] struct Bomb(i64);
+impl Bomb { fn boom(&self) -> usize { panic!("bytes of {}", self.0) } }
+static BOMBS_BACK: std::sync::Mutex<Vec<i64>> = std::sync::Mutex::new(Vec::new());
+#[native(blocking)] fn take_bomb() -> Taken<Bomb> { Taken::new(Bomb(9), |b| BOMBS_BACK.lock().unwrap().push(b.0)) }
 extension!("sdk/test", [sum, refusal, panicking, create, release, alias, read, image, blocking, async_panic, types, nonfinite, close_image, mutate_image, make_counter,
-    take_text, take_waiting, take_or_fail, take_now, take_counter, take_then_panic, picture, frame], states: [Counter, Image, Picture, Frame]);
+    take_text, take_waiting, take_or_fail, take_now, take_counter, take_then_panic, picture, frame, take_bomb], states: [Counter, Image, Picture, Frame, Bomb]);
 
 #[test]
 fn sdk_signatures_and_parameter_names_are_static() {
@@ -436,6 +441,22 @@ mod taken {
         c.text_status = OKK_OK;
         assert_eq!(c.invoke(NOW, &[]).0, OKK_OK);
         assert_eq!((c.text.as_str(), GIVEN_BACK.load(Ordering::SeqCst), source()), ("a", 3, strings(&["b", "c"])));
+    }
+
+    /// #1301: a state's `bytes` method that panics in `complete` leaves the value in the job, which gives it back.
+    #[test]
+    fn taken_a_panicking_bytes_method_gives_the_state_back() {
+        const BOMB: usize = 23;
+        let _lock = setup(&[]);
+        BOMBS_BACK.lock().unwrap().clear();
+        let mut c = Fake::new();
+        let job = prepare(&mut c, BOMB, &[]);
+        unsafe { (callbacks(BOMB).execute)(job, ptr::null()) };
+        assert_eq!(complete(&mut c, BOMB, job), OKK_PANIC);
+        assert!(c.declared.is_empty(), "nothing offered to the host");
+        assert!(BOMBS_BACK.lock().unwrap().is_empty(), "kept in the job until it drops");
+        unsafe { (callbacks(BOMB).drop)(job) };
+        assert_eq!(*BOMBS_BACK.lock().unwrap(), [9]);
     }
 
     #[test]
