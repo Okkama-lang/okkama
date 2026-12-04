@@ -10169,7 +10169,10 @@ first_negative(values is @int) is int {
 and no `null` behind it. A field, a parameter, a variable or a collection
 element cannot have it as a type. Using the absent result of a void call as
 a value is a compile error. The final expression of a void body is
-evaluated and discarded.
+evaluated and discarded. A generic object may still be specialized for a void
+action or a void future: a type parameter it uses only as a result is inferred
+as `void` (Section 17.3), which is how `Within` and `Before` bound a void
+action (Section 20.7). `void` is never written as a type argument.
 
 An action that returns its own receiver says so: `touch() is Cash { self; }`.
 That is the only way to return `self`, and it needs both the explicit
@@ -14392,6 +14395,113 @@ The key's type `(Job) is int` meets the parameter `key is (T) is K`, giving
 result, and the same call needed `let quickest is SortedBy<Job, int> = …`
 (#214).
 
+### A parameter that stands for a result: `void`
+
+`void` is a result marker, not a type (Section 13.1), so no equation can give
+`T = void` from a value. A future and an action are different: an async action
+declared `is void` gives a `Future<void>`, and a void action has no result.
+Since 0.7.3 a parameter may stand for `void` when its object uses it only as a
+result (#1295):
+
+> A type parameter of an object may stand for `void` when the object uses it
+> only as a result: as the argument of `Future<…>`, as the result of an action
+> or of an action type, or as the argument of another generic object that uses
+> its own parameter only so. Such a parameter is inferred as `void` from a void
+> future or a void action. `void` is still not a type of values and cannot be
+> written as a type argument. Any other use of the parameter (a field, a
+> parameter, a local, an element, a key, `Maybe<T>`, the argument of a role,
+> among them a role the object does, a bound, any expression of type `T` in a
+> body) makes `void` an error at the specialization.
+
+```okkama
+module bible/void_result v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void { Stdout().writeln("ledger: flushed"); }
+    async total() is int { 42; }
+}
+
+// T stands only for a result: a Future<T> comes in and goes out.
+object Logged<T> {
+    has origin is Future<T>;
+    Logged(:origin);
+    started() is Future<T> {
+        Stdout().writeln("logged: started");
+        origin;
+    }
+}
+
+async main() is int {
+    let ledger = Ledger();
+    await Logged(origin: ledger.flush()).started();
+    let total = await Logged(origin: ledger.total()).started();
+    Stdout().writeln("total " + total.string());
+    0;
+}
+```
+
+Output:
+
+```text
+logged: started
+ledger: flushed
+logged: started
+total 42
+```
+
+`Logged(origin: ledger.flush())` meets `origin is Future<T>` with a
+`Future<void>` and is a `Logged<void>`; `started()` hands on a `Future<void>`,
+and awaiting it gives no value, as awaiting any void action does. The same
+object built from `ledger.total()` is a `Logged<int>`, in the same program.
+This is what lets `Within` and `Before` put a deadline on `commit()`, `close()`
+or `flush()` (Section 20.7). A void future and an `int` one at once
+(`Pair(a: job.run(), b: job.count())`) is the usual conflict:
+`Generic parameter "T" for object "Pair" cannot be both void and int`.
+
+Any use of `T` as a value refuses `void` at the construction, and the error
+names the parameter and the use:
+
+```okkama
+module bible/void_rejected v1.0.0;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void {}
+}
+
+// T is also the type of a field here: a value, which void is not.
+object Kept<T> {
+    has origin is Future<T>;
+    has latest is Maybe<T> = Maybe<T>.none;
+    Kept(:origin);
+}
+
+main() is int {
+    let kept = Kept(origin: Ledger().flush());
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+17-void-rejected.ok:16:16: semantic error: Generic parameter "T" for object "Kept" cannot be void: field "latest" has type Maybe<T>, and void stands only for a result
+```
+
+The uses are found in the declaration and in every body of the object.
+`let x = await origin;` uses `T` as a value, and so does a bare
+`await origin;` anywhere in a body, even when its value is discarded: the
+expression has the type `T`. A
+parameter passed on to another generic object follows that object: in
+`Wrap<U> { has inner is Kept<U>; }`, `U` cannot be void either, and the error
+says `it is passed on as "T" of "Kept"`. A variant's parameter is never
+inferred as void, and `FutureGroup` and `FutureScope` do not supervise void
+futures: their children share one value type, and `FutureGroup<void>` cannot
+be written (Section 20.7).
+
 ### No explicit specialization
 
 There is no syntax to specialize at the call: `Box<int>(value: 7)` is an error
@@ -14775,6 +14885,8 @@ that disagree.
   arguments (`<T = int>`), no higher-kinded parameters.
 - **No call-site specialization.** `Box<int>(…)` is not valid source; the
   specialization comes from the arguments or from a declared target.
+- **`void` only by inference, only for a result.** `Box<void>` cannot be
+  written, and a parameter used as a value is never `void` (Section 17.3).
 - **Polymorphic recursion requiring unbounded specializations is rejected.**
 
 ```okkama
@@ -17859,6 +17971,65 @@ eta: -1
   (`courier: request withdrawn`) before `TimedOut` is thrown. `Before` is the
   same with a deadline computed once and shared by several operations.
 
+A deadline on an action that returns nothing, such as `flush()`, `commit()` or
+`close()`, is written the same way. `Within<T>` uses `T` only as a result, so a
+void action makes it a `Within<void>` (Section 17.3), and its `outcome()` is a
+void action too:
+
+```okkama
+module bible/deadline_void v1.0.0;
+
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Journal {
+    Journal() {}
+    async flush() is void {
+        Stdout().writeln("journal: flushed");
+    }
+    async stall() is void {
+        defer Stdout().writeln("journal: flush withdrawn");
+        await SystemClock().wait(Duration(seconds: 30.rat()));
+    }
+}
+
+async main() is int {
+    let clock = SystemClock();
+    let limit = Duration(seconds: rat(20, 1000));
+    let journal = Journal();
+    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    let second = try {
+        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        "flushed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln("second flush: " + second);
+    0;
+}
+```
+
+Output:
+
+```text
+journal: flushed
+journal: flush withdrawn
+second flush: timed out
+```
+
+The first flush finishes within the limit. The second one is cancelled when
+the limit passes, its cleanup runs (`journal: flush withdrawn`), and
+`TimedOut` reaches the caller. A failure of the action itself arrives as it
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
+
 The other collectors and the two owners of a changing set of children
 follow.
 
@@ -18136,7 +18307,9 @@ result once every child has finished (`a done`, `b done`, then `outcome
 batch`). When the body fails, the scope cancels the children it started,
 waits for their cleanup (`c done`), and then throws the body's failure. A
 scope owns children of one result type; children of another type get a
-nested scope. The Trio and Kotlin nurseries of Section 20.5 have the same
+nested scope. The children's type is a value type: a void future cannot be
+started in a group or a scope (#1295), while a body that returns nothing
+makes a scope whose `outcome()` is void. The Trio and Kotlin nurseries of Section 20.5 have the same
 shape. Okkama's version names the capability the body gets (`Supervising`),
 so the body cannot finish the scope it runs in.
 

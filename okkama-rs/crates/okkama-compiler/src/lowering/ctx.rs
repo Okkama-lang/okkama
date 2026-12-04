@@ -1024,7 +1024,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
                 Type::Cap(self.cap_instance(*decl, args.clone(), *cap, span)?)
             }
             Ty::Test => return Err(unsupported_type(span, "test mode")),
-            Ty::Param(_) | Ty::Error => {
+            Ty::Param(_) | Ty::Void | Ty::Error => {
                 return Err(unlowerable_type(span, &self.reg.plain_type_name(ty)));
             }
         })
@@ -1036,9 +1036,10 @@ impl<'r, 'a> Ctx<'r, 'a> {
         env: &[(ParamId, Ty)],
         span: Span,
     ) -> Result<ResultType> {
-        Ok(match result {
+        // A parameter inferred as `void` leaves no result (#1295).
+        Ok(match Ty::subst_result(result.as_ref(), env) {
             None => ResultType::Void,
-            Some(ty) => ResultType::Value(self.ir_type(&ty.subst(env), span)?),
+            Some(ty) => ResultType::Value(self.ir_type(&ty, span)?),
         })
     }
 

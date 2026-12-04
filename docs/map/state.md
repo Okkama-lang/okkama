@@ -8,6 +8,28 @@ the Bible's std index, HTML and PDF (EN, RU) rebuilt with okkama 0.7.3, `build.p
 248/248. Next: push release/073 + wave/073-2, Packages (with gate) dispatched, Miri via the PR, PR to main without merge,
 smoke of the artifacts. Not in 0.7.3: the ABI work of milestone 36 (#1256, #1257 on SDK branches), Docker, SDK, ICU.
 
+## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1295 from release/073 d33522975; targets okkama-work/t-0730-1295 (dev, release) and
+t-0730-1295-test. Not pushed or merged; Fable reviews next. Fable's option (a), owner approved (decisions.md): a type
+parameter used only as a result is inferred as `void`; analysis (ty.rs `Ty::Void`, `subst_result`,
+`value_params`; generics.rs unify arms; registry.rs `ParamInfo.value`, `note_declared_value_uses`,
+`follow_value_uses`, the check in `check_key_arguments`; check/mod.rs body uses in `finish`; call.rs result
+substitution and the FutureGroup `start` hint; variants.rs no void) and lowering's `ir_result`. Tests: analysis
+`a_parameter_used_only_as_a_result_is_inferred_as_void`, `void_is_refused_where_the_parameter_stands_for_a_value`;
+lowering_generics `void_results_lower_per_specialization`, `a_future_group_refuses_a_void_child_and_says_why`; ide
+`a_void_specialization_hovers_as_void`; t/lang/void-results.ok 13 checks on sparrow, sparrow-passes-off,
+sparrow-gc-stress, sparrow-interp, plain and with OKKAMA_VERIFY_OWNERSHIP=1. Mutants caught (13): either unify arm,
+the void check, transitive following, body uses, declaration uses, Future/result substitution, the variant guard,
+Future as a value position, the bound check skip, the FutureGroup hint, `ir_result`. Bible 17.3 (rule, examples
+17-void-result, 17-void-rejected), 13.1, 20.7 (20-deadline-void) EN/RU, md rebuilt (HTML/PDF at release);
+Book 25.2 and the void rule EN/RU; CHANGELOG [0.7.3] Added. A role done with `T` counts as a value use (stricter
+than the rule's "or role"; widen with forwarding later). FutureScope with a void body (R = void) is admitted and runs.
+Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule quote narrowed to objects (role
+argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
+lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
+(Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+
 ## #1297–#1299 (ClickHouse findings) — fix/1297-1299-std, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1297 from release/073 7458e5548; targets okkama-work/t-0730-1297 (dev),

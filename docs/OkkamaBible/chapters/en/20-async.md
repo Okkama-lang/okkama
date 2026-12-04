@@ -433,6 +433,23 @@ owns them all. `async/collect` and `async/timeout` provide them:
   (`courier: request withdrawn`) before `TimedOut` is thrown. `Before` is the
   same with a deadline computed once and shared by several operations.
 
+A deadline on an action that returns nothing, such as `flush()`, `commit()` or
+`close()`, is written the same way. `Within<T>` uses `T` only as a result, so a
+void action makes it a `Within<void>` (Section 17.3), and its `outcome()` is a
+void action too:
+
+{{example:20-deadline-void}}
+
+The first flush finishes within the limit. The second one is cancelled when
+the limit passes, its cleanup runs (`journal: flush withdrawn`), and
+`TimedOut` reaches the caller. A failure of the action itself arrives as it
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
+
 The other collectors and the two owners of a changing set of children
 follow.
 
@@ -493,7 +510,9 @@ result once every child has finished (`a done`, `b done`, then `outcome
 batch`). When the body fails, the scope cancels the children it started,
 waits for their cleanup (`c done`), and then throws the body's failure. A
 scope owns children of one result type; children of another type get a
-nested scope. The Trio and Kotlin nurseries of Section 20.5 have the same
+nested scope. The children's type is a value type: a void future cannot be
+started in a group or a scope (#1295), while a body that returns nothing
+makes a scope whose `outcome()` is void. The Trio and Kotlin nurseries of Section 20.5 have the same
 shape. Okkama's version names the capability the body gets (`Supervising`),
 so the body cannot finish the scope it runs in.
 

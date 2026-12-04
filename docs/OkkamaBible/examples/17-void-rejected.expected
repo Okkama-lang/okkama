@@ -1,0 +1,1 @@
+17-void-rejected.ok:16:16: semantic error: Generic parameter "T" for object "Kept" cannot be void: field "latest" has type Maybe<T>, and void stands only for a result

@@ -10286,7 +10286,10 @@ first_negative(values is @int) is int {
 `Unit`, ни `null`. Поле, параметр, переменная или элемент коллекции не
 могут иметь этот тип. Использовать отсутствующий результат void-вызова как
 значение — ошибка компиляции. Последнее выражение void-тела вычисляется и
-отбрасывается.
+отбрасывается. Обобщённый объект всё же можно специализировать void-действием
+или void-будущим: параметр типа, который он использует только как результат,
+выводится как `void` (раздел 17.3), — так `Within` и `Before` ограничивают
+void-действие (раздел 20.7). Аргументом типа `void` не пишется никогда.
 
 Действие, возвращающее собственного получателя, говорит об этом явно:
 `touch() is Cash { self; }`. Это единственный способ вернуть `self`, и
@@ -14540,6 +14543,112 @@ let quickest = SortedBy(origin: jobs, key: (job is Job) is int { job.hours(); })
 результат, и тот же вызов требовал `let quickest is SortedBy<Job, int> = …`
 (#214).
 
+### Параметр, который означает результат: `void`
+
+`void` — маркер результата, а не тип (раздел 13.1), поэтому ни одно уравнение
+не даст `T = void` из значения. С будущим и действием иначе: async-действие,
+объявленное `is void`, даёт `Future<void>`, а у void-действия нет результата.
+С 0.7.3 параметр может означать `void`, если объект использует его только как
+результат (#1295):
+
+> Параметр типа объекта может означать `void`, когда объект использует его
+> только как результат: как аргумент `Future<…>`, как результат действия или
+> типа действия, или как аргумент другого обобщённого объекта, который так же
+> использует свой параметр. Такой параметр выводится как `void` из
+> void-будущего или void-действия. `void` по-прежнему не тип значений, и
+> записать его аргументом типа нельзя. Любое другое использование параметра
+> (поле, параметр, локальная переменная, элемент, ключ, `Maybe<T>`, аргумент
+> роли, в том числе роли, которую объект делает, ограничение, любое выражение
+> типа `T` в теле) делает `void` ошибкой в месте специализации.
+
+```okkama
+module bible/void_result v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void { Stdout().writeln("ledger: flushed"); }
+    async total() is int { 42; }
+}
+
+// T stands only for a result: a Future<T> comes in and goes out.
+object Logged<T> {
+    has origin is Future<T>;
+    Logged(:origin);
+    started() is Future<T> {
+        Stdout().writeln("logged: started");
+        origin;
+    }
+}
+
+async main() is int {
+    let ledger = Ledger();
+    await Logged(origin: ledger.flush()).started();
+    let total = await Logged(origin: ledger.total()).started();
+    Stdout().writeln("total " + total.string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+logged: started
+ledger: flushed
+logged: started
+total 42
+```
+
+`Logged(origin: ledger.flush())` встречает `origin is Future<T>` с
+`Future<void>` и становится `Logged<void>`; `started()` передаёт дальше
+`Future<void>`, и его ожидание не даёт значения, как ожидание любого
+void-действия. Тот же объект, построенный из `ledger.total()`, — `Logged<int>`,
+в той же программе. Именно это позволяет `Within` и `Before` ставить срок
+`commit()`, `close()` или `flush()` (раздел 20.7). void-будущее и `int`-будущее
+сразу (`Pair(a: job.run(), b: job.count())`) — обычный конфликт:
+`Generic parameter "T" for object "Pair" cannot be both void and int`.
+
+Любое использование `T` как значения отказывает `void` при конструировании, и
+ошибка называет параметр и использование:
+
+```okkama
+module bible/void_rejected v1.0.0;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void {}
+}
+
+// T is also the type of a field here: a value, which void is not.
+object Kept<T> {
+    has origin is Future<T>;
+    has latest is Maybe<T> = Maybe<T>.none;
+    Kept(:origin);
+}
+
+main() is int {
+    let kept = Kept(origin: Ledger().flush());
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+17-void-rejected.ok:16:16: semantic error: Generic parameter "T" for object "Kept" cannot be void: field "latest" has type Maybe<T>, and void stands only for a result
+```
+
+Использования ищутся в объявлении и во всех телах объекта. `let x = await
+origin;` использует `T` как значение, и одиночный `await origin;` в любом месте
+тела тоже, даже когда его значение отброшено: у выражения тип `T`. Параметр, переданный другому
+обобщённому объекту, следует за этим объектом: в
+`Wrap<U> { has inner is Kept<U>; }` `U` тоже не может быть void, и ошибка
+говорит `it is passed on as "T" of "Kept"`. Параметр варианта никогда не
+выводится как void, а `FutureGroup` и `FutureScope` не присматривают за
+void-будущими: у их потомков один тип значения, а `FutureGroup<void>` записать
+нельзя (раздел 20.7).
+
 ### Явной специализации нет
 
 Синтаксиса специализации в месте вызова нет: `Box<int>(value: 7)` — ошибка
@@ -14926,6 +15035,9 @@ wire tile paint
   аргументов типа по умолчанию (`<T = int>`), параметров высших родов.
 - **Нет специализации в месте вызова.** `Box<int>(…)` — не корректный
   исходный код; специализация берётся из аргументов или из объявленной цели.
+- **`void` только выводом и только для результата.** `Box<void>` записать
+  нельзя, а параметр, используемый как значение, никогда не `void`
+  (раздел 17.3).
 - **Полиморфная рекурсия с неограниченным числом специализаций отклоняется.**
 
 ```okkama
@@ -18031,6 +18143,65 @@ eta: -1
   то же самое с дедлайном, вычисленным один раз и общим для нескольких
   операций.
 
+Срок для действия, которое ничего не возвращает, вроде `flush()`, `commit()`
+или `close()`, пишется так же. `Within<T>` использует `T` только как
+результат, поэтому void-действие делает его `Within<void>` (раздел 17.3), и
+его `outcome()` — тоже void-действие:
+
+```okkama
+module bible/deadline_void v1.0.0;
+
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Journal {
+    Journal() {}
+    async flush() is void {
+        Stdout().writeln("journal: flushed");
+    }
+    async stall() is void {
+        defer Stdout().writeln("journal: flush withdrawn");
+        await SystemClock().wait(Duration(seconds: 30.rat()));
+    }
+}
+
+async main() is int {
+    let clock = SystemClock();
+    let limit = Duration(seconds: rat(20, 1000));
+    let journal = Journal();
+    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    let second = try {
+        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        "flushed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln("second flush: " + second);
+    0;
+}
+```
+
+Вывод:
+
+```text
+journal: flushed
+journal: flush withdrawn
+second flush: timed out
+```
+
+Первый сброс укладывается в срок. Второй отменяется, когда срок проходит, его
+очистка выполняется (`journal: flush withdrawn`), и до вызывающего доходит
+`TimedOut`. Отказ самого действия приходит как есть, как и с любым другим
+`Within`. Тот же вывод позволяет `Raced`, `FirstSuccessful` и
+`FutureCompletions` принимать void-будущие (`winner()` и `outcome()` тогда
+void-действия, а завершение — `Future<void>`), а `FutureScope` — иметь тело,
+которое ничего не возвращает. Потомки `FutureGroup` и `FutureScope` по-прежнему
+не бывают void, как и `AllFutures`, чей `results()` — последовательность
+значений.
+
 Дальше — остальные сборщики и два владельца меняющегося набора потомков.
 
 ### Первый, кто закончит: `Raced` и `FirstSuccessful`
@@ -18306,7 +18477,9 @@ refused
 тела, когда закончились все потомки (`a done`, `b done`, затем `outcome
 batch`). Когда тело падает, область отменяет запущенных им потомков, ждёт их
 очистки (`c done`) и бросает отказ тела. Область владеет потомками одного
-типа результата; потомкам другого типа — вложенная область. Такова же форма
+типа результата; потомкам другого типа — вложенная область. Тип потомков —
+тип значения: void-будущее запустить в группе или области нельзя (#1295), а
+тело, которое ничего не возвращает, даёт область с void-`outcome()`. Такова же форма
 «детских» областей Trio и Kotlin из раздела 20.5. Вариант Okkama называет
 возможность, которую получает тело (`Supervising`), поэтому тело не может
 закончить область, в которой выполняется.
