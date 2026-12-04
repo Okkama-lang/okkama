@@ -1,0 +1,375 @@
+module t v1.0.0;
+
+// t/lang: #1303 — a constructor that makes a Future from a collaborator built
+// from `self` (`continuing = Helper(self).run();`). The object belongs to the
+// constructor's root as soon as `self` is used, like the field values it
+// holds, so the Future's inputs own only the collaborator and borrow the
+// object. Before #1303 the new Future's inputs took the object, the
+// constructor's root closed what it could no longer reach from it (the
+// object's FutureGroup was set dead, so every later start was an orphan of
+// #817 and went to the root), and a resource the object holds was destroyed
+// while a child could still read it. Shapes: the Future stored in a field, kept
+// in a local, made by a nested object's constructor, spawned in the
+// constructor, and started later in the object's own group. Each resource is
+// destroyed once, after the object's work has settled, by the scope that owns
+// the object.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    note(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+// The Future stored in a field (the HTTP/2 server stream's shape).
+object Stored {
+    has group is FutureGroup<bool>;
+    has gate is Event;
+    has res is Res;
+    has continuing is Future<bool>;
+
+    Stored(gate is Event, log is Atomic<string>) {
+        self.gate = gate;
+        group = FutureGroup();
+        res = Res(1, log);
+        continuing = StoredHelper(self).run();
+    }
+
+    start() is void {
+        group.start(self.run());
+    }
+
+    async run() is bool {
+        await gate.wait();
+        res.note("r1");
+        true;
+    }
+
+    async settled() is bool {
+        await group.wait();
+        true;
+    }
+}
+
+object StoredHelper {
+    has stream is Stored;
+
+    StoredHelper(stream is Stored) {
+        self.stream = stream;
+    }
+
+    async run() is bool {
+        true;
+    }
+}
+
+// The Future kept in a constructor local and never awaited.
+object Local {
+    has group is FutureGroup<bool>;
+    has gate is Event;
+    has res is Res;
+    has ready is bool;
+
+    Local(gate is Event, log is Atomic<string>) {
+        self.gate = gate;
+        group = FutureGroup();
+        res = Res(2, log);
+        let unused = LocalHelper(self).run();
+        ready = true;
+    }
+
+    start() is void {
+        group.start(self.run());
+    }
+
+    async run() is bool {
+        await gate.wait();
+        res.note("r2");
+        true;
+    }
+
+    async settled() is bool {
+        await group.wait();
+        true;
+    }
+}
+
+object LocalHelper {
+    has local is Local;
+
+    LocalHelper(local is Local) {
+        self.local = local;
+    }
+
+    async run() is bool {
+        true;
+    }
+}
+
+// A nested object built from `self`, whose own constructor does the same.
+object Inner {
+    has up is Outer;
+    has group is FutureGroup<bool>;
+    has res is Res;
+    has continuing is Future<bool>;
+
+    Inner(up is Outer, log is Atomic<string>) {
+        self.up = up;
+        group = FutureGroup();
+        res = Res(3, log);
+        continuing = InnerHelper(self).run();
+    }
+
+    start(gate is Event) is void {
+        group.start(self.wait(gate));
+    }
+
+    async wait(gate is Event) is bool {
+        await gate.wait();
+        res.note("r3");
+        true;
+    }
+
+    async settled() is bool {
+        await group.wait();
+        true;
+    }
+}
+
+object InnerHelper {
+    has inner is Inner;
+
+    InnerHelper(inner is Inner) {
+        self.inner = inner;
+    }
+
+    async run() is bool {
+        true;
+    }
+}
+
+object Outer {
+    has inner is Inner;
+    has res is Res;
+    has continuing is Future<bool>;
+
+    Outer(log is Atomic<string>) {
+        res = Res(4, log);
+        inner = Inner(self, log);
+        continuing = OuterHelper(self).run();
+    }
+
+    inner() is Inner {
+        inner;
+    }
+}
+
+object OuterHelper {
+    has outer is Outer;
+
+    OuterHelper(outer is Outer) {
+        self.outer = outer;
+    }
+
+    async run() is bool {
+        true;
+    }
+}
+
+// The Future spawned in the constructor: it runs and reads the object's
+// resource after the constructor returns.
+object Spawned {
+    has group is FutureGroup<bool>;
+    has gate is Event;
+    has res is Res;
+    has continuing is Future<bool>;
+
+    Spawned(gate is Event, log is Atomic<string>) {
+        self.gate = gate;
+        group = FutureGroup();
+        res = Res(5, log);
+        continuing = spawn SpawnedHelper(self, gate).run();
+    }
+
+    note(text is string) is void {
+        res.note(text);
+    }
+
+    start() is void {
+        group.start(self.run());
+    }
+
+    async run() is bool {
+        await gate.wait();
+        true;
+    }
+
+    async settled() is bool {
+        await group.wait();
+        await continuing;
+        true;
+    }
+}
+
+object SpawnedHelper {
+    has stream is Spawned;
+    has gate is Event;
+
+    SpawnedHelper(stream is Spawned, gate is Event) {
+        self.stream = stream;
+        self.gate = gate;
+    }
+
+    async run() is bool {
+        await gate.wait();
+        stream.note("w5");
+        true;
+    }
+}
+
+// The stored Future started later in the object's own group.
+object Grouped {
+    has group is FutureGroup<bool>;
+    has gate is Event;
+    has res is Res;
+    has continuing is Future<bool>;
+
+    Grouped(gate is Event, log is Atomic<string>) {
+        self.gate = gate;
+        group = FutureGroup();
+        res = Res(6, log);
+        continuing = GroupedHelper(self).run();
+    }
+
+    gate() is Event {
+        gate;
+    }
+
+    note(text is string) is void {
+        res.note(text);
+    }
+
+    start() is void {
+        group.start(continuing);
+        group.start(self.run());
+    }
+
+    async run() is bool {
+        await gate.wait();
+        true;
+    }
+
+    async settled() is bool {
+        await group.wait();
+        true;
+    }
+}
+
+object GroupedHelper {
+    has stream is Grouped;
+
+    GroupedHelper(stream is Grouped) {
+        self.stream = stream;
+    }
+
+    async run() is bool {
+        await stream.gate().wait();
+        stream.note("w6");
+        true;
+    }
+}
+
+object Run {
+    Run();
+
+    async stored() is string {
+        let log = Atomic("");
+        let gate = Event();
+        {
+            let entry = Stored(gate, log);
+            entry.start();
+            gate.set();
+            await entry.settled();
+            log.replace(log.value() + "settled ");
+        }
+        log.value() + "end";
+    }
+
+    async local() is string {
+        let log = Atomic("");
+        let gate = Event();
+        {
+            let entry = Local(gate, log);
+            entry.start();
+            gate.set();
+            await entry.settled();
+            log.replace(log.value() + "settled ");
+        }
+        log.value() + "end";
+    }
+
+    async nested() is string {
+        let log = Atomic("");
+        let gate = Event();
+        {
+            let entry = Outer(log);
+            entry.inner().start(gate);
+            gate.set();
+            await entry.inner().settled();
+            log.replace(log.value() + "settled ");
+        }
+        log.value() + "end";
+    }
+
+    async spawned() is string {
+        let log = Atomic("");
+        let gate = Event();
+        {
+            let entry = Spawned(gate, log);
+            entry.start();
+            gate.set();
+            await entry.settled();
+            log.replace(log.value() + "settled ");
+        }
+        log.value() + "end";
+    }
+
+    async grouped() is string {
+        let log = Atomic("");
+        let gate = Event();
+        {
+            let entry = Grouped(gate, log);
+            entry.start();
+            gate.set();
+            await entry.settled();
+            log.replace(log.value() + "settled ");
+        }
+        log.value() + "end";
+    }
+}
+
+async main() is int {
+    let t = Tap(5);
+    let run = Run();
+    t = t.is(await run.stored(), "r1 settled c1 end", "a Future made from self stored in a field");
+    t = t.is(await run.local(), "r2 settled c2 end", "a Future made from self kept in a constructor local");
+    t = t.is(await run.nested(), "r3 settled c3 c4 end", "a nested object's constructor does the same");
+    t = t.is(await run.spawned(), "w5 settled c5 end", "a task spawned from self in the constructor");
+    t = t.is(await run.grouped(), "w6 settled c6 end", "the stored Future started later in the object's group");
+    t.done();
+}

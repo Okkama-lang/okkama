@@ -982,3 +982,31 @@ fn field_and_closure_publication_prevent_unique_take() {
     assert_eq!(count(main, |kind| matches!(kind, InstKind::AwaitTake(_))), 0, "{module}");
     assert_eq!(count(main, |kind| matches!(kind, InstKind::Await(_))), 4, "{module}");
 }
+
+/// #1303: `self` used as a value in a constructor builds the object there (#279), and the object belongs to the
+/// constructor's root region from then on, like the field values it holds: the root adopts it and keeps it at the
+/// constructor's normal exit. Left free, a new Future's inputs (`continuing = Helper(self).run();`) or a callee
+/// that adopts its parameter took it, and the root's keep stopped at it and closed the fields the root owns.
+#[test]
+fn a_constructors_early_self_belongs_to_its_root_region() {
+    let module = module(&format!("{RES}
+        object Helper {{ has up is Holder; Helper(up is Holder) {{ self.up = up; }} async run() is int {{ 1; }} }}
+        object Holder {{ has res is Res; has continuing is Future<int>;
+            Holder() {{ res = Res(n: 1); continuing = Helper(self).run(); }} }}
+        main() is int {{ let h = Holder(); 0; }}"));
+    let ctor = function(&module, "Holder.new#0");
+    let instructions: Vec<_> = ctor.blocks.iter().flat_map(|block| &block.insts).collect();
+    let built = instructions.iter().find_map(|inst| match inst.kind {
+        InstKind::ObjNew { .. } => inst.result, _ => None,
+    }).expect("the early `self` is built by obj.new");
+    let kept = instructions.iter().find_map(|inst| match inst.kind {
+        InstKind::RegionLeave { region, keep: Some(value) } if value == built => Some(region),
+        _ => None,
+    }).expect("the root keeps the object at the constructor's exit");
+    let adopted = instructions.iter().position(|inst| matches!(inst.kind,
+        InstKind::RegionAdopt { region, value } if region == kept && value == built)).unwrap_or_else(|| panic!("{module}"));
+    // Adopted before anything can take it: before the first call that receives it.
+    let first_use = instructions.iter().position(|inst| matches!(&inst.kind,
+        InstKind::Call { args, .. } if args.contains(&built))).expect("Helper(self)");
+    assert!(adopted < first_use, "{module}");
+}

@@ -1708,10 +1708,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             span,
         );
         self.early_self = Some((built, fields));
-        Ok(Out::Value(Typed {
+        let typed = Typed {
             value: built,
             ty: Type::Object(object),
-        }))
+        };
+        // #1303: the object belongs to the constructor's root, like the field values it holds, until the
+        // constructor returns it. Left free, the first adopting walk that reaches it (a callee that stores it, a
+        // new Future's inputs: `f = Helper(self).run()`) took it, so the root's `leave keep` stopped at it and
+        // closed the fields the root owns (a FutureGroup set dead: every later start was an orphan, #817).
+        self.adopt_into(scopes::CleanupId::ROOT, &typed, span);
+        Ok(Out::Value(typed))
     }
 
     /// Поле строящегося объекта связано на текущем пути.

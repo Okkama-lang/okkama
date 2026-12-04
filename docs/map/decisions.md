@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A constructor's early `self` belongs to the constructor's root (#1303, 2026-12-04; worker's fix, Fable reviews)
+
+- Once a constructor uses `self` as a value (#279), the object built by `obj.new` is adopted by the constructor's root
+  region at once, like the field values it holds, and kept by the root's `leave keep` as before. No rule changes: the
+  first binding (the constructor's root) owns a fresh value; a Future, a task or a collaborator made from `self`
+  borrows it. A Future made from `Helper(self)` owns only `Helper` in its INPUTS.
+- Not taken: special-casing INPUTS or the keep walk for the object under construction (the defect was the lowering
+  leaving an owned graph's root free, not the runtime's walks).
+- A failed constructor still destroys the unfinished object when some region owns it (long-standing; #1307).
+
 ## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)
 
 - **Rule** (Bible 17.3, Book 25.2): a type parameter may stand for `void` when its object uses it only as a result
