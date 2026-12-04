@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `@byte` across ABI 1: copies stay, cheaper; the limit is documented (#1300/#1326, 2026-12-05; coordinator and owner on the #1300 design note)
+
+- ABI 1 has no zero-copy path: its contract ends views at callback return and copies constructor inputs, and an
+  extension cannot detect a host that keeps a view longer. A retained view or an adopting constructor goes to
+  #1321's design: it needs argument roots until `drop(job)`, teardown that waits for blocking jobs before
+  `Heap::drop` (the heap is dropped before `Io` today), unpinning from a pool thread, large packed cells only, and
+  for adoption a second `@byte` representation.
+- Taken (#1326): `Heap::allocate_bytes` builds a large array in an uninitialised box (header, zeroed last word, then
+  the copy) and shows it to the collector only once whole (`adopt_large`); `bytes_reserve` uses
+  `Heap::allocate_zeroed_bytes` (calloc for a large cell, `write_bytes` for a small one) and preflights one
+  allocation, not two. Small arrays and `Heap::allocate` are unchanged.
+- Not taken: parallel copies (host or SDK) and SDK buffer pools (≤ 1.5×, threads and RSS for it).
+- docs/extensions.md states the cost per MiB, the sizes past 1 ms and the alternatives; #1300 stays open until it
+  is merged. Prototype with all variants: design/1300-byte-copies 0e5573c3f, not merged, kept.
+
 ## A live extension state's declared bytes are held memory until its payload drops (#1324, 2026-12-05; coordinator's brief for #1301, host fix by me)
 
 - `state_new`'s `bytes` go through `Heap::hold_native`: pressure (`external`) until the next collection, then part of

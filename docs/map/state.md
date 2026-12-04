@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1326 large `@byte` written once + #1300 boundary in docs — fix/1326-byte-alloc, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1326 from release/074 67408a8ce; target t-0740-1326 (Miri t-0740-1326-miri). Heap:
+`allocate_bytes` builds a large array in `Box::new_uninit_slice` (header, zeroed last word, copy) and hands it to
+`adopt_large` (shared with `allocate`) only once whole; `allocate_zeroed_bytes` serves `bytes_reserve` (calloc for a
+large cell, `write_bytes` for a reused small one), whose preflight is now one allocation. Tests: heap
+`heap_bytes_1326_*` (every padding, dirty reuse, collector with stress on/off) and ext_values
+`ext_values_large_bytes_*` (bytes_new and a half-written reserve under stress; RANGE, budget STOPPED and a failure
+after the arrays leave nothing partial). Mutations (no copy, copy one byte short, small reserve not zeroed, padding
+not zeroed) fail them. Measurement `heap_bytes_1326_measure` (ignored, release): bytes_new 64 MiB 1.80–1.88 →
+1.30–1.31 ms, reserve 2.41–2.45 → 0.54 ms. docs/extensions.md "Async and threads" states the copy cost and the
+alternatives (#1300 stays In Progress until it is merged). Prototype design/1300-byte-copies kept, not merged.
+
 ## #1290/#1289 SDK parts in 0.7.4 — feature/1290-1289-sdk-074, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1290 from release/074 09bfbfb6c; target t-0740-1290. Cherry-picked 639067260 (Taken<T>,
