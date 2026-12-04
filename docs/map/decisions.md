@@ -19,7 +19,12 @@ the session's memory; older rulings live in the commits and tickets named.
 - The tasks are found through `Runtime::failed_tasks` (failure record → spawned or let-go tasks that failed with it,
   filled by `publish` and `let_go_failed`, emptied on delivery, pruned with `spawned`): the walk costs the record's
   size, never a scan of `spawned` (Fable's review: 2000 caught failures × 3 awaits with 5000 sleeping tasks, debug,
-  base 410 ms, fix 411 ms; the first version scanned `spawned` and took 770 ms).
+  base 410 ms, fix 411 ms; the first version scanned `spawned` and took 770 ms). A task is marked only while the
+  record is still its failure (`get(task, FAILURE) == next`): a let-go close may give it a new one, and the old
+  record's address may be reused (defence; no deterministic test).
+- One record, one delivery: tasks that rethrew the same record (relays of one Future) are all delivered when it
+  reaches any `await`; the others are not reported (exit 0; before #1320 the unawaited relay was reported).
+  Test `delivery_a_record_delivered_through_one_task_is_delivered_for_every_task_that_carries_it`.
 - Reported (`undelivered`, shutdown and `prune_spawned`): a spawned task failed, not delivered, and not a plain
   cancellation; a `Cancelled` carrying a secondary (a cleanup failed while it unwound) is reported.
 - Bible 10.x ("A failure is never lost") and 20.13 say a failure must reach someone (EN, RU).

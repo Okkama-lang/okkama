@@ -3651,3 +3651,30 @@ fn delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin() {
         assert!(stdout.starts_with("winner ") && stdout.ends_with("main ends\n"), "{name}: {stdout}");
     }
 }
+
+/// #1320 (coordinator and Fable): two spawned relays rethrow the same record (both awaited one Future that is not
+/// spawned). Delivered through the first, the record is delivered: the second is not reported (exit 0). Before #1320
+/// the second relay was reported (exit 1).
+#[test]
+fn delivery_a_record_delivered_through_one_task_is_delivered_for_every_task_that_carries_it() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+enum Refused is Error = (because(reason is string));
+object Source { Source(); async broken(gate is Event) is int { await gate.wait(); throw Refused.because("shared"); } }
+object Relay { Relay(); async relays(origin is Future<int>) is int { await origin; } }
+async main() is int {
+    let gate = Event();
+    let origin = Source().broken(gate);
+    let first = spawn Relay().relays(origin);
+    let second = spawn Relay().relays(origin);
+    gate.set();
+    try { await first; } catch e is Refused { Stdout().writeln("caught"); }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+    let (status, stdout, stderr, _, _) = three_engines("delivery-shared-record", program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "caught\nmain ends\n", "{stderr}");
+}

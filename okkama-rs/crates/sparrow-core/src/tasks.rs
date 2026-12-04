@@ -782,7 +782,11 @@ impl Runtime {
             seen.push(next);
             if let Some(tasks) = self.failed_tasks.remove(&next) {
                 for task in tasks {
-                    Self::observe(task);
+                    // Only while `next` is still the task's failure: a let-go close may have given it a new one, and
+                    // the old record's address may since belong to another failure.
+                    if get(task, FAILURE) == next {
+                        Self::observe(task);
+                    }
                 }
             }
             if let Some(record) = self.failure(next) {
