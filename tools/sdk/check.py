@@ -16,6 +16,8 @@
    conformance programs run with that host, plain and with OKKAMA_EXT_CHECK=1. With --blade as well: the guide's
    Blade walkthrough (blade new, sync, build, run, run --no-native) with its expected output.
 
+It also checks that docs/extensions.md shows every file of tools/sdk/fixtures/guide verbatim.
+
 usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH]
 OUT must not exist. --toolchain (repeatable) builds the consumers with each rustup toolchain (default: cargo on
 PATH). Needs network access to crates.io for step 2 only.
@@ -271,6 +273,11 @@ def main():
     commit = subprocess.run(["git", "-C", REPO, "rev-parse", args.commit], check=True, capture_output=True,
                             text=True).stdout.strip()
     log(f"# commit {commit}")
+    guide = (REPO / "docs/extensions.md").read_text()
+    for fixture in sorted((HERE / "fixtures/guide").iterdir()):
+        if fixture.read_text().rstrip("\n") not in guide:
+            sys.exit(f"docs/extensions.md does not show {fixture} as it is: the guide and its check differ")
+    log("guide: docs/extensions.md shows every file of tools/sdk/fixtures/guide")
     log("# 1. package")
     crates = package(commit, out / "pkg")
     log("# 2. local registry")

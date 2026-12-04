@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1238 Rust extension SDK for 0.7.4 — feature/1238-sdk-074, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1238 from v0.7.3 51678609f; targets t-0740-1238 (tests), t-0740-1238-pkg; external
+check folder okkama-work/ext-sdk-074 (released 0.7.3 archive from the GitHub release, sha256 checked; logs
+final-074.log). Holds the prototype (d208221d1, cherry-picked), #1256 and #1257 (cherry-picked from
+fix/1256-native-names and fix/1257-blocking-cancel, SDK crates identical to the latter's), then Fable's review of
+the architecture (accept with changes; decisions.md): the boundary test moved out of the okkama-ext package (it was
+unbuildable there) to okkama-runtime-abi's sdk_tests (also: no include outside a crate, released together); ABI 1
+frozen (compile-time layouts, header reference); header says cancelled() works from any thread; okkama-ext no longer
+re-exports `okk_*`; READMEs, literal MSRV/edition, `[package.metadata.okkama] ext-abi = 1`; `extension!` documents
+its descriptor (missing_docs warned in a consumer). tools/sdk/check.py + Wave job `sdk` (Rust 1.97.0 and stable):
+package from a commit, file lists, local registry replacing crates.io in an empty CARGO_HOME, unpacked tests,
+consumers (guide, README on edition 2021 with deny(unsafe_code)/warn(missing_docs), conformance); with
+--okkama/--blade the conformance programs and the Blade walkthrough. Passed with released 0.7.3 on macOS arm64,
+Rust 1.97.0 and 1.97.1. Not run here: Linux (okkama-mysql #4 CI), the Wave job itself (no push), clippy.
+`publish = false` stays; license untouched (owner). Not integrated: #1290/#1289 (p-1290), coordinator decides.
+
 ## #1257 SDK: blocking functions see cancellation — done locally, not pushed (2026-12-04)
 
 Worktree okkama-work/p-1257, branch fix/1257-blocking-cancel from fix/1256-native-names 736ff1754; targets
@@ -29,24 +46,6 @@ macro. Green: okkama-ext lib 7, macros 4, header, okkama-cli --test extensions; 
 0/±2^63/±2^127, execute, async job, guard) on released v0.7.2 macOS arm64.
 Fable's review (no must-fix): `ToOwned::to_owned` by full path (a user's blanket `to_owned` trait; tested),
 `Some`/`None` of the export macro qualified here too, `__Okk` listed as reserved.
-
-## #1238 Rust extension SDK: split out, verified locally, not pushed (2026-12-03)
-
-Worktree okkama-work/p-1238, branch feature/1238-ext-sdk from main 52bf2cf52 (v0.7.1); targets okkama-work/t-1238
-(tests), t-1238-pkg (`cargo package` output). Outside the release chain. Design in decisions.md: new crate
-`okkama-ext-abi` (ext.rs + okkama_ext.h moved verbatim, no dependencies, `tests/header.rs` compiles the header
-against the Rust definitions, mutation-checked: a dropped `const`, swapped fields, a constant, an extra C enum, a
-Rust field type and an argument type all fail); okkama-runtime-abi re-exports it as `ext`; okkama-ext depends on it
-and pins okkama-ext-macros exactly; all three at SDK version 0.1.0, `license.workspace` (GPL-3.0-only), MSRV 1.97,
-`publish = false`. Lockfiles of the samples, examples, bench extension, blade fixture and fuzz refreshed offline.
-Verified: `cargo package` of the three (with `publish` lifted only for that run, restored; nothing published)
-builds okkama-ext against crates.io num-bigint 0.4.8 without the repository's patch; a cdylib outside the workspace
-(scratch, path dependency and the packaged crates) exports `add`, `echo`, `twice` and loads in the released 0.7.0
-and 0.7.1 (macOS arm64 archives, SHA-256 checked; `ext declare` and `run --ext`, also `OKKAMA_EXT_CHECK=1`): 0,
-±2^63 neighbours and ±2^127 round-trip. Linux not run locally. Open for the owner: the SDK's license for extension
-authors (GPL), crate names and publisher on crates.io, first publication. Small finding: `extension!` requires
-`states: []` even without states.
-
 
 ## 0.7.3 candidate (release/073, 2026-12-04)
 

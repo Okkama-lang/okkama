@@ -4,6 +4,23 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Rust SDK before its first publication: Fable's review applied (#1238, 2026-12-05; coordinator, Fable's verdict "accept with changes")
+
+- **Kept:** three crates (abi, macros, ext), SDK semver apart from Okkama and OKKAMA_EXT_ABI, the exact macros pin.
+- **Surface:** okkama-ext does not re-export ABI 1's C names; the macros use `::okkama_ext::__private::abi`.
+  After publication narrowing would be 0.2.0.
+- **ABI 1 frozen:** compile-time size/offset asserts in okkama-ext-abi (pointer-size relative), and the header's
+  declarations (comments aside) compared with ABI 1 as released; a change is a new OKKAMA_EXT_ABI. The header is
+  normative: cancelled() from any thread until execute returns (#1257's `Sync` relies on it).
+- **Packages:** README each, MSRV 1.97 and edition written out (the toolchain's MSRV must not move the SDK's), no
+  build scripts/links/features, `[package.metadata.okkama] ext-abi`. Tests that need the workspace live in
+  okkama-runtime-abi (unpublished), never in a package. `publish = false` stays in the repository until the owner
+  approves publication; tools/sdk/check.py lifts it only in a throwaway export.
+- **Checked, not promised:** docs/extensions.md lists only combinations a run checked (SDK × ABI × host × platform ×
+  Rust); Linux x86_64 is "being checked" until okkama-mysql's native CI reports.
+- **Open for the owner:** the SDK's license (manifests still inherit GPL-3.0-only; no LICENSE file in the packages),
+  crate names and publisher on crates.io, a 0.1.0-rc.1 rehearsal, the first publication.
+
 ## Cancellation for blocking Rust natives (#1257, 2026-12-04; owner: compatible change only; contract by Fable)
 
 - SDK-only: an optional trailing `cancel: &Cancel` on `#[native(blocking)]`, `requested()` reads `okk_cancel`; not in

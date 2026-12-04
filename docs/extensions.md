@@ -116,9 +116,21 @@ its `tests/header.rs` compiles the C header against the Rust definitions.
 
 **Versions.** The SDK has its own semver, apart from the Okkama toolchain's
 version and from the wire ABI's number (`OKKAMA_EXT_ABI`, which the host matches
-exactly). The three crates are released together. Before 1.0, a new wire ABI or
-a breaking change to the Rust API raises the minor version; anything else the
-patch version. MSRV is the workspace's `rust-version` (1.97), edition 2024.
+exactly). The three crates are released together with one version (a test checks
+it), and `okkama-ext` pins `okkama-ext-macros` exactly. `okkama-ext-abi` 0.1.x is
+ABI 1; `okkama-ext` and `okkama-ext-abi` state the ABI they speak in
+`[package.metadata.okkama] ext-abi`. Before 1.0, a new wire ABI, a breaking change
+to the Rust API or a higher MSRV raises the minor version; anything else the patch
+version. MSRV 1.97 and edition 2024 are written in the SDK's manifests, not
+inherited from the toolchain's. `num-bigint` 0.4 is a public dependency
+(`okkama_ext::BigInt`); the SDK has no features and no build scripts. The C names
+of ABI 1 live in `okkama-ext-abi` only; `okkama-ext` does not re-export them.
+
+**ABI 1 is frozen.** `okkama-ext-abi` checks every structure's size and field
+offsets at compile time on each target, `tests/header.rs` compiles the header
+against the Rust definitions, and a test compares the header's declarations with
+ABI 1 as released (the same in Okkama 0.6.8 through 0.7.3). That the declarations
+are unchanged does not mean every release was tested: only the cells below were.
 
 **Not published yet.** The crates are `publish = false` and are not on
 crates.io. Their manifests carry the repository's license field (GPL-3.0-only);
@@ -127,18 +139,22 @@ itself, are still the owner's decision. Until then a project gets the SDK
 either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
 at a release tag) or from a registry that holds the packaged crates (below).
 
-| SDK | Wire ABI | Tested with released Okkama |
-|---|---|---|
-| 0.1.0 | 1 | 0.7.3, macOS arm64: the packaged crates from a local registry, the Blade walkthrough below (`blade build`, `blade run`, also with `OKKAMA_EXT_CHECK=1`, `okkama exec --ext`, `okkama ext declare`) |
-| 0.1.0 | 1 | 0.7.0 and 0.7.1, macOS arm64 (`okkama run --ext`, `okkama ext declare`) |
+Tested combinations (`tools/sdk/check.py` with the released host's archive; the
+SDK's contents as packaged from this repository's 0.7.4 work):
 
-ABI 1 has not changed since Okkama 0.6.8, which introduced it. Linux has not
-been checked with the packaged SDK yet.
+| SDK | Wire ABI | Okkama host | Platform | Rust (consumer) | Checked |
+|---|---|---|---|---|---|
+| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1`, the Blade walkthrough below |
+| 0.1.0 | 1 | 0.7.3 | Linux x86_64 | — | being checked (native build in okkama-mysql's CI) |
+
+Other hosts and platforms are untested; extensions load on Unix only.
 
 ### From an empty project to a Blade package
 
-This is the path checked for SDK 0.1.0 with the released Okkama 0.7.3 and Rust
-1.97.1, outside any checkout of the repository, with an empty environment (its
+This is the path checked for SDK 0.1.0 with the released
+[Okkama 0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) (its
+macOS arm64 archive, `okkama` and `blade`) and Rust 1.97.0 and 1.97.1, outside any
+checkout of the repository, with an empty environment (its
 own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
 only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
 the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
@@ -149,7 +165,8 @@ replaces crates.io; the check used a Cargo
 [local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
 holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
 package`, leaves first) and the crates.io releases they depend on, with this in
-`$CARGO_HOME/config.toml`:
+`$CARGO_HOME/config.toml` (`tools/sdk/check.py` builds such a registry from a
+commit and runs this walkthrough):
 
 ```toml
 [source.crates-io]
@@ -384,6 +401,14 @@ RuntimeError: Native symbol "greet/native@0::add/2" is not registered
 target/native/greet/extension.dylib target/hello.spb` loads the same way. With
 `OKKAMA_EXT_CHECK=1` the output is the same.
 
+**macOS and `debug = "line-tables-only"`.** Several external packages set
+`[profile.release] debug = "line-tables-only"` because dyld refused their
+libraries built with Xcode 27's linker (ld-27106) and no debug information
+("mis-aligned LINKEDIT string pool"). The walkthrough's library and the
+conformance extension load without it with that same linker (Command Line Tools
+27.2, the default release profile). If dyld refuses a library with that message,
+add the line.
+
 The in-repository examples (`examples/extensions/imagekit/native`) depend on
 the SDK by relative path and also patch `num-bigint` with the repository's
 faster copy; an extension needs neither.
@@ -428,6 +453,16 @@ The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
+`@byte` arguments and results are copied at the boundary.
+
+The macros read types by the last segment of their path, so these names are
+the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,
+`Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
+with one of these names is read as the SDK's. Other limits of the macros: the
+dependency must be named `okkama-ext` (the output names `::okkama_ext`), the
+natives must be in the module of `extension!` and textually above it, a crate
+has one `extension!`, and the module's major version is always 0
+(`module@0::name/arity`).
 
 ## Okkama declarations
 
