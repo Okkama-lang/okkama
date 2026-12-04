@@ -24,7 +24,8 @@ and built with --all-targets, so the lower bounds the manifests state are true.
 
 usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH] [--minimal-versions]
 OUT must not exist. --toolchain (repeatable) builds the consumers with each rustup toolchain (default: cargo on
-PATH). Needs network access to crates.io for step 2 only.
+PATH). The packaging side uses the caller's Cargo cache and crates.io, and works from an empty CARGO_HOME (as on
+a fresh CI runner); the consumers use only the local registry.
 """
 import argparse, hashlib, io, json, os, platform, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 from pathlib import Path
@@ -89,7 +90,9 @@ def package(commit, out):
         manifest.write_text(text.replace("\npublish = false\n", "\npublish = true\n"))
     listed = []
     for name in SDK:
-        _, output = run(["cargo", "package", "--offline", "-p", name, "--list"], cwd=workspace, quiet=True)
+        # Not --offline: on a cold Cargo cache (a fresh CI runner) listing resolves the workspace from crates.io's
+        # index; the consumers' side stays isolated in its own CARGO_HOME.
+        _, output = run(["cargo", "package", "-p", name, "--list"], cwd=workspace, quiet=True)
         listed += [f"{name}: {line}" for line in output.splitlines() if line and not line.startswith(" ")]
     expected = (HERE / "package-files.txt").read_text().split("\n")
     expected = [line for line in expected if line and not line.startswith("#")]
@@ -119,7 +122,7 @@ def registry(crates, out):
             data = crate.read_bytes()
             unpacked = unpack(crate, tmp)
             meta = json.loads(subprocess.run(
-                ["cargo", "metadata", "--offline", "--no-deps", "--format-version", "1", "--manifest-path",
+                ["cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path",
                  str(unpacked / "Cargo.toml")], check=True, capture_output=True, text=True).stdout)["packages"][0]
             deps = []
             for d in meta["dependencies"]:
