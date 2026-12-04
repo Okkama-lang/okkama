@@ -41,11 +41,14 @@ def log(text):
     print(text, flush=True)
 
 
-def run(args, cwd=None, env=None, want=0, quiet=False):
-    """Runs a command, prints it with its output and exit status, and returns (status, output)."""
+def run(args, cwd=None, env=None, want=0, quiet=False, stdout_only=False):
+    """Runs a command, prints it with its output and exit status, and returns (status, output).
+
+    With stdout_only the returned output is the command's stdout alone: Cargo's status lines ("Updating crates.io
+    index", coloured when CARGO_TERM_COLOR=always) go to stderr and must not mix into data such as a file list."""
     log(f"$ {' '.join(str(a) for a in args)}" + (f"   (in {cwd})" if cwd else ""))
-    done = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True)
+    done = subprocess.run([str(a) for a in args], cwd=cwd, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE if stdout_only else subprocess.STDOUT, text=True)
     shown = [l for l in done.stdout.splitlines() if not l.lstrip().startswith(("Compiling ", "Unpacking ", "Downloaded "))]
     if not quiet:
         for line in shown:
@@ -54,6 +57,8 @@ def run(args, cwd=None, env=None, want=0, quiet=False):
     if want is not None and done.returncode != want:
         if quiet:
             log(done.stdout)
+        if stdout_only:
+            log(done.stderr)
         sys.exit(f"unexpected exit status {done.returncode} (wanted {want})")
     return done.returncode, done.stdout
 
@@ -92,8 +97,8 @@ def package(commit, out):
     for name in SDK:
         # Not --offline: on a cold Cargo cache (a fresh CI runner) listing resolves the workspace from crates.io's
         # index; the consumers' side stays isolated in its own CARGO_HOME.
-        _, output = run(["cargo", "package", "-p", name, "--list"], cwd=workspace, quiet=True)
-        listed += [f"{name}: {line}" for line in output.splitlines() if line and not line.startswith(" ")]
+        _, output = run(["cargo", "package", "-p", name, "--list"], cwd=workspace, quiet=True, stdout_only=True)
+        listed += [f"{name}: {line}" for line in output.splitlines() if line]
     expected = (HERE / "package-files.txt").read_text().split("\n")
     expected = [line for line in expected if line and not line.startswith("#")]
     if listed != expected:
