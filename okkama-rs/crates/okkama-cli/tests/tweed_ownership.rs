@@ -2011,3 +2011,81 @@ fn a_running_child_of_a_constructor_made_group_keeps_the_objects_resource() {
     assert_eq!(stdout, "scope ends\nchild reads res\nmain ends\ndestroy res\n");
     assert!(summary.contains("future detached to the root: Stream.run"), "{summary}");
 }
+
+/// #1307: a constructor that fails after `self` escaped. The object never existed (Bible 12): its destroy does not
+/// run, though a region owns it and the destroy reads a field the constructor never bound (before #1307 that read
+/// trapped, or the destroy ran on the half-built object); the field it had bound closes. A keeper that still names
+/// the object is refused at its first call, and nothing is destroyed twice.
+#[test]
+fn a_failed_constructors_object_is_never_destroyed_and_stays_refused() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+enum Refused is Error = (no);
+object Res { has n is int; Res(:n); number() is int { n; } destroy { Stdout().writeln("res " + n.string()); } }
+object Leaf { has up is Node; Leaf(:up); tag() is int { 1; } }
+object Keeper { has kept is Node; Keeper(:kept); asked() is int { kept.tag(); } }
+object Node {
+    has res is Res;
+    has tag is int;
+    has later is Res;
+    Node(ok is bool, keepers is Atomic<@Keeper>) {
+        res = Res(n: 1);
+        tag = Leaf(up: self).tag();
+        keepers.replace([Keeper(kept: self)]);
+        confirm ok else throw Refused.no;
+        later = Res(n: 2);
+    }
+    tag() is int { tag; }
+    destroy { Stdout().writeln("node destroy runs"); Stdout().writeln("later " + later.number().string()); }
+}
+main() is int {
+    let empty is @Keeper = [];
+    let keepers = Atomic(empty);
+    let outcome = try { let node = Node(false, keepers); "built"; } catch e is Refused { "refused"; };
+    Stdout().writeln(outcome);
+    Stdout().writeln("asks");
+    keepers.value()[0].asked();
+}
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-failed-ctor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    let output = tree::okkama().args(["run", file.to_str().unwrap()]).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "res 1\nrefused\nasks\n", "stderr: {stderr}");
+    assert!(!output.status.success());
+    assert!(stderr.contains("Action \"tag\" on object \"Node\" was called before its construction completed"), "{stderr}");
+}
+
+/// #1307's async case (#1308): an object with an async destroy whose constructor fails after `self` escaped never
+/// existed either, so its failed construction reports the constructor's failure alone. The constructor's root
+/// unwinds synchronously and the runtime refuses the async destroy before the destroy's `$pending` prologue runs.
+#[test]
+#[ignore = "#1308"]
+fn a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+enum Refused is Error = (no);
+object Res { has n is int; Res(:n); destroy { Stdout().writeln("res " + n.string()); } }
+object Leaf { has up is Slow; Leaf(:up); tag() is int { 1; } }
+object Slow {
+    has res is Res;
+    has tag is int;
+    Slow(ok is bool) { res = Res(n: 1); tag = Leaf(up: self).tag(); confirm ok else throw Refused.no; }
+    async destroy { Stdout().writeln("slow destroy"); }
+}
+async main() is int { let s = Slow(false); 0; }
+"#;
+    let dir = std::env::temp_dir().join(format!("tweed-failed-async-ctor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    let output = tree::okkama().args(["run", file.to_str().unwrap()]).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "res 1\n", "stderr: {stderr}");
+    assert!(stderr.contains("Refused.no") && !stderr.contains("Secondary cleanup failure"), "{stderr}");
+}

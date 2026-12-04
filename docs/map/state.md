@@ -40,6 +40,22 @@ Not pushed or merged: waits for review (Fable, owner). Design: Fable's design B 
 - Found: #1303 (a constructor storing a Future made from `self` closes the object's FutureGroup; the cause of the
   h2 server per-stream root residue).
 
+## #1307: a failed constructor's object is never destroyed — fix/1307-pending-destroy, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1307 from fix/1303-ctor-future-self ceda23a40; targets t-0730-1303 (release, now this
+branch) and t-0730-1303-test (dev). Not pushed or merged. Fable's ruling (c) (decisions.md): `lower_destroy` emits,
+for an object with `$pending`, `obj.pending self` + `cond` → `ret` before the root region opens; no runtime change.
+Tests: lowering_ownership `a_pending_objects_destroy_returns_while_construction_is_unfinished` (sync and async
+destroy; none in `Res.destroy`); tweed_ownership `a_failed_constructors_object_is_never_destroyed_and_stays_refused`
+(destroy reading an unbound field: no output, no trap; a keeper's later call refused);
+t/lang/constructor-failed.ok 6 checks (failed node, completed control newest first, collaborator in a field runs its
+own destroy, a keeper's object not destroyed, async failed/completed). Mutant (no prologue) caught by both Rust tests
+and t checks 1, 3, 4. Green: t/ 162 files on 4 configs and Full; tweed_ownership 47 (plain, Full), lowering_ownership
+32 and future_outcomes 50 (Full); Bible 12-partial, 12-escape, 12-objects, 20-keeps. Gap #1308 (Hotfixes TBD): an
+async destroy is refused by the runtime in the constructor's synchronous unwind before the prologue runs, so a
+secondary "async destroy released in a synchronous scope" failure remains; ignored test
+`a_failed_constructors_object_with_an_async_destroy_adds_no_cleanup_failure`.
+
 ## #1303: a constructor's early `self` belongs to its root — fix/1303-ctor-future-self, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1303 from release/073 b8efe03ba (base worktree p-0730-1303-base, detached at b8efe03ba);
@@ -64,6 +80,22 @@ after the last collection (n=40) 333344 → 334760 mean. Finding #1307 (Hotfixes
 Fable accepted (no must-fix). Should-fix (second commit): t/lang/constructor-self-lent.ok pins the non-Future
 shapes Fable found (a node lending self to a temporary, then binding a field, was destroyed as its constructor returned;
 a Pair of such nodes before its first call): 2 checks, both fail on base; green on 4 configs and Full.
+## #1293: HTTP/2 upload/download 14× slower than HTTP/1.1 — fix/1293-h2-upload, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1293 from release/073 789743146; Docker volumes okkama-gate-target-p-0730-1293 (gate
+build) and okkama-gate-target-p-0730-1293-seed1 (release micro toolchain), toolchains okkama-work/t-0730-1293-tc/{A,B}-s1
+(same binary, std before/after); remove all with the worktree. Not pushed or merged. Cause (SPARROW_CORE_STATS,
+rusage): silly window syndrome between two Okkama peers: per-read WINDOW_UPDATE pairs + a sender that sends any
+credit → 4 × 4 MiB PUT = 33 540 DATA frames (~500 B) and 67 072 WINDOW_UPDATEs, both processes CPU-bound (~7.4 s
+user each for 8 × 4 MiB). Fix only in std/http/internal/http2_receiving.ok (`Http2ReceiveFlow.return_credit`,
+`credit`, `data`; `Http2ReceivingSlot.held`/`hold`): announce when held credit reaches what the peer has left;
+decisions.md. After: 1 536 DATA, 1 024 WINDOW_UPDATEs; steady 4 MiB PUT 650–760 → ~40 ms (h1 2–4 ms), 1 MiB 47 → 12,
+GET 4 MiB ~830 → 50–95, 32 × 4 MiB 25.0 → 2.2 s, 4 concurrent PUTs 2.3 s → 0.17 s; curl (nghttp2) interop PUT/GET
+unchanged (~43/~22 ms). Tests: http2_receiving 3 (5 mutants caught), http2_session, http2_server, http2_tls,
+http2_settings, client, client_protocols, server green; http2_receiving/session/server with OKKAMA_VERIFY_OWNERSHIP=1;
+micro check.py http2-* 35/35; micro A/B (one release binary, std A/B, A1 B1 B2 A2, n=10^5, 5 runs): receive-ledger
+7.62 → 6.15 µs, receiving-bodies 402 → 335 ns (noisy), session-response/session-exchange/conversation/input-run/
+body-reading within ±3 % (inconclusive spread). Remaining per-frame cost (~100 µs per DATA frame per side): #1305 (Hotfixes TBD).
 
 ## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
 
@@ -86,6 +118,36 @@ Fable accepted (no must-fix); should-fixes in a second commit: Bible 17.3 rule q
 argument and `does` among value uses), a discarded `await origin;` refuses anywhere, 20.7 names the wider reach;
 lowering_generics `std_collectors_over_void_futures_lower_and_all_futures_refuses` (real std), t/ file 16 checks
 (Raced, FirstSuccessful, FutureCompletions over void) on the four configurations, plain and Full.
+## #1304: taking waits are finished at the commit — fix/1304-taking-waits, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1304 from release/073 b8efe03ba; targets okkama-work/t-0730-1304 (dev), t-0730-1304-rel
+(release); base binary for A/B from a detached worktree p-0730-1304-base (t-0730-1304-base), remove both. Not pushed or
+merged; Fable reviews next. Fable's ruling (decisions.md): `drivers.rs::taking`/`committed_taking`,
+`tasks.rs::cancel_running` + `committed_taking_below` (publish a committed taking driver before the request is
+recorded; `cancel_running`/`deliver_cancel` take ctx), `timeout_committed_taking` widened from SelectionItem. Tests:
+selection_tests (task cancel after commit: receive at capacity 0 and 1, selection, sender; uncommitted receive cancels
+and the next waiter gets the next value; plain receive wins over a timer observed first and over the wrapper's
+cancellation), std/async/channel.ok (the issue's three, capacity 1, sender, uncommitted, plain receive under Within and
+Before), lock.ok/semaphore.ok (a grant to a cancelled task gives its permit back; not taking). Mutants caught: taking
+off (9 Rust tests), cancel_running not driving (3). Green: std/async/*.ok under Full and GC stress, channel/lock/
+semaphore on plain, passes-off, gc-stress, interp, Full; t/lang async, awaited, void-results × 4 configs, plain and
+Full; sparrow-core lib selection/tasks/drivers, future_outcomes 50, tweed_ownership 44; Bible --check rc 0. Bible 20.6
+EN/RU one sentence (md rebuilt). Quick micro (release, A B B A ×5, n=10⁵, load ~15 from other lanes): async-lock-guard
+−1.1 %, async-within +1.7 %, async-channel-items +5.6 % (spreads 7–12 %; the hot paths are untouched, only
+`cancel_running` changed). Pending the owner: second commit reverses #940's control test (a consumed plain
+receive survives the wrapper's cancellation during timer cleanup; the control keeps a non-taking origin).
+Fable's review: accepted, one must-fix done in a third commit: a Within/Before that declines a delivered cancellation
+for its committed origin re-arms it (`Runtime::decline_cancel`, KEPT flag in `wake_waiter`), so the task takes the
+value and its next await raises. Tests: std/async/channel.ok "a cancellation after a committed receive stops the next
+await" (receive, selection, Within and Before over each), selection_tests
+`a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task`; mutants caught (no re-arm: "ran 105"; no KEPT:
+"cancelled 0"; no decline call: Rust test). Bible 20.7 EN/RU: Raced/FirstSuccessful discard a losing origin's outcome,
+use SelectedReceiving (#1306, commented). Fable's re-review: a spawned frame that is itself the committed taking
+driver (a receive started in a group, then awaited; probe c2) no longer ends the walk; tests channel.ok "group
+receive" form, "a spawned child with a committed receive keeps it and its parent is cancelled", selection_tests
+`a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled` (+ uncommitted: structured cancel);
+mutant (spawned exception off) caught in Rust and Okkama.
+
 ## #1302: a settled await keeps its value under Within/Before and cancellation — fix/1302-settled-value, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1302 from release/073 d33522975; targets okkama-work/t-0730-1302 (dev), t-0730-1302-rel

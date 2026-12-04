@@ -78,7 +78,10 @@ const COMPLETING: u64 = 512;
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
 pub const SELECTING: u64 = 2048;
-// Bits 4096 and 8192 are left for #1304 (`KEPT`, 4096, on fix/1304-taking-waits).
+/// A driver that declined a delivered cancellation because it holds a committed taking outcome (#1304): the await
+/// of it takes that outcome, and the request was re-armed for the next await (`decline_cancel`).
+const KEPT: u64 = 4096;
+// 8192 is free.
 /// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
 /// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
 pub(crate) const DISCARDING_MEMBER: u64 = 16384;
@@ -299,7 +302,7 @@ impl Runtime {
         if get(waiter, AWAITING) == frame {
             set(waiter, AWAITING, UNBOUND);
             let flags = get(waiter, FLAGS);
-            if flags & CANCEL_REQUESTED != 0 {
+            if flags & CANCEL_REQUESTED != 0 && get(frame, FLAGS) & KEPT == 0 {
                 set(waiter, FLAGS, flags & !AWAIT_SUSPENDED);
             }
         } else if get(waiter, FLAGS) & INBOX != 0 && !crate::drivers::settled(self, waiter, frame) {
@@ -530,6 +533,35 @@ impl Runtime {
         }
     }
 
+    /// Driver `frame` declines a cancellation delivered to it, because it holds a committed taking outcome that it
+    /// will publish (#1304: a Within/Before whose origin committed). That outcome was there before the request, so
+    /// the `await` of `frame` takes it (KEPT keeps the waiter's re-entry, #663), and the request, which stays, is
+    /// re-armed: the frame above whose request reached `frame` is marked undelivered again, and its task's next
+    /// `await` raises `Cancelled` (Bible 20.5). A driver cancelled by its own request keeps it: its outcome is its own.
+    pub(crate) fn decline_cancel(&mut self, frame: Word) {
+        let flags = get(frame, FLAGS);
+        set(frame, FLAGS, flags | KEPT);
+        if flags & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        let mut pending = Vec::new();
+        self.push_waiters(frame, &mut pending);
+        while let Some((awaited, waiter)) = pending.pop() {
+            if get(waiter, AWAITING) != awaited {
+                continue;
+            }
+            let flags = get(waiter, FLAGS);
+            if flags & CANCEL_REQUESTED != 0 && flags & CANCEL_DELIVERED != 0 {
+                set(waiter, FLAGS, flags & !CANCEL_DELIVERED);
+                return;
+            }
+            if flags & (SPAWNED | SHIELDED) != 0 {
+                continue;
+            }
+            self.push_waiters(waiter, &mut pending);
+        }
+    }
+
     /// Push the waiters of `frame`, each paired with `frame`, so that the
     /// first waiter is popped first.
     fn push_waiters(&self, frame: Word, pending: &mut Vec<(Word, Word)>) {
@@ -547,7 +579,7 @@ impl Runtime {
 
     /// Deliver a cancellation to a suspended task: its innermost waiting
     /// frame resumes and its pending `await` raises Cancelled.
-    fn deliver_cancel(&mut self, task: Word) {
+    fn deliver_cancel(&mut self, ctx: *mut Ctx, task: Word) {
         let mut frame = task;
         loop {
             let awaited = get(frame, AWAITING);
@@ -572,7 +604,7 @@ impl Runtime {
                 set(task, FLAGS, get(task, FLAGS) | CANCEL_DELIVERED);
                 set(frame, FLAGS, get(frame, FLAGS) | DELIVER_NOW);
                 // The await receipt (draft 3 §4.1): this waiter stays to see its own child settle.
-                self.cancel_running(awaited);
+                self.cancel_running(ctx, awaited);
                 return;
             }
             break;
@@ -753,26 +785,60 @@ impl Runtime {
     }
 
     pub(crate) fn cancel(&mut self, ctx: *mut Ctx, future: Word) {
-        let _ = ctx;
         // A Future settles by its own rows: a cold one with its emergency failure (draft 3 §4.3).
         match get(future, STATE) {
             COLD => {
                 let failure = self.cancelled_failure();
                 self.settle(future, FAILURE_STATE, failure);
             }
-            RUNNING => self.cancel_running(future),
+            RUNNING => self.cancel_running(ctx, future),
             _ => {}
         }
     }
 
-    fn cancel_running(&mut self, future: Word) {
-        let flags = get(future, FLAGS);
-        if flags & CANCEL_REQUESTED == 0 {
-            set(future, FLAGS, flags | CANCEL_REQUESTED);
-            if get(future, AWAITING) != UNBOUND || Self::parked(future) {
-                self.deliver_cancel(future);
+    fn cancel_running(&mut self, ctx: *mut Ctx, future: Word) {
+        if get(future, FLAGS) & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        // #1304: a committed taking wait (a receive, a selection, a send whose message was taken) is finished at
+        // its commit, which came before this request: its driver publishes now, before the request is recorded,
+        // so the waiter's `await` takes the outcome and the request waits for its next `await` (#663).
+        if let Some(driver) = self.committed_taking_below(future) {
+            self.run_body(ctx, driver);
+            if get(future, STATE) != RUNNING {
+                return;
             }
         }
+        set(future, FLAGS, get(future, FLAGS) | CANCEL_REQUESTED);
+        if get(future, AWAITING) != UNBOUND || Self::parked(future) {
+            self.deliver_cancel(ctx, future);
+        }
+    }
+
+    /// The innermost frame of `future`'s await chain, walked as `deliver_cancel` walks it, when that frame is a
+    /// committed taking driver (#1304). A spawned or shielded frame ends the walk (its own cancellation, if any,
+    /// makes its own walk), except a spawned frame that is itself the committed taking driver (a receive started in
+    /// a group, then awaited): its wait finished at the commit, whoever started it.
+    fn committed_taking_below(&self, future: Word) -> Option<Word> {
+        let mut frame = future;
+        loop {
+            let awaited = get(frame, AWAITING);
+            if awaited == UNBOUND
+                || heap::kind(self.heap.header_of(awaited)) != heap::FRAME
+                || get(awaited, STATE) != RUNNING
+            {
+                break;
+            }
+            let flags = get(awaited, FLAGS);
+            if flags & SHIELDED != 0 {
+                return None;
+            }
+            if flags & SPAWNED != 0 {
+                return crate::drivers::committed_taking(self, awaited).then_some(awaited);
+            }
+            frame = awaited;
+        }
+        crate::drivers::committed_taking(self, frame).then_some(frame)
     }
 }
 

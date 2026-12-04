@@ -1181,6 +1181,26 @@ fn lower_destroy(ctx: &mut Ctx<'_, '_>, symbol: String, object: ObjectId) -> Res
     let receiver = lowerer.b.new_value(Type::Object(object));
     lowerer.self_value = Some(receiver);
     lowerer.params.push(receiver);
+    // #1307: an object whose constructor fails after `self` escaped never existed, so its destroy does not run
+    // (Bible 12, `12-partial`); its fields close on their own. Whichever region owns the unfinished object, its
+    // destroy returns at once while `$pending` is unbound: the twin of `check_constructed` for actions. Objects
+    // without `$pending` keep their IR.
+    if let Some(field) = lowerer.ctx.objects[object.0].pending {
+        let pending = lowerer.b.emit(InstKind::ObjPending { object: receiver, field }, Type::Bool, span);
+        let skip = lowerer.b.new_block();
+        let run = lowerer.b.new_block();
+        lowerer.b.terminate(
+            TermKind::Cond {
+                condition: pending,
+                then_target: Target::new(skip),
+                else_target: Target::new(run),
+            },
+            span,
+        );
+        lowerer.b.switch_to(skip);
+        lowerer.b.terminate(TermKind::Ret(None), span);
+        lowerer.b.switch_to(run);
+    }
     lowerer.open_root(span);
     lowerer.body_block()?;
     let mut attrs = vec![ir::Attr::Destroy(object)];
