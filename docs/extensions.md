@@ -144,7 +144,7 @@ SDK's contents as packaged from this repository's 0.7.4 work):
 
 | SDK | Wire ABI | Okkama host | Platform | Rust (consumer) | Checked |
 |---|---|---|---|---|---|
-| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1`, the Blade walkthrough below |
+| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1` (also `Cancel`, the watcher's `on_cancel` and `wait`, `Taken` delivered and given back), the Blade walkthrough below |
 | 0.1.0 | 1 | 0.7.3 | Linux x86_64 | — | being checked (native build in okkama-mysql's CI) |
 
 Other hosts and platforms are untested; extensions load on Unix only.

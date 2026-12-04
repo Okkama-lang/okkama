@@ -1,6 +1,7 @@
 //! The SDK's conformance extension (#1238), built from the packaged crates against a released host: the CLI's
-//! Rust sample (okkama-cli/tests/extensions/rust) plus a blocking function that sees cancellation (#1257).
-use okkama_ext::{native, state, extension, Cancel, Failure, Shared, BigInt};
+//! Rust sample (okkama-cli/tests/extensions/rust) plus a blocking function that sees cancellation (#1257), the
+//! watcher's callback and future (#1289) and values given back when the host discards them (#1290).
+use okkama_ext::{native, state, extension, Cancel, Failure, Shared, Taken, BigInt};
 use std::{collections::BTreeMap, sync::atomic::{AtomicI64, Ordering}};
 
 #[native] fn add(a: i64, b: i64) -> i64 { a + b }
@@ -68,7 +69,56 @@ static CANCEL_SEEN: AtomicI64 = AtomicI64::new(0);
 }
 #[native] fn cancel_seen() -> i64 { CANCEL_SEEN.load(Ordering::SeqCst) }
 
+static WATCH_FIRED: AtomicI64 = AtomicI64::new(0);
+/// Sleeps on a condition that only the watcher's callback wakes (#1289): no polling here.
+#[native(blocking)] fn wait_watched(limit_ms: i64, cancel: &Cancel) -> i64 {
+    let woken = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+    let wake = woken.clone();
+    let _guard = cancel.on_cancel(move || { *wake.0.lock().unwrap() = true; wake.1.notify_all(); });
+    let (fired, _) = woken.1.wait_timeout_while(woken.0.lock().unwrap(),
+        std::time::Duration::from_millis(limit_ms as u64), |fired| !*fired).unwrap();
+    if *fired { WATCH_FIRED.fetch_add(1, Ordering::SeqCst); 1 } else { 0 }
+}
+struct Unpark(std::thread::Thread);
+impl std::task::Wake for Unpark { fn wake(self: std::sync::Arc<Self>) { self.0.unpark(); } }
+/// Blocks on `cancel.wait()` with a minimal executor (#1289): the watcher wakes the parked thread.
+#[native(blocking)] fn wait_future(limit_ms: i64, cancel: &Cancel) -> i64 {
+    use std::future::Future;
+    let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(cancel.wait());
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(limit_ms as u64);
+    loop {
+        if future.as_mut().poll(&mut context).is_ready() { WATCH_FIRED.fetch_add(1, Ordering::SeqCst); return 1; }
+        let now = std::time::Instant::now();
+        if now >= end { return 0; }
+        std::thread::park_timeout(end - now);
+    }
+}
+#[native] fn watch_fired() -> i64 { WATCH_FIRED.load(Ordering::SeqCst) }
+
+static QUEUE: std::sync::Mutex<std::collections::VecDeque<i64>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+static GIVEN_BACK: AtomicI64 = AtomicI64::new(0);
+fn taken(value: Option<i64>) -> Taken<Option<i64>> {
+    Taken::new(value, |value| if let Some(value) = value {
+        QUEUE.lock().unwrap().push_front(value);
+        GIVEN_BACK.fetch_add(1, Ordering::SeqCst);
+    })
+}
+#[native] fn queue_fill(count: i64) { QUEUE.lock().unwrap().extend(0..count); }
+#[native] fn queue_size() -> i64 { QUEUE.lock().unwrap().len() as i64 }
+#[native] fn given_back() -> i64 { GIVEN_BACK.load(Ordering::SeqCst) }
+/// Takes the front value at once (#1290).
+#[native] fn take_now() -> Taken<Option<i64>> { taken(QUEUE.lock().unwrap().pop_front()) }
+/// Takes the front value, then works `delay_ms` without looking at cancellation (#1290).
+#[native(blocking)] fn take_later(delay_ms: i64) -> Taken<Option<i64>> {
+    let value = QUEUE.lock().unwrap().pop_front();
+    std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));
+    taken(value)
+}
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
     image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async,
-    wait_for_cancel, cancel_seen], states: [Counter, Image]);
+    wait_for_cancel, cancel_seen, wait_watched, wait_future, watch_fired, queue_fill, queue_size, given_back, take_now,
+    take_later], states: [Counter, Image]);

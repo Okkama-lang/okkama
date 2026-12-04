@@ -206,24 +206,24 @@ def readme_consumer():
 
 
 def conformance(library, okkama, work):
+    """Every fixtures/conformance/*.ok after the library's declarations (its own imports first), plain and with
+    OKKAMA_EXT_CHECK=1, against NAME.expected; then each fault of faults.txt."""
     fixtures = HERE / "fixtures" / "conformance"
     _, declared = run([okkama, "ext", "declare", library], quiet=True)
-    head = declared.replace("module rust_sample;", "module rust_sample;\nimport \"io/stdout\" take Stdout;\n"
-                            "import \"async/scope\" take FutureGroup;", 1)
-    programs = {"roundtrip": (fixtures / "roundtrip.ok").read_text(),
-                "shared-release": (fixtures / "shared-release.ok").read_text()}
-    cancel = (fixtures / "cancel.ok").read_text()
-    imports = "".join(l + "\n" for l in cancel.splitlines() if l.startswith("import "))
-    programs["cancel"] = "\n".join(l for l in cancel.splitlines() if not l.startswith("import "))
-    for name, body in programs.items():
-        path = work / f"{name}.ok"
-        extra = imports if name == "cancel" else ""
-        path.write_text(head.replace("import \"io/stdout\"", extra + "import \"io/stdout\"", 1) + "\n" + body)
-        expected = fixtures / f"{name}.expected"
+    for program in sorted(fixtures.glob("*.ok")):
+        lines = program.read_text().splitlines()
+        imports = ["import \"io/stdout\" take Stdout;", "import \"async/scope\" take FutureGroup;"]
+        imports += [l for l in lines if l.startswith("import ")]
+        body = "\n".join(l for l in lines if not l.startswith("import "))
+        path = work / program.name
+        path.write_text(declared.replace("module rust_sample;", "module rust_sample;\n" + "\n".join(imports), 1)
+                        + "\n" + body + "\n")
+        expected = program.with_suffix(".expected")
         for checked in ["0", "1"]:
             _, output = run(["env", f"OKKAMA_EXT_CHECK={checked}", okkama, "run", "--ext", library, path])
-            if expected.exists() and output != expected.read_text() + "[exit 0]\n" and output != expected.read_text():
-                sys.exit(f"{name}: output differs from {expected}")
+            if expected.exists() and output != expected.read_text():
+                sys.exit(f"{program.name}: output differs from {expected.name}")
+    head = declared.replace("module rust_sample;", "module rust_sample;\nimport \"io/stdout\" take Stdout;", 1)
     for line in (fixtures / "faults.txt").read_text().splitlines():
         name, expression, expected = line.split("\t")
         path = work / f"fault-{name}.ok"
