@@ -15,6 +15,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
   of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
   a request, the outcome is unknown, the host discards the result.
+- **Rust SDK: cancellation as a callback, a descriptor or a future (#1289).** `cancel.on_cancel(f)` (a guard),
+  `cancel.fd()` (unix, readable on the request, for `poll(2)`) and `cancel.wait()` (a future for any executor) are
+  served by one watcher thread per extension that polls registered calls every 2 ms and sleeps while there are none,
+  instead of a helper thread per call. Registrations end before the function returns. Latency ≤ one tick (median
+  1.2 ms); a registration costs ~0.2 µs. With Okkama 0.7.2, `Within(100 ms)` around a read that never returns
+  settles after 102–105 ms, also for 32 concurrent calls (one watcher thread). No new dependency, ABI 1 unchanged.
+- **Rust SDK: a value taken from a source goes back when the host discards it (#1290).** A function that pulls (a
+  consumer poll, a queue pop, a stream read) returns `Taken::new(value, give_back)` (or `Result<Taken<T>, Failure>`);
+  the SDK calls `give_back(value)` exactly when the value did not reach the program: the host discarded the result
+  after a cancellation (also one after the function returned) or refused an allocation while writing it. The shim now
+  keeps the value in the job until the host has accepted it. With Okkama 0.7.2, 400 pulls under a 1 ms `Within`
+  lose 19–31 items without it and none before publication with it (10 runs, 251 give-backs). The Okkama signature is
+  `T`'s; ABI 1, released hosts and the shims of functions without `Taken` are unchanged (macro expansion
+  byte-identical). Values lost by the runtime after publication are #1302.
 
 ### Fixed
 
@@ -41,7 +55,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `missing_docs` gets no warning. `tools/sdk/check.py` (also a Wave job, on Rust 1.97.0 and stable) packages the
   three crates from a commit, serves them from a local registry that replaces crates.io in an empty `CARGO_HOME`,
   runs the unpacked packages' tests and builds consumers that name `okkama-ext = "0.1.0"` only; with a released
-  host it also runs a conformance extension and the guide's Blade walkthrough. Checked with the released Okkama
+  host it also runs a conformance extension (including `Cancel`, the cancellation watcher and `Taken`) and the
+  guide's Blade walkthrough, and with `--minimal-versions` resolves each package to its minimal direct versions on
+  nightly: `okkama-ext-macros` now asks for the quote 1.0.35 and proc-macro2 1.0.91 that syn 2.0.119 needs, where it
+  asked for any 1.x (#1325). Checked with the released Okkama
   0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
   tested combinations. Nothing is published to crates.io yet.
 

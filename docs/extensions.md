@@ -144,7 +144,7 @@ SDK's contents as packaged from this repository's 0.7.4 work):
 
 | SDK | Wire ABI | Okkama host | Platform | Rust (consumer) | Checked |
 |---|---|---|---|---|---|
-| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1`, the Blade walkthrough below |
+| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1` (also `Cancel`, the watcher's `on_cancel` and `wait`, `Taken` delivered and given back), the Blade walkthrough below |
 | 0.1.0 | 1 | 0.7.3 | Linux x86_64 | — | being checked (native build in okkama-mysql's CI) |
 
 Other hosts and platforms are untested; extensions load on Unix only.
@@ -447,6 +447,92 @@ no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
+**Being told instead of polling** (#1289). ABI 1's flag can only be polled. A
+function blocked in a syscall (a socket read, `connect`) does not see it until
+the syscall returns. Instead of a helper thread per call, register with the
+extension's one watcher thread, which polls the flags of registered calls
+every `CANCEL_TICK` (2 ms) and sleeps while none is registered:
+
+```rust
+// `Conn`, `request` and `io_failure` stand for the extension's own code.
+#[native(blocking)]
+fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failure> {
+    let socket = conn.socket.try_clone().map_err(io_failure)?;
+    let _guard = cancel.on_cancel(move || { let _ = socket.shutdown(Shutdown::Both); });
+    conn.request(key).map_err(io_failure)  // the read fails at once when the socket is shut down
+}
+```
+
+- `cancel.on_cancel(f)` returns a guard. `f` runs once on the watcher thread
+  (or at once if cancellation was already requested). Keep it short, and do
+  not register on the same `Cancel` from it. After the guard is dropped, `f`
+  has run or never will.
+- `cancel.fd()` (unix) returns a descriptor that becomes readable on the
+  request. `poll(2)` it together with the call's sockets.
+- `cancel.wait()` returns a future that resolves on the request. It works in
+  any executor (`tokio::select!` inside `block_on`); the SDK depends on no runtime.
+
+All registrations end before the function returns, even a leaked guard's,
+because the borrow of the host's flag ends there. Latency is at most one tick
+(median 1.2 ms, max 2.4 ms measured). A registration costs about 0.2 µs and
+an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of 100 ms around a read
+that would block for good returns after 102–105 ms, for one call and for 32
+concurrent ones, with one watcher thread. A host that pushes the request
+instead of being polled needs an ABI addition (see docs/map/decisions.md);
+these calls would stay the same.
+
+**Values taken from a source** (#1290). A function that *takes* something (a
+consumer poll, a queue pop, a stream read) has already moved the source's
+position when it returns. If the host then discards the result, the value would
+be gone. That happens after a cancellation, also one that arrives after the
+function returned, or when the host refuses an allocation while it writes the
+value. Return `Taken<T>` (or `Result<Taken<T>, Failure>`) with the way to put
+the value back:
+
+```rust
+#[native(blocking)]
+fn next(queue: Shared<Queue>, wait_ms: i64) -> Taken<Option<Record>> {
+    let record = queue.pop(Duration::from_millis(wait_ms as u64));
+    let source = queue.clone();
+    Taken::new(record, move |record| if let Some(record) = record { source.push_front(record); })
+}
+```
+
+The Okkama signature is `T`'s (`native async next(queue is Queue, wait_ms is int) is Maybe<Record>;`).
+The SDK calls the give-back exactly once with the value when it did not reach
+the program, and drops it unused when it did. A value *reached the program*
+when it was published: `complete` (or a sync function's shim) wrote it and
+returned OK. The shim keeps the value in the job until the write succeeds, so a
+refused allocation gives it back as well. ABI 1 already says which case
+happened, because the job's `drop` runs once, after `complete` or instead of it.
+So this needs no newer host, and functions that do not return `Taken` get
+exactly the shims they had before. The host drops the job before the cancelled
+Future settles, so the value is back before the program can make its next call.
+
+The give-back runs on the VM thread or a pool thread, as part of dropping the
+job, without host access: keep it short and do not panic in it. It also runs
+when a `Taken` is dropped undelivered elsewhere, for example when the function
+panics after taking. `T` is an ABI value (scalars, `BigInt`, `String`, `Vec`,
+`BTreeMap`, `Option`) or one state; `Taken` must be the whole result, not part
+of a collection. Two limits:
+
+- A value given back can **reorder** with concurrent pulls from the same
+  source: another call may take the next value before this one returns.
+- At **process exit** the give-back may not run (the runtime does not drop
+  every job). Keep a durable position for that case, as for a crash: commit
+  offsets or acknowledge only what the program confirmed.
+
+The hook covers what the host discards. It cannot see what the program does
+after the value was published. A settled await is not undone (Bible 20.5): the
+awaiter gets the value even if it is cancelled afterwards. (#1302: on 0.7.2 a
+`Within` or a task cancel that races with publication can still drop a
+published value.) Whether the program has *processed* a value is a protocol
+matter. AMQP settles each delivery explicitly. A pull export can take a `seen`
+argument, the sequence number of the last value the Okkama wrapper received,
+and keep each value until a later call confirms it. Use that when the program
+must confirm end to end; `Taken` is enough when the only risk is the host's
+discard.
+
 `#[state]` uses Box storage and supports `&T`, `&mut T`, and a by-value argument
 that releases and moves the payload. `#[state(shared)]` uses Arc storage. Release
 shared state with `#[native(release)]`, not a by-value T. Release shims always
@@ -455,7 +541,7 @@ fail with `state_borrowed`; shared mutable access requires a unique Arc.
 
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
-Use `Result<T, Failure>` for domain errors. An Okkama int outside i64 is
+Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
 `@byte` arguments and results are copied at the boundary.
 

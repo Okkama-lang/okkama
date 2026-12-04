@@ -24,6 +24,7 @@ fn signature(ty: &Type) -> syn::Result<String> {
         Type::Tuple(t) if t.elems.is_empty() => Ok("void".into()),
         _ => {
             let (name, types) = args(ty)?;
+            if name == "Taken" { return Err(error(ty, TAKEN_PLACE)); }
             let arity = match name.as_str() { "Vec" | "Option" | "Shared" => 1, "BTreeMap" | "Result" => 2, _ => 0 };
             if types.len() != arity { return Err(error(ty, "unsupported generic ABI type")); }
             Ok(match name.as_str() {
@@ -67,6 +68,23 @@ fn state_types<'a>(ty: &'a Type, out: &mut Vec<&'a Type>) {
     }
 }
 
+const TAKEN_PLACE: &str = "Taken<T> is a whole result: return Taken<T> or Result<Taken<T>, Failure>";
+
+/// #1290: the value type of a result that is `Taken<T>` or `Result<Taken<T>, Failure>` (by last path segments, as
+/// the SDK's other types), or None for any other result.
+fn taken(result: &Type) -> syn::Result<Option<&Type>> {
+    let Ok((name, types)) = args(result) else { return Ok(None) };
+    match (name.as_str(), types.as_slice()) {
+        ("Taken", [value]) => Ok(Some(value)),
+        ("Result", [ok, failure]) if args(ok).is_ok_and(|(n, t)| n == "Taken" && t.len() == 1) => {
+            if args(failure)?.0 != "Failure" { return Err(error(result, "native errors must be Failure")); }
+            Ok(Some(args(ok)?.1[0]))
+        }
+        ("Taken", _) => Err(error(result, "Taken takes one value type")),
+        _ => Ok(None),
+    }
+}
+
 /// #1257: `&Cancel` (by its last path segment, as the SDK's other types): the host's cancellation request for a
 /// blocking call. The shim lends it for the call and leaves it out of the Okkama signature.
 fn is_cancel(arg: &syn::FnArg) -> bool {
@@ -96,6 +114,10 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let shim = format_ident!("__okk_{}", name);
     let export = format_ident!("__okk_export_{}", name);
     let result: Type = match &f.sig.output { ReturnType::Default => syn::parse_quote!(()), ReturnType::Type(_, t) => *t.clone() };
+    // #1290: a Taken result is written by `Delivery`, which keeps what the host refuses; other results as before.
+    let taken_value = taken(&result)?;
+    let write_result = if taken_value.is_some() { quote!(::okkama_ext::__private::deliver_now(&__okk_c, __okk_result)) }
+        else { quote!(__okk_c.write(__okk_result)) };
     let mut stored_result = quote!(#result);
     let mut store_result = quote!(__okk_result);
     if let Type::Reference(reference) = &result {
@@ -176,7 +198,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
             let __okk_outcome = ::okkama_ext::__private::execute(|| {
                 #(#reads)*
                 let __okk_result = super::#name(#(#calls),*);
-                __okk_c.write(__okk_result)
+                #write_result
             });
             let __okk_released = __okk_c.release::<#release_type>(unsafe { *__okk_a });
             let __okk_value = __okk_outcome??;
@@ -187,12 +209,12 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         quote! {
             #(#reads)*
             let __okk_result = super::#name(#(#calls),*);
-            unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
+            unsafe { *__okk_out = #write_result?; }
         }
     };
     let arity = names.len();
     let vars: Vec<_> = (0..arity).map(|i| format_ident!("__okk_arg_{i}")).collect();
-    let signature = format!("{}({}) -> {}", if blocking { "async " } else { "" }, signatures.join(", "), signature(&result)?);
+    let signature = format!("{}({}) -> {}", if blocking { "async " } else { "" }, signatures.join(", "), signature(taken_value.unwrap_or(&result))?);
     let mut states = Vec::new();
     for arg in &inputs {
         if let syn::FnArg::Typed(arg) = arg {
@@ -200,7 +222,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
         }
     }
     if let ReturnType::Type(_, ty) = &f.sig.output {
-        state_types(ty, &mut states);
+        state_types(taken_value.unwrap_or(ty), &mut states);
     }
     let state_checks = states.iter().map(|ty| {
         quote::quote_spanned!(syn::spanned::Spanned::span(ty) => const _: fn() = __okk_is_state::<#ty>;)
@@ -211,6 +233,15 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
     let lend_cancel = if cancel {
         quote!(let __okk_cancel = unsafe { ::okkama_ext::__private::cancel(__okk_cancel_raw) };)
     } else { quote!() };
+    let publish = if taken_value.is_some() {
+        // #1290: delivered means published: the value stays in the job until the host accepted it.
+        quote!(unsafe { *__okk_out = ::okkama_ext::__private::complete_taken(&__okk_c, &mut __okk_work.result)?; })
+    } else {
+        quote! {
+            let __okk_result = __okk_work.result.take().ok_or(::okkama_ext::__private::abi::OKK_PANIC)??;
+            unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
+        }
+    };
     let (body, callback) = if !blocking {
         (quote! {
             pub unsafe extern "C" fn sync(__okk_raw: *mut ::okkama_ext::__private::abi::okk_call, __okk_a: *const ::okkama_ext::__private::abi::okk_slot, __okk_out: *mut ::okkama_ext::__private::abi::okk_slot) -> u32 {
@@ -246,8 +277,7 @@ fn expand_native(attr: Tokens, f: syn::ItemFn) -> syn::Result<Tokens> {
                 ::okkama_ext::__private::guard(|| {
                     let __okk_c = unsafe { ::okkama_ext::__private::Call::new(__okk_raw) };
                     let __okk_work = unsafe { &mut *__okk_ptr.cast::<__OkkWork>() };
-                    let __okk_result = __okk_work.result.take().ok_or(::okkama_ext::__private::abi::OKK_PANIC)??;
-                    unsafe { *__okk_out = __okk_c.write(__okk_result)?; }
+                    #publish
                     ::core::result::Result::Ok(())
                 })
             }
@@ -310,6 +340,9 @@ fn expand_state(attr: Tokens, s: syn::ItemStruct) -> syn::Result<Tokens> {
         }
         impl ::okkama_ext::__private::Write for #name {
             fn write(self, __okk_c: &::okkama_ext::__private::Call) -> ::core::result::Result<::okkama_ext::__private::abi::okk_slot, u32> { __okk_c.state(self) }
+        }
+        impl ::okkama_ext::__private::Deliver for #name {
+            fn deliver(self, __okk_c: &::okkama_ext::__private::Call) -> ::core::result::Result<::okkama_ext::__private::abi::okk_slot, (u32, Self)> { __okk_c.state_kept(self) }
         }
     })
 }
@@ -459,5 +492,38 @@ mod release_tests {
         for function in ["fn close(value: Shared<Image>) {}", "fn close(value: &Counter) {}", "fn close(value: &mut Counter) {}"] {
             assert!(expand_native(quote!(release), syn::parse_str(function).unwrap()).is_ok());
         }
+    }
+}
+
+#[cfg(test)]
+mod taken_tests {
+    use super::*;
+    /// #1290: `Taken<T>` and `Result<Taken<T>, Failure>` publish through `Delivery`, with `T`'s Okkama signature.
+    #[test]
+    fn a_taken_result_is_published_by_delivery() {
+        let blocking = expand_native(quote!(blocking), syn::parse_quote!(fn pop(wait: i64) -> Result<Taken<Option<String>>, Failure> { todo!() }))
+            .unwrap().to_string();
+        assert!(blocking.contains("b\"async (int) -> ?string\\0\""), "{blocking}");
+        assert!(blocking.contains(":: okkama_ext :: __private :: complete_taken (& __okk_c , & mut __okk_work . result)"), "{blocking}");
+        assert!(!blocking.contains("__okk_c . write (__okk_result)"), "{blocking}");
+        let sync = expand_native(quote!(), syn::parse_quote!(fn pop() -> okkama_ext::Taken<Record> { todo!() })).unwrap().to_string();
+        assert!(sync.contains("b\"() -> Record\\0\"") && sync.contains("__okk_is_state :: < Record >"), "{sync}");
+        assert!(sync.contains(":: okkama_ext :: __private :: deliver_now (& __okk_c , __okk_result)"), "{sync}");
+        // Without a Taken the shims write as before.
+        for attr in [quote!(), quote!(blocking)] {
+            let plain = expand_native(attr, syn::parse_quote!(fn pop() -> Option<String> { None })).unwrap().to_string();
+            assert!(plain.contains("__okk_c . write (__okk_result)") && !plain.contains("deliver"), "{plain}");
+        }
+    }
+    #[test]
+    fn taken_is_only_a_whole_result() {
+        for function in ["fn f() -> Option<Taken<i64>> { None }", "fn f() -> Vec<Taken<i64>> { vec![] }", "fn f(x: Taken<i64>) {}",
+            "fn f() -> Taken<Taken<i64>> { todo!() }"] {
+            let error = expand_native(quote!(blocking), syn::parse_str(function).unwrap()).unwrap_err();
+            assert_eq!(error.to_string(), TAKEN_PLACE, "{function}");
+        }
+        assert_eq!(expand_native(quote!(), syn::parse_quote!(fn f() -> Result<Taken<i64>, String> { todo!() })).unwrap_err().to_string(),
+            "native errors must be Failure");
+        assert!(expand_native(quote!(), syn::parse_quote!(fn f() -> Taken<i64, bool> { todo!() })).is_err());
     }
 }

@@ -18,7 +18,11 @@
 
 It also checks that docs/extensions.md shows every file of tools/sdk/fixtures/guide verbatim.
 
-usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH]
+With --minimal-versions (needs a nightly toolchain and crates.io): each unpacked package resolved with
+`cargo +nightly update -Z direct-minimal-versions` (the two leaves patched in, since they are not on crates.io yet)
+and built with --all-targets, so the lower bounds the manifests state are true.
+
+usage: check.py OUT [--commit REV] [--toolchain NAME]... [--okkama PATH] [--blade PATH] [--minimal-versions]
 OUT must not exist. --toolchain (repeatable) builds the consumers with each rustup toolchain (default: cargo on
 PATH). Needs network access to crates.io for step 2 only.
 """
@@ -206,24 +210,24 @@ def readme_consumer():
 
 
 def conformance(library, okkama, work):
+    """Every fixtures/conformance/*.ok after the library's declarations (its own imports first), plain and with
+    OKKAMA_EXT_CHECK=1, against NAME.expected; then each fault of faults.txt."""
     fixtures = HERE / "fixtures" / "conformance"
     _, declared = run([okkama, "ext", "declare", library], quiet=True)
-    head = declared.replace("module rust_sample;", "module rust_sample;\nimport \"io/stdout\" take Stdout;\n"
-                            "import \"async/scope\" take FutureGroup;", 1)
-    programs = {"roundtrip": (fixtures / "roundtrip.ok").read_text(),
-                "shared-release": (fixtures / "shared-release.ok").read_text()}
-    cancel = (fixtures / "cancel.ok").read_text()
-    imports = "".join(l + "\n" for l in cancel.splitlines() if l.startswith("import "))
-    programs["cancel"] = "\n".join(l for l in cancel.splitlines() if not l.startswith("import "))
-    for name, body in programs.items():
-        path = work / f"{name}.ok"
-        extra = imports if name == "cancel" else ""
-        path.write_text(head.replace("import \"io/stdout\"", extra + "import \"io/stdout\"", 1) + "\n" + body)
-        expected = fixtures / f"{name}.expected"
+    for program in sorted(fixtures.glob("*.ok")):
+        lines = program.read_text().splitlines()
+        imports = ["import \"io/stdout\" take Stdout;", "import \"async/scope\" take FutureGroup;"]
+        imports += [l for l in lines if l.startswith("import ")]
+        body = "\n".join(l for l in lines if not l.startswith("import "))
+        path = work / program.name
+        path.write_text(declared.replace("module rust_sample;", "module rust_sample;\n" + "\n".join(imports), 1)
+                        + "\n" + body + "\n")
+        expected = program.with_suffix(".expected")
         for checked in ["0", "1"]:
             _, output = run(["env", f"OKKAMA_EXT_CHECK={checked}", okkama, "run", "--ext", library, path])
-            if expected.exists() and output != expected.read_text() + "[exit 0]\n" and output != expected.read_text():
-                sys.exit(f"{name}: output differs from {expected}")
+            if expected.exists() and output != expected.read_text():
+                sys.exit(f"{program.name}: output differs from {expected.name}")
+    head = declared.replace("module rust_sample;", "module rust_sample;\nimport \"io/stdout\" take Stdout;", 1)
     for line in (fixtures / "faults.txt").read_text().splitlines():
         name, expression, expected = line.split("\t")
         path = work / f"fault-{name}.ok"
@@ -259,6 +263,20 @@ def blade_walkthrough(guide_library_crate, blade, okkama, work, env):
         sys.exit("blade run --no-native: unexpected refusal")
 
 
+def minimal_versions(crates, out):
+    root = out / "minimal-versions"
+    root.mkdir()
+    unpacked = {crate.name: unpack(crate, root) for crate in crates}
+    (root / ".cargo").mkdir()
+    patch = "".join(f'{path.name.rsplit("-", 1)[0]} = {{ path = "{path}" }}\n' for path in unpacked.values()
+                    if not path.name.startswith("okkama-ext-0"))
+    (root / ".cargo/config.toml").write_text("# The SDK's leaves are not on crates.io yet.\n[patch.crates-io]\n" + patch)
+    env = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"))
+    for path in unpacked.values():
+        run(["cargo", "+nightly", "update", "-Z", "direct-minimal-versions"], cwd=path, env=env)
+        run(["cargo", "+nightly", "build", "--all-targets"], cwd=path, env=env)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("out", type=Path)
@@ -266,6 +284,7 @@ def main():
     parser.add_argument("--toolchain", action="append", default=[])
     parser.add_argument("--okkama")
     parser.add_argument("--blade")
+    parser.add_argument("--minimal-versions", action="store_true")
     args = parser.parse_args()
     out = args.out.resolve()
     if out.exists():
@@ -280,6 +299,9 @@ def main():
     log("guide: docs/extensions.md shows every file of tools/sdk/fixtures/guide")
     log("# 1. package")
     crates = package(commit, out / "pkg")
+    if args.minimal_versions:
+        log("# 1b. direct minimal versions (nightly)")
+        minimal_versions(crates, out / "pkg")
     log("# 2. local registry")
     registry(crates, out)
     fixtures = HERE / "fixtures"

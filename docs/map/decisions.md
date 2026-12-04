@@ -4,6 +4,34 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SDK lower bounds are tested, not guessed (#1325, 2026-12-05; by me under #1238)
+
+- A dependency's lower bound in the SDK's manifests must resolve and build with `-Z direct-minimal-versions`
+  (`tools/sdk/check.py --minimal-versions`); a bound below what another direct dependency needs (syn 2.0.119 →
+  quote 1.0.35, proc-macro2 1.0.91) is a defect. Nightly-only, so it is not a Wave gate.
+
+## Waitable cancellation: SDK watcher now, host push is the owner's call (#1289, 2026-12-04; Fable)
+
+- Now (ABI 1, released hosts): one shared watcher per extension inside the SDK, polling only registered calls, tick
+  2 ms; `on_cancel` guard, unix `fd()`, runtime-agnostic `wait()`; deregistration before execute returns is enforced
+  by `Cancel`'s Drop in the shim. A waitable cancel cannot be negotiated inside ABI 1 from the extension side
+  (`okk_host`/`okk_cancel` carry no size/version).
+- **Owner decision pending, no host change now.** A) optional exports the host looks up (a wake function and a
+  capabilities call): layouts and the ABI number stay, old hosts ignore them, the SDK falls back to its watcher; cost:
+  a host-thread callback into the extension, and pushing on run timeout/interrupt needs host work. B) ABI 2 with a
+  subscribe call or an fd on `okk_cancel`: cleaner, the host serves both ABIs. Fable recommends the helper now and A
+  later if measurements ask (the helper API stays the same). Nothing is blocked (watcher latency ≤ 2.4 ms).
+
+## Pull results the host discards: `Taken<T>` (#1290, 2026-12-04; contract by Fable, compatible SDK change)
+
+- The signal is ABI 1's: the job's `drop` runs once, after `complete` or instead of it, so a value still in the job
+  at drop did not reach the program. "Delivered" = `complete` returned OK; the shim keeps the value until the host's
+  write succeeds. `cancel.requested()` before returning is NOT the contract (racy, and misses discards after return).
+- Give-back on either thread, no host access; also on any undelivered drop (panic after taking). `Taken` only as a
+  whole result (`Taken<T>`, `Result<Taken<T>, Failure>`), payload an ABI value or one state, no state collections.
+- Documented limits: reorder with concurrent pulls; process exit may skip the give-back (durable position).
+  "Processed" stays a protocol matter (`seen` sequence, AMQP settle). Shims without `Taken` stay byte-identical.
+
 ## Rust SDK before its first publication: Fable's review applied (#1238, 2026-12-05; coordinator, Fable's verdict "accept with changes")
 
 - **Kept:** three crates (abi, macros, ext), SDK semver apart from Okkama and OKKAMA_EXT_ABI, the exact macros pin.

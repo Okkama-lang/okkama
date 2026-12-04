@@ -13,6 +13,8 @@
 //! a status. Compile extensions with unwinding enabled (`panic = "abort"` aborts).
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
+//! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` notify through one watcher thread per extension.
+//! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
 
 pub use okkama_ext_macros::{extension, native, state};
 // ABI 1 is the SDK's implementation, not its API (#1238): extensions use the macros, and the C names stay in
@@ -45,7 +47,15 @@ impl<T> std::ops::Deref for Shared<T> {
 /// discards its result, so the operation's outcome is unknown to the caller. Stop waiting, make remote state
 /// definite if you can (cancel the statement, close the connection) and return. The borrow lasts for the call:
 /// threads that poll it (it is `Sync`) must be joined before the function returns.
-pub struct Cancel { raw: *const okk_cancel }
+///
+/// To be *told* instead of polling (#1289), register with the extension's one watcher thread: `on_cancel` (a
+/// callback guard), `fd` (a descriptor for `poll(2)`, unix) or `wait` (a future for any async runtime). Each fires
+/// within [`CANCEL_TICK`] of the request; all registrations end when the function returns.
+pub struct Cancel { raw: *const okk_cancel, watch: std::sync::OnceLock<Arc<watch::Entry>> }
+impl Drop for Cancel {
+    // The call ends: the watcher stops reading the host's flag before execute returns.
+    fn drop(&mut self) { if let Some(entry) = self.watch.get() { entry.close(); } }
+}
 // The host's flag is read with atomics from any thread while execute runs (okkama_ext.h).
 unsafe impl Sync for Cancel {}
 impl Cancel {
@@ -62,6 +72,44 @@ impl std::fmt::Debug for Cancel {
 
 // This SDK speaks ABI 1 only; a new wire ABI is a new SDK minor version (docs/extensions.md, Versions).
 const _: () = assert!(OKKAMA_EXT_ABI == 1);
+
+/// A value a function *took* from a source (a consumer poll, a queue pop, a stream read), with the way to put it
+/// back (#1290). Return `Taken<T>` or `Result<Taken<T>, Failure>` from a `#[native]` or `#[native(blocking)]`
+/// function; the Okkama signature is `T`'s. When the value does not reach the program, the SDK calls `give_back`
+/// with it, exactly once; when it does, `give_back` is dropped unused. The value reached the program when the
+/// result was published: a blocking function's `complete` (or a sync function's return) wrote it and returned OK.
+/// It did not when the host discarded the result after a cancellation (also one that arrived after the function
+/// returned), when it refused an allocation while the value was written, or when the job was dropped at teardown.
+///
+/// `give_back` runs on the VM thread or the pool thread, without host access, as part of dropping the job: keep
+/// it short, do not block on the Okkama program and do not panic. It also runs when a `Taken` is dropped anywhere
+/// else undelivered, for example when the function panics after taking the value. A value given back may reorder
+/// with concurrent pulls from the same source, and at process exit the give-back may not run at all: keep a
+/// durable position (committed offsets, acknowledgements) for crashes and exits, as without it.
+pub struct Taken<T> { value: Option<T>, give_back: Option<Box<dyn FnOnce(T) + Send>> }
+impl<T> Taken<T> {
+    /// The taken `value` and the function that returns it to its source if the program never receives it.
+    pub fn new(value: T, give_back: impl FnOnce(T) + Send + 'static) -> Self {
+        Self { value: Some(value), give_back: Some(Box::new(give_back)) }
+    }
+    /// The value, for inspection before it is returned.
+    pub fn get(&self) -> &T { self.value.as_ref().expect("a Taken holds its value until it is delivered") }
+}
+impl<T> Drop for Taken<T> {
+    fn drop(&mut self) {
+        if let (Some(value), Some(give_back)) = (self.value.take(), self.give_back.take()) { give_back(value); }
+    }
+}
+impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Taken").field("value", &self.value).finish_non_exhaustive()
+    }
+}
+
+mod watch;
+#[cfg(unix)]
+pub use watch::CancelFd;
+pub use watch::{CancelGuard, CancelWait, TICK as CANCEL_TICK};
 
 #[doc(hidden)]
 pub mod __private;

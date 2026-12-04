@@ -116,15 +116,7 @@ impl Read for BigInt {
         Ok(BigInt::from_bytes_be(sign, unsafe { view(ptr, len) }))
     }
 }
-impl Write for BigInt {
-    fn write(self, c: &Call) -> Result<okk_slot, u32> {
-        let (sign, bytes) = self.to_bytes_be();
-        let sign = match sign { num_bigint::Sign::Minus => -1, num_bigint::Sign::NoSign => 0, num_bigint::Sign::Plus => 1 };
-        let mut out = okk_slot::default();
-        status(unsafe { (c.host().bigint_new)(c.raw, sign, bytes.as_ptr(), bytes.len(), &mut out) })?;
-        Ok(out)
-    }
-}
+impl Write for BigInt { fn write(self, c: &Call) -> Result<okk_slot, u32> { self.write_ref(c) } }
 impl Read for String { fn read(c: &Call, s: okk_slot) -> Result<Self, u32> { c.text(s).map(str::to_owned) } }
 impl Write for &str {
     fn write(self, c: &Call) -> Result<okk_slot, u32> {
@@ -228,13 +220,22 @@ impl Call {
         status(unsafe { (self.host().state_release)(self.raw, s, T::descriptor()) })?;
         Ok(value)
     }
-    pub fn state<T: State>(&self, value: T) -> Result<okk_slot, u32> {
+    pub fn state<T: State>(&self, value: T) -> Result<okk_slot, u32> { self.state_kept(value).map_err(|(s, _)| s) }
+    /// #1290: as `state`, but a refused `state_new` hands the value back instead of dropping it.
+    pub fn state_kept<T: State>(&self, value: T) -> Result<okk_slot, (u32, T)> {
         let payload = Box::new(if T::SHARED { Payload::Shared(RefCell::new(Some(Arc::new(value)))) }
             else { Payload::Plain(RefCell::new(Some(value))) });
         let ptr = Box::into_raw(payload);
         let mut out = okk_slot::default();
         let s = unsafe { (self.host().state_new)(self.raw, T::descriptor(), ptr.cast(), std::mem::size_of::<Payload<T>>(), &mut out) };
-        if s != OKK_OK { unsafe { drop(Box::from_raw(ptr)); } return Err(s); }
+        if s != OKK_OK {
+            // A refusal leaves the payload with the caller, unshared: the Arc is still the only one.
+            let value = match *unsafe { Box::from_raw(ptr) } {
+                Payload::Plain(p) => p.into_inner(),
+                Payload::Shared(p) => p.into_inner().and_then(|arc| Arc::try_unwrap(arc).ok()),
+            };
+            return Err((s, value.expect("a refused state payload is still the caller's")));
+        }
         Ok(out)
     }
 }
@@ -260,4 +261,97 @@ pub fn execute<R>(body: impl FnOnce() -> R) -> Result<R, u32> {
 /// # Safety
 /// `raw` is the `okk_cancel` the host passed to this execute (or null), valid until execute returns; the
 /// `Cancel` is only lent to the function for that call.
-pub unsafe fn cancel(raw: *const okk_cancel) -> Cancel { Cancel { raw } }
+pub unsafe fn cancel(raw: *const okk_cancel) -> Cancel { Cancel { raw, watch: std::sync::OnceLock::new() } }
+/// #1289: the watcher's counters, for tests.
+pub use super::watch::{registered as watcher_registered, threads as watcher_threads, ticks as watcher_ticks};
+
+/// #1290: writes a value from a reference, so that a refused host allocation leaves it with the caller.
+pub trait WriteRef {
+    fn write_ref(&self, call: &Call) -> Result<okk_slot, u32>;
+    fn write_ref_slice(values: &[Self], c: &Call) -> Result<okk_slot, u32> where Self: Sized {
+        let slots = values.iter().map(|v| v.write_ref(c)).collect::<Result<Vec<_>, _>>()?;
+        let mut out = okk_slot::default();
+        status(unsafe { (c.host().array_new)(c.raw, slots.as_ptr(), slots.len(), &mut out) })?;
+        Ok(out)
+    }
+}
+macro_rules! copied { ($($ty:ty),*) => { $(impl WriteRef for $ty { fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> { (*self).write(c) } })* }; }
+copied!(bool, char, i64, f64);
+impl WriteRef for u8 {
+    fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> { (*self).write(c) }
+    fn write_ref_slice(values: &[Self], c: &Call) -> Result<okk_slot, u32> { values.write(c) }
+}
+impl WriteRef for BigInt {
+    fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> {
+        let (sign, bytes) = self.to_bytes_be();
+        let sign = match sign { num_bigint::Sign::Minus => -1, num_bigint::Sign::NoSign => 0, num_bigint::Sign::Plus => 1 };
+        let mut out = okk_slot::default();
+        status(unsafe { (c.host().bigint_new)(c.raw, sign, bytes.as_ptr(), bytes.len(), &mut out) })?;
+        Ok(out)
+    }
+}
+impl WriteRef for String { fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> { self.as_str().write(c) } }
+impl<T: WriteRef> WriteRef for Vec<T> { fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> { T::write_ref_slice(self, c) } }
+impl<K: WriteRef, V: WriteRef> WriteRef for BTreeMap<K, V> {
+    fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> {
+        let (mut keys, mut values) = (Vec::new(), Vec::new());
+        for (k, v) in self { keys.push(k.write_ref(c)?); values.push(v.write_ref(c)?); }
+        let mut out = okk_slot::default();
+        status(unsafe { (c.host().map_new)(c.raw, keys.as_ptr(), values.as_ptr(), keys.len(), &mut out) })?;
+        Ok(out)
+    }
+}
+impl<T: WriteRef> WriteRef for Option<T> {
+    fn write_ref(&self, c: &Call) -> Result<okk_slot, u32> { match self { Some(v) => v.write_ref(c), None => Ok(okk_slot::default()) } }
+}
+
+/// #1290: a value that can be offered to the host and comes back whole when the host refuses it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be the value of a Taken",
+    note = "a Taken holds an ABI value (i64, f64, bool, u8, char, BigInt, String, Vec, BTreeMap, Option) or one #[state]; a collection of states cannot be handed back whole"
+)]
+pub trait Deliver: Sized {
+    fn deliver(self, call: &Call) -> Result<okk_slot, (u32, Self)>;
+}
+macro_rules! by_reference {
+    ($([$($generics:tt)*] $ty:ty),*) => { $(impl<$($generics)*> Deliver for $ty {
+        fn deliver(self, c: &Call) -> Result<okk_slot, (u32, Self)> { self.write_ref(c).map_err(|s| (s, self)) }
+    })* };
+}
+by_reference!([] bool, [] u8, [] char, [] i64, [] f64, [] BigInt, [] String, [T: WriteRef] Vec<T>, [K: WriteRef, V: WriteRef] BTreeMap<K, V>);
+impl<T: Deliver> Deliver for Option<T> {
+    fn deliver(self, c: &Call) -> Result<okk_slot, (u32, Self)> {
+        match self { Some(v) => v.deliver(c).map_err(|(s, v)| (s, Some(v))), None => Ok(okk_slot::default()) }
+    }
+}
+
+/// #1290: a function result that carries a `Taken`: `Taken<T>` or `Result<Taken<T>, Failure>`. A refused write
+/// returns what is still undelivered.
+pub trait Delivery: Sized {
+    fn deliver(self, call: &Call) -> Result<okk_slot, (u32, Option<Self>)>;
+}
+impl<T: Deliver> Delivery for Taken<T> {
+    fn deliver(mut self, c: &Call) -> Result<okk_slot, (u32, Option<Self>)> {
+        let value = self.value.take().expect("a Taken holds its value until it is delivered");
+        match value.deliver(c) {
+            Ok(slot) => Ok(slot),
+            Err((s, value)) => { self.value = Some(value); Err((s, Some(self))) }
+        }
+    }
+}
+impl<T: Deliver> Delivery for Result<Taken<T>, Failure> {
+    fn deliver(self, c: &Call) -> Result<okk_slot, (u32, Option<Self>)> {
+        match self {
+            Ok(taken) => Delivery::deliver(taken, c).map_err(|(s, kept)| (s, kept.map(Ok))),
+            Err(failure) => Err((c.fail(failure), None)),
+        }
+    }
+}
+/// A sync function's `Taken` result: what the host refused is dropped here, which gives it back.
+pub fn deliver_now<R: Delivery>(c: &Call, result: R) -> Result<okk_slot, u32> { result.deliver(c).map_err(|(s, _)| s) }
+/// A blocking function's `complete`: the value stays in the job until the host has accepted it, so the job's drop
+/// gives back exactly what did not reach the program (#1290).
+pub fn complete_taken<R: Delivery>(c: &Call, result: &mut Option<Result<R, u32>>) -> Result<okk_slot, u32> {
+    let value = result.take().ok_or(OKK_PANIC)??;
+    value.deliver(c).map_err(|(s, kept)| { *result = kept.map(Ok); s })
+}
