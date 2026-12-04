@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The shared HTTP client pool hands out a busy HTTP/1.1 conversation only at its limit (#1310, 2026-12-04)
+
+- `HttpSharedClientState.take` (the HTTP/2 and mixed clients, and every client through a proxy) skips a conversation
+  that a request holds and that cannot take another at once (`HttpSharedClientTransport.occupied`: HTTP/1.1, or still
+  connecting unless the pool is HTTP/2-only, `multiplexing`), and opens a new connection, as the HTTP/1.1 client's
+  per-request permit does. Only when every one of `connections` is held and none is idle does a request wait for the
+  least used usable conversation of its origin (the H1 slot, outside header timing, as the ALPN contract in
+  okkama-docs `docs/std/http-alpn.md` says); no new timeout. A narrow selection fix: the transport's ownership is
+  #1309's, untouched.
+
 ## `DiscardingFutureGroup` is internal to std (#1291, owner's decision 2026-12-04)
 
 - Option B goes into 0.7.3 (release/073) as a group internal to std: `std/async/internal/discarding.ok`, imported by

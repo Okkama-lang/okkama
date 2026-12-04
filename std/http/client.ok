@@ -387,14 +387,14 @@ object HttpTransport does Exchanging, Closing {
         HttpClientProtocols(policy: policy, tls: tls);
         let use_mixed = policy.protocols().size() == 2;
         mixed = if use_mixed {
-            [HttpSharedClientState(policy.connections())];
+            [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
         }
         else {
             let absent is @HttpSharedClientState = [];
             absent;
         };
         h2 = if use_h2 {
-            [HttpSharedClientState(policy.connections())];
+            [HttpSharedClientState(connections: policy.connections(), multiplexing: true)];
         }
         else {
             let absent is @HttpSharedClientState = [];
@@ -423,7 +423,7 @@ object HttpTransport does Exchanging, Closing {
         self.routing = [routing];
         state = HttpClientState(policy.connections());
         h2 = [];
-        mixed = [HttpSharedClientState(policy.connections())];
+        mixed = [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
     }
 
     // Whether it was closed.
@@ -1520,15 +1520,23 @@ hidden object HttpSharedClientIdle {
     }
 }
 
+// The pool of the HTTP/2 and mixed clients. Every conversation holds one of
+// connections. An HTTP/1.1 conversation in use, or one still connecting when
+// multiplexing is false (it may become HTTP/1.1), takes another request only
+// when no new connection fits: then the request waits for it (#1310).
 hidden object HttpSharedClientState does Closing {
     has capacity is Semaphore;
+    has connections is int;
+    has multiplexing is bool;
     has stopped is Event;
     has serial is Atomic<int>;
     has operations is Atomic<@HttpSharedClientOperation>;
     has shared is Atomic<@HttpSharedClientIdle>;
 
-    HttpSharedClientState(connections is int) {
+    HttpSharedClientState(connections is int, multiplexing is bool) {
         capacity = Semaphore(connections);
+        self.connections = connections;
+        self.multiplexing = multiplexing;
         stopped = Event();
         serial = Atomic(0);
         let active is @HttpSharedClientOperation = [];
@@ -1577,7 +1585,9 @@ hidden object HttpSharedClientState does Closing {
         };
         shared.replace(live);
         for live -> entry {
-            if entry.key() == key && entry.transport().usable() {
+            if entry.key() == key
+                && entry.transport().usable()
+                && !entry.transport().occupied(multiplexing) {
                 entry.transport().retain();
                 return HttpSharedClientSelected(transport: entry.transport(), reused: true);
             }
@@ -1586,6 +1596,22 @@ hidden object HttpSharedClientState does Closing {
         let disposable = live.filter() -> entry {
             entry.transport().users() == 0;
         };
+        if live.size() >= connections && disposable.size() == 0 {
+            // No new connection fits: wait for the least used one of this origin.
+            let queued = live.filter() -> entry {
+                entry.key() == key && entry.transport().usable();
+            };
+            if queued.size() > 0 {
+                let least = Atomic(queued[0].transport());
+                for queued -> entry {
+                    if entry.transport().users() < least.value().users() {
+                        least.replace(entry.transport());
+                    }
+                }
+                least.value().retain();
+                return HttpSharedClientSelected(transport: least.value(), reused: true);
+            }
+        }
         if disposable.size() > 0 {
             disposable[0].transport().close();
         }
@@ -1877,6 +1903,19 @@ hidden object HttpSharedClientTransport {
 
     retain() is void {
         refs.replace(refs.value() + 1);
+    }
+
+    // Whether a request already holds it and it cannot take another at once:
+    // HTTP/1.1, or still connecting unless the pool only multiplexes.
+    occupied(multiplexing is bool) is bool {
+        if refs.value() == 0 {
+            return false;
+        }
+        let values = acquired.value();
+        if values.size() == 0 {
+            return !multiplexing;
+        }
+        !values[0].session().multiplexed();
     }
 
     users() is int {
@@ -2435,4 +2474,74 @@ async test "a body of unknown length goes out chunked over HTTP/1.1, read once a
     test.ok(stream.lower().contains("\r\ntransfer-encoding: chunked\r\n"));
     test.ok(!stream.lower().contains("content-length"));
     test.ok(stream.ends_with("\r\n\r\n8\r\na stream\r\n0\r\n\r\n"));
+}
+
+async test "a mixed client opens a second connection while the first body is unread (#1310)" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: both);
+    defer client.close();
+    let accepting is async () is TcpConnection = listener.connection;
+    let get is async (string) is ClientResponse = client.get;
+    let first_accepted = spawn accepting();
+    let first_getting = spawn get(base + "/a");
+    let one = await first_accepted;
+    defer one.close();
+    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+    );
+    let first = await first_getting;
+    let second_accepted = spawn accepting();
+    let second_getting = spawn get(base + "/b");
+    let accepted is Within<TcpConnection> = Within(
+        origin: second_accepted,
+        limit: Duration(seconds: 10.rat()),
+        clock: SystemClock()
+    );
+    let two = await accepted.outcome();
+    defer two.close();
+    test.ok((await LoopbackRequest(two.input()).text()).starts_with("GET /b HTTP/1.1\r\n"));
+    await two.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
+    );
+    let second = await second_getting;
+    test.is(await second.text(), "second");
+    test.is(await first.text(), "first");
+}
+
+async test "at its connection limit a mixed client waits for the conversation in use (#1310)" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: both, connections: 1);
+    defer client.close();
+    let accepting is async () is TcpConnection = listener.connection;
+    let get is async (string) is ClientResponse = client.get;
+    let first_accepted = spawn accepting();
+    let first_getting = spawn get(base + "/a");
+    let one = await first_accepted;
+    defer one.close();
+    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
+    );
+    let first = await first_getting;
+    let second_getting = spawn get(base + "/b");
+    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    test.is(await first.text(), "first");
+    let asked is Within<string> = Within(
+        origin: LoopbackRequest(one.input()).text(),
+        limit: Duration(seconds: 10.rat()),
+        clock: SystemClock()
+    );
+    test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));
+    await one.output().write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
+    );
+    let second = await second_getting;
+    test.is(await second.text(), "second");
 }
