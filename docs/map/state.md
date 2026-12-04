@@ -12,6 +12,17 @@ on the exact SHA, micro A/B against 0.7.2, smoke of the artifacts; then merge #1
 assets and checksums, smoke of the published archives. Not in 0.7.3: the ABI work of milestone 36, Docker, SDK, ICU;
 #1305, #1311, #1312, #1314, #1316 stay open.
 
+## 0.7.3 micro regression (#1320) — fix/073-micro-regression, local, not final (2026-12-04)
+
+Worktree okkama-work/p-0730-perf from release/073 e7e51ad90; target t-0730-perf; toolchains tc-0730-perf-s1/-s2. Not
+pushed or merged. Bisect (release toolchain, seed 1) puts map-merge-overlap, map-miss, map-replace and cancel on
+05f0e7836 (#1320); d3896f905 is at v0.7.2. Maps: `failed_tasks` alone (an unused inline 32-byte field of `Runtime`)
+gives the +20%. Cancel: the map entry and the walk allocated per cancelled task. 039b44292 boxes the map, keeps a
+record's first task inline and walks without allocating for a record with no links. A/B v0.7.2 vs 039b44292 (A1 B1 B2
+A2, full lang set, tag perf073): the four cells −3.5…+9.1% (cancel +9.1%, noise), but array-plus +28.5% and
+map-int-literal +13.8% (both slow at d3896f905 too, fast at 84a86e391): `Runtime`'s field offsets decide several cells
+(data layout; seeds shuffle only functions). Open: find the hot fields and pin their layout before this can merge.
+
 ## #1320: a task's failure counts as received on delivery — fix/1320-undelivered-failure, local (2026-12-04)
 
 Worktree okkama-work/p-0730-1320 from release/073 d3896f905 (#1315, #1317, #1318, #1319 merged); target t-0730-1320
