@@ -48,6 +48,22 @@ after the last collection (n=40) 333344 → 334760 mean. Finding #1307 (Hotfixes
 Fable accepted (no must-fix). Should-fix (second commit): t/lang/constructor-self-lent.ok pins the non-Future
 shapes Fable found (a node lending self to a temporary, then binding a field, was destroyed as its constructor returned;
 a Pair of such nodes before its first call): 2 checks, both fail on base; green on 4 configs and Full.
+## #1293: HTTP/2 upload/download 14× slower than HTTP/1.1 — fix/1293-h2-upload, local (2026-12-04)
+
+Worktree okkama-work/p-0730-1293 from release/073 789743146; Docker volumes okkama-gate-target-p-0730-1293 (gate
+build) and okkama-gate-target-p-0730-1293-seed1 (release micro toolchain), toolchains okkama-work/t-0730-1293-tc/{A,B}-s1
+(same binary, std before/after); remove all with the worktree. Not pushed or merged. Cause (SPARROW_CORE_STATS,
+rusage): silly window syndrome between two Okkama peers: per-read WINDOW_UPDATE pairs + a sender that sends any
+credit → 4 × 4 MiB PUT = 33 540 DATA frames (~500 B) and 67 072 WINDOW_UPDATEs, both processes CPU-bound (~7.4 s
+user each for 8 × 4 MiB). Fix only in std/http/internal/http2_receiving.ok (`Http2ReceiveFlow.return_credit`,
+`credit`, `data`; `Http2ReceivingSlot.held`/`hold`): announce when held credit reaches what the peer has left;
+decisions.md. After: 1 536 DATA, 1 024 WINDOW_UPDATEs; steady 4 MiB PUT 650–760 → ~40 ms (h1 2–4 ms), 1 MiB 47 → 12,
+GET 4 MiB ~830 → 50–95, 32 × 4 MiB 25.0 → 2.2 s, 4 concurrent PUTs 2.3 s → 0.17 s; curl (nghttp2) interop PUT/GET
+unchanged (~43/~22 ms). Tests: http2_receiving 3 (5 mutants caught), http2_session, http2_server, http2_tls,
+http2_settings, client, client_protocols, server green; http2_receiving/session/server with OKKAMA_VERIFY_OWNERSHIP=1;
+micro check.py http2-* 35/35; micro A/B (one release binary, std A/B, A1 B1 B2 A2, n=10^5, 5 runs): receive-ledger
+7.62 → 6.15 µs, receiving-bodies 402 → 335 ns (noisy), session-response/session-exchange/conversation/input-run/
+body-reading within ±3 % (inconclusive spread). Remaining per-frame cost (~100 µs per DATA frame per side): #1305 (Hotfixes TBD).
 
 ## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
 

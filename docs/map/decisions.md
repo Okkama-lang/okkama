@@ -22,6 +22,24 @@ the session's memory; older rulings live in the commits and tickets named.
 - Not taken: special-casing INPUTS or the keep walk for the object under construction (the defect was the lowering
   leaving an owned graph's root free, not the runtime's walks).
 - A failed constructor still destroys the unfinished object when some region owns it (long-standing; #1307).
+## HTTP/2 receive credit is announced when what is held reaches what the peer has left (#1293, 2026-12-04; worker's fix, coordinator's brief: narrow fix once the cause is confirmed)
+
+- **Rule** (`Http2ReceiveFlow.return_credit`/`credit`, `Http2ReceivingSlot.hold`, std/http/internal/http2_receiving.ok):
+  credit a body returns goes into the ledger at once (`remaining()` counts it), but a WINDOW_UPDATE goes out only
+  when the credit held reaches what the peer has left of that window (ledger minus held): the connection's in the
+  flow, each stream's in its slot. With the body drained that is half the window (65535 → ~32 KiB updates); held
+  credit is always less than what the peer has left, so the peer can always send, on every stream. DATA is checked
+  against the announced windows (ledger minus held): FLOW_CONTROL_ERROR as before. RFC 9113 §6.9 leaves the timing
+  to the receiver; the advertised windows (65535) are unchanged. `Http2BodyBuffer`, the `Http2BodyEvents` role, the
+  session and the server are unchanged.
+- **Why**: per-read credit plus a sender that sends any credit it has (`Http2DataScheduler.reserve`) collapse into
+  ~500-byte DATA frames between two Okkama peers (silly window syndrome): 4 × 4 MiB PUT = 33 540 DATA frames and
+  67 072 WINDOW_UPDATEs, ~650 ms per 4 MiB; after: 1 536 and 1 024, ~40 ms. The sender was left as it is (nghttp2
+  batches its own credit; the fix belongs where the updates are made).
+- **Not taken**: holding credit per body for both windows (a first version): the connection's credit held by two
+  streams under half their windows starves the connection (test "credit held by streams does not starve the
+  connection"). Larger initial windows or SETTINGS_MAX_FRAME_SIZE (the run is CPU-bound, not window-bound; 16384 is
+  hard-coded in several places), sender-side SWS avoidance. The remaining per-frame cost is #1305.
 
 ## A type parameter used only as a result may be `void` (#1295, 2026-12-04; Fable's ruling, option (a), owner approved)
 

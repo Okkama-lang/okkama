@@ -98,6 +98,16 @@ lint`). The std web API gains one addition: a `Surrounding` learns which route m
   back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
   of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
   has the same hole under task cancellation (#1304).
+- **HTTP/2 bodies no longer slow to a crawl (#1293).** The receiving side of an HTTP/2 connection announced
+  flow-control credit on every read, so a reader taking each DATA frame as it came sent a WINDOW_UPDATE pair per
+  frame, and an Okkama sender, which sends whatever credit it has, shrank its frames to the size of those updates: a
+  4 MiB PUT between an Okkama client and server over h2c went out in ~8 400 DATA frames of ~500 bytes and took
+  ~650 ms. Credit is now announced when what is held reaches what the peer has left of the window (half the window
+  when the body is drained), for the connection and for each stream; the peer can always send, and DATA beyond the
+  announced windows is still a FLOW_CONTROL_ERROR. The same PUT now takes ~40 ms in frames of ~11 KiB on average
+  (32 × 4 MiB: 25.0 → 2.2 s; 4 concurrent 4 MiB PUTs on one connection: ~2.3 s → ~0.17 s; a 4 MiB GET: ~830 →
+  ~50–95 ms; Linux, loopback, two processes). HTTP/1.1 stays faster (~3 ms per 4 MiB): the rest is the HTTP/2
+  stack's per-frame cost (#1305).
 - **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
   the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
   it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
