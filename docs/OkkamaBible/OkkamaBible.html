@@ -18102,9 +18102,12 @@ is the future to await or cancel at shutdown.</p>
 sandbox that forbids it. The program above is the specification's.)</p>
 <p>A spawned task must be accounted for. When <code>async main</code>
 returns, the scheduler cancels every spawned task that has not finished
-and waits for its cleanup. A spawned task that failed and that nobody
-awaited makes the whole run fail, with that task's failure: an error is
-not lost because nobody was listening.</p>
+and waits for its cleanup. A spawned task whose failure reached no one
+(no <code>await</code> returned it, and no group or collector passed it
+on) makes the whole run fail, with that task's failure: an error is not
+lost because nobody was listening, and starting to wait for it is not
+enough. A task that only stops because the scheduler cancels it here has
+not failed, unless its cleanup fails (Section 20.13).</p>
 <h2 id="205-structured-await-and-cancellation"><span class="num">20.5</span> Structured await and cancellation</h2>
 <p><code>cancel()</code> asks a future to stop. Cancellation is
 cooperative: it is delivered at the task's suspension point, unwinds the
@@ -19484,7 +19487,8 @@ the first form the receiver is built in the <code>spawn</code> itself,
 and an object made earlier is spawned through its bound action (Section
 20.4). An async test runs on the same scheduler as
 <code>async main</code>; when it ends, its spawned tasks are cancelled
-and drained, and a failure nobody awaited fails the test.</p>
+and drained; a task that only stops on that cancellation is fine, and a
+failure that reached no one fails the test.</p>
 <h3 id="async-actions-as-values">Async actions as values</h3>
 <p class="lead-in">A bound async action is a value of type
 <code>async (T, …) is R</code>. A policy that should not know what it
@@ -19861,7 +19865,7 @@ decides only the order, deterministically.</p>
 <p class="lead-in">A failure inside a task belongs to the task's future. It is kept
 there, like a value, and thrown at every <code>await</code> of that
 future, where an ordinary <code>try</code>/<code>catch</code> takes it.
-A failure that nobody awaits is not dropped:</p>
+A failure that reaches no one is not dropped:</p>
 <pre class="okkama"><code><span class="k">module</span> bible/lost v1.<span class="n">0.0</span>;
 
 <span class="k">import</span> <span class="s">&quot;io/stdout&quot;</span> <span class="k">take</span> <span class="t">Stdout</span>;

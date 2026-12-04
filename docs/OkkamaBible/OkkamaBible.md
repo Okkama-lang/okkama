@@ -17521,9 +17521,12 @@ that forbids it. The program above is the specification's.)
 
 A spawned task must be accounted for. When `async main` returns, the
 scheduler cancels every spawned task that has not finished and waits for its
-cleanup. A spawned task that failed and that nobody awaited makes the whole
-run fail, with that task's failure: an error is not lost because nobody was
-listening.
+cleanup. A spawned task whose failure reached no one (no `await` returned
+it, and no group or collector passed it on) makes the whole run fail, with
+that task's failure: an error is not lost because nobody was listening, and
+starting to wait for it is not enough. A task that only stops because the
+scheduler cancels it here has not failed, unless its cleanup fails (Section
+20.13).
 
 ## 20.5 Structured await and cancellation
 
@@ -18965,9 +18968,10 @@ PASS
 The second test spawns two greeters and awaits both. `spawn` needs a call of
 the form `Receiver(…).action(…)` or of a typed bound action value: in the
 first form the receiver is built in the `spawn` itself, and an object made
-earlier is spawned through its bound action (Section 20.4). An async test runs on the same
-scheduler as `async main`; when it ends, its spawned tasks are cancelled and
-drained, and a failure nobody awaited fails the test.
+earlier is spawned through its bound action (Section 20.4). An async test runs
+on the same scheduler as `async main`; when it ends, its spawned tasks are
+cancelled and drained; a task that only stops on that cancellation is fine,
+and a failure that reached no one fails the test.
 
 ### Async actions as values
 
@@ -19376,7 +19380,7 @@ order, deterministically.
 
 A failure inside a task belongs to the task's future. It is kept there, like
 a value, and thrown at every `await` of that future, where an ordinary
-`try`/`catch` takes it. A failure that nobody awaits is not dropped:
+`try`/`catch` takes it. A failure that reaches no one is not dropped:
 
 ```okkama
 module bible/lost v1.0.0;
