@@ -29,6 +29,9 @@ the `Atomic` `active`, #1271's rule; std's part is #1291), root entries 9/41 →
 entry and its group per Bible 20.9 instead of their being closed under it), root bytes 128/575 unchanged, live heap
 after the last collection (n=40) 333344 → 334760 mean. Finding #1307 (Hotfixes TBD): a constructor that fails after
 `self` escaped runs the unfinished object's destroy (long-standing, base too).
+Fable accepted (no must-fix). Should-fix (second commit): t/lang/constructor-self-lent.ok pins the non-Future
+shapes Fable found (a node lending self to a temporary, then binding a field, was destroyed as its constructor returned;
+a Pair of such nodes before its first call): 2 checks, both fail on base; green on 4 configs and Full.
 
 ## #1295: a void action under Within/Before — fix/1295-within-void, local (2026-12-04)
 

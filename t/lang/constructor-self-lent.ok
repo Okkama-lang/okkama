@@ -1,0 +1,126 @@
+module t v1.0.0;
+
+// t/lang: #1303 without Futures — a constructor that lends `self` to a
+// temporary collaborator and then binds another field. The object belongs to
+// the constructor's root from its first use as a value, so it lives until the
+// scope that owns it ends, and dies there with its fields, newest first.
+// Before #1303 the temporary's track took the free object into the
+// constructor's inner scope: the object was destroyed as the constructor
+// returned, while still in use (a node: before its first call; a pair of such
+// nodes: before the pair's first call).
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Res {
+    has name is string;
+    has log is Atomic<string>;
+
+    Res(name is string, log is Atomic<string>) {
+        self.name = name;
+        self.log = log;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + name + " ");
+    }
+}
+
+object Leaf {
+    has up is Node;
+
+    Leaf(:up);
+
+    tag() is int {
+        1;
+    }
+}
+
+object Node {
+    has name is string;
+    has log is Atomic<string>;
+    has res is Res;
+    has tag is int;
+    has later is Res;
+
+    Node(name is string, log is Atomic<string>) {
+        self.name = name;
+        self.log = log;
+        res = Res(name + "1", log);
+        tag = Leaf(up: self).tag();
+        later = Res(name + "2", log);
+    }
+
+    tag() is int {
+        tag;
+    }
+
+    destroy {
+        log.replace(log.value() + "n" + name + " ");
+    }
+}
+
+object Checker {
+    has of is Pair;
+
+    Checker(:of);
+
+    value() is int {
+        1;
+    }
+}
+
+object Pair {
+    has log is Atomic<string>;
+    has first is Node;
+    has second is Node;
+    has check is int;
+
+    Pair(log is Atomic<string>) {
+        self.log = log;
+        first = Node("a", log);
+        second = Node("b", log);
+        check = Checker(of: self).value();
+    }
+
+    total() is int {
+        first.tag() + second.tag() + check;
+    }
+
+    destroy {
+        log.replace(log.value() + "pair ");
+    }
+}
+
+object Run {
+    Run();
+
+    node() is string {
+        let log = Atomic("");
+        if log.value() == "" {
+            let node = Node("x", log);
+            log.replace(log.value() + "tag" + node.tag().string() + " ");
+        }
+        log.value() + "end";
+    }
+
+    pair() is string {
+        let log = Atomic("");
+        if log.value() == "" {
+            let pair = Pair(log);
+            log.replace(log.value() + "total" + pair.total().string() + " ");
+        }
+        log.value() + "end";
+    }
+}
+
+main() is int {
+    let t = Tap(2);
+    let run = Run();
+    t = t.is(run.node(), "tag1 cx2 nx cx1 end", "a node that lent self to a temporary lives until its scope ends");
+    t = t.is(
+        run.pair(),
+        "total3 pair cb2 nb cb1 ca2 na ca1 end",
+        "a pair of such nodes, itself lending self, lives until its scope ends"
+    );
+    t.done();
+}
