@@ -2816,24 +2816,34 @@ fn an_http_clients_clock_and_resolver_end_with_its_scope() {
 /// answers, so no socket is opened) leaves its connecting state with no group and nothing to the root: the client's
 /// settle waits for the opening it borrows, on HTTP/1.1, HTTP/2 and the mixed client, closed right after the failure
 /// or left in its scope. Every clock and resolver is destroyed before `main ends`, also under collector stress, and the
-/// failed request's close cancels its opening (the program does not wait for the resolver).
+/// failed request's close cancels its opening: the resolver's minute never ends, so it never prints `resolver answered`.
+/// That event, not the wall clock, is the oracle: a debug build under collector stress on a loaded runner may take well
+/// over half a minute (run 47315196939 killed one at 40 s while it was still working); the wall limit is only a guard
+/// against a hang and lies past the resolver's minute, so a missing cancellation shows as the printed line.
 #[test]
 fn an_http_clients_connection_timeout_leaves_nothing_behind() {
     for stress in ["0", "1"] {
         let program = TempFile::new(&format!("client-timeouts-{stress}.ok"), HTTP_CLIENT_TIMEOUTS.as_bytes());
         let out = std::env::temp_dir().join(format!("okkama-dev-{}-timeouts-{stress}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        // A failed request's close cancels the opening: no attempt waits for the resolver's minute.
         // The devtrace summary on stderr may not fit a pipe the test does not read while it waits: to a file.
         let log = std::env::temp_dir().join(format!("okkama-timeouts-{}-{stress}.err", std::process::id()));
         let mut child = okkama().args(["run", program.path()]).env("OKKAMA_DEV", "runtime")
             .env("OKKAMA_DEV_OUT", &out).env("SPARROW_CORE_GC_STRESS", stress)
             .stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap()).spawn().unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+        // A guard only: past the resolver's minute, so a missing cancellation is seen as `resolver answered` below.
+        let started = std::time::Instant::now();
+        let deadline = started + std::time::Duration::from_secs(150);
         while child.try_wait().unwrap().is_none() {
             if std::time::Instant::now() > deadline {
                 child.kill().unwrap();
-                panic!("the program waited for an opening the failed request should have cancelled");
+                let printed = stdout(&child.wait_with_output().unwrap());
+                let cause = if printed.contains("resolver answered") {
+                    "an opening outlived its failed request: the resolver answered"
+                } else {
+                    "it hung without the resolver answering"
+                };
+                panic!("the program did not end within 150 s (stress {stress}): {cause}\n{printed}");
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -2854,6 +2864,8 @@ fn an_http_clients_connection_timeout_leaves_nothing_behind() {
             .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
         assert_eq!(never_closed, 0, "{summary}");
         let printed = stdout(&output);
+        assert!(!printed.contains("resolver answered"),
+            "an opening outlived its failed request ({:.1} s, stress {stress}): {printed}", started.elapsed().as_secs_f64());
         let (before, after) = printed.split_once("main ends\n").expect("main ends");
         assert_eq!(before.matches("timed out\n").count(), 12, "{printed}");
         assert_eq!(before.matches("clock destroyed\n").count(), 6, "{printed}");
@@ -2913,6 +2925,9 @@ object SlowResolver does Resolving {
 
     async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
         await clock.wait(Duration(seconds: 60.rat()));
+        // Reached only when no failed request's close cancelled the opening that asked.
+        Stdout().writeln("resolver answered");
+        Stdout().flush();
         let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
         found;
     }
