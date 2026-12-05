@@ -15,6 +15,9 @@ invariants for a running and a cold one); sparrow-core packet_tests `a_resource_
 names_closes_with_its_scope` and its running twin. Mutations: the old walk fails 5 integration cases and the unit
 test; the narrow rule fails the Raced case; no result edge fails the rewrap case. Merge after #1311/#1312/#1345
 (coordinator). #1346 follows on fix/1346-result-borrow-pin.
+Fable's joint review (§3.3, §3.4): the text was wider than the rule; Bible 20.9 EN/RU and CHANGELOG now say it covers
+only a Future that finished with a result and is then given to a child; a finished group child and a Future that
+failed keep their arguments as before; the owner (2026-12-06) keeps the rule to that case.
 
 ## Release 0.7.4 candidate (2026-12-05)
 

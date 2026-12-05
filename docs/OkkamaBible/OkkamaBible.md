@@ -18826,13 +18826,14 @@ so the starter keeps what the child borrows. A child bound in an inner block,
 still running, and `lamp` waits for the end of the program as well. Every
 owner the child borrows from keeps the value, not only the one it leaves.
 
-A future that has already finished reads its arguments no more, so it keeps
-nothing alive that only they reach (issue #1314). A child given
-`f = lamp.shine()` after `await f` reads only the result of `f`: `lamp` is
-destroyed when its own scope ends, not when the child's group closes or the
-program ends. What the result of a finished future borrows lives as long as
-the result needs it, through the end of the result's own `destroy`: a result
-`Shade(lamp)` keeps `lamp` until the shade has been destroyed.
+A future that has finished with a result and is then given to a child reads
+its arguments no more, so it keeps nothing alive for that child that only its
+arguments reach (issue #1314). A child given `f = lamp.shine()` after
+`await f` reads only the result of `f`: `lamp` is destroyed when its own scope
+ends, not when the child's group closes or the program ends. What the result
+reaches is kept for the child like anything else it borrows. The rule covers
+only that case: a finished child that its group keeps, and a future that
+ended with a failure, still keep what their arguments borrow, as before.
 
 ## 20.10 Streams: `for await`
 

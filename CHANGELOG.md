@@ -8,10 +8,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
-- A Future that has already finished no longer keeps alive what only its arguments reached: when a child that awaits
-  it outlives its starter, a value the Future merely borrowed is destroyed when its own scope ends, not when the
-  child's group closes or the program ends; what the Future's result borrows still lives as long as the result
-  (#1314).
+- A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
+  for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
+  child's group closes or the program ends (#1314).
 
 ## [0.7.4] — 2026-12-05
 
