@@ -1196,6 +1196,9 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             // settled, with a value or a failure, wins over a timer whose
             // notification was queued first, whatever the origin is.
             let origin = c.entries[0];
+            let timer = c.entries[1];
+            okkama_devtrace::event!("async", "timeout timer consumed", origin = origin_progress(runtime, origin),
+                timer = format!("{timer:#x}"));
             if matches!(tasks::get(origin, tasks::STATE), DONE | FAILURE_STATE) {
                 consume(runtime, ctx, frame, function, 0);
                 let c = collection(runtime, frame);
@@ -1211,6 +1214,19 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
         DONE => Ok(tasks::get(entry, RESULT)),
         _ => Err(tasks::get(entry, tasks::FAILURE)),
     };
+    let c = collection(runtime, frame);
+    if c.strategy == Strategy::Timeout && index == 0 && c.finishing {
+        // The origin ends after the wrapper was cancelled or its timer won.
+        let external = c.external.is_some();
+        let outcome = match result {
+            Ok(_) => "value",
+            Err(failure) if runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)) => {
+                "cancelled"
+            }
+            Err(_) => "failure",
+        };
+        okkama_devtrace::event!("async", "timeout origin after the decision", outcome = outcome, external = external);
+    }
     let c = collection(runtime, frame);
     if c.strategy == Strategy::Timeout && index == 1 && !c.finishing && result.is_ok() {
         result = Err(failure_of(runtime, function, 0));
@@ -1266,6 +1282,40 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     if cancel {
         cancel_collection(runtime, ctx, frame);
     }
+}
+
+/// How far `origin` had got when a timeout looked at it (devtrace `async`): settled, or the innermost frame of its
+/// await chain, as `deliver_cancel` walks it: a parked driver (a cancellation reaches it), a driver woken and not
+/// run, or a frame whose own `await` has finished (a cancellation waits for its next `await`, Bible 20.5).
+fn origin_progress(runtime: &Runtime, origin: Word) -> String {
+    match tasks::get(origin, tasks::STATE) {
+        DONE => return "settled value".into(),
+        FAILURE_STATE => return "settled failure".into(),
+        _ => {}
+    }
+    let mut frame = origin;
+    let mut depth = 0;
+    loop {
+        let awaited = tasks::get(frame, tasks::AWAITING);
+        if awaited == UNBOUND
+            || crate::heap::kind(runtime.heap.header_of(awaited)) != crate::heap::FRAME
+            || tasks::get(awaited, tasks::STATE) != tasks::RUNNING
+        {
+            break;
+        }
+        frame = awaited;
+        depth += 1;
+    }
+    let function = runtime.function_of(frame);
+    let symbol = &runtime.loaded.program.functions[function].symbol;
+    let how = if !runtime.loaded.functions[function].driver {
+        if tasks::get(frame, tasks::AWAITING) == UNBOUND { "await finished" } else { "awaiting" }
+    } else if Runtime::parked(frame) {
+        "driver parked"
+    } else {
+        "driver woken"
+    };
+    format!("{how} depth {depth} {symbol} {frame:#x}")
 }
 
 /// Preserve a timeout's taking origin (a receive or a selection, #940, #1304) before attempting cancellation.

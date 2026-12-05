@@ -198,6 +198,10 @@ impl Runtime {
             !fired
         });
         due.sort_by_key(|&(deadline, _)| deadline);
+        okkama_devtrace::event!("async", "timers due", count = due.len(),
+            late_us = due.iter().map(|&(deadline, _)| now.duration_since(deadline).as_micros().to_string())
+                .collect::<Vec<_>>().join(" "),
+            frames = due.iter().map(|&(_, frame)| format!("{frame:#x}")).collect::<Vec<_>>().join(" "));
         for (_, frame) in due {
             self.wake(frame);
         }

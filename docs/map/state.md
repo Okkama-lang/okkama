@@ -1,5 +1,26 @@
 # State (update at the end of every task)
 
+## Within/Before lose a value made after time won (#1283 finding) — investigate/within-race, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-within from c1675985a (release/074); target t-0740-within. Classification: not a runtime
+defect under Bible 20.5/20.7 as implemented; a contract gap for the owner. Mechanism: time wins when the wrapper
+consumes the timer's notification while the origin is not settled (#1302 R1); the origin is cancelled, but its last
+`await` had already finished (its frame woken, AWAITING cleared by `wake_waiter`), so `deliver_cancel` leaves the
+request for the next `await` (20.5), the origin runs to its value, and `consume` passes over it (finishing) and
+throws `TimedOut`. Whether the origin settles before the wrapper looks depends on await-chain depth and wake order:
+ManualClock, one `advance(2 ms)`, origin waiting 2 ms: a bare `clock.wait` beats a 1 ms limit; a one-frame wrapper
+loses to it (value made, TimedOut) but beats a 2 ms limit; a two-frame wrapper loses even to 2 ms (the inner value
+made, the outer await Cancelled). SystemClock (repro within_settled.ok, 3000 rounds, limits 1/2/3 ms): all 1000
+TimedOut rounds are the 1 ms ones; 989–990 of them "await finished, same timer batch, value discarded", 10–11
+"driver parked, cancelled" (nothing made); 0 cases of an origin settled before the decision losing (R1 holds), 0 of
+an unpublished sleep driver; tokio wakes timers ~1.5 ms late (median), so the 1 ms and 2 ms timers fall due together.
+Same counts and ManualClock outcomes on public v0.7.3 (aarch64 tarball). The origin's own future keeps the value:
+`await origin` after `TimedOut` returns it (as #1306 says for race losers). Devtrace category `async` (permanent):
+"timers due" (wait_external batch, lateness), "timeout timer consumed" (`drivers.rs::origin_progress`: settled /
+driver parked / driver woken / await finished, depth, function), "timeout origin after the decision" (value /
+cancelled / failure), "cancel waits for the next await" (`deliver_cancel`). Repros and tally script in the session
+scratchpad (within-race/); not committed as tests, the intended behaviour is the owner's call.
+
 ## #1334 @byte copy costs per platform in docs/extensions.md — fix/1334-linux-copy-figures, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1334 from c1675985a (release/074); targets t-0740-1334 (okkama release, devtrace on),
