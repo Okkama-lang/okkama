@@ -1010,8 +1010,10 @@ impl Runtime {
     /// `region.leave` or `region.settle`, a sync callee's, its inputs' release) is dropped, not honoured: a task
     /// closing a scope of its own keeps nothing alive for itself there (peer `waiting`, closed with its own group).
     ///
-    /// `closing` is what the close keeps: a lent handover leaves it with the close when it holds the keeper's owner
-    /// (#1311 G1, `lend`).
+    /// #1311 (G3): a lent pin whose keeper `identity` owns itself (a group its own child borrows, or a value holding
+    /// it) is dropped as well: handing it over would make it its own owner, and nothing would close it. It closes
+    /// with its owner (a group's running children go to the root, Bible §20.9). `closing` is what the close keeps:
+    /// a lent handover leaves it with the close when it holds the keeper's owner (G1, `lend`).
     fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>, closing: Option<lent::Closing>) -> Option<Word> {
         if self.heap.header_of(identity) & heap::PINNED == 0 {
             return None;
@@ -1026,6 +1028,8 @@ impl Runtime {
             } else if from == Some(lent.keeper) {
                 // The child's group closed in this very close, which holds the child now (#1311).
                 okkama_devtrace::count!("runtime", "lent pin dropped: the keeper is the closing region");
+            } else if self.owns_region(identity, lent.keeper) {
+                okkama_devtrace::count!("runtime", "lent pin dropped: the identity owns the keeper (#1311)");
             } else {
                 break;
             }
