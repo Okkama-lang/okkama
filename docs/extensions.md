@@ -124,10 +124,10 @@ CPUs below differ by a factor of 2.5) and single calls spike.
 
 | VM thread per call | macOS arm64, Apple M2 Max, local machine | macOS arm64, GitHub `macos-15` runner (Apple M1, virtual) | Linux x86_64, glibc 2.39, GitHub `ubuntu-24.04` runner (Intel Xeon 6975P-C / AMD EPYC 7763) |
 |---|---|---|---|
-| argument, under 32 MiB | 0.022 ms/MiB | 0.07–0.1 ms/MiB (16 MiB 1.1–1.4 ms) | first 0.4 / 0.6 ms/MiB (16 MiB 6.6–6.9 / 9.3–10.5 ms), later 0.07–0.1 ms/MiB (16 MiB 1.2–1.6 ms) |
-| argument, 32 MiB and more | 0.022 ms/MiB (64 MiB 1.3–1.6 ms) | 0.07–0.1 ms/MiB (64 MiB 4–6.5 ms, single calls to 10 ms) | every call 0.42 / 1.05 ms/MiB (48 MiB 20 / 51 ms, 64 MiB 27 / 68 ms) |
-| result | first 0.07–0.09 ms/MiB (64 MiB 4.5–6 ms), later 0.022 ms/MiB (64 MiB 1.4–1.5 ms) | first 0.2–0.35 ms/MiB (16 MiB 4.7–7.8 ms, 64 MiB 14–23 ms), later about 0.05 ms/MiB (64 MiB 2.7–3.4 ms) | first 0.22–0.29 ms/MiB (16 MiB 3.6–4.7 ms, 64 MiB 14–18 ms), later 0.08–0.1 ms/MiB under 32 MiB, 0.16 ms/MiB from 32 MiB (64 MiB 10–11 ms) |
-| 1 ms reached at | argument about 45 MiB; result about 12 MiB first, 45 MiB later | argument about 10–16 MiB; result about 4 MiB first, about 20 MiB later | argument about 2–3 MiB first, 10–14 MiB later, every call from 32 MiB; result about 4 MiB first, about 12 MiB later |
+| argument, under 32 MiB | 0.022 ms/MiB | 0.07–0.1 ms/MiB (16 MiB 1.1–1.7 ms) | first 0.37–0.43 / 0.45–0.65 ms/MiB (16 MiB 6.6–6.9 / 9.3–10.5 ms), later 0.07–0.1 ms/MiB (16 MiB 1.2–1.6 ms) |
+| argument, 32 MiB and more | 0.022 ms/MiB (64 MiB 1.3–1.8 ms) | 0.07–0.1 ms/MiB (64 MiB 4–6.5 ms, single calls to 10 ms) | every call 0.42 / 1.05 ms/MiB (48 MiB 20 / 51 ms, 64 MiB 27 / 68 ms) |
+| result | first 0.07–0.09 ms/MiB (64 MiB 4.5–6 ms), later 0.022 ms/MiB (64 MiB 1.4–1.5 ms) | first 0.2–0.5 ms/MiB (16 MiB 4.7–7.8 ms, 64 MiB 14–23 ms), later about 0.05 ms/MiB (64 MiB 2.7–3.4 ms) | first 0.22–0.29 ms/MiB (16 MiB 3.6–4.7 ms, 64 MiB 14–18 ms), later 0.08–0.1 ms/MiB under 32 MiB, 0.16 ms/MiB from 32 MiB (64 MiB 10–11 ms) |
+| 1 ms reached at | argument about 45 MiB; result about 12 MiB first, 45 MiB later | argument about 8–16 MiB; result about 4 MiB first (single calls from 1 MiB), about 20 MiB later | argument about 2–3 MiB first, 10–14 MiB later, every call from 32 MiB; result about 4 MiB first, about 12 MiB later |
 
 A 1 MiB `@byte` stayed under 1 ms in every run on the local Mac and the Linux
 runner; the macOS runner had single 1 MiB calls of 1.0–1.1 ms. Other machines
