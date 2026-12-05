@@ -58,7 +58,7 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
       in: std/http/internal/hpack_static.ok
       text: none reproduced (see the open questions)
 
-3. Rust crates linked into the binaries (182; targets in brackets when not all)
+3. Rust crates linked into the binaries (183; targets in brackets when not all)
 
   adler2 2.0.1: 0BSD OR MIT OR Apache-2.0
   aead 0.6.1: MIT OR Apache-2.0
@@ -177,6 +177,7 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
   num-bigint 0.4.8: MIT OR Apache-2.0 (vendored: okkama-rs/vendor)
   num-integer 0.1.47: MIT OR Apache-2.0
   num-traits 0.2.19: MIT OR Apache-2.0
+  okkama-ext-abi 0.1.0: MIT OR Apache-2.0 (workspace)
   once_cell 1.21.4: MIT OR Apache-2.0
   p256 0.14.0: Apache-2.0 OR MIT
   p384 0.14.0: Apache-2.0 OR MIT
@@ -263,7 +264,7 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
   - Public Suffix List: psl.dat is a transformed copy without the file's comments, including its MPL-2.0 header; the notice names the licence and where the Source Code Form is. Whether this satisfies MPL-2.0 sections 3.2 and 3.4 for an embedded table is for the owner to judge.
   - Rust standard library: its notice is the toolchain's COPYRIGHT-library.html, shipped unchanged as HTML.
 
-5. Licence texts (157 distinct)
+5. Licence texts (158 distinct)
 ===== Text 1 ============================================================
 From:
   adler2 2.0.1: LICENSE-0BSD
@@ -3621,6 +3622,7 @@ DEALINGS IN THE SOFTWARE.
 From:
   cmov 0.5.4: LICENSE-APACHE
   ctutils 0.4.8: LICENSE-APACHE
+  okkama-ext-abi 0.1.0: LICENSE-APACHE
   tinyvec 1.13.3: LICENSE-APACHE.md
   zeroize 1.9.1: LICENSE-APACHE
 
@@ -8482,6 +8484,32 @@ THE SOFTWARE.
 
 ===== Text 105 ============================================================
 From:
+  okkama-ext-abi 0.1.0: LICENSE-MIT
+
+MIT License
+
+Copyright (c) 2026 Alexander Ponomarev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===== Text 106 ============================================================
+From:
   p384 0.14.0: LICENSE-MIT
 
 Copyright (c) 2020-2021 RustCrypto Developers
@@ -8510,7 +8538,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 106 ============================================================
+===== Text 107 ============================================================
 From:
   pem-rfc7468 1.0.0: LICENSE-MIT
 
@@ -8540,7 +8568,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 107 ============================================================
+===== Text 108 ============================================================
 From:
   poly1305 0.9.1: LICENSE-MIT
 
@@ -8570,7 +8598,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 108 ============================================================
+===== Text 109 ============================================================
 From:
   primefield 0.14.0: LICENSE-MIT
 
@@ -8600,7 +8628,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 109 ============================================================
+===== Text 110 ============================================================
 From:
   primeorder 0.14.0: LICENSE-MIT
 
@@ -8630,7 +8658,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 110 ============================================================
+===== Text 111 ============================================================
 From:
   pulldown-cmark 0.13.6: LICENSE
 
@@ -8656,7 +8684,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-===== Text 111 ============================================================
+===== Text 112 ============================================================
 From:
   rand_core 0.10.1: COPYRIGHT
 
@@ -8670,7 +8698,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
-===== Text 112 ============================================================
+===== Text 113 ============================================================
 From:
   rand_core 0.10.1: LICENSE-APACHE
 
@@ -8862,7 +8890,7 @@ APPENDIX: How to apply the Apache License to your work.
    same "printed page" as the copyright notice for easier
    identification within third-party archives.
 
-===== Text 113 ============================================================
+===== Text 114 ============================================================
 From:
   rand_core 0.10.1: LICENSE-MIT
 
@@ -8892,7 +8920,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 114 ============================================================
+===== Text 115 ============================================================
 From:
   region 3.0.2: LICENSE
 
@@ -8922,7 +8950,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 115 ============================================================
+===== Text 116 ============================================================
 From:
   ring 0.17.14: LICENSE
 
@@ -8936,7 +8964,7 @@ license. In each case, the license info is at the top of the file.
 See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 
-===== Text 116 ============================================================
+===== Text 117 ============================================================
 From:
   ring 0.17.14: LICENSE-BoringSSL
 
@@ -9213,7 +9241,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 117 ============================================================
+===== Text 118 ============================================================
 From:
   ring 0.17.14: LICENSE-other-bits
 
@@ -9231,7 +9259,7 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
 OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-===== Text 118 ============================================================
+===== Text 119 ============================================================
 From:
   ring 0.17.14: third_party/fiat/LICENSE
 
@@ -9251,7 +9279,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 119 ============================================================
+===== Text 120 ============================================================
 From:
   ring 0.17.14: src/polyfill/once_cell/LICENSE-MIT
 
@@ -9279,7 +9307,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 120 ============================================================
+===== Text 121 ============================================================
 From:
   rustc-hash 2.1.3: LICENSE-APACHE
 
@@ -9460,7 +9488,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-===== Text 121 ============================================================
+===== Text 122 ============================================================
 From:
   rustc-hash 2.1.3: LICENSE-MIT
 
@@ -9488,7 +9516,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 122 ============================================================
+===== Text 123 ============================================================
 From:
   rustix 1.1.6: COPYRIGHT
 
@@ -9522,7 +9550,7 @@ is licensed under:
 
 at your option.
 
-===== Text 123 ============================================================
+===== Text 124 ============================================================
 From:
   rustls 0.23.46: LICENSE-ISC
 
@@ -9542,7 +9570,7 @@ PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
 ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
-===== Text 124 ============================================================
+===== Text 125 ============================================================
 From:
   rustls 0.23.46: LICENSE-MIT
 
@@ -9572,7 +9600,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 125 ============================================================
+===== Text 126 ============================================================
 From:
   rustls-pki-types 1.15.1: LICENSE-APACHE
 
@@ -9778,7 +9806,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 126 ============================================================
+===== Text 127 ============================================================
 From:
   rustls-pki-types 1.15.1: LICENSE-MIT
 
@@ -9808,7 +9836,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 127 ============================================================
+===== Text 128 ============================================================
 From:
   rustls-webpki 0.103.16: LICENSE
 
@@ -9832,7 +9860,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
-===== Text 128 ============================================================
+===== Text 129 ============================================================
 From:
   rustyline 14.0.0: LICENSE
 
@@ -9859,7 +9887,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== Text 129 ============================================================
+===== Text 130 ============================================================
 From:
   serde_spanned 1.1.2: LICENSE-APACHE
   toml 1.1.8+spec-1.1.0: LICENSE-APACHE
@@ -10071,7 +10099,7 @@ From:
    limitations under the License.
 
 
-===== Text 130 ============================================================
+===== Text 131 ============================================================
 From:
   serde_spanned 1.1.2: LICENSE-MIT
   toml 1.1.8+spec-1.1.0: LICENSE-MIT
@@ -10100,7 +10128,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 131 ============================================================
+===== Text 132 ============================================================
 From:
   sha1 0.11.0: LICENSE-MIT
   sha2 0.11.0: LICENSE-MIT
@@ -10134,7 +10162,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 132 ============================================================
+===== Text 133 ============================================================
 From:
   sha3 0.12.0: LICENSE-MIT
 
@@ -10168,7 +10196,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 133 ============================================================
+===== Text 134 ============================================================
 From:
   shake 0.1.0: LICENSE-MIT
   sponge-cursor 0.1.0: LICENSE-MIT
@@ -10199,7 +10227,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 134 ============================================================
+===== Text 135 ============================================================
 From:
   signal-hook-registry 1.4.8: LICENSE-MIT
 
@@ -10229,7 +10257,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 135 ============================================================
+===== Text 136 ============================================================
 From:
   smallvec 1.16.4: LICENSE-MIT
 
@@ -10259,7 +10287,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 136 ============================================================
+===== Text 137 ============================================================
 From:
   subtle 2.6.1: LICENSE
 
@@ -10293,7 +10321,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 
-===== Text 137 ============================================================
+===== Text 138 ============================================================
 From:
   tinyvec 1.13.3: LICENSE-MIT.md
 
@@ -10303,7 +10331,7 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== Text 138 ============================================================
+===== Text 139 ============================================================
 From:
   tinyvec 1.13.3: LICENSE-ZLIB.md
 
@@ -10319,7 +10347,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 3. This notice may not be removed or altered from any source distribution.
 
-===== Text 139 ============================================================
+===== Text 140 ============================================================
 From:
   tokio 1.54.1: LICENSE
 
@@ -10345,13 +10373,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 140 ============================================================
+===== Text 141 ============================================================
 From:
   typenum 1.20.1: LICENSE
 
 MIT OR Apache-2.0
 
-===== Text 141 ============================================================
+===== Text 142 ============================================================
 From:
   typenum 1.20.1: LICENSE-APACHE
 
@@ -10557,7 +10585,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-===== Text 142 ============================================================
+===== Text 143 ============================================================
 From:
   typenum 1.20.1: LICENSE-MIT
 
@@ -10583,7 +10611,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-===== Text 143 ============================================================
+===== Text 144 ============================================================
 From:
   unicase 2.10.0: LICENSE-MIT
 
@@ -10608,7 +10636,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-===== Text 144 ============================================================
+===== Text 145 ============================================================
 From:
   unicode-normalization 0.1.26: COPYRIGHT
   unicode-segmentation 1.13.3: COPYRIGHT
@@ -10622,7 +10650,7 @@ at your option. All files in the project carrying such
 notice may not be copied, modified, or distributed except
 according to those terms.
 
-===== Text 145 ============================================================
+===== Text 146 ============================================================
 From:
   unicode-normalization 0.1.26: LICENSE-UNICODE
 
@@ -10666,7 +10694,7 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
-===== Text 146 ============================================================
+===== Text 147 ============================================================
 From:
   universal-hash 0.6.1: LICENSE-MIT
 
@@ -10696,7 +10724,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 147 ============================================================
+===== Text 148 ============================================================
 From:
   untrusted 0.7.1: LICENSE.txt
   untrusted 0.9.0: LICENSE.txt
@@ -10715,7 +10743,7 @@ From:
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-===== Text 148 ============================================================
+===== Text 149 ============================================================
 From:
   utf8parse 0.2.2: LICENSE-MIT
 
@@ -10745,7 +10773,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 149 ============================================================
+===== Text 150 ============================================================
 From:
   winnow 1.0.4: LICENSE-MIT
 
@@ -10768,7 +10796,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-===== Text 150 ============================================================
+===== Text 151 ============================================================
 From:
   wnaf 0.14.1: LICENSE-MIT
 
@@ -10799,7 +10827,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== Text 151 ============================================================
+===== Text 152 ============================================================
 From:
   x25519-dalek 3.0.0: LICENSE
 
@@ -10833,7 +10861,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 
-===== Text 152 ============================================================
+===== Text 153 ============================================================
 From:
   zstd 0.13.5: LICENSE
   zstd-safe 7.4.1: LICENSE
@@ -10868,7 +10896,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 153 ============================================================
+===== Text 154 ============================================================
 From:
   zstd-sys 2.1.3+zstd.1.5.7: LICENSE.BSD-2-Clause
 
@@ -10902,7 +10930,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 154 ============================================================
+===== Text 155 ============================================================
 From:
   zstd-sys 2.1.3+zstd.1.5.7: LICENSE.BSD-3-Clause
 
@@ -10939,7 +10967,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 155 ============================================================
+===== Text 156 ============================================================
 From:
   zstd-sys 2.1.3+zstd.1.5.7: zstd/LICENSE
 
@@ -10974,7 +11002,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== Text 156 ============================================================
+===== Text 157 ============================================================
 From:
   Public Suffix List: tools/third-party/texts/MPL-2.0.txt
 
@@ -11352,7 +11380,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
 
-===== Text 157 ============================================================
+===== Text 158 ============================================================
 From:
   IANA Time Zone Database: tools/data/tzdb-2026c/LICENSE
 
