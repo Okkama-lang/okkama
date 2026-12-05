@@ -6,8 +6,9 @@
 # -Zmiri-permissive-provenance accepts them (exposed provenance), the aliasing models stay on.
 #
 # Miri interprets the code about a thousand times slower than it runs, so the
-# tests take smaller sizes there (`scaled` in heap.rs). It runs when the runtime core changes, every night and
-# by hand, not on every push.
+# tests take smaller sizes there: `scaled` in okkama-runtime-core's heap.rs; in sparrow-core, `cfg!(miri)` sizes
+# and `cfg_attr(miri, ignore)` on the tests that take minutes or build a JIT. It runs when the runtime core or
+# Sparrow's core changes, every night and by hand, not on every push.
 name: Miri
 
 on:
@@ -15,15 +16,13 @@ on:
     branches: [develop]
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
-      - "okkama-rs/crates/sparrow-core/src/heap.rs"
-      - "okkama-rs/crates/sparrow-core/src/builders_1171_tests.rs"
+      - "okkama-rs/crates/sparrow-core/src/**"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   pull_request:
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
-      - "okkama-rs/crates/sparrow-core/src/heap.rs"
-      - "okkama-rs/crates/sparrow-core/src/builders_1171_tests.rs"
+      - "okkama-rs/crates/sparrow-core/src/**"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   schedule:
@@ -65,8 +64,8 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-permissive-provenance
         run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap::"
-      - name: Miri, Tree Borrows (heap blocks and large byte arrays)
+      - name: Miri, Tree Borrows (heap::)
         working-directory: okkama-rs
         env:
           MIRIFLAGS: -Zmiri-permissive-provenance -Zmiri-tree-borrows
-        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap_blocks_1328 heap_bytes_1326"
+        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap::"

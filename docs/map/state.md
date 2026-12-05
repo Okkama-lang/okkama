@@ -6,13 +6,18 @@ Worktree okkama-work/p-0740-1328, rebased on release/074 26001a65b; targets t-07
 (raw `alloc`/`alloc_zeroed`, `Layout::array::<u64>`, exposed address, `Drop` frees) holds large objects (d60d61ff2)
 and pages (53520e35f, not named in the ticket but the same defect and the first UB of nearly every test).
 Miri per test (57 heap tests, -Zmiri-permissive-provenance): before 46 UB (SB) / 44 UB (TB); after 0 UB in both,
-the rest pass or time out at 300 s (size, not UB; now `cfg_attr(miri, ignore)`, 15, plus the JIT-building
+the rest pass or time out at 300 s (size, not UB; now `cfg_attr(miri, ignore)`, 14, plus the JIT-building
 `a_sized_builder…`). Logs okkama-work/ext-1328 (base-sb, base-tb, fix-sb, fix-tb, final-*). New test
 `heap_blocks_1328_are_addressed_only_by_words` (UB on 26001a65b). miri.yml job `sparrow-heap`: heap:: under SB
-(41 tests, ~3 min locally), heap_blocks_1328 + heap_bytes_1326 under TB. A/B vs 26001a65b (A1 B1 B2 A2): ladder
+and under TB (41 tests each), paths sparrow-core/src/**. After Fable's review (accept with changes): the test also
+takes a shrunk builder buffer (`Block::from_raw` with the wrong size now fails under Miri: incorrect layout on
+deallocation) and frees pages while the heap lives on (#435's release of empty pages, Fable's phase). A/B vs 26001a65b (A1 B1 B2 A2): ladder
 01–11 instructions −0.7…+0.4%; micro first had ext-bytes +6.6/+2.3 then +4.7/+8.5% — `allocate_large_bytes` out of
-line (65ce8c922), after it +1.3/−4.4 and −0.5/+0.8%; ext-async, async-await, array-literal within noise. Host load
-7–14 during the runs (other jobs).
+line (65ce8c922), after it +1.3/−4.4 and −0.5/+0.8%; ext-async, async-await, array-literal within noise — at n 10^5 nearly
+every micro cell is INCONCLUSIVE by the harness's own policy (batches under 10 ms or spread over 10%), so "within
+noise" means not distinguishable by this measurement. Ladder RSS is 65–115 KB higher on all 11 programs in both
+pairs (+0.3…+1.1%), footprint within A1/A2 noise; no source in the change (same allocator requests), probably the
+text layout (the sparrow binary is 17 KB larger); to watch in the release report. Host load 7–14 during the runs.
 
 ## #1326 large `@byte` written once + #1300 boundary in docs — fix/1326-byte-alloc, local, not pushed (2026-12-05)
 

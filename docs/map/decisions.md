@@ -13,9 +13,11 @@ the session's memory; older rulings live in the commits and tickets named.
 - Pages were not named in the ticket but are the same defect, and nearly every heap test hit them first; fixed in
   the same branch (own commit).
 - Miri runs the heap with `-Zmiri-permissive-provenance` (the heap, the collector and JIT code are integer-address
-  by design) and the aliasing models on: `heap::` under Stacked Borrows, `heap_blocks_1328` and `heap_bytes_1326`
-  under Tree Borrows, CI job `sparrow-heap` in miri.yml. Tests that take minutes under Miri or build a Runtime
-  (JIT) carry `cfg_attr(miri, ignore)`.
+  by design) and the aliasing models on: `heap::` under Stacked and under Tree Borrows, CI job `sparrow-heap` in
+  miri.yml (paths: sparrow-core/src/**). Tests that take minutes under Miri (14) or build a Runtime (JIT, 1) carry
+  `cfg_attr(miri, ignore)`; `heap_blocks_1328` covers what they would (shrunk builder buffers, pages freed while
+  the heap lives on). A green Miri here means no owner reference conflicts with the integer addresses, not a full
+  proof: wildcard (exposed) accesses are checked more weakly (Fable's review).
 
 ## `@byte` across ABI 1: copies stay, cheaper; the limit is documented (#1300/#1326, 2026-12-05; coordinator and owner on the #1300 design note)
 
