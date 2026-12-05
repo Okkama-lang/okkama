@@ -84,10 +84,21 @@ This permission does not grant, waive or change anything for:
    executable or library — including self-contained builds of the kind planned under #1154 — is not covered.
 4. **Other output.** Text that the tools of Okkama print or write (documentation pages, `okkama agents init`,
    `blade new`, dumps and listings) is not Target Code, and this permission says nothing about it.
-5. **Third-party rights.** Material inside the Standard Library that others license — such as data from the Unicode
-   CLDR, the tz database or the IANA Language Subtag Registry, which can reach Target Code as constant tables — keeps
-   its own terms; so do patents, trademarks (including the name Okkama), and any other rights of third parties.
+5. **Third-party rights.** This permission is granted only for what the Licensor holds. Material in the Standard
+   Library that others hold rights in keeps its own terms, also inside Target Code: for example data derived from
+   the Unicode Character Database and the Unicode CLDR, tables from the IANA Language Subtag Registry, the HTML
+   named character references and tables from RFCs. Where those terms ask for a notice or a licence text with
+   copies, conveying Target Code that contains such material requires it. The rights of any copyright holder of the
+   Standard Library who has not granted this permission, patents, trademarks (including the name Okkama) and any
+   other right of a third party are not granted, waived or narrowed.
 6. **The rest of the GPL.** This permission is not a warranty and grants no patent licence beyond the GPL's own.
+
+### 3. Notices
+
+The Okkama Project publishes with each Release a list of the third-party material it knows of in the Standard
+Library, with the terms and notices that apply to it. That list is for information: it does not limit section 2.5,
+and material missing from it keeps its own terms. This permission does not require a notice of its own in Target
+Code.
 
 That this permission is silent about a work does not mean the GPL applies to that work, and it does not narrow any
 right you have without it. As section 7 of the GPL allows, anyone who conveys a copy of the Standard Library may

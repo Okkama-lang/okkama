@@ -86,7 +86,8 @@ As an additional permission under section 7 of the GPL, the Licensor grants you 
    the GPL's requirements applying to the Independent Extension by reason of that combination,
 
 provided that the Runtime itself, in every such distribution, is conveyed under the terms of the GPL with this
-permission (with its source available as the GPL requires, its licence text, its notices and this permission).
+permission (with its source available as the GPL requires, its licence text, its notices, the third-party notices
+and licence texts that accompany it, and this permission).
 
 ### 2. What this permission does not cover
 
@@ -109,11 +110,20 @@ This permission does not grant, waive or change anything for:
 4. **Okkama programs.** Apart from an extension's declaration module (section 0), this permission says nothing about
    programs written in Okkama or the output of the compiler. That it is silent about a work does not mean the GPL
    applies to that work, and it does not narrow any right you have without it.
-5. **Third-party rights.** Material in or with Okkama that is licensed by others (vendored libraries, data such as
-   CLDR and the tz database, dependencies), the rights of copyright holders who have not granted this permission,
-   patents, trademarks (including the name Okkama), and any other rights of third parties are not affected.
+5. **Third-party rights.** This permission is granted only for what the Licensor holds. Material in or with the
+   Runtime that others hold rights in — the libraries it links and the data it embeds, such as Unicode and CLDR data,
+   the tz database and the Public Suffix List — keeps its own terms, and conveying the Runtime, with or without an
+   Independent Extension, requires the notices and licence texts those terms ask for. The rights of any copyright
+   holder of the Runtime who has not granted this permission, patents, trademarks (including the name Okkama) and
+   any other right of a third party are not granted, waived or narrowed.
 6. **The rest of the GPL.** All other terms of the GPL continue to apply to the Runtime. This permission is not a
    warranty and grants no patent licence beyond the GPL's own.
+
+### 3. Notices
+
+The Okkama Project publishes with each Release the licence texts and third-party notices that accompany the
+Runtime. That list is for information: it does not limit section 2.5, and material missing from it keeps its own
+terms.
 
 As section 7 of the GPL allows, anyone who conveys a copy of the Runtime may remove this permission from that copy.
 It applies only to copies of the Runtime that carry it; releases made before it was adopted remain under the GPL
