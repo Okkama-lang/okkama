@@ -16,6 +16,14 @@ narrow rule (DONE reaches only its result) destroys `lamp` before a child reads 
 (test below). Tests of what holds under any option (tweed_ownership, three engines): ten `finished_lent` cases (the
 child reads the result; nothing it reads closes before; `lamp` not before `lend ends`; every identity once); green
 on the base and on B; the narrow rule fails the Raced case, a DONE Future reaching nothing fails four.
+Wave 47570683786 on B: green in every job (cli, debug, sparrow, conformance and corpora on the JIT and the
+interpreter): no test, conformance case, example or Bible example changes its output. #1346 (Fable's #1311 review: a
+finished group child's cached result borrows `pool` of an outer block, which closes first; n4.ok SHAPE=outer_owner)
+is unchanged by B (that child takes the close's finished-child branch, not `lend`); its proposed fix (a finished
+Future pins what its result borrows until it closes) shares the operation B and option C need (pin what a finished
+result reaches of other owners), but moves a destroy later. Merge order with #1311/#1312 (fix/1311-ownership-cycles):
+theirs first, then #1314 rebased with a joint review (Fable §5.3); this branch's tests are one block at the end of
+tweed_ownership.rs.
 
 ## Release 0.7.4 candidate (2026-12-05)
 
