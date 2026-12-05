@@ -3714,3 +3714,179 @@ async main() is int {
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "caught\nmain ends\n", "{stderr}");
 }
+
+/// #1314: `lend` hands a child a Future that has already finished (or one it awaits later) and borrows `lamp`, then
+/// ends while the child waits on `gate`; the child awaits the Future after that. What holds whatever is decided for a
+/// finished Future's borrowed receiver (#1314 waits for the owner): the child reads the result, nothing it reads is
+/// destroyed before it reads it, `lamp` is not destroyed before its owner's scope ends, and every identity is
+/// destroyed exactly once, on the JIT, under collector stress and on the interpreter.
+const FINISHED_LENT: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "async/collect" take Raced;
+object Lamp {
+    has name is string;
+    Lamp(:name);
+    label() is string { name; }
+    async shine() is int { 1; }
+    async slow(tick is Event) is int { await tick.wait(); 2; }
+    async shade() is Shade { Shade(self); }
+    destroy { Stdout().writeln("off: " + name); }
+}
+object Shade {
+    has lamp is Lamp;
+    Shade(lamp is Lamp) { self.lamp = lamp; }
+    label() is string { "shade of " + lamp.label(); }
+    destroy { Stdout().writeln("shade ends"); }
+}
+object Watcher {
+    Watcher();
+    async later(f is Future<int>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let v = await f;
+        Stdout().writeln("watcher got " + v.string());
+        done.set();
+        v;
+    }
+}
+object ShadeReader {
+    ShadeReader();
+    async later(pending is Future<Shade>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("reads " + got.label());
+        done.set();
+        1;
+    }
+}
+object Rewrap {
+    Rewrap();
+    async again(inner is Future<Shade>) is Shade { await inner; }
+}
+object Desk {
+    Desk();
+    async lend(group is FutureGroup<int>, gate is Event, done is Event) is void {
+        START
+        Stdout().writeln("lend ends");
+    }
+}
+async main() is int {
+    let gate = Event();
+    let done = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    await Desk().lend(group, gate, done);
+    gate.set();
+    await done.wait();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Runs `FINISHED_LENT` with `start` on the three engines and checks what #1314 must keep: exit 0, `read` printed
+/// `reads` times, each line in `after_read` (destroys of what the child reads) printed after the last `read`, `lamp`
+/// ("off: lent") destroyed once and not before `lend ends`, and every traced identity destroyed once.
+fn finished_lent(name: &str, start: &str, read: &str, reads: usize, after_read: &[&str]) {
+    let program = FINISHED_LENT.replace("START", start);
+    let (status, stdout, stderr, destroyed, _) = three_engines(&format!("finished-lent-{name}"), &program);
+    assert_eq!(status, 0, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    let position = |line: &str| lines.iter().position(|&l| l == line).unwrap_or_else(|| panic!("no {line:?}: {stdout}"));
+    assert_eq!(lines.iter().filter(|&&line| line == read).count(), reads, "{stdout}");
+    let last_read = lines.iter().rposition(|&l| l == read).expect("read");
+    for &line in after_read {
+        assert!(lines.iter().enumerate().all(|(at, &l)| l != line || at > last_read), "{line:?} before the read: {stdout}");
+    }
+    assert!(position("off: lent") > position("lend ends"), "the lamp outlives its owner's scope: {stdout}");
+    assert_lamp_destroyed_once(&destroyed, &stdout);
+}
+
+#[test]
+fn a_group_child_awaits_a_finished_future_that_borrowed_a_lamp_of_its_starter() {
+    // #1314's shape: `f` has finished and names its borrowed receiver `lamp`; the child reads only its int.
+    finished_lent("group", "let lamp = Lamp(name: \"lent\");\n        let f = lamp.shine();\n        await f;\n        \
+        group.start(Watcher().later(f, gate, done));", "watcher got 1", 1, &[]);
+}
+
+#[test]
+fn a_spawned_task_awaits_a_finished_future_that_borrowed_a_lamp_of_its_spawner() {
+    // #1314: the same for a task detached to the root.
+    finished_lent("spawn", "let lamp = Lamp(name: \"lent\");\n        let f = lamp.shine();\n        await f;\n        \
+        let t = spawn Watcher().later(f, gate, done);", "watcher got 1", 1, &[]);
+}
+
+#[test]
+fn a_child_started_in_a_block_awaits_a_finished_future_that_borrowed_a_lamp_of_the_action() {
+    // #1314: the block that leaves the child running owns `f`; the action around it owns `lamp`.
+    finished_lent("block", "let lamp = Lamp(name: \"lent\");\n        \
+        { let f = lamp.shine(); await f; group.start(Watcher().later(f, gate, done)); }", "watcher got 1", 1, &[]);
+}
+
+#[test]
+fn a_child_awaits_a_future_that_finishes_after_its_block_closed_and_before_the_action_ends() {
+    // #1314: `f` is still waiting on `tick` when the block closes (pinned for the child) and finishes before `lend`
+    // ends; the child reads its int afterwards.
+    finished_lent("running", "let tick = Event();\n        let lamp = Lamp(name: \"lent\");\n        \
+        let f = lamp.slow(tick);\n        { group.start(Watcher().later(f, gate, done)); }\n        tick.set();\n        \
+        await f;", "watcher got 2", 1, &[]);
+}
+
+#[test]
+fn a_child_awaits_a_cold_future_that_borrows_a_lamp_of_its_starter() {
+    // #1314: the Future is made in the start expression and runs only when the child awaits it.
+    finished_lent("cold", "let lamp = Lamp(name: \"lent\");\n        \
+        group.start(Watcher().later(lamp.shine(), gate, done));", "watcher got 1", 1, &[]);
+}
+
+#[test]
+fn children_started_in_a_loop_await_finished_futures_of_their_iterations() {
+    // #1314: each iteration's lamp and finished Future; every lamp is destroyed once.
+    let start = "for 1..=3 -> n {\n            let lamp = Lamp(name: \"lent\");\n            let f = lamp.shine();\n            \
+        await f;\n            group.start(Watcher().later(f, gate, done));\n        }";
+    let program = FINISHED_LENT.replace("START", start);
+    let (status, stdout, stderr, destroyed, _) = three_engines("finished-lent-loop", &program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout.lines().filter(|&line| line == "watcher got 1").count(), 3, "{stdout}");
+    assert_eq!(stdout.lines().filter(|&line| line == "off: lent").count(), 3, "{stdout}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 3, "{destroyed:?}");
+}
+
+#[test]
+fn a_child_reads_the_result_of_a_finished_future_that_wraps_its_borrowed_receiver() {
+    // #1314 (Fable: a result that wraps a borrowed value): `pending`'s result is a Shade of its receiver `lamp`; the
+    // child reads it after `lend` ended, so neither may be destroyed before.
+    finished_lent("shade", "let lamp = Lamp(name: \"lent\");\n        let pending = lamp.shade();\n        \
+        await pending;\n        group.start(ShadeReader().later(pending, gate, done));", "reads shade of lent", 1,
+        &["shade ends", "off: lent"]);
+}
+
+#[test]
+fn a_spawned_task_reads_the_result_of_a_finished_future_that_wraps_its_borrowed_receiver() {
+    // #1314: the same for a task detached to the root.
+    finished_lent("shade-spawn", "let lamp = Lamp(name: \"lent\");\n        let pending = lamp.shade();\n        \
+        await pending;\n        let t = spawn ShadeReader().later(pending, gate, done);", "reads shade of lent", 1,
+        &["shade ends", "off: lent"]);
+}
+
+#[test]
+fn a_child_reads_a_result_a_finished_future_borrows_from_the_cache_of_its_input() {
+    // #1314 (Fable: a result that borrows an input Future's cache): `pending` returns the Shade `inner` keeps; the
+    // child reads it after the block that owns both closed.
+    finished_lent("rewrap", "let lamp = Lamp(name: \"lent\");\n        { let inner = lamp.shade(); await inner; \
+        let pending = Rewrap().again(inner); await pending; group.start(ShadeReader().later(pending, gate, done)); }",
+        "reads shade of lent", 1, &["shade ends", "off: lent"]);
+}
+
+#[test]
+fn a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp() {
+    // #1314 (Fable: `Raced` with fresh origins): the winner's Shade belongs to an origin the race's own inputs hold.
+    finished_lent("raced", "let lamp = Lamp(name: \"lent\");\n        \
+        let pending = Raced(origins: [lamp.shade(), lamp.shade()]).winner();\n        await pending;\n        \
+        group.start(ShadeReader().later(pending, gate, done));", "reads shade of lent", 1,
+        &["shade ends", "off: lent"]);
+}
