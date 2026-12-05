@@ -11,6 +11,11 @@ it. Owner (2026-12-05): he holds the rights to the relicensed SDK code (includin
 to ok-mail; the copyright line is right; .spb gets its own narrow exception, all of std stays GPL. Not confirmed:
 hidden third-party rights, relicensing of examples (the guide's skeleton, examples/extensions, sample.c,
 `blade new`), relicensing of the runtime or std.
+Review material (same branch): c7bd7a5e5 docs/legal/SPB-STD-PROVENANCE.md (what a .spb holds from std, two
+probes in okkama-work/check-0740-lic/spb-probe: whole IANA and HTML_ENTITIES maps as global data, CLDR plural rules
+as literals; std authorship from Git; third-party material with "none recorded" where the repo has no licence; open
+items); 3d3465ddf third-party rights and Notices sections in both drafts; 8b2576a2c the texts for legal review
+(extension draft 3, std draft 2). Runtime binaries' notices: #1341, installed licences: #1340; not repeated.
 
 ## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
 
