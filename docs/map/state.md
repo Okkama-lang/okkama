@@ -1,5 +1,25 @@
 # State (update at the end of every task)
 
+## #1311, #1312, #1345: no ownership cycles, option B′ — fix/1311-ownership-cycles, local, not pushed (2026-12-06)
+
+Worktree okkama-work/p-0750-1311 from release/075 ff74aa0aa (v0.7.4); target t-0750-1311 (cloned from Fable's
+t-0750-fable). Not merged: the coordinator merges, before #1314 (p-0750-1314), with a joint review of both rules.
+Design: Fable's review (B′, G1–G4 and rule C; decisions.md). Commits by step: G4 (#1345), G1+G2, G3, rule C (#1312),
+the G1 keep re-walk, tests, documents.
+- Probes (Fable's p1–p7, n1–n7, 94 shapes, JIT, interpreter, GC stress, `SPARROW_CORE_PACKET_MIN=1`): every former
+  leak prints what its twin prints and leaves nothing owned at shutdown; every control unchanged; the four
+  configurations agree. Still leaking: n2 `two_channels` (#1347, out of scope).
+- Tests: tweed_ownership block at the end (`GROUP_CYCLES`, `OWN_GROUP`, `PINNED_RESULT`, `OWN_CHANNEL`, three engines,
+  census and `identity left owned at shutdown` = 0; `the_gate_treats_a_kept_packet_as_its_members` at
+  `SPARROW_CORE_PACKET_MIN=1`); packet_tests `owns_region`, G3, until-closed pins, G4, the keep re-walk. Mutations: see
+  the commit of the tests (only the unpin of a value moved to the keeper is uncaught: defensive).
+- Local differential v0.7.4 debug vs this branch's debug, in the cage: t/ 70, examples 77, the Bible's examples 268, on
+  the JIT and on the interpreter: 0 changed stdout, exit, report or destroy trace; 0 leak counters on either side; the
+  gate and rule C counters fired nowhere. std `run -t`, 506 modules on the fix (120 refused by the cage: network,
+  processes): no gate, rule C or leak counter.
+- Open: the Wave (clippy, every suite, std with network, external packages' tests); micro A/B of async and channel cells
+  (`publish` and `hand_over` gained one check each).
+
 ## Release 0.7.4 candidate (2026-12-05)
 
 - Code: release/074 1816c63b0. CI, Audit, Wave, Miri and Packages (47538047174) are green on it.

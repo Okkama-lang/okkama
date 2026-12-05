@@ -4,6 +4,34 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## No ownership cycles through groups and own channels: option B′ (#1311, #1312, #1345; 2026-12-06, owner; Fable's design)
+
+- Owner, 2026-12-06: B′ for 0.7.5, full option B (a returned value a child in the caller's group can still read belongs
+  to the caller, §11.5) not approved; the gate stays. #1346 (a finished child's result borrowing another owner) and
+  #1314 go separately; #1347 (two channels) is a later diff.
+- Invariant: an identity is never handed to a region it owns, directly or through its private regions. Runtime only
+  (`lent.rs`, `failures.rs`, `tasks.rs::publish`); the walk, the compiler, SPB, the JIT and ABI 1 are unchanged.
+  - G1: `lend` takes `Closing { keep, kept }`. When what the close keeps, among what the child's walk finds, holds an
+    identity owning the keeper (`owns_region`), what is kept stays with the close; the rest goes to the keeper as before.
+    When the gate opens, kept identities are taken from a second keep walk (a kept packet met below its root dissolves in
+    the child's walk and is not in `dissolved` outside a destroy loop); a kept packet taken whole makes the child walk
+    again. A finished group child whose walk finds such an owner is lent the same way instead of being moved.
+  - G2: the child's holder pins what it left with the close (not the keeper's owner); its pins last until the Future
+    closes (`Lent::until_closed`, `release_lent_ended` in `publish`). A value moved to the keeper loses the same holder's
+    pin on it.
+  - G3: `hand_to_pin_holder` drops a lent pin whose keeper the identity owns.
+  - G4 (#1345): a free pinned identity goes to the keeper through `lend`, with what it reaches.
+  - Found while building it: a lent child rehomed from its group's drained packet gets the closing region as keeper,
+    and a pin handing to that region during the same close is dropped (the nested shape handed a group into the drained
+    packet; on v0.7.4 that leaked as well).
+- Channels (rule C, #1312): `holders` counts capabilities outside the channel's own packet (`capability_moved` in
+  `hand_over`, `hold_message`, the pin handover); a pin handing a capability into its own packet with no capability
+  left outside closes the packet in that close (`packet_held_only_by_itself`). `channel_released` unchanged.
+- Visible change only where v0.7.4 ran no destroy (or, for #1345, destroyed parts under the child): the destroy runs
+  when the object's twin (bound in place, starting its own action) runs it. No Bible change (§20.9 and ch. 11 already
+  promise exactly one destroy at the owner's exit); CHANGELOG [Unreleased] Fixed, and the 0.7.3 Known limitations line
+  removed.
+
 ## Release 0.7.4 and the SDK's first crates.io publication (2026-12-05; owner)
 
 - The owner authorised the standard release of 0.7.4: a PR into main, a merge commit, a new tag v0.7.4 (no retag) and

@@ -6,6 +6,27 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- An object that owns a `FutureGroup` is destroyed again when a Future that reaches it runs in that group: its own
+  action started from outside, an action given the object or a related object, a returned group whose child was given
+  it, two objects that start each other's actions, nested groups, and a group a running child of its own borrows when
+  the group's owner closes first. Before, the scope's close carried the object into its own group, and neither had its
+  `destroy` run, not even when the program ended. The destroy now runs when the object's owner closes, as for an object
+  bound where it is used that starts its own action: with the owner when the child has finished or the group was
+  waited, after the program's end while the child still runs (Bible 20.9). Programs that ran their destroys before
+  see no change (#1311).
+- An unread channel message that holds a capability of its own channel (a fresh or a borrowed endpoint, or the channel
+  itself) is destroyed with the channel's last capability outside the message, as an unread message without one is.
+  Before, neither the message nor what it held was ever destroyed (#1312).
+- A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
+  it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
+  theirs (#1345).
+
+### Known limitations
+
+- Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
+
 ## [0.7.4] — 2026-12-05
 
 Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
@@ -538,16 +559,6 @@ not reported again for another task that rethrew the same failure).
 
 ### Known limitations
 
-- A `FutureGroup` and what owns it can be left without a destroy. When a Future that reaches the group's owner (one of
-  the owner's own actions, or an action given the owner or a related object) is started in that group from outside the
-  owner, and the owner is then returned or kept past the scope that started it, the scope's close carries the owner into
-  the group, which the owner itself owns, so nothing closes either. The same holds for a returned `FutureGroup` whose
-  child was given the group, and for two objects that start each other's actions. Their `destroy` does not run, not even
-  when the program ends, and neither does that of anything the group holds for its other children; no object is
-  destroyed twice, and a failure of the child is still reported (#1311; an unread channel message that holds its own
-  channel's capability likewise, #1312). Long-standing; the fix changes when some values are destroyed and awaits a
-  decision. To avoid it, start the Future from an action of the object itself (`op.launch()` whose body calls
-  `group.start(self.run())`), which keeps the object with its caller.
 - In the HTTP/2 and mixed clients, when several requests wait for one connection that is still opening and the first of
   them gives up (its timeout or a cancellation), a few small values of that opening (2 to 3 per such event) stay until
   the client is closed or leaves its scope; nothing is kept past that (#1316).

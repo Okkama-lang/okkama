@@ -112,8 +112,10 @@ pub struct Channel {
     /// #587 (OIR-2 §7.3): the region owning the fresh messages accepted and not yet delivered (UNBOUND: none
     /// yet). A genuine owner: it closes with the channel's last capability, not when the collector frees it.
     pub packet: Word,
-    /// Live capabilities (the channel and its endpoints) with an ownership identity; the last one to die closes
-    /// `packet`.
+    /// Live capabilities (the channel and its endpoints) with an ownership identity outside `packet`; the last one
+    /// to die closes `packet`. #1312: a capability an unread message holds in the packet does not count
+    /// (`Runtime::capability_moved` adjusts it as one enters or leaves); it dies only with the packet, when this is
+    /// already 0.
     pub holders: usize,
 }
 
