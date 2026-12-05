@@ -48,7 +48,7 @@ Public Suffix List, tz, IDNA, Unicode properties) stays in the runtime binary an
 
 | std file | Material | Source as recorded | In a `.spb` | Licence as recorded in the repository |
 |---|---|---|---|---|
-| `locale/internal/iana.ok` | Preferred values, grandfathered tags, extlang prefixes | IANA Language Subtag Registry, File-Date 2026-09-17 (`tools/data/iana-language-2026-09-17`, SHA-pinned) | yes, nine global maps (probe 1) | **none recorded** (README and manifest only) |
+| `locale/internal/iana.ok` | Preferred values, grandfathered tags, extlang prefixes | IANA Language Subtag Registry, File-Date 2026-09-17 (`tools/data/iana-language-2026-09-17`, SHA-pinned) | yes, nine global maps (probe 1) | CC0 1.0 for the applicable IANA/IETF rights in registry data (joint statement https://www.iana.org/help/licensing-terms; linked RFC text excluded; third-party rights not affected) |
 | `locale/internal/plurals.ok` | Plural rules by locale | CLDR 46.1.0 / Unicode 16.0.0, by `tools/generate-cldr.py` | yes, literal maps and rule code (probe 2) | Unicode License V3 (`tools/data/cldr-46.1/LICENSE`) |
 | `locale/case.ok` | Language-specific case rules | "Unicode's SpecialCasing.txt" (comment; version not recorded) | when reached (not probed) | Unicode License V3 applies to Unicode data files; the file's version and the licence are not recorded next to it |
 | `html/events.ok` | `HTML_ENTITIES` (2231 named references), `HTML_C1` | generated from the runtime's `okkama-runtime-core/data/html_entities.dat` (`docs/html-13/table.py`); the upstream of that file is the WHATWG HTML standard's named character references, but its retrieval and licence are **not recorded** | yes, global data (probe 2) | **none recorded** |
@@ -68,8 +68,12 @@ dependencies; none of the core is linked into it (`sdk_dependencies_stay_outside
 
 1. **Rights in std.** Who holds them, including the history before 2026-10-24 (the laboratory repository) and
    the AI-assisted commits; the owner's confirmation of 2026-12-05 does not name std.
-2. **IANA Language Subtag Registry.** No licence or terms recorded with `tools/data/iana-language-2026-09-17`;
-   whole tables reach every `.spb` that uses `locale/tag`.
+2. **IANA Language Subtag Registry** (resolved as a fact, 2026-12-05). The joint IANA/IETF statement
+   (https://www.iana.org/help/licensing-terms) dedicates the applicable IANA/IETF rights in registry data to CC0 1.0;
+   linked RFC text is excluded and third-party rights are not affected. https://www.iana.org/protocols lists the
+   registry and https://www.iana.org/assignments/language-subtags-tags-extensions links the same registry file the
+   2026-09-17 snapshot pins. The whole tables still reach every `.spb` that uses `locale/tag`; CC0 asks no notice.
+   Whether any third-party right survives in individual registry records is not assessed here.
 3. **WHATWG named character references.** The source, its retrieval and its licence are not recorded for
    `html_entities.dat`; the full table reaches every `.spb` that uses `html/entities`.
 4. **Unicode License V3 for derived data in a `.spb`.** Whether CLDR plural rules and SpecialCasing rules compiled
