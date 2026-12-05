@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1346 a finished group child's result keeps what it borrows — fix/1346-result-borrow-pin (2026-12-06)
+
+On top of fix/1314-finished-future-lend, same worktree and target. Runtime: `region_close_until`'s finished-child
+branch calls `lent.rs::pin_result_borrows` after the move to the group (decisions.md, #1314's entry). n4.ok
+SHAPE=outer_owner: `pool closed: outer` now after `session returns to outer` (and after `main ends`); the other 83
+runs of Fable's probes (scratchpad r075/fable-probes, every SHAPE) unchanged against #1314. Bible 20.9 EN/RU (build.py,
+--check), CHANGELOG Fixed. Tests: tweed_ownership block `RESULT_BORROWS` at the end (outer block closes first, group
+first, int result pins nothing; three engines, OKKAMA_VERIFY_OWNERSHIP=1 green); mutation (no call) fails the first.
+
 ## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
 
 Worktree okkama-work/p-0750-1314 from release/075 ff74aa0aa; target t-0750-1314. Owner's decision (decisions.md):

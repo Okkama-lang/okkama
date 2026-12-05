@@ -20,6 +20,14 @@ the session's memory; older rulings live in the commits and tickets named.
 - Scope (owner, 2026-12-06, after Fable's joint review §3.3): the rule stays with a Future that finished with a result
   and is then given to a child. A finished group child (the close's finished-child branch walks its arguments) and a
   Future that ended with a failure keep their arguments as before; not to be extended.
+- #1346 (same rule): a finished group child that its group takes at its starter's close (`region_close_until`, the
+  finished-child branch) pins what its cached result reaches of other owners (`lent.rs::pin_result_borrows`: a
+  holder of the child's own in `lent_holders`/`lent_keepers`, keeper = the group's packet; `pin_stops` over the result
+  and its regions' entries). An owner that closes first hands the value to the group (`hand_to_pin_holder`, unchanged),
+  which destroys it after the result; the child's close releases the holder. Visible: such a value now closes after
+  the result (in n4.ok after `main ends`) instead of before it. Only a child with a cache and a result gets a holder,
+  and only while something is pinned. Not covered: a result whose async destroy is still suspended when the child's
+  close released the pins and another task closes the value's owner meanwhile (no program found).
 
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 

@@ -18840,6 +18840,12 @@ reaches is kept for the child like anything else it borrows. The rule covers
 only that case: a finished child that its group keeps, and a future that
 ended with a failure, still keep what their arguments borrow, as before.
 
+The same holds for a child that finished before its starter's scope closed
+and whose result its group keeps (issue #1346). If that result borrows a
+value of another owner, an outer block's pool for instance, and the block
+closes first, the value goes to the group and is destroyed after the result,
+so the result's own `destroy` can still read it.
+
 ## 20.10 Streams: `for await`
 
 A source that produces values one at a time, each after a wait, is consumed

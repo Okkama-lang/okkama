@@ -37,6 +37,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
 
+### Fixed
+
+- A group child that finished before its starter's scope closed no longer lets the group keep a result whose destroy
+  reads a value of another owner already destroyed: what the result borrows now stays until the result is destroyed
+  (#1346).
+
 ## [0.7.4] — 2026-12-05
 
 Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
