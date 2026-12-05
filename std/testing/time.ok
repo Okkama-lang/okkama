@@ -1037,3 +1037,57 @@ async test "a repeated outcome() returns the origin's outcome" {
     test.is(await deadlines.described(finished.outcome()), "7");
     test.is(clock.pending(), 0);
 }
+
+// One awaiter of a shared outcome (#1335).
+hidden object SharedOutcome {
+    has clock is ManualClock;
+    has shared is Future<int>;
+
+    SharedOutcome(:clock, :shared);
+
+    async described() is string {
+        await Deadlines(clock: clock).described(shared);
+    }
+}
+
+// Two pending outcome() calls are two wrappers over one origin: the first
+// whose limit passes stops the origin and throws TimedOut; for the other that
+// is somebody else's cancellation. One Future awaited twice shares a single
+// outcome. Two wrappers with different limits behave as two calls.
+async test "two pending outcome() calls and one shared outcome" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let deadlines = Deadlines(clock: clock);
+    let held = HeldOrigin();
+    let twice is Within<int> = Within(origin: held.value(), limit: Seconds().of(1), clock: clock);
+    let twice_outcome is async () is int = twice.outcome;
+    let first = spawn twice_outcome();
+    let second = spawn twice_outcome();
+    clock.advance(Seconds().of(1));
+    test.is(await deadlines.described(first), "timed out");
+    test.is(await deadlines.described(second), "cancelled");
+    let shared_origin = HeldOrigin();
+    let once is Within<int> = Within(
+        origin: shared_origin.value(),
+        limit: Seconds().of(1),
+        clock: clock
+    );
+    let shared = once.outcome();
+    let one = spawn SharedOutcome(clock: clock, shared: shared).described();
+    let other = spawn SharedOutcome(clock: clock, shared: shared).described();
+    clock.advance(Seconds().of(1));
+    test.is(await one, "timed out");
+    test.is(await other, "timed out");
+    let origin = HeldOrigin().value();
+    let short is Within<int> = Within(origin: origin, limit: Seconds().of(1), clock: clock);
+    let long is Within<int> = Within(origin: origin, limit: Seconds().of(2), clock: clock);
+    let short_outcome is async () is int = short.outcome;
+    let long_outcome is async () is int = long.outcome;
+    let short_bounded = spawn short_outcome();
+    let long_bounded = spawn long_outcome();
+    clock.advance(Seconds().of(1));
+    test.is(await deadlines.described(short_bounded), "timed out");
+    clock.advance(Seconds().of(1));
+    test.is(await deadlines.described(long_bounded), "cancelled");
+    test.is(clock.pending(), 0);
+}

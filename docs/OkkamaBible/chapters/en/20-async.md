@@ -442,15 +442,21 @@ owns them all. `async/collect` and `async/timeout` provide them:
   When the limit passes, the courier's request is cancelled, and `Within`
   waits for what the courier actually does. Here the cancellation stops it:
   its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
-  thrown. `TimedOut` means exactly that: the deadline's cancellation stopped
-  the courier. A courier that settled before `Within` saw its timer, one that
+  thrown. `TimedOut` means that the deadline's cancellation stopped the
+  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
   finishes anyway because its last `await` had already finished when it was
   cancelled (Section 20.5), and one that catches the `Cancelled` and returns
   a fallback or throws keep their outcome: `Within` returns the value or
   throws the courier's own failure (issue #1335). The limit is therefore a
   request, not a hard bound on the clock: a value can arrive later than the
-  limit. A cancellation somebody else made, of the courier or of the task
-  that awaits `Within`, stays a cancellation. `Before` is the same with a
+  limit. A cancellation of the task that awaits `Within` stays a
+  cancellation, and so does a cancellation of the courier that somebody else
+  requested before `Within` asked it to stop: another wrapper's limit over the
+  same courier, or a second pending `outcome()`, counts as somebody else. One
+  case cannot be told apart: a courier that ends `Cancelled` because a future
+  it awaited was cancelled by somebody else gives `TimedOut` once the limit
+  has passed. Each `outcome()` is its own race with its own limit; to share
+  one outcome, keep the future it returned. `Before` is the same with a
   deadline computed once and shared by several operations.
 
 One case gives `TimedOut` although a value was made. A courier that is itself

@@ -35,20 +35,31 @@ import "async/event" take Event;
 // `await` had already finished, returns its value or throws its own failure;
 // so does one that catches the `Cancelled` and returns a fallback or throws.
 // The limit is therefore not a hard bound: a value can arrive after it. A
-// cancellation of the origin by somebody else stays `Cancelled`, and so does
-// a cancellation of the task awaiting `outcome()`.
+// cancellation of the task awaiting `outcome()` stays `Cancelled`, and so does
+// a cancellation of the origin by somebody else: one requested before this
+// wrapper asked the origin to stop, the limit of another wrapper or of another
+// pending `outcome()` over the same origin included. One case cannot be told
+// apart: an origin that ends `Cancelled` because a future it awaited was
+// cancelled by somebody else (nothing asked the origin itself) gives
+// `TimedOut` when the limit has passed.
 //
 // An origin that is itself still awaiting a frame of its own (Okkama code two
 // frames or more above the wait) is stopped at that `await` (Bible 20.5), even
 // when the inner frame makes its value in the same turn: the wrapper throws
 // `TimedOut`, and the value stays in the inner future. To keep such values,
 // put only the waiting call under `Within` and process its result outside,
-// or keep the inner future and `await` it after `TimedOut`.
+// or keep the inner future and `await` it after `TimedOut`. A std action may
+// itself be Okkama code over its wait, so the frames cannot always be counted
+// from the call site.
 //
 // Origin values and failures retain their identity. Each `outcome()` call
-// races the origin anew; once the origin has settled, a later call returns its
-// outcome at once, so after a `TimedOut` the next call throws the `Cancelled`
-// the origin ended with.
+// races the origin anew, counting the limit from that call; once the origin
+// has settled, a later call returns its outcome at once, so after a
+// `TimedOut` the next call throws the `Cancelled` the origin ended with. Two
+// pending calls are two wrappers: the first whose limit passes asks the origin
+// to stop and throws `TimedOut`, and for the other that is somebody else's
+// cancellation, `Cancelled`. To share one outcome, keep the Future that
+// `outcome()` returned and await it wherever it is needed.
 //
 // Deadlines are monotonic runtime-local readings. Civil `Instant` values are
 // deliberately not accepted and cannot be converted into timeout deadlines.

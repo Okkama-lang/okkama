@@ -14,7 +14,11 @@ the session's memory; older rulings live in the commits and tickets named.
 - Independent cancellations are not masked (Fable П3): a cancellation of the origin requested by somebody else
   before the timer won (`CANCEL_REQUESTED` on the origin at the decision, `Collection::independent`) leaves the
   origin's `Cancelled` as the outcome. Limit: an origin that ends `Cancelled` because a future it awaited was
-  cancelled by somebody else (no request on the origin itself) is indistinguishable and gives `TimedOut`.
+  cancelled by somebody else (no request on the origin itself) is indistinguishable and gives `TimedOut` (Bible 20.7,
+  timeout.ok name it). Consequence (Fable's delta Д1, accepted): two pending `outcome()` calls of one wrapper, like
+  two wrappers over one origin, are each other's "somebody else": the first whose limit passes throws `TimedOut`,
+  the other `Cancelled` (0.7.3: `TimedOut` twice). Sharing one outcome = keeping the Future `outcome()` returned.
+  `TimedOut` for both would need a "requested by a deadline" mark on the origin: not in #1335.
 - A cancellation of the wrapper itself (`external`) stays `Cancelled`, whatever the origin ends with, and its own
   synthetic `TimedOut` is not attached to it (Fable П2; `collect_finish` drops `Collection::timed_out` when
   `external` is set): a run ending while a timed-out wrapper waits for its origin's cleanup exits 0. A failure of the
