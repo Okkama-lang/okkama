@@ -60,6 +60,35 @@ impl Runtime {
         self.lend(&[future], region, keeper, holder, future, grouped, closing);
     }
 
+    /// #1346 (owner's rule, 2026-12-06): `future`, a finished child that its group `keeper` takes at its starter's close,
+    /// keeps a result whose cache may borrow values of other owners (an outer block's pool). Those are pinned by a holder
+    /// of the child's own, released when the child closes: an owner that closes first hands them to `keeper`, which then
+    /// destroys them after the result (reverse creation order), so the result's destroy still reads them.
+    pub(super) fn pin_result_borrows(&mut self, future: Word, keeper: Word) {
+        let cache = self.held(future, crate::tasks::Held::Owned);
+        let Some(result) = self.finished_result(future) else { return };
+        if cache == UNBOUND || self.resources.lent_holders.contains_key(&future) {
+            return;
+        }
+        okkama_devtrace::count!("runtime", "finished child: result borrows pinned");
+        let holder = self.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+        self.resources.lent_holders.insert(future, holder);
+        self.resources.lent_keepers.insert(holder, Lent { keeper, future, until_closed: true });
+        let mut own = vec![cache];
+        let inputs = self.held(future, crate::tasks::Held::Inputs);
+        if inputs != UNBOUND {
+            own.push(inputs);
+        }
+        let mut stops = vec![result];
+        self.finished_holdings(future, &mut stops);
+        self.pin_stops(&stops, keeper, holder, &own);
+        if !self.resources.pinned_by.contains_key(&holder) {
+            // Nothing borrowed: no holder to keep.
+            self.resources.lent_holders.remove(&future);
+            self.resources.lent_keepers.remove(&holder);
+        }
+    }
+
     /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
     /// was already handed to its keeper stays there).
     pub(crate) fn release_lent(&mut self, future: Word) {

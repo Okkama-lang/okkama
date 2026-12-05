@@ -4927,3 +4927,81 @@ fn a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp() {
         group.start(ShadeReader().later(pending, gate, done));",
         "lend ends\nreads shade of lent\nmain ends\nshade ends\nshade ends\noff: lent\n", 1);
 }
+
+/// #1346: a group child finishes with a `Session` that borrows `pool`, before the block that started it closes; the
+/// group takes the finished child (with its cached Session) at that close. The owner's rule (2026-12-06): what a
+/// result borrows lives as long as the result needs it, through the end of the result's own destroy. `MAIN` is
+/// `main`'s body; every case runs on the JIT, under collector stress and on the interpreter.
+const RESULT_BORROWS: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "io/stdout" take Stdout;
+object Pool {
+    has name is string;
+    Pool(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+object Session {
+    has pool is Pool;
+    Session(pool is Pool) { self.pool = pool; }
+    destroy { Stdout().writeln("session returns to " + pool.label()); }
+}
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open() is Session { Session(pool); }
+    async count() is int { 1; }
+}
+async main() is int {
+    MAIN
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Runs `RESULT_BORROWS` with `main` on the three engines: exit 0, exactly `expected`, every identity destroyed once;
+/// the devtrace summary of the plain run.
+fn result_borrows(name: &str, main: &str, expected: &str) -> String {
+    let (status, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("result-borrows-{name}"), &RESULT_BORROWS.replace("MAIN", main));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, expected, "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    summary
+}
+
+#[test]
+fn a_finished_group_childs_session_keeps_the_pool_of_an_outer_block_through_its_destroy() {
+    // #1346: the block that owns `pool` closes before the group; the Session the group keeps still reads `pool` in its
+    // destroy, so `pool` goes to the group and closes after the Session.
+    let summary = result_borrows("outer-owner",
+        "let group is FutureGroup<Session> = FutureGroup();\n    {\n        let pool = Pool(\"outer\");\n        \
+         { let client = Client(pool); group.start(client.open()); }\n        Stdout().writeln(\"inner ends\");\n    }\n    \
+         Stdout().writeln(\"block ends\");\n    await group.wait();",
+        "inner ends\nblock ends\nmain ends\nsession returns to outer\npool closed: outer\n");
+    assert_eq!(devtrace_count(&summary, "finished child: result borrows pinned"), 1, "{summary}");
+}
+
+#[test]
+fn a_finished_group_childs_session_closes_before_the_pool_when_the_group_closes_first() {
+    // #1346: the group closes before the block that owns `pool` (it was made after it): the Session ends with the
+    // group, and `pool` with its block, after the Session's destroy.
+    result_borrows("group-first",
+        "{\n        let pool = Pool(\"outer\");\n        let group is FutureGroup<Session> = FutureGroup();\n        \
+         { let client = Client(pool); group.start(client.open()); }\n        Stdout().writeln(\"block ends\");\n    }",
+        "block ends\nsession returns to outer\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_finished_group_child_whose_result_borrows_nothing_pins_nothing() {
+    // #1346: an int result has no cache: nothing to keep, and the pool closes with its block.
+    let summary = result_borrows("plain",
+        "let group is FutureGroup<int> = FutureGroup();\n    {\n        let pool = Pool(\"outer\");\n        \
+         { let client = Client(pool); group.start(client.count()); }\n        Stdout().writeln(\"inner ends\");\n    }\n    \
+         await group.wait();",
+        "inner ends\npool closed: outer\nmain ends\n");
+    assert_eq!(devtrace_count(&summary, "finished child: result borrows pinned"), 0, "{summary}");
+}

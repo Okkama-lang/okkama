@@ -2491,6 +2491,10 @@ impl Runtime {
                         self.region_push(home, child);
                         self.dev_owned(child, home);
                     }
+                    // #1346: what its kept result borrows of other owners stays until the child closes.
+                    if frame {
+                        self.pin_result_borrows(object, home);
+                    }
                     continue;
                 }
             }
