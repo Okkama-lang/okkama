@@ -4,6 +4,40 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The JIT's seam is under the loan too (#1332, #1330 step 2, 2026-12-05; Fable's design and `resume` form, coordinator)
+
+- `Runtime::invoke` (hot, `#[inline]`) and the JIT branch of `invoke_cold` call `jit::invoke` inside `lend_to_ctx`
+  (+3 instructions per entry from Rust: load the old pointer, store this frame's, store the old one back; no
+  measurable cost).
+- `resume` (both engines, both branches of `resume_cold`) uses `Runtime::lend_open`: it stores this frame's pointer
+  and does not put the old one back; `run_body`, `resume`'s only caller, reads `ctx.runtime` before the step
+  (`body_step`, inlined) and writes it back on every way out, after `running.pop`, a `compiler_fence` keeping that
+  order. In the gap nothing derives the runtime from `ctx` (the tail of `run_body` takes `self`; its direct helper
+  calls are loaned); debug builds leave null there. Nesting holds: an inner `invoke`/`run_body` saves and restores
+  whatever `ctx` holds.
+- Who derives the runtime from `ctx` (all under a loan now): the `extern "C"` helpers (`runtime(ctx)` in
+  runtime.rs, `ops.rs`, `parts` in tasks.rs and failures.rs, `rt_intrinsic`), `tasks::await_future` (from helpers),
+  `jit::invoke` past eight words (`jit.rs`, the spread adapter), `interp.rs`. Machine code runs only from the
+  `jit::invoke` calls of the seam (invoke: closed loan; resume: open loan); the interpreter only from its loaned
+  entries (#1331); Rust calls helpers directly in four places, each loaned (#1331). Only tests build a context from
+  a reference (`bridge_context`).
+- The loans expose the lent reference's provenance (`expose_provenance`, no instruction): machine code writes runtime
+  fields (`Heap.free` heads) at addresses fixed at compile time, which by the model need an exposed tag.
+- `ctx_root` is null under `debug_assertions` on both engines.
+- Next: #1333, the dynamic check of the rule under `debug_assertions`.
+
+## No store between an async body's return and `running.pop` in `run_body` (#1332, 2026-12-05; Fable's measurement)
+
+- On the Linux release build (M2 Max, Docker), any store placed between the return of an async body (`blr` in
+  `run_body`) and the store of `running.pop` costs 2–3 ns per resumption (7–11 cycles): async-await +4.5…+6.8%,
+  spawn +4.1…+6.1%, event-many-waiters +3.2…+3.9% on three layouts. It does not matter what is stored or where (the
+  loan's restore into `ctx.runtime`, a zero into a free stack slot, `ctx.scratch`); the same store before the body
+  or right after the pop is free, and swapping the restore and the pop in a finished binary moves the cost both
+  ways. Not layout, not forwarding on `ctx.runtime`; natively on macOS the store is free. The cause inside the
+  processor is not established (no PMU in the VM).
+- So `run_body` keeps its restore after `running.pop` (`compiler_fence`), and any new store in that stretch needs a
+  micro A/B on async-await, spawn and event-many-waiters.
+
 ## `ctx.runtime` is a loan from the entering frame (#1331, #1330 step 1, 2026-12-05; Fable's design, variant B)
 
 - `Runtime.interp` is `interp::Owned` (`repr(transparent)` over `NonNull<Interp>` from `Box::leak`, `Drop` boxes

@@ -1,5 +1,24 @@
 # State (update at the end of every task)
 
+## #1332 the JIT's seam under the loan, `resume` included — fix/1332b-jit-resume, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1332b from 9343f49e9 (release/074 with fix/1332a-jit-invoke); target t-0740-1332b. Code
+eaf58c5fe = Fable's `fable-1332-resume-on-1332a.diff` (with `compiler_fence`): `Runtime::lend_open` in `resume` and
+both branches of `resume_cold` (both engines), `run_body` reads `ctx.runtime` before the step (`body_step`) and puts
+it back after `running.pop`; `ctx_root` null under debug assertions on both engines. Linux run_body: the loan's store
+before `blr`, the restore right after a `running.pop` store on the common exit. rt_exec frame 416 bytes. Native debug
+with the null root: tasks:: 12, jit:: 70, interp:: 38, async_destroy 7, drivers 30, session 7, host::ext 77,
+embedding 18, layout_ 7, --test closure_bridge 10, future_inputs 10, scope_reentry 1, all_futures 2; removing the
+restore crashes jit:: (null pointer dereference, tasks.rs). A/B vs 9343f49e9: ladder 01–11 (JIT) instructions
+−0.03…+0.19%, wall −0.8…+1.0%; full lang micro (71 cells, seeds 1/2, n 10^5; ext-1332/micro-1332b): over 3% on both
+seeds compare, rat, string-rest, and under it async-await +2.8/+4.3, spawn +2.2/+4.5; ABBA within each seed
+(abba-1332b): async-await +1.2/+0.5, spawn −0.2/+0.1, event-many-waiters −0.1/+0.9, compare +2.9/+1.1, rat
++3.1/−2.4, string-rest −0.3/−0.2, baseline-async −0.7/−0.1, cancel −3.1/+5.0 (minimum −1.3/+2.4): noise. x86-64
+(GitHub ubuntu-24.04, Xeon 6975P-C, run 47489618035, branch perf/1332b-x86, 20 runs a side, A B B A): async-await
+−0.3%, spawn −0.3%, event-many-waiters +1.0%, cancel +1.7%, baseline-async −1.5% (lower-half means). fix/1332-jit-seam,
+its worktree, the old toolchains and Fable's (tc-1332-fable-*, volumes) removed; tc-1332a-*/tc-1332b-* kept until the
+merge.
+
 ## #1332 part: the JIT's `invoke` under the loan — fix/1332a-jit-invoke, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1332a from 22f77d00b; target t-0740-1332a. Code e9b4da3ac: `lend_to_ctx` around
