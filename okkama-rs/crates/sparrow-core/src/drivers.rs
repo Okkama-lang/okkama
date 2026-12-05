@@ -690,7 +690,7 @@ fn group_wait(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize
     let group = state::<GroupWait>(runtime, frame).expect("group wait").group;
     if state::<GroupWait>(runtime, frame).expect("group wait").phase == 0 {
         let action = runtime.heap.field(receiver, 0);
-        let body = crate::runtime::rt_call_closure(ctx, action, &group, 1);
+        let body = runtime.lend_to_ctx(ctx, |ctx| crate::runtime::rt_call_closure(ctx, action, &group, 1));
         let s = state::<GroupWait>(runtime, frame).expect("group wait");
         s.phase = 1;
         match unsafe { (*ctx).status } {
@@ -871,7 +871,7 @@ fn scope_cleanup(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, deliver: boo
     let s = state::<GroupWait>(runtime, frame).expect("group wait");
     let (resources, value, primary) = (s.resources, s.value, s.external);
     let keep = if s.value_repr == Repr::Ref && primary.is_none() { value } else { UNBOUND };
-    match tasks::rt_region_settle(ctx, frame, resources, keep, primary.unwrap_or(UNBOUND)) {
+    match runtime.lend_to_ctx(ctx, |ctx| tasks::rt_region_settle(ctx, frame, resources, keep, primary.unwrap_or(UNBOUND))) {
         tasks::AWAIT_PENDING => Pending,
         _ if unsafe { (*ctx).status } != OK => match call_failed(ctx) {
             Ok(failure) => Failed(failure),

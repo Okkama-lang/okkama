@@ -172,7 +172,7 @@ pub struct Runtime {
     /// #1120: the interpreter, when `SPARROW_CORE_INTERPRET` chose it at construction; then no function is ever
     /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
     /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
-    pub(crate) interp: Option<Box<crate::interp::Interp>>,
+    pub(crate) interp: Option<crate::interp::Owned>,
     // ---- Cold: off the per-op path (setup, shutdown, diagnostics, rare async bookkeeping). ----
     /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
     capacities: Option<Capacities>,
@@ -304,7 +304,7 @@ impl Runtime {
                 // #1122: its frames trace every register; nothing has been allocated with the old layouts' frames.
                 self.loaded.without_pointer_free();
                 self.heap.relayout(self.loaded.layouts());
-                Some(Box::new(crate::interp::Interp::new(self.loaded.program.functions.len())))
+                Some(crate::interp::Owned::new(crate::interp::Interp::new(self.loaded.program.functions.len())))
             }
         };
     }
@@ -359,7 +359,7 @@ impl Runtime {
             status: OK,
             stack_limit: (&marker as *const u8 as u64).saturating_sub(crate::STACK_BYTES.saturating_sub(STACK_HEADROOM)),
             failure: UNBOUND,
-            runtime: &mut **self,
+            runtime: self.ctx_root(),
             entry_frame: frame_pointer!(),
             scratch: UNBOUND,
         };
@@ -460,8 +460,8 @@ impl Runtime {
         self.jit.extend_dispatch(&loaded.program, objects_before);
         #[cfg(not(feature = "jit"))]
         let _ = objects_before;
-        if let Some(interp) = &mut self.interp {
-            interp.extend(functions);
+        if let Some(interp) = &self.interp {
+            unsafe { (*interp.ptr()).extend(functions) };
         }
         if let Some(host) = &mut self.host {
             host.extend(&loaded.program);
@@ -530,7 +530,7 @@ impl Runtime {
             limits: crate::budget::Limits::default(),
             poisoned: false,
             budget: Budget::default(),
-            interp: interpret.then(|| Box::new(crate::interp::Interp::new(loaded.program.functions.len()))),
+            interp: interpret.then(|| crate::interp::Owned::new(crate::interp::Interp::new(loaded.program.functions.len()))),
             heap,
             #[cfg(feature = "jit")]
             jit: crate::jit::Jit::new()?,
@@ -567,7 +567,7 @@ impl Runtime {
         self.prune_spawned();
         #[cfg(feature = "jit")]
         let jit = &self.jit;
-        let interp = self.interp.as_deref();
+        let interp = self.interp.as_ref().map(|interp| unsafe { &*interp.ptr() });
         let constants = &self.constants;
         let roots = &self.roots;
         // The scheduler's roots are visited where they live, without a
@@ -1228,9 +1228,9 @@ impl Runtime {
         // A memory budget also bounds the machine stack.
         self.budget.stack_capped = self.limits.memory.is_some_and(|memory| memory.max(2 << 20) < stack);
         let stack = self.limits.memory.map_or(stack, |memory| stack.min(memory.max(2 << 20)));
-        if let Some(interp) = &mut self.interp {
+        if let Some(interp) = &self.interp {
             // #1120, #1141: the register stack is bounded as the machine stack is, for a sync and an async entry.
-            interp.limit(stack);
+            unsafe { (*interp.ptr()).limit(stack) };
         }
         let marker = 0u8;
         let mut ctx = Ctx {
@@ -1238,7 +1238,7 @@ impl Runtime {
             // R2: the VM thread has a large stack; keep a headroom below the limit.
             stack_limit: (&marker as *const u8 as u64).saturating_sub(stack.saturating_sub(STACK_HEADROOM)),
             failure: UNBOUND,
-            runtime: &mut **self,
+            runtime: self.ctx_root(),
             entry_frame: frame_pointer!(),
             scratch: UNBOUND,
         };
@@ -1384,7 +1384,7 @@ impl Runtime {
     #[inline(never)]
     fn invoke_cold(&mut self, ctx: *mut Ctx, function: usize, words: &[Word]) -> Result<Word, Error> {
         if self.interp.is_some() {
-            return Ok(crate::interp::invoke(ctx, function, words));
+            return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)));
         }
         let code = crate::jit::compile(self, function)?;
         // SAFETY: compiled functions take the context and their parameters.
@@ -1396,7 +1396,7 @@ impl Runtime {
     #[inline(never)]
     fn resume_cold(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
         if self.interp.is_some() {
-            return Ok(crate::interp::resume(ctx, function, frame));
+            return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::resume(ctx, function, frame)));
         }
         let code = crate::jit::compile(self, function)?;
         // SAFETY: async bodies take their frame.
@@ -1407,13 +1407,34 @@ impl Runtime {
     #[cfg(not(feature = "jit"))]
     #[inline]
     pub(crate) fn invoke(&mut self, ctx: *mut Ctx, function: usize, words: &[Word]) -> Result<Word, Error> {
-        Ok(crate::interp::invoke(ctx, function, words))
+        Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)))
+    }
+
+    /// #1331 (#1330, a loan at the seam): lend this reference to `ctx` for `body`, then put back what `ctx` held.
+    /// Code that reaches the runtime only through `ctx` (helpers, the interpreter) derives it from this reference
+    /// meanwhile, so its writes are its child's, not a foreign write under this frame's protected `&mut`. `body`
+    /// cannot touch `self`: the borrow checker sees to that.
+    #[inline]
+    pub(crate) fn lend_to_ctx<T>(&mut self, ctx: *mut Ctx, body: impl FnOnce(*mut Ctx) -> T) -> T {
+        // SAFETY: `ctx` is the live context of this run (the callers' contract for every `*mut Ctx`).
+        let lent = unsafe { std::ptr::replace(&raw mut (*ctx).runtime, self) };
+        let result = body(ctx);
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = lent };
+        result
+    }
+
+    /// #1331: the runtime a new context starts with. With the interpreter and debug assertions it is null, so a
+    /// path that derives the runtime from `ctx` without a loan (`lend_to_ctx`) fails at once instead of writing
+    /// under a protected `&mut Runtime`; otherwise it is this runtime, as before.
+    fn ctx_root(&mut self) -> *mut Runtime {
+        if cfg!(debug_assertions) && self.interp.is_some() { std::ptr::null_mut() } else { self }
     }
 
     #[cfg(not(feature = "jit"))]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
-        Ok(crate::interp::resume(ctx, function, frame))
+        Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::resume(ctx, function, frame)))
     }
 }
 

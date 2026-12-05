@@ -70,3 +70,36 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-permissive-provenance -Zmiri-tree-borrows
         run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap:: the_register_stack"
+
+  sparrow-interp:
+    name: "Miri (Sparrow interpreter entries, #1331)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install nightly --profile minimal --component miri && cargo +nightly miri setup
+      # #1331 (#1330 step 1): the interpreter-only build (no JIT, which Miri cannot run) entering Okkama code from Rust:
+      # calls, closures, destroys through the seam, failures, nested entries, async bodies, stack overflows. The
+      # runtime reaches these entries through a loan of its own reference (`Runtime::lend_to_ctx`), never through a
+      # pointer a protected `&mut Runtime` outlives.
+      - name: Miri, Stacked Borrows (interpreter entries)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance
+        run: >-
+          cargo +nightly miri test --locked -p sparrow-core --no-default-features --lib --
+          calls_of_every_kind closures_of_natives_and_of_full_captures a_region_runs_destroys_through_the_seam
+          a_thrown_error_is_described_by_its_text_method entries_from_rust_nest_only_so_deep
+          frames_root_their_registers_under_gc_stress async_bodies_suspend_resume_and_settle_alike
+          deep_recursion_is_a_stack_overflow an_entry_past_the_rust_stack_limit_is_a_stack_overflow
+      - name: Miri, Tree Borrows (interpreter entries)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance -Zmiri-tree-borrows
+        run: >-
+          cargo +nightly miri test --locked -p sparrow-core --no-default-features --lib --
+          calls_of_every_kind closures_of_natives_and_of_full_captures a_region_runs_destroys_through_the_seam
+          a_thrown_error_is_described_by_its_text_method entries_from_rust_nest_only_so_deep
+          frames_root_their_registers_under_gc_stress async_bodies_suspend_resume_and_settle_alike
+          deep_recursion_is_a_stack_overflow an_entry_past_the_rust_stack_limit_is_a_stack_overflow

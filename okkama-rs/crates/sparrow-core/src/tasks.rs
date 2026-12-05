@@ -487,7 +487,7 @@ impl Runtime {
         let inputs = self.held(frame, Held::Inputs);
         if inputs != UNBOUND {
             let failure = get(frame, FAILURE);
-            if rt_region_settle(ctx, frame, inputs, UNBOUND, failure) == AWAIT_PENDING {
+            if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, inputs, UNBOUND, failure)) == AWAIT_PENDING {
                 return;
             }
             match status(ctx) {
@@ -515,7 +515,7 @@ impl Runtime {
             // A reserved result that a destroy failure aborted: its resources go first.
             let owned = self.held(frame, Held::Owned);
             if owned != UNBOUND {
-                if rt_region_settle(ctx, frame, owned, UNBOUND, failure) == AWAIT_PENDING {
+                if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, owned, UNBOUND, failure)) == AWAIT_PENDING {
                     return;
                 }
                 if status(ctx) != OK {
