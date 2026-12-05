@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Changed
+
+- A Future that has already finished no longer keeps alive what only its arguments reached: when a child that awaits
+  it outlives its starter, a value the Future merely borrowed is destroyed when its own scope ends, not when the
+  child's group closes or the program ends; what the Future's result borrows still lives as long as the result
+  (#1314).
 ### Fixed
 
 - An object that owns a `FutureGroup` is destroyed again when a Future that reaches it runs in that group: its own

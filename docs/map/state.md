@@ -1,7 +1,20 @@
 # State (update at the end of every task)
 
-## #1314 a finished Future's borrowed receiver in a lent walk — fix/1314-finished-future-lend, local, not pushed (2026-12-06)
+## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
 
+Worktree okkama-work/p-0750-1314 from release/075 ff74aa0aa; target t-0750-1314. Owner's decision (decisions.md):
+variant B. Runtime: `walk` (lent mode) and lent's `pin_stops` take a DONE Future's result and its own regions'
+entries (`failures.rs::finished_holdings`), not its retained arguments; nothing else changed (`hand_to_pin_holder`,
+the close's finished-child branch and the gates are #1311's lane). Bible 20.9 EN/RU (build.py, --check green with this
+build), CHANGELOG [Unreleased] Changed. Measured before (release build, OKKAMA_DEV=runtime): a child given
+`f = lamp.shine()` after `await f` kept `lamp` to the keeper's end; 100 spawns kept 300 root entries (100 Lamp),
+10 000 spawns RSS 29.6 MB; after: `off` right after `lend ends`, root 200, RSS 27.8 MB. Wave of the experiment
+(fix/1314-experiment-full-rule, deleted after the decision) 47570683786: green, no output changed. Tests:
+tweed_ownership block at the end (11 cases, three engines; exact orders from the owner's rule for finished Futures,
+invariants for a running and a cold one); sparrow-core packet_tests `a_resource_only_a_finished_futures_argument_
+names_closes_with_its_scope` and its running twin. Mutations: the old walk fails 5 integration cases and the unit
+test; the narrow rule fails the Raced case; no result edge fails the rewrap case. Merge after #1311/#1312/#1345
+(coordinator). #1346 follows on fix/1346-result-borrow-pin.
 Worktree okkama-work/p-0750-1314 from release/075 ff74aa0aa; target t-0750-1314. No runtime change: every fix
 moves a destroy earlier (it leaves the root or the group's packet for its own scope's end), which is the owner's
 contract decision (Fable's #1314 assessment); stopped at the design and the question. Measured (OKKAMA_DEV=runtime,
