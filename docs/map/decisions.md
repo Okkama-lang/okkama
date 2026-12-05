@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `ctx.runtime` is a loan from the entering frame (#1331, #1330 step 1, 2026-12-05; Fable's design, variant B)
+
+- `Runtime.interp` is `interp::Owned` (`repr(transparent)` over `NonNull<Interp>` from `Box::leak`, `Drop` boxes
+  it back): no deref of a `Box` on every entry. `parts`, `extend`, `limit` and the collector take its pointer.
+- Rule: code that has only `ctx` (helpers, `interp.rs` without a reference argument) derives the runtime from it;
+  a frame holding `&mut Runtime` hands `ctx` on either with its reference or through `Runtime::lend_to_ctx`, which
+  puts its own reference in `ctx.runtime` for the call and restores the old value. A reference derived from `ctx`
+  is not used after a call that took `ctx` without it (`unwind`, `step`, `allocate`, `created`).
+- Loans now: the interpreter branches of `invoke_cold`/`resume_cold` and the no-JIT `invoke`/`resume`; the direct
+  helper calls in `tasks.rs` (finish inputs, scope cleanup) and `drivers.rs` (group wait: body call and settle).
+- Root: `Runtime::ctx_root` is null with the interpreter under `debug_assertions` (a missing loan on the outer level
+  crashes at once), otherwise the runtime as before (release unchanged).
+- Not in this step: the JIT's hot `invoke`/`resume` (#1332, needs a full A/B); a dynamic check of the rule (step 3).
+- Miri job `sparrow-interp`: the nine program-running interpreter tests, `--no-default-features`, SB and TB;
+  `deep_recursion…` runs on a 2 MiB stack and the async test on two budgets under `cfg!(miri)`.
+
 ## The interpreter's register chunks are heap blocks too (#1329, 2026-12-05; coordinator's brief, found by me in #1328)
 
 - `Stack::chunks: Vec<heap::Block>` (zeroed), `Block::new`, `as_mut_ptr`, `len` pub(crate). A frame pointer comes

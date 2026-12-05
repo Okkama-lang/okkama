@@ -39,6 +39,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow interpreter: entries from Rust without a re-derived `&mut` (#1331, step 1 of #1330).** The runtime put a
+  pointer to itself in the context and went on using its own `&mut` (the root), kept that `&mut` protected over
+  each entry while the code under it reached the runtime only through the context (the seam), and kept the
+  interpreter behind a `Box` that every entry reborrowed. Under Rust's aliasing models each of these is undefined
+  behaviour on the very first entry; Miri stopped every interpreter test that runs a program. Now the interpreter
+  has a raw owner, the interpreter's entries and the four places where Rust calls a helper directly lend the
+  entering frame's own reference to the context (`Runtime::lend_to_ctx`), and with the interpreter in a debug build
+  the context starts with no runtime at all, so a missing loan fails at once. The nine interpreter tests that run
+  programs pass under Miri (Stacked and Tree Borrows) in a build without the JIT, in a new CI job. The JIT's hot
+  entry is unchanged (#1332).
 - **Sparrow interpreter: the register stack's chunks are raw blocks (#1329).** Its chunks were `Box<[Word]>`, and
   each new frame's pointer was taken through a `&mut` to the whole chunk, which under Rust's aliasing models
   invalidated the register pointers of the frames below it; the interpreter writes them again when the runtime
