@@ -1,5 +1,25 @@
 # State (update at the end of every task)
 
+## #1238 SDK licence MIT OR Apache-2.0 — license/sdk-mit-apache-074, PR into release/074 (2026-12-05)
+
+Worktree okkama-work/p-0740-sdklic from release/074 42f83bd55; target t-0740-lic. Cherry-picked from
+license/sdk-mit-apache (SDK only; the §7 drafts are license/exceptions-draft-074): 3d81bb02d licence field literal
+`MIT OR Apache-2.0` in the three manifests, LICENSE-MIT/LICENSE-APACHE in each crate as byte copies of
+tools/sdk/licenses (Apache-2.0 as apache.org's, MIT with `Copyright (c) 2026 Alexander Ponomarev`), the GPL LICENSE
+copies removed, test `sdk_crates_carry_their_license`, check.py `sdk_licenses`/`legal_problem`/`check_legal`;
+d353ccc83 SPDX lines in every SDK .rs and okkama_ext.h, test `sdk_sources_state_their_license`; 9bf9b1110 docs
+(extensions.md License paragraph, root README, CHANGELOG); 1ff437d58 okkama_ext.h documents the descriptor strings
+(comments only, ABI 1 hash unchanged). Owner (2026-12-05): the rights to the relicensed SDK code, including the files
+moved out of the core, are his; the copyright line is right. publish = false stays; no crates.io, no tags.
+Checks: `--lib sdk_tests` 6/6, `--test header` 3/3, maps current; mutations (on license/sdk-mit-apache, same files):
+workspace tests and check.py catch a changed byte, a missing text, GPL as LICENSE-MIT, an extra LICENSE/NOTICE, a
+wrong or inherited licence field, license-file, a non-official reference, a missing SPDX line. Full check.py on
+1ff437d58 (--toolchain 1.97.0 --toolchain stable, --minimal-versions, --okkama/--blade = Packages 47511766886
+macos-aarch64, 0.7.4-nightly 54f9821): every check passed; .crate sha256 equal to license/sdk-mit-apache c3d053465:
+- okkama-ext-abi-0.1.0.crate c533945a0625fbe190828c546fcd93926c19a720cbaece9ae8633aafdd38da04
+- okkama-ext-macros-0.1.0.crate b1371e19eeb31fb8c5aaf4041851a30177547e755dd6796b9afdad059e141f2b
+- okkama-ext-0.1.0.crate 033bca715b17d61834896c485557afe2df77c81c0700fd43a541d7c9f2c2c4ff
+
 ## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1340 from 54f9821b4 (release/074); target t-0740-1340. Audit of Packages run 47511766886

@@ -4,6 +4,24 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The SDK is MIT OR Apache-2.0, the core GPL-3.0-only (#1238, 2026-12-05; owner)
+
+- Owner: okkama-ext, okkama-ext-macros and okkama-ext-abi are `MIT OR Apache-2.0`; everything else stays
+  GPL-3.0-only. The rights to the relicensed SDK code, including the files moved out of the core (ext.rs →
+  okkama-ext-abi/src/lib.rs, okkama_ext.h), are his; `Copyright (c) 2026 Alexander Ponomarev` is right. Not covered by
+  that confirmation: hidden third-party rights, relicensing the examples, the runtime or std. Supersedes the licence
+  part of "The SDK packages carry the licence text" below (the copies are LICENSE-MIT and LICENSE-APACHE now).
+- Texts kept once in tools/sdk/licenses: Apache-2.0 byte for byte as apache.org's LICENSE-2.0.txt, MIT as the
+  standard text with the copyright line. Each crate holds byte copies; `license` is written literally. Checks: the
+  workspace tests `sdk_crates_carry_their_license` and `sdk_sources_state_their_license`; tools/sdk/check.py pins
+  tools/sdk/licenses to the official texts (MIT with its copyright line put back to the template) and checks each
+  packaged .crate's normalized `license`, both texts, and that no other licence or notice file is packaged.
+- SPDX lines in the SDK's sources and okkama_ext.h only; the rest of the repository has none and gets none. NOTICE:
+  none (Apache-2.0 §4(d) applies only when the work has one).
+- The descriptor's string formats (symbol, signature grammar, params, state names) are part of the documented C ABI
+  and live as comments in okkama_ext.h; no ABI or API change.
+- Licence exceptions under GPL v3 §7 are drafts on their own branch (license/exceptions-draft-074), not in effect.
+
 ## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
 
 - One list, tools/package-licenses.txt: the repository's LICENSE (GPL-3.0-only) and tools/data/cldr-46.1/LICENSE
