@@ -82,3 +82,13 @@ dependencies; none of the core is linked into it (`sdk_dependencies_stay_outside
 5. **RFC 7541 Appendix A table** under the IETF Trust Legal Provisions.
 6. **Algorithm constants** (digests, CRC) and the RFC 6265bis token words: whether anything is owed.
 7. Whether the test fixtures in std (certificates, keys, ZIP samples) were all made for the project.
+8. **ISO 4217 currency data.** This item is open and is separate from item 2 (IANA).
+
+   The one fact found: ISO's page (https://www.iso.org/iso-4217-currency-codes.html) allows free use of the ISO 4217
+   codes themselves. No permission has been found for either of the following:
+   1. the full SIX List One XML (`tools/data/iso-4217-2026-09-17/list-one.xml`, the exact downloaded bytes, kept in
+      the repository);
+   2. the code-to-minor-unit table that `tools/generate-cldr-currencies.py` derives from that XML and that is
+      embedded in the runtime binary. Section 1 says it is not in a `.spb`.
+
+   SIX states no licence for the file. The snapshot is unchanged.
