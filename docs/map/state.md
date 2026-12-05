@@ -8,6 +8,7 @@
   - the SDK's tested combinations;
   - the Bible's HTML and PDF (EN, RU) and its std index, rebuilt with okkama 0.7.4 from that Packages run; `build.py --check` passes.
 - Micro A/B against v0.7.3: no regression. 27 of the 66 pairs are reliable and all are noise (geomean −0.13%); the recheck and the std/HTTP pairs are noise as well. Report: okkama-docs/benchmarks/reports/2026-12-05-v0.7.4/micro.html.
+- main is merged in: #1237, the official CLI image 0.7.3 (PR #1327). Its CHANGELOG entry moved to [0.7.4], and state and decisions keep both sides. Release PR #1344 had a conflict on these three documents.
 - The SDK's first publication waits for the owner's own crates.io token. The handoff is okkama-work/sdk-publish-074/publish-sdk.sh; its `--check` mode passed.
 
 ## #1238: Linux x86_64 row of the SDK's tested combinations (2026-12-05)
@@ -553,6 +554,23 @@ macro. Green: okkama-ext lib 7, macros 4, header, okkama-cli --test extensions; 
 0/±2^63/±2^127, execute, async job, guard) on released v0.7.2 macOS arm64.
 Fable's review (no must-fix): `ToOwned::to_owned` by full path (a user's blanket `to_owned` trait; tested),
 `Some`/`None` of the export macro qualified here too, `__Okk` listed as reserved.
+
+## #1237: official CLI image 0.7.3 (feature/1237-ghcr-073, from main 51678609f = v0.7.3) — PR, then publish
+
+**Goal:** `ghcr.io/okkama-lang/okkama:0.7.3` only (owner's go through Alex, 2026-12-05): Debian slim, linux/amd64,
+from the published v0.7.3 Linux x86_64 archive; no `latest`, SDK, Alpine or arm64. Worktree okkama-work/p-1237-ghcr.
+**Built:** tools/docker/runtime (Dockerfile, smoke.sh, smoke/tls.ok, smoke/jit.ok, README), carried over from the
+build-only feature/1237-runtime-image (65864888e, never pushed to GHCR) and pinned to 0.7.3: archive SHA-256
+e93a96fc…7b612 (= the release's .sha256 asset), revision 51678609f (v0.7.3^{}), trixie-slim by digest (unchanged
+since 0.6.11), OCI labels incl. created, LICENSE/README in /usr/share/doc/okkama, the CA bundle's copyright in
+/usr/share/doc/ca-certificates. Workflow `Image`: `build` read-only on push/PR/dispatch (pin vs tag, wrong checksum
+fails, smoke on x86_64); `publish` only on a manual main run with `publish=true`, packages: write in that job only,
+GITHUB_TOKEN; an existing tag is checked (labels, smoke, digest) and never overwritten; after a push the digest is
+pulled and smoked. **Smoke (local, emulated amd64):** platform, x86_64, 10001:10001, labels, `okkama 0.7.3`, license,
+hello, collections, JIT (Fibonacci.at 2312 bytes of machine code), TLS 200, `--ext` C sample; 201 MB unpacked.
+**Next:** PR to main (Alex merges), then `gh workflow run image.yml --ref main -f publish=true`, package visibility
+(public needs a package admin in the UI if the token cannot), anonymous pull and smoke by digest, then #1237 Done.
+
 
 ## 0.7.3 candidate (release/073, 2026-12-04)
 

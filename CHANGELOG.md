@@ -29,10 +29,16 @@ end with `TimedOut` only when the deadline stopped it (#1335).
 **Tooling.** `okkama lint` reports what `okkama check` reports and no longer calls a builtin's import unused
 (#1336–#1338).
 
-**Packaging.** Every package installs the licence text and the third-party notices (#1340, #1341).
+**Packaging.** Every package installs the licence text and the third-party notices (#1340, #1341). An official CLI
+image, `ghcr.io/okkama-lang/okkama:0.7.3`, repackages the published archive (#1237).
 
 ### Added
 
+- **An official CLI image (#1237).** `ghcr.io/okkama-lang/okkama:0.7.3` runs Okkama without installing it:
+  `docker run --rm -v "$PWD:/work" ghcr.io/okkama-lang/okkama:0.7.3 run hello.ok`. It is the published v0.7.3 Linux
+  x86_64 archive, checked against its SHA-256, on `debian:trixie-slim` pinned by digest, as a non-root user
+  (uid 10001), linux/amd64 only and with no `latest` tag (tools/docker/runtime/README.md). The `Image` workflow builds
+  and smokes it on every change and publishes a version only from a manual run on main, never over an existing tag.
 - **Rust SDK: a state can declare the native memory it owns (#1301).** `#[state(bytes = method)]` (with or without
   `shared`) names a `fn(&self) -> usize`; the SDK adds its value to the payload box's size in `state_new`, so a
   `#[state(shared, bytes = held)] struct Image(Picture)` holding 200 MB of pixels is no longer reported as a few dozen
