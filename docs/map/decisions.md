@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Licence exceptions are drafts on their own branch; the owner holds the SDK rights (#1238, 2026-12-05; owner)
+
+- Owner: the rights to the relicensed SDK code, including the files moved out of the core, and to ok-mail are his;
+  `Copyright (c) 2026 Alexander Ponomarev` is right. Compiled .spb gets a separate narrow exception; all of std
+  stays GPL-3.0-only. His confirmation does not cover hidden third-party rights, relicensing the examples (guide
+  skeleton, examples/extensions, sample.c, `blade new`) or relicensing the runtime or std.
+- The two §7 drafts (extension permission over the published C ABI; std compilation) are a separate review delta
+  (license/exceptions-draft-074, draft PR), not in effect, linked from nothing.
+
 ## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
 
 - One list, tools/package-licenses.txt: the repository's LICENSE (GPL-3.0-only) and tools/data/cldr-46.1/LICENSE

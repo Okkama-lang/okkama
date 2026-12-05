@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## #1238 licence exceptions, drafts for review — license/exceptions-draft-074 (2026-12-05)
+
+Worktree okkama-work/p-0740-exc from release/074 42f83bd55; draft PR into release/074, not in effect. Holds only
+docs/legal/LICENSE-EXCEPTION.draft.md (extension permission over the published C ABI, draft 2 after Fable's review)
+and docs/legal/STD-COMPILE-EXCEPTION.draft.md (std inside compiled .spb, GCC Runtime Library Exception model), from
+license/sdk-mit-apache (12721b75a, f6d736bf0, fedd4e362). Nothing links to them: LICENSE, README, archives and
+packages unchanged. The SDK side (MIT OR Apache-2.0, header formats) is license/sdk-mit-apache-074; the drafts cite
+it. Owner (2026-12-05): he holds the rights to the relicensed SDK code (including files moved out of the core) and
+to ok-mail; the copyright line is right; .spb gets its own narrow exception, all of std stays GPL. Not confirmed:
+hidden third-party rights, relicensing of examples (the guide's skeleton, examples/extensions, sample.c,
+`blade new`), relicensing of the runtime or std.
+
 ## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1340 from 54f9821b4 (release/074); target t-0740-1340. Audit of Packages run 47511766886
