@@ -2800,17 +2800,17 @@ impl Runtime {
 
 // ---- helpers called from machine code ----
 
-unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
-    let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
-    (ctx, runtime)
+unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime, crate::runtime::Held) {
+    // #1333: through `derive`, which checks and holds the loan in debug builds.
+    let (runtime, held) = unsafe { crate::runtime::derive(ctx) };
+    (unsafe { &mut *ctx }, runtime, held)
 }
 
 /// `region.adopt` (own) and `region.track` of `value`.
 #[inline(never)]
 pub extern "C" fn rt_region_add(ctx: *mut Ctx, region: Word, value: Word, own: u64) -> Word {
     okkama_devtrace::count!("runtime", "rt_region_add");
-    let (_, runtime) = unsafe { parts(ctx) };
+    let (_, runtime, _held) = unsafe { parts(ctx) };
     runtime.count(|_| "region add".into());
     // #530: machine code enters a region as 0 and the first add that has something to hold makes it.
     let region = match region {
@@ -2830,7 +2830,7 @@ pub extern "C" fn rt_region_add(ctx: *mut Ctx, region: Word, value: Word, own: u
 /// #530: a region for a transfer into a region machine code has not made yet.
 #[inline(never)]
 pub extern "C" fn rt_region_new(ctx: *mut Ctx) -> Word {
-    let (_, runtime) = unsafe { parts(ctx) };
+    let (_, runtime, _held) = unsafe { parts(ctx) };
     runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS])
 }
 
@@ -2839,7 +2839,7 @@ pub extern "C" fn rt_region_new(ctx: *mut Ctx) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_region_leave(ctx_ptr: *mut Ctx, region: Word, keep: *const Word, count: u64) {
     okkama_devtrace::count!("runtime", "rt_region_leave");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.count(|_| "region leave".into());
     let keep = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(keep, count as usize) } };
     if let Some(failure) = runtime.region_close(ctx_ptr, region, keep, None) {
@@ -2852,7 +2852,7 @@ pub extern "C" fn rt_region_leave(ctx_ptr: *mut Ctx, region: Word, keep: *const 
 /// #912: one execution of an instrumented site (`OKKAMA_DEV=runtime`): identity requests and region adds by place.
 #[inline(never)]
 pub extern "C" fn rt_dev_site(ctx_ptr: *mut Ctx, kind: u64, function: u64, pc: u64) {
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let what = if kind == 0 { "identity requested at" } else { "region add at" };
     let symbol = &runtime.loaded.program.functions[function as usize].symbol;
     okkama_devtrace::count!("runtime", format!("{what} {symbol}:{pc}"));
@@ -2862,7 +2862,7 @@ pub extern "C" fn rt_dev_site(ctx_ptr: *mut Ctx, kind: u64, function: u64, pc: u
 #[inline(never)]
 pub extern "C" fn rt_resource_pin(ctx_ptr: *mut Ctx, object: Word) {
     okkama_devtrace::count!("runtime", "rt_resource_pin");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.resource_pin(object);
 }
 
@@ -2870,7 +2870,7 @@ pub extern "C" fn rt_resource_pin(ctx_ptr: *mut Ctx, object: Word) {
 #[inline(never)]
 pub extern "C" fn rt_resource_leave(ctx_ptr: *mut Ctx, object: Word) {
     okkama_devtrace::count!("runtime", "rt_resource_leave");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.count(|_| "resource leave".into());
     if let Some(failure) = runtime.resource_close(ctx_ptr, object, None) {
         let ctx = unsafe { &mut *ctx_ptr };
@@ -2883,7 +2883,7 @@ pub extern "C" fn rt_resource_leave(ctx_ptr: *mut Ctx, object: Word) {
 #[inline(never)]
 pub extern "C" fn rt_created(ctx: *mut Ctx, descriptor: u64, object: Word) {
     okkama_devtrace::count!("runtime", "rt_created");
-    let (_, runtime) = unsafe { parts(ctx) };
+    let (_, runtime, _held) = unsafe { parts(ctx) };
     runtime.count(|r| format!("resource {}", r.loaded.program.objects[descriptor as usize].name));
     okkama_devtrace::count!("runtime", format!("identity requested: {}",
         runtime.loaded.program.objects[descriptor as usize].name));
@@ -2895,7 +2895,7 @@ pub extern "C" fn rt_created(ctx: *mut Ctx, descriptor: u64, object: Word) {
 pub extern "C" fn rt_failure_op(ctx_ptr: *mut Ctx, function: u64, pc: u64, uses: *const Word) -> Word {
     okkama_devtrace::count!("runtime", "rt_failure_op");
     let frame = crate::runtime::frame_pointer!();
-    let (ctx, runtime) = unsafe { parts(ctx_ptr) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx_ptr) };
     // SAFETY: the loaded program is never mutated while machine code runs, so
     // the instruction stays valid while the runtime is borrowed mutably.
     let instruction: &I =
@@ -3001,7 +3001,7 @@ pub extern "C" fn rt_failure_op(ctx_ptr: *mut Ctx, function: u64, pc: u64, uses:
 #[inline(never)]
 pub extern "C" fn rt_catch(ctx: *mut Ctx, function: u64, pc: u64, failure: Word) -> u64 {
     okkama_devtrace::count!("runtime", "rt_catch");
-    let (ctx, runtime) = unsafe { parts(ctx) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx) };
     let I::Catch { kind, ty, .. } = &runtime.loaded.program.functions[function as usize].code[pc as usize] else {
         return 0;
     };

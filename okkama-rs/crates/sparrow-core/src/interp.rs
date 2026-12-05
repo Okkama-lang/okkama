@@ -264,7 +264,8 @@ impl std::fmt::Debug for Owned {
 /// SAFETY: `ctx` is a live context whose runtime has an interpreter; the references are used only between calls
 /// that reach the runtime through `ctx` themselves (helpers, natives), as machine code uses it.
 unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Runtime, *mut Interp) {
-    let runtime = unsafe { &mut *(*ctx).runtime };
+    // #1333: checked for a loan in debug builds (the interpreter derives it per instruction, so nothing is taken).
+    let runtime = unsafe { crate::runtime::peek(ctx) };
     let interp: *mut Interp = runtime.interp.as_ref().expect("the interpreter").ptr();
     (runtime, interp)
 }

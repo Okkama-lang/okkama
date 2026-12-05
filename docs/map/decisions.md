@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Debug builds check the loans dynamically (#1333, #1330 step 3, 2026-12-05; coordinator's brief, my design)
+
+- Design: "take while held". Helpers derive the runtime only through `runtime::derive` (via `runtime()` in
+  runtime.rs, `parts` in tasks.rs and failures.rs, and directly in ops.rs and `rt_intrinsic`); under
+  `debug_assertions` it checks that `ctx.runtime` holds a loan, puts null there and returns a `Held` that puts the
+  pointer back when the helper's scope ends. So inside a helper (and below it) `ctx` holds no loan until someone
+  lends again: a nested entry or direct helper call that skips `lend_to_ctx`/`lend_open` derives null and panics
+  with "internal error (#1333 loan check)" (an abort inside `extern "C"`). The interpreter and `jit::invoke`'s
+  spread adapter, which derive per instruction and keep no reference across a call, use `runtime::peek`: the same
+  check, nothing taken.
+- Chosen over a loan generation (it needs the same exit hook to know when a derivation's borrow ends) and over a
+  depth counter (siblings and nesting are indistinguishable by depth alone); the null root (#1331) and `lend_open`'s
+  debug null already make "no loan" a null pointer, so taking reuses that one signal.
+- What it catches: a missing loan anywhere a frame holding the runtime hands `ctx` to deriving code, on both
+  engines, including the JIT path Miri cannot run. Mutations: removing the loan at tasks.rs 518 (future_inputs),
+  drivers.rs 693 (scope_reentry), in the hot `invoke` (jit::) or `resume` (future_inputs, JIT) or in the
+  interpreter's `resume_cold` branch fails with the message. What it does not: a reference derived from `ctx`
+  kept across a call (rule 3) inside the interpreter (Miri's), and anything in release builds.
+- Release: `Held` is empty and `derive`/`peek` are plain dereferences; the release binary's functions are the same
+  as before (all 14 434 compared, masked relocations).
+
 ## The JIT's seam is under the loan too (#1332, #1330 step 2, 2026-12-05; Fable's design and `resume` form, coordinator)
 
 - `Runtime::invoke` (hot, `#[inline]`) and the JIT branch of `invoke_cold` call `jit::invoke` inside `lend_to_ctx`

@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1333 debug loan check (#1330 step 3) — fix/1333-loan-check, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1333 from 3d59397eb (release/074 with #1332); targets t-0740-1333, t-0740-1333-miri-nodef.
+`runtime::derive` (helpers: `runtime()`, tasks/failures `parts`, ops.rs, `rt_intrinsic`) takes the loan out of
+`ctx` under `debug_assertions` and `Held` puts it back on the helper's exit; `runtime::peek` (interpreter `parts`,
+`jit::invoke`'s spread adapter) only checks. A missing loan panics "internal error (#1333 loan check)". Unit test
+`loan_check_takes_the_loan_and_wants_a_new_one_for_nested_code`. Native debug: tasks:: 12, jit:: 70, interp:: 38,
+async_destroy 7, drivers 30, session 7, host::ext 77, embedding 18, layout_ 7, --test closure_bridge 10,
+future_inputs 10, scope_reentry 1, all_futures 2, all green. Mutations (logs ext-1333/mut): no loan at tasks.rs 518 →
+future_inputs fails with the message on the JIT and with SPARROW_CORE_INTERPRET=1; drivers.rs 693 → scope_reentry,
+both engines; hot `invoke` → jit::; hot `resume` → future_inputs (JIT); the interpreter's `resume_cold` branch →
+future_inputs (interpreter). Release: all 14 434 functions of the release sparrow binary equal to 3d59397eb's but
+one, whose only difference is the address of a string that moved 5 bytes (the build directory's name, 1332b →
+1333, five times in __cstring); __text identical. Quick Miri (nodef, SB and TB): calls_of_every_kind,
+a_region_runs_destroys_through_the_seam, scope_reentry green. 1332a/b worktrees, targets, toolchains and volumes
+removed.
+
 ## #1332 the JIT's seam under the loan, `resume` included — fix/1332b-jit-resume, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1332b from 9343f49e9 (release/074 with fix/1332a-jit-invoke); target t-0740-1332b. Code

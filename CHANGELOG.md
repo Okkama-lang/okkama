@@ -39,6 +39,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow: debug builds check the runtime's loans (#1333, step 3 of #1330).** For developers, no visible behaviour:
+  in a debug build a helper that derives the runtime from the context takes the loan out of it until it returns,
+  so code it reaches with the context alone may derive the runtime only under a loan of its own; a missing loan,
+  nested or not, on the JIT or the interpreter, stops with "internal error (#1333 loan check)" instead of going
+  unnoticed. Release builds are unchanged byte for byte.
 - **Sparrow: the JIT's entries lend the runtime too (#1332, step 2 of #1330).** Every entry from Rust into compiled
   code now runs under the entering frame's loan, as the interpreter's entries do since #1331. `Runtime::invoke` (a
   closure called by its helper, a destroy, a function an intrinsic calls) lends and puts back around the call. An

@@ -758,10 +758,84 @@ impl Runtime {
 // with; its runtime pointer is valid and not otherwise borrowed while machine
 // code runs.
 
-unsafe fn runtime<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
-    let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
-    (ctx, runtime)
+unsafe fn runtime<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime, Held) {
+    let (runtime, held) = unsafe { derive(ctx) };
+    (unsafe { &mut *ctx }, runtime, held)
+}
+
+/// #1333 (#1330 step 3): what a helper holds while it uses the runtime it derived from `ctx`. Under debug
+/// assertions the loan is out of `ctx` (null) until this drops and puts it back, so code that the helper's frame
+/// calls with `ctx` alone must get a loan of its own (`Runtime::lend_to_ctx`) before it may derive the runtime: a
+/// derivation without one fails at once, nested or not. In release builds it is empty and nothing is taken.
+#[must_use = "the runtime stays borrowed from `ctx` while this lives"]
+#[derive(Debug)]
+pub(crate) struct Held {
+    #[cfg(debug_assertions)]
+    ctx: *mut Ctx,
+    #[cfg(debug_assertions)]
+    runtime: *mut Runtime,
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: the context outlives the helper that derived from it; this puts back what `derive` took.
+        unsafe { (*self.ctx).runtime = self.runtime };
+    }
+}
+
+/// The runtime lent to `ctx`, for a helper (#1330 rule 1: only helpers and the interpreter derive it). Debug builds
+/// take the loan out of `ctx` for the life of the returned `Held` and check that there was one.
+///
+/// SAFETY: `ctx` is the live context of a helper's call, derived from the parameter itself (not through a `&mut Ctx`
+/// that is used afterwards), and its runtime is not otherwise borrowed meanwhile.
+#[inline(always)]
+pub(crate) unsafe fn derive<'a>(ctx: *mut Ctx) -> (&'a mut Runtime, Held) {
+    // SAFETY: the caller's contract.
+    let runtime = unsafe { (*ctx).runtime };
+    #[cfg(debug_assertions)]
+    {
+        if runtime.is_null() {
+            loan_missing();
+        }
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = std::ptr::null_mut() };
+        (unsafe { &mut *runtime }, Held { ctx, runtime })
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        (unsafe { &mut *runtime }, Held {})
+    }
+}
+
+/// The runtime lent to `ctx`, for code that derives it again and again within one loan and keeps no reference across
+/// a call that takes `ctx` (the interpreter, `jit::invoke`'s spread adapter): nothing is taken, but debug builds
+/// check that there is a loan, so a missing one fails with the same message as in `derive`.
+///
+/// SAFETY: `ctx` is a live context and its runtime is not otherwise borrowed while the reference is used.
+#[inline(always)]
+pub(crate) unsafe fn peek<'a>(ctx: *mut Ctx) -> &'a mut Runtime {
+    // SAFETY: the caller's contract.
+    let runtime = unsafe { (*ctx).runtime };
+    #[cfg(debug_assertions)]
+    if runtime.is_null() {
+        loan_missing();
+    }
+    // SAFETY: as above.
+    unsafe { &mut *runtime }
+}
+
+/// #1333: a derivation found no loan in `ctx`: a frame that holds the runtime (a helper that derived it, or Rust code
+/// with `&mut Runtime`) gave `ctx` to code that derives it without lending its own reference first.
+#[cfg(debug_assertions)]
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn loan_missing() -> ! {
+    panic!(
+        "internal error (#1333 loan check): the runtime was derived from the context without a loan; the frame that \
+         holds the runtime must call this code through `Runtime::lend_to_ctx` (or `lend_open`)"
+    )
 }
 
 fn fail(ctx: &mut Ctx, runtime: &mut Runtime, kind: FailureKind) -> Word {
@@ -784,7 +858,7 @@ pub(crate) fn fatal(ctx: &mut Ctx, runtime: &mut Runtime, message: String) -> Wo
 #[inline(never)]
 pub extern "C" fn rt_allocate(ctx: *mut Ctx, words: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     runtime.count(|_| "allocation slow path".into());
     if let (Some(limit), Some(used)) = (runtime.limits.memory, runtime.memory_used()) {
         // A small cell comes from a new page when its free list is empty.
@@ -804,7 +878,7 @@ pub extern "C" fn rt_allocate(ctx: *mut Ctx, words: u64) -> Word {
 /// other budgets and the interrupt flag, and give the next slice.
 #[inline(never)]
 pub extern "C" fn rt_poll(ctx: *mut Ctx) {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // #1136: an embedding that batches output hands it over here, so none waits while the program computes.
     okkama_runtime_core::stdout::tick();
     if let Some(what) = runtime.over_budget() {
@@ -939,7 +1013,7 @@ fn polling_fixed(fixed: bool) -> String {
 #[cfg(feature = "jit")]
 #[inline(never)]
 pub extern "C" fn rt_compile(ctx: *mut Ctx, function: u64) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::jit::compile(runtime, function as usize) {
         Ok(code) => code,
         Err(error) => fatal(ctx, runtime, error.0),
@@ -955,7 +1029,7 @@ pub const INT_MOD: u64 = 3;
 #[inline(never)]
 pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // Borrow BigInt operands instead of cloning them; inline ones are widened.
     fn widen(n: Integer<'_>) -> std::borrow::Cow<'_, BigInt> {
         match n {
@@ -996,7 +1070,7 @@ pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Wor
 /// Integer order beyond two inline integers: -1, 0 or 1.
 #[inline(never)]
 pub extern "C" fn rt_int_order(ctx: *mut Ctx, left: Word, right: Word) -> i64 {
-    let (_, runtime) = unsafe { runtime(ctx) };
+    let (_, runtime, _held) = unsafe { runtime(ctx) };
     match runtime.integer_value(left).cmp(&runtime.integer_value(right)) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -1007,7 +1081,7 @@ pub extern "C" fn rt_int_order(ctx: *mut Ctx, left: Word, right: Word) -> i64 {
 #[inline(never)]
 pub extern "C" fn rt_concat(ctx: *mut Ctx, left: Word, right: Word) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // A string holds at most 4 GiB (#985), as `join` already checked.
     if let Some(message) = crate::ops::concat_too_long(runtime, left, right) {
         return fail(ctx, runtime, FailureKind::Program(message));
@@ -1025,7 +1099,7 @@ pub extern "C" fn rt_concat(ctx: *mut Ctx, left: Word, right: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_concat_n(ctx: *mut Ctx, parts: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let parts = unsafe { std::slice::from_raw_parts(parts, count as usize) };
     let word = match crate::ops::concat_parts(runtime, parts, |runtime, bytes| !runtime.would_exceed(bytes as u64)) {
         Err(message) => return fail(ctx, runtime, FailureKind::Program(message)),
@@ -1043,7 +1117,7 @@ pub const ARRAY_BYTES: u64 = 3;
 #[inline(never)]
 pub extern "C" fn rt_array(ctx: *mut Ctx, repr: u64, elements: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let elements = unsafe { std::slice::from_raw_parts(elements, count as usize) };
     let word = if elements.is_empty() {
         // #1168: one shared empty array per representation.
@@ -1061,7 +1135,7 @@ pub extern "C" fn rt_array(ctx: *mut Ctx, repr: u64, elements: *const Word, coun
 /// A program failure with a constant message string.
 #[inline(never)]
 pub extern "C" fn rt_trap(ctx: *mut Ctx, message: Word) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let message = runtime.heap.text(message).to_owned();
     fail(ctx, runtime, FailureKind::Program(message))
 }
@@ -1070,7 +1144,7 @@ pub extern "C" fn rt_trap(ctx: *mut Ctx, message: Word) -> Word {
 /// caps the stack, otherwise the failure `Stack overflow`.
 #[inline(never)]
 pub extern "C" fn rt_stack_overflow(ctx: *mut Ctx) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     if runtime.budget.stack_capped {
         return runtime.exhaust(ctx, Exhausted::Memory);
     }
@@ -1080,7 +1154,7 @@ pub extern "C" fn rt_stack_overflow(ctx: *mut Ctx) -> Word {
 /// `throw value`.
 #[inline(never)]
 pub extern "C" fn rt_throw(ctx: *mut Ctx, value: Word) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let header = runtime.heap.header_of(value);
     let native = heap::kind(header) == heap::OBJECT
         && runtime.loaded.program.objects[heap::payload(header) as usize].is_native_failure();
@@ -1138,7 +1212,7 @@ fn ordered_sites(trace: &[(u32, u32)], omitted: u64, tail: usize) -> Vec<crate::
 /// interpreter's register base.
 #[inline(never)]
 pub extern "C" fn rt_trace(ctx: *mut Ctx, function: u64, pc: u64, frame: u64) {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let failure = ctx.failure;
     if let Some(failure) = runtime.heap.payload_mut::<Failure>(failure)
         && failure.last_frame != Some((function as u32, frame)) {
@@ -1154,7 +1228,7 @@ pub extern "C" fn rt_trace(ctx: *mut Ctx, function: u64, pc: u64, frame: u64) {
 #[inline(never)]
 pub extern "C" fn rt_native(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // SAFETY: the caller's argument slot outlives the call; natives do not collect.
     let arguments = unsafe { std::slice::from_raw_parts(arguments, count as usize) };
     runtime.count(|r| format!("native {}", r.loaded.program.functions[function as usize].symbol));
@@ -1488,7 +1562,7 @@ pub fn repr_of(kind: Option<Kind>) -> Repr {
 /// Float operation whose inline result was not finite (or a zero divisor).
 #[inline(never)]
 pub extern "C" fn rt_float(ctx: *mut Ctx, op: u64, left: u64, right: u64) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::scalar::float_binary(op, f64::from_bits(left), f64::from_bits(right)) {
         Ok(value) => value.to_bits(),
         Err(message) => fail(ctx, runtime, FailureKind::Program(message.into())),
@@ -1499,7 +1573,7 @@ pub extern "C" fn rt_float(ctx: *mut Ctx, op: u64, left: u64, right: u64) -> u64
 #[inline(never)]
 pub extern "C" fn rt_closure(ctx: *mut Ctx, function: u64, captures: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let Some(entry) = usize::try_from(function).ok().and_then(|index| runtime.invocations.get(index)) else {
         return fatal(ctx, runtime, "invalid closure function".into());
     };
@@ -1518,7 +1592,7 @@ pub extern "C" fn rt_closure(ctx: *mut Ctx, function: u64, captures: *const Word
 /// parameters of its function.
 #[inline(never)]
 pub extern "C" fn rt_call_closure(ctx: *mut Ctx, closure: Word, arguments: *const Word, count: u64) -> Word {
-    let (ctx_ref, runtime) = unsafe { runtime(ctx) };
+    let (ctx_ref, runtime, _held) = unsafe { runtime(ctx) };
     runtime.count(|_| "closure call".into());
     let function = heap::payload(runtime.heap.header_of(closure)) as usize;
     let Some(mut entry) = runtime.invocations.get(function).copied() else {
@@ -1575,7 +1649,7 @@ pub extern "C" fn rt_call_closure(ctx: *mut Ctx, closure: Word, arguments: *cons
 /// Look a key up: 1 and the value in `scratch` when present, else 0.
 #[inline(never)]
 pub extern "C" fn rt_map_find(ctx: *mut Ctx, function: u64, pc: u64, map: Word, key: Word) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::ops::map_find(runtime, function as usize, pc as usize, map, key) {
         Some(value) => {
             ctx.scratch = value;
@@ -1729,6 +1803,37 @@ mod embedding_tests {
 
     fn bridge_context(runtime: &mut Runtime) -> Ctx {
         Ctx { status: OK, stack_limit: 0, failure: UNBOUND, runtime, entry_frame: 0, scratch: UNBOUND }
+    }
+
+    /// #1333: a helper's derivation takes the loan out of `ctx` until its `Held` drops; code it calls with `ctx`
+    /// alone may derive again only under a loan of its own. (Debug builds: release builds take nothing.)
+    #[cfg(debug_assertions)]
+    #[test]
+    fn loan_check_takes_the_loan_and_wants_a_new_one_for_nested_code() {
+        let mut runtime = bridge_runtime();
+        let mut ctx = bridge_context(&mut runtime);
+        let ctx: *mut Ctx = &mut ctx;
+        let lent = unsafe { (*ctx).runtime };
+        {
+            let (outer, _held) = unsafe { derive(ctx) };
+            assert!(unsafe { (*ctx).runtime }.is_null(), "taken while the helper holds it");
+            // Nested code with `ctx` alone: without a loan the derivation fails with the check's message.
+            let missing = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let (_, _held) = unsafe { derive(ctx) };
+            }));
+            let payload = missing.expect_err("a derivation without a loan");
+            let message = payload.downcast_ref::<&str>().copied().unwrap_or_default();
+            assert!(message.contains("#1333 loan check"), "{message}");
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { peek(ctx) }.loaded.program.functions.len())).is_err());
+            // Under the outer frame's loan it may.
+            let inner = outer.lend_to_ctx(ctx, |ctx| {
+                let (inner, _held) = unsafe { derive(ctx) };
+                inner as *mut Runtime
+            });
+            assert_eq!(inner, outer as *mut Runtime);
+            assert!(unsafe { (*ctx).runtime }.is_null(), "the loan put back what the helper left: still taken");
+        }
+        assert_eq!(unsafe { (*ctx).runtime }, lent, "put back when the helper's hold ends");
     }
 
     #[test]
