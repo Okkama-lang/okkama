@@ -132,10 +132,12 @@ struct Mark {
 }
 
 /// Chunks of registers; a chunk is never reallocated, so a frame's registers stay where they are while the
-/// runtime re-enters the interpreter above it.
+/// runtime re-enters the interpreter above it. #1329: a chunk is a raw heap block, not a `Box`: a frame's pointer
+/// comes from the block's address, never from a `&mut` to the whole chunk, which would invalidate the pointers of
+/// the frames below it under Rust's aliasing models.
 #[derive(Debug, Default)]
 struct Stack {
-    chunks: Vec<Box<[Word]>>,
+    chunks: Vec<heap::Block>,
     chunk: usize,
     top: usize,
     /// Words of the live frames, and the most bytes they may take (the machine stack's size, #1120).
@@ -153,7 +155,7 @@ impl Stack {
         if let Some(chunk) = self.chunks.get_mut(self.chunk)
             && chunk.len() - self.top >= words
         {
-            // SAFETY: `top + words` is within the chunk.
+            // SAFETY: `top + words` is within the chunk. `as_mut_ptr` borrows the block (its address), not its words.
             let regs = unsafe { chunk.as_mut_ptr().add(self.top) };
             self.top += words;
             self.live += words as u64;
@@ -163,7 +165,7 @@ impl Stack {
         let next = if self.chunks.is_empty() { 0 } else { self.chunk + 1 };
         if self.chunks.get(next).is_none_or(|chunk| chunk.len() < words) {
             self.chunks.truncate(next);
-            self.chunks.push(vec![0; words.max(CHUNK)].into_boxed_slice());
+            self.chunks.push(heap::Block::new(words.max(CHUNK), true));
         }
         self.chunk = next;
         self.top = words;

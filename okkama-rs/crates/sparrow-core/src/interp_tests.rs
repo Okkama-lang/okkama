@@ -1291,6 +1291,33 @@ fn the_register_stack_keeps_frames_in_place_and_refuses_past_its_limit() {
     assert_eq!((stack.chunk, stack.top), (0, 0));
 }
 
+/// #1329: a frame writes through its registers while frames above it are pushed and popped, in its chunk and in the
+/// next one, as an interpreter frame does when the runtime re-enters the interpreter above it. With the chunks kept as
+/// boxes, `push` took each new frame's pointer through a `&mut` to the whole chunk, which invalidated the pointers of
+/// the frames below under Rust's aliasing models (Miri: Stacked and Tree Borrows).
+#[test]
+fn the_register_stack_keeps_outer_frames_writable_1329() {
+    let mut stack = Stack { limit: 8 * (CHUNK as u64 * 4), ..Stack::default() };
+    let (outer, at_outer) = stack.push(8).unwrap();
+    // SAFETY (here and below): each pointer addresses a live frame of at least one register.
+    unsafe { outer.write(1) };
+    let (inner, at_inner) = stack.push(8).unwrap();
+    unsafe { inner.write(2) };
+    unsafe { outer.write(*outer + *inner) };
+    let (big, at_big) = stack.push(CHUNK + 1).unwrap();
+    unsafe { big.write(4) };
+    unsafe { outer.write(*outer + *big) };
+    stack.pop(at_big, (CHUNK + 1) as u32);
+    let (again, at_again) = stack.push(CHUNK + 1).unwrap();
+    unsafe { again.write(5) };
+    unsafe { inner.write(*inner + *again) };
+    assert_eq!(unsafe { (*outer, *inner) }, (7, 7));
+    stack.pop(at_again, (CHUNK + 1) as u32);
+    stack.pop(at_inner, 8);
+    stack.pop(at_outer, 8);
+    assert_eq!((stack.chunk, stack.top, stack.live), (0, 0, 0));
+}
+
 /// The Rust stack bounds the runtime's own re-entries: an entry below the context's limit is a stack overflow.
 #[test]
 fn an_entry_past_the_rust_stack_limit_is_a_stack_overflow() {

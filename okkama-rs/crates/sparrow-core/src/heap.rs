@@ -395,7 +395,7 @@ struct Page {
 /// unique whenever it moves or is reborrowed, and that invalidates the integer addresses taken from it under Rust's
 /// aliasing models (Miri's Stacked and Tree Borrows); a raw allocation has no owner but its exposed address.
 #[derive(Debug)]
-struct Block {
+pub(crate) struct Block {
     base: Word,
     words: usize,
 }
@@ -406,7 +406,7 @@ impl Block {
     }
 
     /// `words` (at least one) words, zeroed or uninitialised.
-    fn new(words: usize, zeroed: bool) -> Self {
+    pub(crate) fn new(words: usize, zeroed: bool) -> Self {
         assert!(words > 0, "an empty heap block");
         let layout = Self::layout(words);
         // SAFETY: a non-zero layout.
@@ -430,12 +430,12 @@ impl Block {
         self.base as *const u64
     }
 
-    fn as_mut_ptr(&mut self) -> *mut u64 {
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut u64 {
         self.base as *mut u64
     }
 
     /// Its length in words.
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.words
     }
 
