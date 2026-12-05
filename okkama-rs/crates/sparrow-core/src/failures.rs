@@ -797,7 +797,48 @@ impl Runtime {
             self.set_owner(object, Owner::Region(to));
             self.region_push(to, object);
             self.dev_owned(object, to);
+            self.capability_moved(object, Owner::Region(from), Owner::Region(to));
         }
+    }
+
+    /// #1312 (rule C): a channel's `holders` counts its capabilities outside its own packet. `object` changed owner
+    /// from `was` to `now`: a capability of a channel entering that channel's packet (an unread message holding it)
+    /// no longer holds the packet open, and one leaving it (delivered) does again. A capability inside the packet
+    /// dies only with the packet, when `holders` is already 0 (`channel_released` saturates).
+    fn capability_moved(&mut self, object: Word, was: Owner, now: Owner) {
+        if heap::kind(self.heap.header_of(object)) != heap::OBJECT {
+            return;
+        }
+        let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return };
+        let mut channel = channel.borrow_mut();
+        let packet = channel.packet;
+        if packet == UNBOUND {
+            return;
+        }
+        match (was == Owner::Region(packet), now == Owner::Region(packet)) {
+            (false, true) => {
+                okkama_devtrace::count!("runtime", "channel: capability entered its own packet (#1312)");
+                channel.holders = channel.holders.saturating_sub(1);
+            }
+            (true, false) => {
+                okkama_devtrace::count!("runtime", "channel: capability left its own packet (#1312)");
+                channel.holders += 1;
+            }
+            _ => {}
+        }
+    }
+
+    /// #1312: `object`, a capability a pin just handed to `holder`, went into its own channel's packet, and no
+    /// capability outside the packet is left: only its own messages hold it, so it closes now (the packet, taken
+    /// from the channel, to drain into the closing region).
+    fn packet_held_only_by_itself(&mut self, object: Word, holder: Word) -> Option<Word> {
+        let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
+        let mut channel = channel.borrow_mut();
+        if channel.packet != holder || channel.holders > 0 {
+            return None;
+        }
+        okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
+        Some(std::mem::replace(&mut channel.packet, UNBOUND))
     }
 
     /// A send is accepted into the buffer: the channel's packet takes the fresh message from the sender's INPUTS.
@@ -831,6 +872,7 @@ impl Runtime {
                     self.set_owner(identity, Owner::Region(holder));
                     self.region_push(holder, identity);
                     self.dev_owned(identity, holder);
+                    self.capability_moved(identity, Owner::Free, Owner::Region(holder));
                 }
                 Some(Owner::Region(owner)) if owner == holder => {}
                 Some(Owner::Dead) | None => {}
@@ -1058,9 +1100,13 @@ impl Runtime {
             return Some(keeper);
         }
         okkama_devtrace::count!("runtime", "pinned identity handed to its holder");
+        let was = self.owner_of(identity);
         self.set_owner(identity, Owner::Region(holder));
         self.region_push(holder, identity);
         self.dev_owned(identity, holder);
+        if let Some(was) = was {
+            self.capability_moved(identity, was, Owner::Region(holder));
+        }
         Some(holder)
     }
 
@@ -2428,17 +2474,24 @@ impl Runtime {
                 continue;
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.
-            if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })).is_some() {
-                continue;
-            }
-            self.set_owner(object, Owner::Dead);
-            if frame && !self.resources.lent_holders.is_empty() {
-                self.release_lent(object);
-            }
-            // A channel's last capability closes its unread messages with it (#587).
-            let regions = match if frame { None } else { self.channel_released(object) } {
-                Some(packet) => [Some(packet), None],
-                None => self.private_regions(object),
+            let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })) {
+                // #1312: a capability that went into its own channel's packet, with no capability left outside
+                // it: the packet closes here, into this region, with the capability (queued again from it).
+                Some(holder) => match if frame { None } else { self.packet_held_only_by_itself(object, holder) } {
+                    Some(packet) => [Some(packet), None],
+                    None => continue,
+                },
+                None => {
+                    self.set_owner(object, Owner::Dead);
+                    if frame && !self.resources.lent_holders.is_empty() {
+                        self.release_lent(object);
+                    }
+                    // A channel's last capability closes its unread messages with it (#587).
+                    match if frame { None } else { self.channel_released(object) } {
+                        Some(packet) => [Some(packet), None],
+                        None => self.private_regions(object),
+                    }
+                }
             };
             // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
             let lingering = group && matches!(self.states.get(&object),
