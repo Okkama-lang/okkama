@@ -177,6 +177,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   such a block anew each time; smaller ones 0.4–0.6 ms/MiB the first time and 0.07–0.1 later; a result 0.08–0.29
   ms/MiB). On that Linux runner 1 ms is reached from about 2–4 MiB on the first call, not from 12 MiB. The tool
   repeats the measurement on any machine with a development build.
+- **Repeated `results()`, `winner()` and `outcome()` calls (#1339).** async/collect said that repeated calls
+  return the same future. They do not: each call is a new Future over the same inputs, which are never restarted,
+  and an input that has already settled answers at once, earlier inputs first. A second `Raced.winner()` can
+  therefore throw `Cancelled` (the loser the first race cancelled comes first), and so can a second
+  `AllFutures.results()` after a failure. The module comment and the Bible (20.7, EN/RU) now say so and show how to
+  share one outcome: keep the Future the call returned and await it wherever it is needed. Two tests in
+  std/async/collect.ok fix the repeated calls and the kept Future for `Raced` and `AllFutures`. Behaviour is
+  unchanged.
 
 ## [0.7.3] — 2026-12-04
 

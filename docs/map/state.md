@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1339 async/collect: repeated calls are new Futures — docs/1339-collect-outcome, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1339 from f4ff94105 (release/074); binary okkama-work/t-0740-1339/okkama (copy of the
+t-0740-lint release build, compiler unchanged here) with OKKAMA_STDLIB_DIR = the worktree's std. Text only, no
+semantics: std/async/collect.ok drops "Repeated calls return the same future" and says each `results()`, `winner()`,
+`outcome()` is a new Future over inputs that never restart, settled inputs answering at once in input order (a second
+`winner()` / failed `results()` gives `Cancelled`), with the keep-the-Future pattern; Bible 20.7 EN/RU one bullet
+(build.py and --check green). Tests in collect.ok: "a repeated winner() races the settled inputs again", "a repeated
+results() collects the settled inputs again" (hidden CollectedInput/CollectedOutcome); green on the JIT,
+SPARROW_CORE_INTERPRET=1 and OKKAMA_CHECK_REGISTERS=1; fmt --check and inventory_std --check clean. The other "same
+future on every call" comments in std (mail/*_reading, imap_exchange, http1_reading) return a stored field and are
+true; timeout.ok is #1335's. Open for the owner: whether a second call ending `Cancelled` is intended (ticket item 2).
+
 ## #1335 Within/Before: the origin's actual outcome decides — fix/1335-within-value-wins, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1335 from 183536218 (release/074); target t-0740-1335. 83d47c6f0: devtrace `async`

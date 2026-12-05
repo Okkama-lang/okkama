@@ -509,6 +509,13 @@ follow.
   takes its message with it. A race of receives takes a message from every
   channel that has one. To take exactly one and leave the others in their
   channels, use `SelectedReceiving` (Section 20.6).
+- Each call of `winner()`, `outcome()` or `results()` is a new Future over
+  the same origins. The origins are never restarted, and one that has already
+  settled answers at once, earlier origins first, so a second call can end
+  differently from the first: after this race, the cancelled waiter 1 comes
+  first, and a second `winner()` throws `Cancelled` (issue #1339). To share
+  one outcome, keep the Future the call returned and `await` it wherever it
+  is needed.
 
 ### In the order they finish: `FutureCompletions`
 
