@@ -1,0 +1,46 @@
+# One-off preflight for #1238 on release/074 1816c63b0 (not merged anywhere): the SDK packaged from the exact
+# commit and consumed with the candidate host from Packages run 47538047174, on a native Linux x86_64 runner.
+name: SDK preflight
+on:
+  push:
+    branches: ["preflight/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  linux-x86_64:
+    name: SDK from exact archives + Okkama/Blade from Packages 47538047174 (linux x86_64)
+    runs-on: ubuntu-24.04
+    env:
+      SDK_COMMIT: 1816c63b0efabc98db475b9897019d10abfabdf0
+      PACKAGES_RUN: "47538047174"
+      ARCHIVE: okkama-0.7.4-nightly.20261205.1816c63-linux-x86_64.tar.gz
+      ARCHIVE_SHA256: 83868129a45529d828da487e18bbd7fbbb922cf876b30829597c5265324ea238
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Native x86_64 runner, no emulation
+        run: |
+          test "$(uname -m)" = x86_64
+          test ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64
+      - name: Candidate host from the Packages run (sha256 pinned)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$PACKAGES_RUN" -R "$GITHUB_REPOSITORY" -n okkama-linux-x86_64 -D "$RUNNER_TEMP/art"
+          echo "$ARCHIVE_SHA256  $RUNNER_TEMP/art/$ARCHIVE" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/host" && tar -xzf "$RUNNER_TEMP/art/$ARCHIVE" -C "$RUNNER_TEMP/host"
+          bin="$(dirname "$(find "$RUNNER_TEMP/host" -path '*/bin/okkama' -type f)")"
+          "$bin/okkama" --version && "$bin/blade" --version
+          file "$bin/okkama"
+          echo "HOST_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          rustup toolchain install stable --profile minimal
+          rustup default 1.97.0
+      - name: Package, consume, conformance and Blade walkthrough
+        run: |
+          python3 tools/sdk/check.py "$RUNNER_TEMP/sdk" --commit "$SDK_COMMIT" \
+            --toolchain 1.97.0 --toolchain stable --okkama "$HOST_BIN/okkama" --blade "$HOST_BIN/blade"
