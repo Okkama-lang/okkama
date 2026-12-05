@@ -211,7 +211,7 @@ SDK's contents as packaged from this repository's 0.7.4 work):
 | SDK | Wire ABI | Okkama host | Platform | Rust (consumer) | Checked |
 |---|---|---|---|---|---|
 | 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1` (also `Cancel`, the watcher's `on_cancel` and `wait`, `Taken` delivered and given back), the Blade walkthrough below |
-| 0.1.0 | 1 | 0.7.3 | Linux x86_64 | — | being checked (native build in okkama-mysql's CI) |
+| 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.1 | okkama-mysql's CI ([run](https://github.com/Okkama-lang/okkama-mysql/actions/runs/47525561719)): the three crates packed with `cargo package` and found through source replacement, the native library built, the Okkama end-to-end tests against MySQL 8.4 plain and with `OKKAMA_EXT_CHECK=1`, `ext declare`, an independent Blade project's `blade sync`, `build` and `run` |
 
 Other hosts and platforms are untested; extensions load on Unix only.
 
