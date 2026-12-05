@@ -1040,3 +1040,149 @@ fn a_lent_future_the_root_closes_releases_its_pins() {
     twin.close(lender, &[]);
     assert_eq!(twin.on.destroys().lines().count(), 1, "the lender destroys its resource");
 }
+
+// ---- #1311, #1345 (option B′, Fable's design) -----------------------------------------------------------------------
+
+/// A Future (`lent`, of one argument) made in `side` with `argument`, in `state`.
+fn future_of(twin: &mut Twin, argument: usize, state: u64) -> usize {
+    twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[argument]]);
+        crate::tasks::set(frame, crate::tasks::STATE, state);
+        side.keep(frame)
+    })
+}
+
+/// #1311: `owns_region` follows a Future's private regions and, through what they own, the private regions of the
+/// Futures there; a plain object owns no region, and ownership does not run upwards.
+#[test]
+fn a_future_owns_its_inputs_and_what_they_own_but_not_the_reverse() {
+    let mut twin = Twin::new();
+    let res = twin.res();
+    let outer = future_of(&mut twin, res, crate::tasks::COLD);
+    let inner = future_of(&mut twin, res, crate::tasks::COLD);
+    let side = &mut twin.on;
+    let (outer, inner, res) = (side.objects[outer], side.objects[inner], side.objects[res]);
+    let outer_inputs = side.runtime.frame_inputs(outer);
+    let inner_inputs = side.runtime.frame_inputs(inner);
+    side.runtime.set_owner(inner, Owner::Region(outer_inputs));
+    side.runtime.region_push(outer_inputs, inner);
+    assert!(side.runtime.owns_region(outer, outer_inputs), "its own inputs");
+    assert!(side.runtime.owns_region(outer, inner_inputs), "the inputs of a Future its inputs own");
+    assert!(!side.runtime.owns_region(inner, outer_inputs), "not the region that owns it");
+    assert!(!side.runtime.owns_region(res, outer_inputs), "a plain object owns no region");
+}
+
+/// #1311 (G3): a Future X lent to a running child whose keeper is X's own inputs region (the shape of a group its own
+/// child borrows: the child's keeper is the group's packet). When X's owner closes, the pin is dropped and X closes
+/// with its owner; honouring it would make X the owner of itself, and nothing would ever close X.
+#[test]
+fn a_lent_pin_whose_keeper_the_identity_owns_is_dropped() {
+    let mut twin = Twin::new();
+    let lender = twin.region();
+    let res = twin.res();
+    let owner = future_of(&mut twin, res, crate::tasks::COLD);
+    twin.adopt(lender, owner);
+    let child = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[owner]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    let scope = twin.region();
+    twin.adopt(scope, child);
+    twin.both(|side| {
+        let (child, owner) = (side.objects[child], side.objects[owner]);
+        let keeper = side.runtime.frame_inputs(owner);
+        let scope = side.regions[scope];
+        side.runtime.lend_survivor(child, scope, keeper, true, None);
+    });
+    let on = &twin.on;
+    assert!(on.runtime.resources.pins.contains_key(&on.objects[owner]), "the child pins the Future it borrows");
+    twin.close(lender, &[]);
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[owner]), Some(Owner::Dead), "closed with its owner");
+}
+
+/// #1311 (G2): a child that passed the gate keeps its pins when it ends, until it closes: its cached result may read,
+/// in its destroy, what the close that kept it returned. Any other child's pins go when it ends (#1252).
+#[test]
+fn a_gated_childs_pins_last_until_it_closes() {
+    let mut twin = Twin::new();
+    let lender = twin.region();
+    let lent = twin.res();
+    twin.adopt(lender, lent);
+    let child = future_of(&mut twin, lent, crate::tasks::RUNNING);
+    let scope = twin.region();
+    twin.adopt(scope, child);
+    twin.close(scope, &[]);
+    assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "the running child pins what it borrows");
+    twin.both(|side| {
+        let holder = side.runtime.resources.lent_holders[&side.objects[child]];
+        side.runtime.resources.lent_keepers.get_mut(&holder).expect("lent").until_closed = true;
+        side.runtime.release_lent_ended(side.objects[child]);
+    });
+    assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "kept past its end");
+    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    assert!(!twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "released when it closes");
+}
+
+/// #1345 (G4): a node a running child borrows is pinned while its owner (a callee) returns it; the caller drops the
+/// result, so it is free when the caller's region closes. The pin hands it to the child's keeper (the root) with
+/// the resource it holds: nothing dies under the child, and the root destroys both, the node first.
+#[test]
+fn a_free_pinned_identity_goes_to_the_keeper_with_what_it_reaches() {
+    let mut twin = Twin::new();
+    let callee = twin.region();
+    let res = twin.res();
+    let node = twin.node(res, None, None);
+    twin.adopt(callee, node);
+    let child = future_of(&mut twin, node, crate::tasks::RUNNING);
+    let scope = twin.region();
+    twin.adopt(scope, child);
+    twin.close(scope, &[]);
+    assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[node]), "the child pins the node");
+    twin.close(callee, &[node]);
+    let caller = twin.region();
+    twin.track(caller, node);
+    twin.close(caller, &[]);
+    assert_eq!(twin.on.destroys(), "", "nothing destroyed under the running child");
+    assert_eq!(twin.on.owners()[res], "elsewhere", "the resource went with the node, to the root");
+    // The root closer, at shutdown, destroys the resource once.
+    twin.both(|side| side.close_root());
+    assert_eq!(twin.on.destroys().lines().count(), 1, "{}", twin.on.destroys());
+}
+
+/// #1311 (G1, Fable's rake 1): the close keeps `p`, which reaches a returned chain (a packet) at its head and a Future X
+/// whose inputs are the child's keeper; the running child reads `q`, which reaches X and the chain below its head.
+/// The child's walk meets the packet below its root and dissolves it, outside any destroy loop, so nothing records
+/// its members as kept: the gate takes what is kept from the keep walk again, and the chain stays with the close
+/// (pinned by the child), with and without packets alike.
+#[test]
+fn the_gate_keeps_a_kept_packet_the_childs_walk_dissolves() {
+    let mut twin = Twin::new();
+    let region = twin.region();
+    let head = twin.returned_chain(5, None);
+    let below = head - 2;
+    let res = twin.res();
+    let x = future_of(&mut twin, res, crate::tasks::COLD);
+    let rp = twin.res();
+    let p = twin.node(rp, Some(head), Some(x));
+    let rq = twin.res();
+    let q = twin.node(rq, Some(below), Some(x));
+    twin.adopt(region, x);
+    twin.adopt(region, p);
+    twin.adopt(region, q);
+    let child = future_of(&mut twin, q, crate::tasks::RUNNING);
+    twin.adopt(region, child);
+    twin.both(|side| {
+        let (region, p, x, child) = (side.regions[region], side.objects[p], side.objects[x], side.objects[child]);
+        let mut info = packets::WalkInfo::measuring(Vec::new());
+        let found = side.runtime.walk(&[p], Some(region), None, side.runtime.resources.packets_on.then_some(&mut info));
+        let kept: HashSet<Word> = found.into_iter().chain(info.packets.iter().copied()).collect();
+        let keeper = side.runtime.frame_inputs(x);
+        side.runtime.lend_survivor(child, region, keeper, true, Some(lent::Closing { keep: &[p], kept: &kept }));
+    });
+    let owners = twin.on.owners();
+    assert_eq!(owners[below], "r0", "the chain stays with the close: {owners:?}");
+    assert_eq!(owners[head], "r0", "{owners:?}");
+    assert_eq!(owners[q], "elsewhere", "what the close does not keep goes to the keeper: {owners:?}");
+    assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[below]), "pinned by the child");
+}
