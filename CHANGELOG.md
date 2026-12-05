@@ -105,6 +105,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- **`Within` and `Before` return what the origin actually ended with (#1335, owner's decision).** The limit asks the
+  origin to stop and the wrapper waits for its outcome, as before; now `TimedOut` is thrown only when that
+  cancellation stopped the origin. An origin that finishes anyway, because its last `await` had already finished when
+  the limit passed, returns its value, or throws its own failure as the primary one, instead of the value being
+  dropped behind `TimedOut`. Before, the boundary depended on the depth of the origin's code: one frame of Okkama code
+  over a wait (a wrapper around a native pull, #1283) lost a value it made whenever the origin's wait and a shorter
+  limit fell due in the same scheduler turn (an origin waiting 2 ms under a 1 ms limit: 989 of 1000 timeouts lost a
+  value; now none). The limit is a request, not a hard bound: a value can arrive after it. A cancellation of the task
+  awaiting the wrapper stays `Cancelled`; a plain `await` is unchanged. Devtrace `OKKAMA_DEV=async` shows each timer
+  batch and each timeout's decision.
 - **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
   `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
   so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose

@@ -29,15 +29,20 @@ import "async/event" take Event;
 //     let response = await bounded.outcome();
 //
 // An origin which is already settled wins without starting a clock wait. When
-// time wins, the origin is cancelled and its cleanup is awaited before
-// `TimedOut` is thrown. Origin values and failures retain their identity when
-// they win. Repeated `outcome()` calls return the same future.
+// the limit passes, the origin is asked to stop (cancelled) and its actual
+// outcome is awaited, cleanup included. `TimedOut` is thrown only when the
+// cancellation stopped it; an origin that finishes anyway (its last `await`
+// had already finished) returns its value or throws its own failure. So the
+// limit is not a hard bound: a value can arrive after it. A cancellation of
+// the task awaiting `outcome()` stays a cancellation. Origin values and
+// failures retain their identity. Repeated `outcome()` calls return the same
+// future.
 //
 // Deadlines are monotonic runtime-local readings. Civil `Instant` values are
 // deliberately not accepted and cannot be converted into timeout deadlines.
 
-// A future with a time limit: TimedOut, and the future cancelled, if it takes
-// longer.
+// A future with a time limit: cancelled when it takes longer, and TimedOut if
+// that stops it.
 object Within<T> {
     has origin is Future<T>;
     has limit is Duration;
@@ -52,14 +57,14 @@ object Within<T> {
         self.clock = clock;
     }
 
-    // origin's result, or TimedOut.
+    // origin's outcome, or TimedOut when the limit stopped it.
     async outcome() is T {
         throw TimedOut.elapsed;
     }
 }
 
-// A future with a deadline: TimedOut, and the future cancelled, if the deadline
-// passes.
+// A future with a deadline: cancelled when the deadline passes, and TimedOut
+// if that stops it.
 object Before<T> {
     has origin is Future<T>;
     has deadline is MonotonicInstant;
@@ -68,7 +73,7 @@ object Before<T> {
     // origin with a monotonic deadline on clock.
     Before(:origin, :deadline, :clock);
 
-    // origin's result, or TimedOut.
+    // origin's outcome, or TimedOut when the deadline stopped it.
     async outcome() is T {
         throw TimedOut.elapsed;
     }

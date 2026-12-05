@@ -4,6 +4,23 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Within/Before: the origin's actual outcome decides; TimedOut only when the deadline stopped it (#1335, 2026-12-05; owner, option A)
+
+- The deadline requests cooperative cancellation and the wrapper waits for the origin's actual outcome (as before).
+  A value → the waiter gets it. An ordinary failure → it is the PRIMARY failure thrown (TimedOut neither replaces nor
+  wraps it). `TimedOut` only when the deadline's cancellation really stopped the origin (it ended `Cancelled`; a
+  cleanup failure while unwinding stays attached to `TimedOut` as before). A cancellation of the wrapper itself
+  (`external`) stays `Cancelled`, whatever the origin ends with. No hard deadline by the clock: a value can arrive
+  after the limit (Bible 20.7, timeout.ok say so).
+- Scope: only Within/Before (`drivers.rs::consume`, `Collection::timed_out`). A plain structured `await` is unchanged:
+  a task cancelled while awaiting a child whose own last `await` had finished still raises `Cancelled` when the child
+  ends with a value (`tasks.rs::wake_waiter`); so an origin two Okkama frames above its wait can still end
+  `Cancelled` (inner value made) and the wrapper then throws `TimedOut`. Not relitigated here.
+- Why: investigation of the #1283 finding (state.md): the old boundary ("settled before the wrapper looked") depended
+  on the depth of the origin's await chain; a one-frame wrapper over a wait lost 989/1000 values in the repro.
+  Rejected: B (decide at the end of the scheduler turn: a new scheduler phase, plain await not covered), C (keep and
+  document the `await origin` pattern; the pattern stays valid).
+
 ## `@byte` copy costs are stated per platform, as measured (#1334, 2026-12-05; coordinator's brief, figures by me)
 
 - docs/extensions.md gives the VM thread's time per call by platform and condition (local machine or shared GitHub

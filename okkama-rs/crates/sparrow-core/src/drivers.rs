@@ -918,6 +918,8 @@ struct Collection {
     failed: FastSet<Word>,
     external: Option<Word>,
     finishing: bool,
+    /// Within/Before: the timer won and the origin was asked to stop (#1335).
+    timed_out: bool,
 }
 impl Payload for Collection {
     fn trace(&self, visit: &mut dyn FnMut(Word, Repr)) {
@@ -985,6 +987,7 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             failed: FastSet::default(),
             external: None,
             finishing: false,
+            timed_out: false,
         };
         set_state(runtime, frame, Box::new(payload));
         let step = if strategy == Strategy::Timeout {
@@ -1229,7 +1232,35 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     }
     let c = collection(runtime, frame);
     if c.strategy == Strategy::Timeout && index == 1 && !c.finishing && result.is_ok() {
+        c.timed_out = true;
         result = Err(failure_of(runtime, function, 0));
+    }
+    // #1335 (owner, 2026-12-05): the deadline only asks the origin to stop. An origin that ends with a value or a
+    // failure of its own, not stopped by that request (its last `await` had finished, Bible 20.5), decides the
+    // outcome: its value is returned, its failure is thrown as the primary one, and `TimedOut` is dropped. An
+    // origin that ends cancelled keeps `TimedOut`; a cancellation of the wrapper itself (`external`) stays one.
+    let c = collection(runtime, frame);
+    if c.strategy == Strategy::Timeout && index == 0 && c.timed_out && c.external.is_none() {
+        let stopped = match result {
+            Ok(_) => false,
+            Err(failure) => runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)),
+        };
+        if !stopped {
+            let c = collection(runtime, frame);
+            debug_assert!(!c.consumed[0], "origin consumed twice");
+            c.consumed[0] = true;
+            c.remaining -= 1;
+            c.failures.clear();
+            c.failed.clear();
+            match result {
+                Ok(value) => c.winner = Some(value),
+                Err(failure) => {
+                    c.failed.insert(failure);
+                    c.failures.push(failure);
+                }
+            }
+            return;
+        }
     }
     let ignore = match result {
         Err(failure) => {

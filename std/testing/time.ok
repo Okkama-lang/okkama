@@ -9,7 +9,7 @@ module testing/time v1.0.0;
 // It works only inside a test.
 
 import "testing/check" take CheckContext;
-import "time/clock" take Timing, Instant, MonotonicInstant;
+import "time/clock" take Timing, Instant, MonotonicInstant, SystemClock;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -439,4 +439,275 @@ async test "an origin still running when its timer settles is cancelled" {
     );
     test.ok(origin.cancelled());
     held.release();
+}
+
+// #1335: a resource whose destroy is counted.
+hidden object CountedResource {
+    has destroys is Atomic<int>;
+
+    CountedResource(:destroys);
+
+    held() is int {
+        0;
+    }
+
+    destroy {
+        destroys.replace(destroys.value() + 1);
+    }
+}
+
+// #1335: an origin of Okkama code over a clock wait, one frame above the wait,
+// with a counted `defer` and a counted resource held across the wait.
+hidden object WaitingOrigin {
+    has clock is ManualClock;
+    has wait is Duration;
+    has defers is Atomic<int>;
+    has destroys is Atomic<int>;
+
+    WaitingOrigin(:clock, :wait, :defers, :destroys);
+
+    async value() is int {
+        defer defers.replace(defers.value() + 1);
+        let resource = CountedResource(destroys: destroys);
+        await clock.wait(wait);
+        7 + resource.held();
+    }
+
+    async failure() is int {
+        defer defers.replace(defers.value() + 1);
+        let resource = CountedResource(destroys: destroys);
+        await clock.wait(wait);
+        if resource.held() == 0 {
+            throw HeldFailure.released;
+        }
+        7;
+    }
+
+    // Its cleanup waits for gate, so the wrapper waits with it.
+    async slow_cleanup(gate is Event) is int {
+        defer await gate.wait();
+        defer defers.replace(defers.value() + 1);
+        let resource = CountedResource(destroys: destroys);
+        await clock.wait(wait);
+        7 + resource.held();
+    }
+}
+
+// #1335: Within and Before over a ManualClock that moves once by step.
+hidden object Deadlines {
+    has clock is ManualClock;
+
+    Deadlines(:clock);
+
+    async within(origin is Future<int>, limit is Duration, step is Duration) is string {
+        let within is Within<int> = Within(origin: origin, limit: limit, clock: clock);
+        let within_outcome is async () is int = within.outcome;
+        let bounded = spawn within_outcome();
+        clock.advance(step);
+        await self.described(bounded);
+    }
+
+    async before(origin is Future<int>, limit is Duration, step is Duration) is string {
+        let before is Before<int> = Before(
+            origin: origin,
+            deadline: clock.monotonic_instant() + limit,
+            clock: clock
+        );
+        let before_outcome is async () is int = before.outcome;
+        let bounded = spawn before_outcome();
+        clock.advance(step);
+        await self.described(bounded);
+    }
+
+    // The origin is the clock's own wait: no frame between it and the wrapper.
+    async within_wait(wait is Duration, limit is Duration, step is Duration) is string {
+        let within = Within(origin: clock.wait(wait), limit: limit, clock: clock);
+        let within_outcome is async () is void = within.outcome;
+        let bounded = spawn within_outcome();
+        clock.advance(step);
+        try {
+            await bounded;
+            "settled";
+        }
+        catch error is TimedOut {
+            "timed out";
+        }
+    }
+
+    async described(bounded is Future<int>) is string {
+        try {
+            (await bounded).string();
+        }
+        catch error is TimedOut {
+            "timed out";
+        }
+        catch error is HeldFailure {
+            "its failure";
+        }
+        catch error is Cancelled {
+            "cancelled";
+        }
+    }
+}
+
+hidden object Seconds {
+    Seconds();
+
+    of(count is int) is Duration {
+        Duration(seconds: count.rat());
+    }
+}
+
+// Lets every task woken so far run to its next suspension.
+hidden object Turns {
+    Turns();
+
+    async drained() is void {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+}
+
+// #1335 (owner, 2026-12-05): the deadline asks the origin to stop; an origin
+// whose last `await` had already finished when it was asked (both clock waits
+// fell due in one advance) ends with its value, and the wrapper returns it,
+// also when its own wait was longer than the limit. One frame of Okkama code
+// between the wrapper and the wait used to lose the value to `TimedOut`.
+async test "an origin that finishes in the deadline's turn returns its value" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let deadlines = Deadlines(clock: clock);
+    let defers = Atomic(0);
+    let destroys = Atomic(0);
+    // (origin's wait, limit) in seconds: before the limit, at it, past it.
+    for [[1, 2], [2, 2], [2, 1]] -> times {
+        let origin = WaitingOrigin(
+            clock: clock,
+            wait: Seconds().of(times[0]),
+            defers: defers,
+            destroys: destroys
+        );
+        test.is(
+            await deadlines.within(origin.value(), Seconds().of(times[1]), Seconds().of(2)),
+            "7"
+        );
+        test.is(
+            await deadlines.before(origin.value(), Seconds().of(times[1]), Seconds().of(2)),
+            "7"
+        );
+        test.is(
+            await deadlines.within_wait(
+                Seconds().of(times[0]),
+                Seconds().of(times[1]),
+                Seconds().of(2)
+            ),
+            "settled"
+        );
+    }
+    test.is(defers.value(), 6);
+    test.is(destroys.value(), 6);
+    test.is(clock.pending(), 0);
+}
+
+async test "an origin's own failure after the deadline is the failure thrown" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let deadlines = Deadlines(clock: clock);
+    let defers = Atomic(0);
+    let destroys = Atomic(0);
+    let origin = WaitingOrigin(
+        clock: clock,
+        wait: Seconds().of(2),
+        defers: defers,
+        destroys: destroys
+    );
+    test.is(
+        await deadlines.within(origin.failure(), Seconds().of(1), Seconds().of(2)),
+        "its failure"
+    );
+    test.is(
+        await deadlines.before(origin.failure(), Seconds().of(1), Seconds().of(2)),
+        "its failure"
+    );
+    test.is(defers.value(), 2);
+    test.is(destroys.value(), 2);
+}
+
+// The limit passes while the origin still waits: the cancellation stops it at
+// its `await`, its cleanup runs once, and the wrapper throws TimedOut.
+async test "an origin the deadline stops ends in TimedOut after its cleanup" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let deadlines = Deadlines(clock: clock);
+    let defers = Atomic(0);
+    let destroys = Atomic(0);
+    let source = WaitingOrigin(
+        clock: clock,
+        wait: Seconds().of(2),
+        defers: defers,
+        destroys: destroys
+    );
+    let first = source.value();
+    test.is(await deadlines.within(first, Seconds().of(1), Seconds().of(1)), "timed out");
+    test.ok(first.cancelled());
+    let second = source.value();
+    test.is(await deadlines.before(second, Seconds().of(1), Seconds().of(1)), "timed out");
+    test.ok(second.cancelled());
+    test.is(
+        await deadlines.within_wait(Seconds().of(2), Seconds().of(1), Seconds().of(1)),
+        "timed out"
+    );
+    test.is(defers.value(), 2);
+    test.is(destroys.value(), 2);
+    test.is(clock.pending(), 0);
+}
+
+// A cancellation of the wrapper itself is not hidden behind its timer, nor
+// replaced by a value the origin made after it.
+async test "a cancelled Within or Before stays cancelled" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    defer clock.close();
+    let defers = Atomic(0);
+    let destroys = Atomic(0);
+    let source = WaitingOrigin(
+        clock: clock,
+        wait: Seconds().of(2),
+        defers: defers,
+        destroys: destroys
+    );
+    // Cancelled while both still wait.
+    let waiting is Within<int> = Within(
+        origin: source.value(),
+        limit: Seconds().of(1),
+        clock: clock
+    );
+    let waiting_outcome is async () is int = waiting.outcome;
+    let early = spawn waiting_outcome();
+    early.cancel();
+    test.is(await Deadlines(clock: clock).described(early), "cancelled");
+    // Cancelled in the turn both waits fell due: the origin makes its value,
+    // the wrapper is still cancelled.
+    let late is Within<int> = Within(origin: source.value(), limit: Seconds().of(1), clock: clock);
+    let late_outcome is async () is int = late.outcome;
+    let same_turn = spawn late_outcome();
+    clock.advance(Seconds().of(2));
+    same_turn.cancel();
+    test.is(await Deadlines(clock: clock).described(same_turn), "cancelled");
+    // Cancelled after time won, while the origin's cleanup still runs.
+    let gate = Event();
+    let bounded is Before<int> = Before(
+        origin: source.slow_cleanup(gate),
+        deadline: clock.monotonic_instant() + Seconds().of(1),
+        clock: clock
+    );
+    let bounded_outcome is async () is int = bounded.outcome;
+    let cleaning = spawn bounded_outcome();
+    clock.advance(Seconds().of(1));
+    await Turns().drained();
+    test.ok(!cleaning.done());
+    cleaning.cancel();
+    gate.set();
+    test.is(await Deadlines(clock: clock).described(cleaning), "cancelled");
+    test.is(defers.value(), 3);
+    test.is(destroys.value(), 3);
+    test.is(clock.pending(), 0);
 }
