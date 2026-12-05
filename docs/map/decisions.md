@@ -17,6 +17,10 @@ the session's memory; older rulings live in the commits and tickets named.
   output changed. The narrow rule (DONE reaches only its result) is refused: it destroys the lamp before a child reads
   the winner of a finished `Raced` (test `a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp`).
 - Supersedes the #1313 entry's "not taken: a Future reaching only its result once finished (#1314)".
+- Scope (owner, 2026-12-06, after Fable's joint review §3.3): the rule stays with a Future that finished with a result
+  and is then given to a child. A finished group child (the close's finished-child branch walks its arguments) and a
+  Future that ended with a failure keep their arguments as before; not to be extended.
+
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 
 - Owner, 2026-12-06: the value passes to the caller's scope; it is destroyed when that scope closes if the reader has
