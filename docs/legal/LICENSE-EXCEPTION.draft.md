@@ -123,7 +123,7 @@ alone unless their copyright holders state otherwise.
 
 ## Notes for reviewers (not part of the permission)
 
-**What changed from draft 1** (Fable's review, scratchpad `abi-074/fable-section7-review.md`, edits P1–P8):
+**What changed from draft 1** (Fable's architecture review of 2026-12-05, kept outside the repository; edits P1–P8):
 - P1, with the coordinator's narrowing: the interface is what the named Okkama Project publishes in a versioned
   Release, in `okkama_ext.h` of `okkama-ext-abi`; additions in that header join by publication there, another file or
   a new exported symbol only by an express statement; nothing anyone else adds is part of it (closes the fork hole:

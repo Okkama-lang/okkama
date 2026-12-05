@@ -10,7 +10,7 @@
 > them agrees, is for the owner to establish; commit authorship and `Co-Authored-By` trailers do not settle it.
 >
 > **Why it exists.** A compiled program carries the standard library's code. Fable's review of the extension draft
-> (scratchpad `abi-074/fable-section7-review.md`, section 2) checked with `okkama build` and `sparrow --disassemble`
+> (2026-12-05, kept outside the repository, section 2) checked with `okkama build` and `sparrow --disassemble`
 > on 0.7.4-nightly 54f9821: an `.spb` holds the bodies of the std actions the program reaches, the instances of std
 > generics, std's object, role and enum declarations, and std's scalar constants substituted by value; `native` and
 > `intrinsic` functions stay names that the runtime provides. So shipping a compiled program ships std in object
@@ -104,7 +104,7 @@ remain under the GPL alone unless their copyright holders state otherwise.
   declarations (`role "io.stream::Writing"`, `enum "encoding.utf::ByteOrder"`), a scalar constant by value (`TAU`
   as `const r6, float …` in `main`); `native` and `intrinsic` as names only; no std source text or doc comments
   found (one weak search).
-- Not checked by Fable; probed here once (same binary, `okkama-work/check-0740-lic/spb-probe`, a program using
+- Not checked by Fable; probed here once (same binary, a program using
   `locale/tag` with one test of its own):
   - **Constant arrays and dictionaries.** The `hidden const` maps of `locale/internal/iana` are in the `.spb` as
     global data (`global g0 … data map 51 str "art-lojban" str "jbo" …` to `g8 … map 1 str "heploc"`), nine whole
