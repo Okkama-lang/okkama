@@ -422,6 +422,7 @@ impl Block {
     /// # Safety
     /// `base` came from the global allocator with `Layout::array::<u64>(words)`, and nothing else frees it.
     unsafe fn from_raw(base: Word, words: usize) -> Self {
+        debug_assert!(words > 0 && base != 0 && base.is_multiple_of(8));
         Self { base, words }
     }
 
@@ -3089,8 +3090,9 @@ mod tests {
     }
 
     /// #1328: every kind of heap block (pages of several classes; large objects from `allocate`, from
-    /// `allocate_bytes` uninitialised, from `allocate_zeroed_bytes` and from a finished builder's buffer) is written,
-    /// marked, unmarked, swept and freed through integer addresses only. Small enough for Miri, which this test is for:
+    /// `allocate_bytes` uninitialised, from `allocate_zeroed_bytes` and from a finished builder's buffer, taken as is
+    /// or shrunk) is written, marked, unmarked, swept and freed through integer addresses only, pages also while the
+    /// heap lives on. Small enough for Miri, which this test is for:
     /// `MIRIFLAGS="-Zmiri-permissive-provenance" cargo +nightly miri test -p sparrow-core --lib heap_blocks_1328` (Stacked
     /// Borrows; add `-Zmiri-tree-borrows` for Tree Borrows). Natively it checks the same contents and counts.
     #[test]
@@ -3116,21 +3118,41 @@ mod tests {
             let bytes: Vec<u8> = (0..count * 8 + 5).map(|i| (i % 250 + 1) as u8).collect();
             let copied = heap.allocate_bytes(&bytes);
             let zeroed = heap.allocate_zeroed_bytes(count * 8 + 3);
+            // A builder's buffer taken as it is, and one shrunk to its length first (`Block::from_raw` must get the
+            // layout the realloc left, or the block's drop frees with the wrong one).
             let builder = heap.allocate_builder(Repr::Int, count);
             heap.builder_fill(builder, count, |n| word::small(n as i64).unwrap());
             let finished = heap.builder_finish(builder, false);
+            let roomy = heap.allocate_builder(Repr::Int, count + 40);
+            heap.builder_fill(roomy, count, |n| word::small(n as i64).unwrap());
+            let shrunk = heap.builder_finish(roomy, false);
             heap.allocate_bytes(&bytes); // dead at once
-            assert_eq!(heap.stats().large, 5);
-            kept.extend([array, copied, zeroed, finished]);
+            assert_eq!(heap.stats().large, 6);
+            kept.extend([array, copied, zeroed, finished, shrunk]);
             for _ in 0..2 {
                 heap.collect(|visit| kept.iter().for_each(|&word| visit(word, Repr::Ref)));
-                assert_eq!(heap.stats().large, 4);
-                assert!(heap.elements(array) == ints && heap.elements(finished) == ints);
+                assert_eq!(heap.stats().large, 5);
+                assert!(heap.elements(array) == ints && heap.elements(finished) == ints && heap.elements(shrunk) == ints);
                 assert!(heap.bytes(copied) == &bytes[..]);
                 assert!(heap.bytes(zeroed).iter().all(|&byte| byte == 0));
                 assert_eq!(heap.text(kept[1]), "t0");
                 assert_eq!(heap.integer(heap.field(kept[0], 1)), Integer::Small(7));
                 assert!(kept.iter().all(|&word| heap.header_of(word) & MARK == 0), "marks cleared");
+            }
+            if !stress {
+                // Pages freed while the heap lives on (#435): more empty pages than a sweep keeps.
+                let keep = COLLECTION_FLOOR / PAGE_BYTES + EMPTY_PAGES_SLACK;
+                let cell = vec![word::small(1).unwrap(); SMALL_CLASS_LIMIT - 1];
+                let burst: Vec<Word> =
+                    (0..(keep + 8) * (PAGE_WORDS / SMALL_CLASS_LIMIT)).map(|_| heap.allocate_array(Repr::Int, &cell)).collect();
+                heap.collect(|visit| burst.iter().chain(&kept).for_each(|&word| visit(word, Repr::Ref)));
+                let peak = heap.stats().pages;
+                assert!(peak > keep + 8, "{peak} pages at the peak");
+                heap.collect(|visit| kept.iter().for_each(|&word| visit(word, Repr::Ref)));
+                assert!(heap.stats().pages <= peak - 8, "{} pages after {peak}", heap.stats().pages);
+                let again = heap.allocate_array(Repr::Int, &cell);
+                heap.collect(|visit| visit(again, Repr::Ref));
+                assert!(heap.elements(again) == cell);
             }
             heap.collect(|_| {});
             assert_eq!(heap.stats().large, 0);
