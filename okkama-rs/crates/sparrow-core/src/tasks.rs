@@ -430,6 +430,25 @@ impl Runtime {
             self.running.pop();
             return !pending;
         }
+        // #1332: `resume` leaves its loan open (`Runtime::lend_open`): what `ctx` held before it goes back here, on
+        // every way out of the step, not right after the body returns. (A driver's frame, above, may come without a
+        // context in the tests; a frame with a body always has one.)
+        // SAFETY: `ctx` is the live context of this run.
+        let lent = unsafe { (*ctx).runtime };
+        let over = self.body_step(ctx, function, frame);
+        // The store below stays after the step's last one (`running.pop`): right before it, it is the store that
+        // cost 2-3 ns per resumption (#1332; swapping the two in the binary moves the cost both ways). The fence is
+        // no instruction; it only keeps the optimiser from reordering the stores.
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = lent };
+        over
+    }
+
+    /// One step of the body of `frame`, which is not a driver's (see `run_body`). `resume` leaves `ctx.runtime`
+    /// lent: `run_body` puts back what it held.
+    #[inline(always)]
+    fn body_step(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> bool {
         self.running.push(frame);
         if get(frame, FLAGS) & COMPLETING == 0 {
             // A compiled body's address is in the invocation table: `compile`'s frame is not worth a call (#932);

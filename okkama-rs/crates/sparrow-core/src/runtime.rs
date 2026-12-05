@@ -1373,10 +1373,8 @@ impl Runtime {
 
     /// Start or resume the async body of `frame` (a RUNNING frame of `function`): true while it is pending.
     ///
-    /// Open part of #1332 (#1330 step 2): an async body's machine code still runs without a loan of this reference
-    /// (here and in `resume_cold`'s JIT branch). The loan's form cost 2–3 ns per resumption on the Linux release
-    /// build (async-await +3…+10%, not layout); a cheaper form is being looked for. Until then the debug root stays
-    /// null only with the interpreter (`ctx_root`).
+    /// #1332: the body runs under an open loan (`lend_open`), on both engines: `ctx.runtime` is not put back here.
+    /// `run_body`, the only caller, holds what `ctx` held before and puts it back when it returns.
     #[cfg(feature = "jit")]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
@@ -1385,7 +1383,7 @@ impl Runtime {
             code => code,
         };
         // SAFETY: async bodies take their frame.
-        Ok(unsafe { crate::jit::invoke(code, ctx, &[frame]) } != 0)
+        Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
 
     /// A function without code: the interpreter runs it, or the JIT compiles it first.
@@ -1407,11 +1405,11 @@ impl Runtime {
     #[inline(never)]
     fn resume_cold(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
         if self.interp.is_some() {
-            return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::resume(ctx, function, frame)));
+            return Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame)));
         }
         let code = crate::jit::compile(self, function)?;
         // SAFETY: async bodies take their frame.
-        Ok(unsafe { crate::jit::invoke(code, ctx, &[frame]) } != 0)
+        Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
 
     /// Without the JIT (#1124) the interpreter runs every function: no code is ever published.
@@ -1441,17 +1439,43 @@ impl Runtime {
         result
     }
 
-    /// #1331: the runtime a new context starts with. With the interpreter and debug assertions it is null, so a
-    /// path that derives the runtime from `ctx` without a loan (`lend_to_ctx`) fails at once instead of writing
-    /// under a protected `&mut Runtime`; otherwise it is this runtime, as before.
+    /// #1332: a loan as `lend_to_ctx` makes it, left open: when `body` returns, `ctx.runtime` is not put back. The
+    /// caller of the lender does that: it reads `ctx.runtime` before it calls the lender and writes that value back
+    /// before it returns itself (`run_body` around `resume`). Until then nothing may derive the runtime from `ctx`
+    /// without a loan of its own, which is the rule everywhere outside a loan; `lend_to_ctx` and a nested open loan
+    /// save and put back whatever `ctx` holds, so they nest inside the gap.
+    ///
+    /// Why not `lend_to_ctx`: a store between the return of an async body and `run_body`'s `running.pop` cost 2-3 ns
+    /// per resumption on the Linux release build (any store there did, to any address; #1332). The same store after
+    /// the pop is free, and `run_body` keeps it there.
+    ///
+    /// Checked builds leave null instead of the ended loan, so a derivation in the gap fails at once, as on the null
+    /// root.
+    #[inline]
+    pub(crate) fn lend_open<T>(&mut self, ctx: *mut Ctx, body: impl FnOnce(*mut Ctx) -> T) -> T {
+        let runtime: *mut Runtime = self;
+        let _ = runtime.expose_provenance();
+        // SAFETY: `ctx` is the live context of this run (the callers' contract for every `*mut Ctx`).
+        unsafe { (*ctx).runtime = runtime };
+        let result = body(ctx);
+        if cfg!(debug_assertions) {
+            // SAFETY: as above.
+            unsafe { (*ctx).runtime = std::ptr::null_mut() };
+        }
+        result
+    }
+
+    /// #1331, #1332: the runtime a new context starts with. Under debug assertions it is null, on both engines, so a
+    /// path that derives the runtime from `ctx` on the outer level without a loan (`lend_to_ctx`) fails at once
+    /// instead of writing under a protected `&mut Runtime`; otherwise it is this runtime, as before.
     fn ctx_root(&mut self) -> *mut Runtime {
-        if cfg!(debug_assertions) && self.interp.is_some() { std::ptr::null_mut() } else { self }
+        if cfg!(debug_assertions) { std::ptr::null_mut() } else { self }
     }
 
     #[cfg(not(feature = "jit"))]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
-        Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::resume(ctx, function, frame)))
+        Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame)))
     }
 }
 
