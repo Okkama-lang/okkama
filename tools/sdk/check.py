@@ -3,7 +3,9 @@
 
 1. Export a commit (git archive), lift `publish = false` of okkama-ext-abi, okkama-ext-macros and okkama-ext in
    that throwaway copy only, check each package's file list against tools/sdk/package-files.txt and `cargo package`
-   the three (leaves first; Cargo verifies okkama-ext against the two packaged leaves). Prints each .crate's sha256.
+   the three (leaves first; Cargo verifies okkama-ext against the two packaged leaves). Prints each .crate's sha256
+   and checks that each holds the repository's LICENSE (and NOTICE*, COPYRIGHT*, AUTHORS* if the root has any)
+   byte for byte.
 2. Build a Cargo local registry with the three packages and the crates.io releases their Cargo.lock files name
    (index lines and .crate files from crates.io, checked against the index checksum).
 3. In an empty CARGO_HOME whose only configuration replaces crates.io with that registry, outside the repository:
@@ -34,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SDK = ["okkama-ext-abi", "okkama-ext-macros", "okkama-ext"]
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+LEGAL_PREFIXES = ("NOTICE", "COPYRIGHT", "AUTHORS")
 DYLIB = "dylib" if platform.system() == "Darwin" else "so"
 
 
@@ -114,7 +117,40 @@ def package(commit, out):
         [built] = (target / "package").glob(f"{name}-[0-9]*.crate")
         shutil.copy(built, crates / built.name)
         log(f"sha256 {hashlib.sha256(built.read_bytes()).hexdigest()}  {built.name}")
-    return sorted(crates.glob("*.crate"))
+    packaged = sorted(crates.glob("*.crate"))
+    check_legal(packaged, legal_files(commit))
+    return packaged
+
+
+def legal_files(commit):
+    """The repository's licence and notices at the commit: LICENSE and any NOTICE*, COPYRIGHT* or AUTHORS* file
+    at its root, name -> bytes."""
+    names = subprocess.run(["git", "-C", REPO, "ls-tree", "--name-only", commit], check=True, capture_output=True,
+                           text=True).stdout.split()
+    legal = [n for n in names if n == "LICENSE" or n.upper().startswith(LEGAL_PREFIXES)]
+    if "LICENSE" not in legal:
+        sys.exit(f"{commit} has no LICENSE at the repository root")
+    return {n: subprocess.run(["git", "-C", REPO, "show", f"{commit}:{n}"], check=True, capture_output=True).stdout
+            for n in sorted(legal)}
+
+
+def check_legal(crates, legal):
+    """Each .crate carries the repository's licence and notices, byte for byte (cargo packages nothing from
+    outside a crate's directory, so each crate holds copies; the workspace test sdk_crates_carry_the_project_license
+    keeps them equal in the tree)."""
+    for crate in crates:
+        stem = crate.name[: -len(".crate")]
+        with tarfile.open(crate) as archive:
+            for name, text in legal.items():
+                try:
+                    member = archive.extractfile(f"{stem}/{name}")
+                except KeyError:
+                    member = None
+                if member is None:
+                    sys.exit(f"{crate.name} has no {name}")
+                if member.read() != text:
+                    sys.exit(f"{crate.name}: {name} differs from the repository's {name}")
+    log(f"legal: {', '.join(legal)} in every package, byte for byte as the repository's")
 
 
 def registry(crates, out):

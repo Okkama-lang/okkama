@@ -12,7 +12,7 @@ documentation = "https://docs.rs/okkama-ext-abi"
 readme = "README.md"
 keywords = ["okkama", "ffi", "extension", "abi"]
 categories = ["external-ffi-bindings"]
-include = ["src/**", "include/**", "tests/**", "README.md"]
+include = ["src/**", "include/**", "tests/**", "README.md", "LICENSE"]
 publish = false
 
 # The wire ABI this version speaks (OKKAMA_EXT_ABI), readable with `cargo metadata` before a build.

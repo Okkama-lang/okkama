@@ -2,6 +2,7 @@
 okkama-ext-abi: Cargo.lock
 okkama-ext-abi: Cargo.toml
 okkama-ext-abi: Cargo.toml.orig
+okkama-ext-abi: LICENSE
 okkama-ext-abi: README.md
 okkama-ext-abi: include/okkama_ext.h
 okkama-ext-abi: src/lib.rs
@@ -9,11 +10,13 @@ okkama-ext-abi: tests/header.rs
 okkama-ext-macros: Cargo.lock
 okkama-ext-macros: Cargo.toml
 okkama-ext-macros: Cargo.toml.orig
+okkama-ext-macros: LICENSE
 okkama-ext-macros: README.md
 okkama-ext-macros: src/lib.rs
 okkama-ext: Cargo.lock
 okkama-ext: Cargo.toml
 okkama-ext: Cargo.toml.orig
+okkama-ext: LICENSE
 okkama-ext: README.md
 okkama-ext: src/__private.rs
 okkama-ext: src/lib.rs
