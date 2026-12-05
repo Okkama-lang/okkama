@@ -66,6 +66,21 @@ http1_session, server.ok 913/1380: unaffected. (5) Cancelled handlers that do no
 guard collection, web/app signals, smtp_session 359 rethrows): not origins under a deadline. Run locally: async/timeout,
 async/channel, async/collect, testing/time (all configurations), the http2 test above; the rest of std in the Wave.
 
+Fable's delta (2026-12-05), same branch: 7d04a8ec1, 13285d469. Д1: two pending outcome() calls of one wrapper (like two
+wrappers over one origin) are each other's "somebody else": TimedOut, then Cancelled (0.7.3: TimedOut twice);
+timeout.ok, Bible 20.7 EN/RU, CHANGELOG, decisions say so, name the case that cannot be told apart (an origin cancelled
+through a future it awaited gives TimedOut) and recommend keeping the Future outcome() returned to share one outcome;
+test "two pending outcome() calls and one shared outcome". Unit: a cancelled wrapper whose origin ends Cancelled with a
+cleanup failure keeps it as a secondary. Perf, macOS instructions retired (release cfg: --cfg okkama_release, frame
+pointers, fat LTO; targets t-0740-1335-relA/relB, 4M rounds + 400k warm-up, whole process): async-await A 3.4077G, B
+3.4066-3.4076G, equal, so its +1..2.7% in the Docker ABBA is layout (cycles vary run to run by ±3% here too).
+async-all-futures was +1.1..1.4% instructions (33.44G → 33.81..33.90G): a base build padded by the same 24 bytes gave
+33.79G, so the cost was the payload growing from 256 to 272 bytes (the TimedOut record as Option<Word>), not the code;
+bisect: 83d47c6f0 (devtrace) +2.2% from an extra collection() lookup per input, 5f45bde76 +3.9%. With timed_out back to
+a bool (TimedOut found as failures[0]) the payload is 256 bytes and all-futures is 33.43G → 33.50G (+0.2%);
+timeout_result out of line (inlined: +0.2% more). Lesson: Collection payload size is hot for every collector; keep it ≤
+256 bytes.
+
 ## Within/Before lose a value made after time won (#1283 finding) — investigate/within-race, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-within from c1675985a (release/074); target t-0740-within. Classification: not a runtime
