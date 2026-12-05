@@ -3745,7 +3745,7 @@ fn help_pages_are_complete_and_check_refuses_format() {
         assert!(ir.contains(pass), "{pass}: {ir}");
     }
     let lint = stdout(&run(&["help", "lint"]));
-    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link", "accessor"] {
+    for rule in ["hidden-error", "non-exhaustive-match", "doc-note", "unresolved-doc-link", "accessor"] {
         assert!(lint.contains(rule), "{rule}: {lint}");
     }
     let source = TempFile::new("check-format.ok", HELLO.as_bytes());

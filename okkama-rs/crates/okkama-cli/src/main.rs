@@ -895,17 +895,20 @@ USAGE:
     okkama lint <FILE>...
 
 Checks each FILE like `okkama check` (imports included; files with tests in
-test mode) and adds the lint rules: unused-import, unused-let,
-unused-hidden, unreachable, snake-case, hidden-error, non-exhaustive-match,
+test mode) and reports everything check reports, then adds the lint rules:
+unused-import, unused-let, unused-hidden, unreachable, snake-case,
+hidden-error, non-exhaustive-match, doc-note (a comment that documents no
+declaration, or a module overview on both sides of the imports),
 missing-docs and unresolved-doc-link, and the note accessor (a public
 action without parameters whose body only returns one of its object's
 fields; not one that answers a role the object does, nor `string()`).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
-`file:line:column: severity[rule]: message`, severity `error`, `warning` or
-`note`; exit status 1 if an error or a warning was reported (a note is a
-review aid and never fails the run). A `let` whose name starts with `_` is
-never reported as unused.
+`file:line:column: severity[rule]: message` (check's findings without a
+rule), severity `error`, `warning` or `note`; exit status 1 if an error or a
+warning was reported (a note is a review aid and never fails the run). A
+`let` whose name starts with `_` is never reported as unused, nor an import
+a builtin needs (`ordering()` compares through `Comparing`).
 ";
 
 fn lint_command(args: &[String]) -> Outcome {
