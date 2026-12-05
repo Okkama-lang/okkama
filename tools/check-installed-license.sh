@@ -3,11 +3,12 @@
 # Проверяет, что пакет Okkama ставит тексты лицензий из tools/package-licenses.txt
 # байт в байт как в репозитории (#1340). Отсутствие или расхождение — выход 1.
 #
-#     tools/check-installed-license.sh dist DIR         # все пакеты в DIR (tar.gz, .pkg, .deb, .rpm)
+#     tools/check-installed-license.sh dist DIR         # все пакеты в DIR (tar.gz, symbols, .pkg, .deb, .rpm)
 #     tools/check-installed-license.sh archive F.tar.gz # в архиве и после install.sh --prefix (env -i, чистый HOME)
 #     tools/check-installed-license.sh pkg F.pkg        # payload .pkg (macOS): /usr/local/share/doc/okkama
 #     tools/check-installed-license.sh deb F.deb        # /usr/share/doc/okkama/copyright: все тексты подряд
 #     tools/check-installed-license.sh rpm F.rpm        # /usr/share/licenses/okkama, флаг %license
+#     tools/check-installed-license.sh symbols F-symbols.tar.gz  # рядом с бинарниками, без install.sh (#1341)
 #     tools/check-installed-license.sh prefix DIR       # установленный префикс: DIR/share/doc/okkama
 #     tools/check-installed-license.sh deb-root /       # система после dpkg -i
 #     tools/check-installed-license.sh rpm-root /       # система после rpm -i
@@ -93,6 +94,17 @@ check_archive() {
     rm -rf "$tmp"
 }
 
+# The symbols archive (#1109) holds the unstripped binaries and the licence texts beside them, nothing to install.
+check_symbols() {
+    local file="$1" tmp top
+    tmp="$(scratch)"
+    tar -C "$tmp" -xzf "$file"
+    top="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
+    if [[ -z "$top" ]]; then fail "$file: empty archive"; rm -rf "$tmp"; return; fi
+    check_dir "$(basename "$file")" "$top"
+    rm -rf "$tmp"
+}
+
 check_pkg() {
     local file="$1" tmp
     command -v pkgutil >/dev/null 2>&1 || { fail "$file: checking a .pkg needs pkgutil (macOS)"; return; }
@@ -146,7 +158,7 @@ check_rpm() {
 
 kind="${1:-}"
 target="${2:-}"
-[[ -n "$kind" && -n "$target" ]] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ -n "$kind" && -n "$target" ]] || { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 if [[ -d "$target" ]]; then
     target="$(cd -P "$target" && pwd)"
 else
@@ -158,6 +170,7 @@ case "$kind" in
     deb-root) check_copyright "dpkg -i" "${target%/}/usr/share/doc/okkama" ;;
     rpm-root) check_dir "rpm -i" "${target%/}/usr/share/licenses/okkama" ;;
     archive) check_archive "$target" ;;
+    symbols) check_symbols "$target" ;;
     pkg) check_pkg "$target" ;;
     deb) check_deb "$target" ;;
     rpm) check_rpm "$target" ;;
@@ -166,7 +179,7 @@ case "$kind" in
         for file in "$target"/*.tar.gz "$target"/*.pkg "$target"/*.deb "$target"/*.rpm; do
             [[ -f "$file" ]] || continue
             case "$file" in
-                *-symbols.tar.gz) continue ;;
+                *-symbols.tar.gz) check_symbols "$file" ;;
                 *.tar.gz) check_archive "$file" ;;
                 *.pkg) check_pkg "$file" ;;
                 *.deb) check_deb "$file" ;;

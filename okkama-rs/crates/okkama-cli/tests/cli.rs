@@ -3715,6 +3715,34 @@ fn man_publishing_package_archive_installs_and_uninstalls_its_own_pages() {
     assert!(!prefix.join("share/man/man3/io-stdout.3ok").exists());
     assert!(!licence.exists());
     assert!(unrelated.exists());
+    // #1341: the symbols archive carries the licence and third-party texts beside the unstripped binaries; the
+    // check fails when a notice is missing or substituted.
+    let symbols = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with("-symbols.tar.gz")).unwrap();
+    let check = |archive: &std::path::Path| Command::new("bash").arg(repo.join("tools/check-installed-license.sh"))
+        .arg("symbols").arg(archive).output().unwrap();
+    let checked = check(&symbols);
+    assert!(checked.status.success(), "{}{}", stdout(&checked), stderr(&checked));
+    let unpacked = root.join("symbols");
+    std::fs::create_dir_all(&unpacked).unwrap();
+    assert!(Command::new("tar").arg("-xzf").arg(&symbols).arg("-C").arg(&unpacked).status().unwrap().success());
+    let top = std::fs::read_dir(&unpacked).unwrap().next().unwrap().unwrap().path();
+    let notices = top.join("THIRD-PARTY-NOTICES");
+    let original = std::fs::read(&notices).unwrap();
+    assert_eq!(original, std::fs::read(repo.join("tools/third-party/THIRD-PARTY-NOTICES")).unwrap());
+    for (case, broken) in [("missing", None), ("substituted", Some(b"not the notices\n".to_vec()))] {
+        match &broken {
+            None => std::fs::remove_file(&notices).unwrap(),
+            Some(bytes) => std::fs::write(&notices, bytes).unwrap(),
+        }
+        let archive = root.join(format!("{case}-symbols.tar.gz"));
+        assert!(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(&unpacked)
+            .arg(top.file_name().unwrap()).status().unwrap().success());
+        let failed = check(&archive);
+        assert_eq!(failed.status.code(), Some(1), "{case}: {}{}", stdout(&failed), stderr(&failed));
+        assert!(stderr(&failed).contains("THIRD-PARTY-NOTICES"), "{case}: {}", stderr(&failed));
+        std::fs::write(&notices, &original).unwrap();
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

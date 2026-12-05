@@ -4,6 +4,33 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Third-party notices: one generated file, a guard, symbols archives too (#1341, 2026-12-05; coordinator's brief, method by me)
+
+- Inventory = what links: `cargo tree --locked -e normal,no-proc-macro -p okkama-cli -p sparrow-cli -p blade-cli
+  --target T` for aarch64-apple-darwin, x86_64-apple-darwin and x86_64-unknown-linux-gnu (one build of the three
+  packages, as package.sh and packages.yml; no cfg-gated deps on okkama_release). 182 third-party crates (mach2 only
+  on macOS, linux-raw-sys only on Linux), num-bigint and cranelift-frontend vendored. Cross-checked against the
+  candidate's unstripped binaries: every crate named in their symbols is in the tree except the Rust standard
+  library's (std, core, alloc, addr2line, object, rustc_demangle, std_detect …), covered by the toolchain's
+  COPYRIGHT-library.html. C linked: AWS-LC (aws-lc-sys), ring's BoringSSL parts, zstd, mimalloc 2, SQLite (public
+  domain); blade links none of them.
+- Texts are copied, never written: each crate's root LICENSE*/COPYING*/NOTICE*/COPYRIGHT*/UNLICENSE*, plus the
+  bundled C libraries' files named in inventory.json; five crates that ship none take the texts of a crate from the
+  same upstream release (alloc-stdlib from alloc-no-stdlib; cranelift-assembler-x64, cranelift-bitset,
+  wasmtime-internal-core, wasmtime-internal-jit-icache-coherence from cranelift-codegen). Byte-identical texts are
+  printed once with every package they come from. zstd is used under BSD (its GPL-2.0 COPYING not reproduced).
+- MPL-2.0 (canonical text from mozilla.org/media/MPL/2.0/index.txt, sha256 3f3d9e00…) is reproduced for the PSL; its
+  Source Code Form is named: tools/data/public_suffix_list.dat at the release tag and upstream commit 3929462.
+- Shipping: THIRD-PARTY-NOTICES and RUST-STD-COPYRIGHT.html join tools/package-licenses.txt, so every format of
+  #1340 carries them (the .deb's copyright grows to ~0.9 MB, concatenated); the symbols archive gets the same texts
+  at its top, checked by `check-installed-license.sh symbols` without install.sh.
+- Guard: `notices.py --check` fails on a licence id outside allowed_licenses, a crate without a text, an inventory
+  entry no longer linked, a stale THIRD-PARTY-NOTICES, or (on the pinned toolchain) a changed Rust std notice. Runs
+  in packages.yml (every platform, before packaging) and in audit.yml (push, PR, weekly).
+- Open questions, not decided (listed in the file): WHATWG entities (CC BY 4.0?), IANA subtag registry and ISO 4217
+  (no licence stated), RFC 7541's HPACK table (IETF Trust), whether the comment-free psl.dat meets MPL §3.2/§3.4,
+  AWS-LC's s2n-bignum and jitterentropy LICENSE files referenced but not in the crate.
+
 ## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
 
 - One list, tools/package-licenses.txt: the repository's LICENSE (GPL-3.0-only) and tools/data/cldr-46.1/LICENSE

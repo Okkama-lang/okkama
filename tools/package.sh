@@ -24,7 +24,8 @@
 #
 # Лицензии ставит каждый формат: install.sh — в <префикс>/share/doc/okkama, .pkg — в
 # /usr/local/share/doc/okkama, .deb — в /usr/share/doc/okkama/copyright (все тексты подряд),
-# .rpm — в /usr/share/licenses/okkama (%license). Проверка — tools/check-installed-license.sh.
+# .rpm — в /usr/share/licenses/okkama (%license), -symbols.tar.gz — рядом с бинарниками (#1341).
+# Проверка — tools/check-installed-license.sh.
 
 set -euo pipefail
 # macOS: без AppleDouble-файлов `._*` и расширенных атрибутов в tar и pkg.
@@ -46,7 +47,7 @@ while [[ $# -gt 0 ]]; do
         --installer) INSTALLER=1; shift ;;
         --man-pages) MAN_PAGES=1; shift ;;
         --version) VERSION="$2"; shift 2 ;;
-        -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "package.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -115,6 +116,8 @@ LICENSE_NAMES=()
 while read -r source name; do
     [[ -z "$source" || "$source" == \#* ]] && continue
     install -m 644 "$ROOT/$source" "$LICENSE_DIR/$name"
+    # The symbols archive carries the same binaries, unstripped: the same texts at its top (#1341).
+    install -m 644 "$ROOT/$source" "$SYMBOLS/$name"
     LICENSE_NAMES+=("$name")
 done < "$ROOT/tools/package-licenses.txt"
 
