@@ -545,3 +545,6 @@ TextMate-compatible editor can use
 ## License
 
 [GPL-3.0](LICENSE) © Alexander Ponomarev
+
+The Rust extension SDK crates (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) are MIT OR Apache-2.0; see
+[docs/extensions.md](docs/extensions.md#rust-sdk).

@@ -1,0 +1,17 @@
+[module]
+name = "hello"
+version = "1.0.0"
+
+[build]
+entry = "src/main.ok"
+output = "target/hello.spb"
+
+[run]
+args = []
+env = {}
+
+[dependencies]
+greet = { path = "../greet", version = "1.0.0" }
+
+[native]
+allow = ["greet"]

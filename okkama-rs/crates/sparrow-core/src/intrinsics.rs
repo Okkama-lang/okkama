@@ -220,7 +220,7 @@ fn program_failure(message: &str) -> Outcome {
 #[inline(never)]
 pub extern "C" fn rt_intrinsic(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
     let frame = crate::runtime::frame_pointer!();
-    let runtime = unsafe { &mut *(*ctx).runtime };
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let mut words = [UNBOUND; 4];
     let count = (count as usize).min(words.len());
     words[..count].copy_from_slice(unsafe { std::slice::from_raw_parts(arguments, count) });

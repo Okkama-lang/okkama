@@ -6,6 +6,32 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.4] — 2026-12-05
+
+Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
+
+**Rust extension SDK.** It now stands on its own (#1238). `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi`
+(C ABI 1, unchanged) build outside this repository as packaged crates that a project names as `okkama-ext = "0.1.0"`.
+They are licensed MIT OR Apache-2.0; the rest of Okkama stays GPL-3.0-only. They have been checked on macOS arm64 and
+Linux x86_64 with this release's binaries, and the external packages were built on them. New in the SDK:
+- blocking functions see cancellation as a flag, a callback, a descriptor or a future (#1257, #1289);
+- a taken value goes back when the host discards it (#1290);
+- a state declares the native memory it owns (#1301);
+- any function name can be exported (#1256).
+
+**Runtime.** Sparrow's interpreter, JIT entries and heap reach their memory through raw blocks and loans, not
+re-derived references (#1328–#1333). A live extension state stays counted (#1324), and a large `@byte` is written once
+(#1326).
+
+**Language and std.** `Within` and `Before` return what the origin actually ended with, a value or its own failure, and
+end with `TimedOut` only when the deadline stopped it (#1335).
+
+**Tooling.** `okkama lint` reports what `okkama check` reports and no longer calls a builtin's import unused
+(#1336–#1338).
+
+**Packaging.** Every package installs the licence text and the third-party notices (#1340, #1341). An official CLI
+image, `ghcr.io/okkama-lang/okkama:0.7.3`, repackages the published archive (#1237).
+
 ### Added
 
 - **An official CLI image (#1237).** `ghcr.io/okkama-lang/okkama:0.7.3` runs Okkama without installing it:
@@ -13,6 +39,214 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   x86_64 archive, checked against its SHA-256, on `debian:trixie-slim` pinned by digest, as a non-root user
   (uid 10001), linux/amd64 only and with no `latest` tag (tools/docker/runtime/README.md). The `Image` workflow builds
   and smokes it on every change and publishes a version only from a manual run on main, never over an existing tag.
+- **Rust SDK: a state can declare the native memory it owns (#1301).** `#[state(bytes = method)]` (with or without
+  `shared`) names a `fn(&self) -> usize`; the SDK adds its value to the payload box's size in `state_new`, so a
+  `#[state(shared, bytes = held)] struct Image(Picture)` holding 200 MB of pixels is no longer reported as a few dozen
+  bytes. Another signature is a compile error. The value is read once, at creation (ABI 1 cannot report growth,
+  #1321), on the VM thread, and capped at `u32::MAX`, the host's limit; if it panics, a `Taken` state goes back to
+  its source (#1290). Additive inside ABI 1: such an extension loads on 0.7.3, whose
+  host counts the bytes only until the next collection (#1324).
+- **Rust SDK: blocking functions can see cancellation (#1257).** A `#[native(blocking)]` function may take
+  `cancel: &Cancel` as its last parameter; `cancel.requested()` reads the host's `okk_cancel` flag, which turns true
+  when the task is cancelled (a `Within`/`Before` limit too), the run times out or is interrupted, or the runtime
+  tears down. The parameter is not part of the Okkama signature, and ABI 1 already passed the flag, so released
+  hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
+  of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
+  a request, the outcome is unknown, the host discards the result.
+- **Rust SDK: cancellation as a callback, a descriptor or a future (#1289).** `cancel.on_cancel(f)` (a guard),
+  `cancel.fd()` (unix, readable on the request, for `poll(2)`) and `cancel.wait()` (a future for any executor) are
+  served by one watcher thread per extension that polls registered calls every 2 ms and sleeps while there are none,
+  instead of a helper thread per call. Registrations end before the function returns. Latency ≤ one tick (median
+  1.2 ms); a registration costs ~0.2 µs. With Okkama 0.7.2, `Within(100 ms)` around a read that never returns
+  settles after 102–105 ms, also for 32 concurrent calls (one watcher thread). No new dependency, ABI 1 unchanged.
+- **Rust SDK: a value taken from a source goes back when the host discards it (#1290).** A function that pulls (a
+  consumer poll, a queue pop, a stream read) returns `Taken::new(value, give_back)` (or `Result<Taken<T>, Failure>`);
+  the SDK calls `give_back(value)` exactly when the value did not reach the program: the host discarded the result
+  after a cancellation (also one after the function returned) or refused an allocation while writing it. The shim now
+  keeps the value in the job until the host has accepted it. With Okkama 0.7.2, 400 pulls under a 1 ms `Within`
+  lose 19–31 items without it and none before publication with it (10 runs, 251 give-backs). The Okkama signature is
+  `T`'s; ABI 1, released hosts and the shims of functions without `Taken` are unchanged (macro expansion
+  byte-identical). Values lost by the runtime after publication are #1302.
+
+### Fixed
+
+- **Third-party notices ship with the binaries, also in the symbols archives (#1341).** okkama, sparrow and blade
+  statically link 182 Rust crates (MIT, Apache-2.0, BSD, ISC, Zlib and others; C from AWS-LC, ring/BoringSSL,
+  zstd, mimalloc and SQLite) and the Rust standard library, and embed the Public Suffix List (MPL-2.0), tzdb and
+  Unicode data; none of their notices were shipped, and the `-symbols.tar.gz` archives with the unstripped binaries
+  carried no licence at all. tools/third-party/notices.py generates THIRD-PARTY-NOTICES from `cargo tree` of the
+  three release targets and tools/third-party/inventory.json: every linked crate with its licence and every distinct
+  licence text once, unchanged, (also AWS-LC's s2n-bignum and jitterentropy licences, which aws-lc-sys refers to but does not ship, fetched from the
+  upstream commit), plus the embedded data with provenance (the PSL's Source Code Form included) and the
+  open questions. It is installed with the Rust standard library's COPYRIGHT-library.html (RUST-STD-COPYRIGHT.html)
+  through tools/package-licenses.txt in every format, and beside the binaries in the symbols archive;
+  tools/check-installed-license.sh gains `symbols`. `notices.py --check` (packages.yml, audit.yml) fails when a
+  linked crate has a licence outside the allowed list or no licence text, or when the committed file is stale.
+
+- **Every package installs the licence text (#1340).** The macOS `.pkg` carried no licence at all, and
+  `install.sh --prefix` from the tar.gz left LICENSE in the unpacked archive; the `.rpm` marked it `%doc`, so
+  `dnf` in container images (`tsflags=nodocs`) dropped it. The texts listed in tools/package-licenses.txt (the
+  GPL-3.0-only LICENSE and the Unicode License V3 of the CLDR, Unicode and IDNA data the runtime embeds, as they are
+  in the repository) now go to `<prefix>/share/doc/okkama/` from the tar.gz (also inside the archive) and its
+  install.sh (uninstall.sh removes them), to `/usr/local/share/doc/okkama/` from the `.pkg`, into
+  `/usr/share/doc/okkama/copyright` from the `.deb` (the texts concatenated: minimised Ubuntu images keep only that
+  file) and to `/usr/share/licenses/okkama/` as `%license` from the `.rpm`. tools/check-installed-license.sh checks
+  each format byte for byte; packages.yml runs it on every platform's packages and after `dpkg -i` and
+  `rpm -i --excludedocs` in each install-test image, and fails on a missing or different text.
+
+- **`okkama lint`: an import a builtin needs is not unused (#1336).** `import "compare" take Comparing;` for
+  `ordering()` was reported as unused, though the program does not compile without it (examples/bible/08-collections,
+  08-words, std/config/ini.ok). The checker records the standard declarations a file's builtin forms rest on: a
+  standard type in a builtin's signature (`order` gives `Order`, `cursor` a `Cursor`), `ordering` through `Comparing`,
+  operators through their roles and `Order`, `for` through `Iterating` or `Batching`, `<-` through `Writing` and
+  `ByteSource`. Such a name is used when its import is what loads the module; with the module loaded anyway (another
+  name of the import is used, another import reaches it) it is still reported. Over std and examples, removing every
+  import lint reports leaves each of the 57 files compiling (before: 3 did not).
+- **`okkama lint` reports what `okkama check` reports (#1337).** lint stopped after the analysis, so it missed the
+  errors and warnings of later stages: the generic specialization limit of lowering (a documented
+  17-grow-rejected passed lint with exit 0) and the literal Regex patterns outside Dialect 1 (#1221). Each of lint's
+  passes (test mode and production, as check's profiles) now runs those stages on its own analysis when it has no
+  error, as check does, so nothing is analysed twice: lint over std takes 27.1 s instead of 24.5 s. An error or a
+  warning fails the run as lint's own do. The 69 compile-time rejected Bible examples get check's diagnostic,
+  without duplicates; std/regex/pattern.ok and examples/bible/06-patterns.ok show the Regex warning check shows.
+  The editor keeps the inspection without them.
+- **`okkama lint --help` names doc-note (#1338).** The help, the Book's §28.3 tables (EN, RU), the VS Code README and
+  okkama-rs/README.md now list every lint rule (doc-note; unresolved-doc-link in the Book; the README had the old name
+  unused-private) and say that lint prints check's findings too.
+- **Sparrow: debug builds check the runtime's loans (#1333, step 3 of #1330).** For developers, no visible behaviour:
+  in a debug build a helper that derives the runtime from the context takes the loan out of it until it returns,
+  so code it reaches with the context alone may derive the runtime only under a loan of its own; a missing loan,
+  nested or not, on the JIT or the interpreter, stops with "internal error (#1333 loan check)" instead of going
+  unnoticed. Release builds are unchanged byte for byte.
+- **Sparrow: the JIT's entries lend the runtime too (#1332, step 2 of #1330).** Every entry from Rust into compiled
+  code now runs under the entering frame's loan, as the interpreter's entries do since #1331. `Runtime::invoke` (a
+  closure called by its helper, a destroy, a function an intrinsic calls) lends and puts back around the call. An
+  async body (`resume`, both engines) runs under an open loan that `run_body` puts back on its way out, after
+  `running.pop`: a store between the body's return and that pop cost 2–3 ns per resumption on the Linux release
+  build, the same store after it costs nothing. The loan exposes the reference's provenance, which machine code uses
+  when it writes runtime fields at fixed addresses. In a debug build a context starts with no runtime on both
+  engines again. No measurable cost on the micro and ladder A/B.
+- **Sparrow interpreter: entries from Rust without a re-derived `&mut` (#1331, step 1 of #1330).** The runtime put a
+  pointer to itself in the context and went on using its own `&mut` (the root), kept that `&mut` protected over
+  each entry while the code under it reached the runtime only through the context (the seam), and kept the
+  interpreter behind a `Box` that every entry reborrowed. Under Rust's aliasing models each of these is undefined
+  behaviour on the very first entry; Miri stopped every interpreter test that runs a program. Now the interpreter
+  has a raw owner, the interpreter's entries and the four places where Rust calls a helper directly lend the
+  entering frame's own reference to the context (`Runtime::lend_to_ctx`), and with the interpreter in a debug build
+  the context starts with no runtime at all, so a missing loan on the outer level fails at once (nested ones are
+  Miri's). The nine interpreter tests that run programs, and three tests that reach the direct helper calls
+  (future inputs, all futures, a scope inside a scope's body), pass under Miri (Stacked and Tree Borrows) in a build
+  without the JIT, in a new CI job. The JIT's hot entry is unchanged (#1332).
+- **Sparrow interpreter: the register stack's chunks are raw blocks (#1329).** Its chunks were `Box<[Word]>`, and
+  each new frame's pointer was taken through a `&mut` to the whole chunk, which under Rust's aliasing models
+  invalidated the register pointers of the frames below it; the interpreter writes them again when the runtime
+  re-enters it above them. Miri (Stacked and Tree Borrows) reported undefined behaviour in a test of exactly that.
+  A chunk is now one of the heap's raw blocks (#1328), addressed only by its exposed address; stack limits, the
+  overflow refusal and frames are unchanged. The CI Miri job runs the register stack's tests under both models.
+- **Sparrow heap: pages and large objects are raw blocks (#1328).** The heap kept them as `Box<[u64]>` and addressed
+  their cells by integer words taken from the box before it moved into its page or into the list of large objects;
+  under Rust's aliasing models a moved or reborrowed box invalidates those addresses, and Miri reported undefined
+  behaviour in 46 (Stacked Borrows) and 44 (Tree Borrows) of the 57 heap tests. No miscompilation was seen, but the compiler was
+  free to make one. A `Block` is a raw allocation with `Layout::array::<u64>`, addressed only by its exposed address
+  and freed by its drop; #1326's uninitialised and zeroed `@byte` paths are kept, and accounting and layouts are
+  unchanged. The heap tests now pass under Miri with both models, and a new CI Miri job runs `heap::` under each
+  (the 14 that take minutes there and the one that builds a JIT are skipped under Miri).
+- **Sparrow: a large `@byte` is written once (#1326).** `bytes_new` zero-filled a large array before copying the
+  extension's bytes over all of it, and `bytes_reserve` built a temporary zeroed vector and copied it in (twice the
+  memory at its peak, two passes). Now every large `@byte` the runtime builds from a slice (an extension's result,
+  but also file reads, `+`, codecs, the worker wire) is allocated uninitialised and the copy fills it (the padding
+  after the last byte is zeroed), and a reserved array is zeroed in place; the collector sees an array only once it
+  is whole. Measured at the heap level on an M2 Max, release, median of 5: `bytes_new` 64 MiB 1.80–1.88 →
+  1.30–1.31 ms (16 MiB 0.50–0.56 → 0.30–0.32), `bytes_reserve` 64 MiB 2.41–2.45 → 0.54 ms (16 MiB 0.80–0.84 → 0.13).
+  ABI 1 is unchanged. docs/extensions.md now states what remains (#1300): ABI 1 copies `@byte` arguments and
+  results of async exports on the VM thread (per platform, as measured, since #1334), with the alternatives for
+  large data.
+- **Sparrow: a live extension state's size stays counted (#1324).** The `bytes` an extension declares in
+  `state_new` were charged once, as pressure, and dropped out at the first collection: a live state declaring 64 MiB
+  left the runtime's held memory (`MemoryScope::Runtime`, the embedders' and the playground's memory budget) and the
+  collection threshold, so 100 dead 8 MiB states next to it took 101 collections instead of 13. Now a state's bytes
+  are pressure while fresh, then part of the held memory and the threshold until its payload drops (explicit release
+  or collection); a state released before the next collection no longer brings it closer. The CLIs' `--max-memory`
+  (the process allocator's reading) is unchanged. The allocation path is unchanged; ABI 1 too. Under a runtime's
+  own memory budget (embedders, the playground) a program that passed on 0.7.3 can now stop earlier: its live
+  states, and the ones it left to the collector until a collection finds them, count there; Fable's probe, four
+  unreleased states of 48 MiB under 64 MiB, stops at the second.
+- **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
+  no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
+  their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a
+  `Result` alias or lowercase constants cannot break them; a raw name such as `r#box` is accepted by `extension!`.
+  Exported symbols, signatures and ABI 1 are unchanged.
+
+### Changed
+
+- **The Rust extension SDK is MIT OR Apache-2.0 (#1238, owner's decision).** `okkama-ext`, `okkama-ext-macros` and
+  `okkama-ext-abi` state `license = "MIT OR Apache-2.0"`, each package holds `LICENSE-MIT` and `LICENSE-APACHE`
+  (copies of tools/sdk/licenses, the official texts) instead of the repository's GPL `LICENSE`, and their sources and
+  `okkama_ext.h` carry the SPDX identifier. The rest of Okkama (compiler, runtime, standard library) stays
+  GPL-3.0-only. `sdk_crates_carry_their_license` and tools/sdk/check.py check the field and both texts byte for byte
+  in the tree and in every packaged `.crate`. The crates stay unpublished (`publish = false`). An additional
+  permission under GPL v3 section 7 for extensions using only the C ABI is a draft under review, not in effect.
+- **`Within` and `Before` return what the origin actually ended with (#1335, owner's decision).** The limit asks the
+  origin to stop and the wrapper waits for its outcome, as before; now `TimedOut` is thrown only when that cancellation
+  stopped the origin. An origin that finishes anyway, because its last `await` had already finished when the limit
+  passed, returns its value, or throws its own failure as the primary one; so does an origin that catches the
+  `Cancelled` and returns a fallback or throws (both gave `TimedOut` before). A cancellation somebody else requested of
+  the origin before the wrapper did stays `Cancelled`, and so does a cancellation of the wrapper itself, now without its
+  own `TimedOut` attached as a "Secondary cleanup failure" (a run that ended while a timed-out wrapper waited for its
+  origin's cleanup failed with exit 1). The limit is a request, not a hard bound: a value can arrive after it. The
+  boundary still depends on the depth of the origin's code, one frame further than before: an origin of one Okkama frame
+  over its wait (a wrapper around a native pull, #1283) used to lose a value it made whenever its wait and a shorter
+  limit fell due in the same scheduler turn (989 of 1000 timeouts in the repro) and now keeps it; an origin two frames
+  or more above the wait is still stopped at its own `await` (a plain `await` is unchanged, Bible 20.5) and gives
+  `TimedOut`, the value staying in the inner future. Put only the waiting call under `Within`, or keep the inner future
+  and `await` it after `TimedOut`. A repeated `outcome()` races the origin anew, with its own limit (after a `TimedOut`
+  it throws the origin's `Cancelled`); the comment that said it returns the same future was wrong. Two pending
+  `outcome()` calls of one wrapper, like two wrappers over one origin, are each other's "somebody else": when the limit
+  passes, the first throws `TimedOut` and the second `Cancelled` (0.7.3: `TimedOut` twice); keep the Future that
+  `outcome()` returned to share one outcome. One case still gives `TimedOut` without the deadline stopping the origin:
+  it ends `Cancelled` because a future it awaited was cancelled by somebody else. Devtrace `OKKAMA_DEV=async` shows each
+  timer batch and each timeout's decision.
+- **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
+  `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
+  so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose
+  std native table stays internal, so the SDK (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) contains no
+  compiler, Sparrow or other workspace crate and needs no vendored patch. The SDK has its own version, 0.1.0, apart
+  from Okkama's and from the wire ABI's number; existing extensions build unchanged unless they named ABI 1's C
+  names through `okkama_ext` (`okkama_ext::okk_slot`, `OKK_OK`, …), which it no longer re-exports: take them from
+  `okkama-ext-abi`. ABI 1 is frozen: the ABI crate checks every layout at compile time on each target, and tests
+  compile the C header against the Rust definitions and compare its declarations with ABI 1 as released (identical
+  from 0.6.8 to 0.7.3). The header now states that `cancelled()` may be called from any thread until `execute`
+  returns. Each crate has a README, its MSRV (1.97) and edition written out and, for `okkama-ext` and the ABI crate,
+  `[package.metadata.okkama] ext-abi = 1`; `extension!` documents the descriptor it adds, so a crate with
+  `missing_docs` gets no warning. `tools/sdk/check.py` (also a Wave job, on Rust 1.97.0 and stable) packages the
+  three crates from a commit, serves them from a local registry that replaces crates.io in an empty `CARGO_HOME`,
+  runs the unpacked packages' tests and builds consumers that name `okkama-ext = "0.1.0"` only; with a released
+  host it also runs a conformance extension (including `Cancel`, the cancellation watcher and `Taken`) and the
+  guide's Blade walkthrough, and with `--minimal-versions` resolves each package to its minimal direct versions on
+  nightly: `okkama-ext-macros` now asks for the quote 1.0.35 and proc-macro2 1.0.91 that syn 2.0.119 needs, where it
+  asked for any 1.x (#1325). Checked with the released Okkama
+  0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
+  tested combinations. Nothing is published to crates.io yet.
+
+### Documentation
+
+- **`@byte` copy costs per platform (#1334).** docs/extensions.md gave about 0.025–0.09 ms per MiB (an M2 Max) for
+  the copies an async export's `@byte` makes on the VM thread; okkama-image measured about 7 times that on GitHub's
+  Linux runner. It now gives the figures per platform and condition, measured with the new `tools/sdk/copy-cost`
+  (an extension that only copies, timed by the host's own callback timing, so decoding and other work stay out):
+  the local M2 Max (0.022 ms/MiB, up to 0.09 on fresh pages), GitHub's macOS runner (0.05–0.5 ms/MiB) and GitHub's
+  Linux x86_64 runner with glibc (an argument of 32 MiB or more 0.42–1.05 ms/MiB on every call, because glibc maps
+  such a block anew each time; smaller ones 0.4–0.6 ms/MiB the first time and 0.07–0.1 later; a result 0.08–0.29
+  ms/MiB). On that Linux runner 1 ms is reached from about 2–4 MiB on the first call, not from 12 MiB. The tool
+  repeats the measurement on any machine with a development build.
+- **Repeated `results()`, `winner()` and `outcome()` calls (#1339).** async/collect said that repeated calls
+  return the same future. They do not: each call is a new Future over the same inputs, which are never restarted,
+  and an input that has already settled answers at once, earlier inputs first. A second `Raced.winner()` can
+  therefore throw `Cancelled` (the loser the first race cancelled comes first), and so can a second
+  `AllFutures.results()` after a failure. The module comment and the Bible (20.7, EN/RU) now say so and show how to
+  share one outcome: keep the Future the call returned and await it wherever it is needed. Two tests in
+  std/async/collect.ok fix the repeated calls and the kept Future for `Raced` and `AllFutures`. Behaviour is
+  unchanged.
 
 ## [0.7.3] — 2026-12-04
 
@@ -10187,7 +10421,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1

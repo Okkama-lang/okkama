@@ -690,7 +690,7 @@ fn group_wait(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize
     let group = state::<GroupWait>(runtime, frame).expect("group wait").group;
     if state::<GroupWait>(runtime, frame).expect("group wait").phase == 0 {
         let action = runtime.heap.field(receiver, 0);
-        let body = crate::runtime::rt_call_closure(ctx, action, &group, 1);
+        let body = runtime.lend_to_ctx(ctx, |ctx| crate::runtime::rt_call_closure(ctx, action, &group, 1));
         let s = state::<GroupWait>(runtime, frame).expect("group wait");
         s.phase = 1;
         match unsafe { (*ctx).status } {
@@ -871,7 +871,7 @@ fn scope_cleanup(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, deliver: boo
     let s = state::<GroupWait>(runtime, frame).expect("group wait");
     let (resources, value, primary) = (s.resources, s.value, s.external);
     let keep = if s.value_repr == Repr::Ref && primary.is_none() { value } else { UNBOUND };
-    match tasks::rt_region_settle(ctx, frame, resources, keep, primary.unwrap_or(UNBOUND)) {
+    match runtime.lend_to_ctx(ctx, |ctx| tasks::rt_region_settle(ctx, frame, resources, keep, primary.unwrap_or(UNBOUND))) {
         tasks::AWAIT_PENDING => Pending,
         _ if unsafe { (*ctx).status } != OK => match call_failed(ctx) {
             Ok(failure) => Failed(failure),
@@ -918,6 +918,11 @@ struct Collection {
     failed: FastSet<Word>,
     external: Option<Word>,
     finishing: bool,
+    /// Within/Before: the timer won and the origin was asked to stop; its `TimedOut` is `failures[0]` (#1335). A bool,
+    /// like `independent`, so that the payload stays 256 bytes: 24 more cost `AllFutures` ~1% instructions.
+    timed_out: bool,
+    /// Within/Before: the origin's cancellation had been requested by somebody else before the timer won.
+    independent: bool,
 }
 impl Payload for Collection {
     fn trace(&self, visit: &mut dyn FnMut(Word, Repr)) {
@@ -985,6 +990,8 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             failed: FastSet::default(),
             external: None,
             finishing: false,
+            timed_out: false,
+            independent: false,
         };
         set_state(runtime, frame, Box::new(payload));
         let step = if strategy == Strategy::Timeout {
@@ -1196,6 +1203,9 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             // settled, with a value or a failure, wins over a timer whose
             // notification was queued first, whatever the origin is.
             let origin = c.entries[0];
+            let timer = c.entries[1];
+            okkama_devtrace::event!("async", "timeout timer consumed", origin = origin_progress(runtime, origin),
+                timer = format!("{timer:#x}"));
             if matches!(tasks::get(origin, tasks::STATE), DONE | FAILURE_STATE) {
                 consume(runtime, ctx, frame, function, 0);
                 let c = collection(runtime, frame);
@@ -1212,8 +1222,8 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
         _ => Err(tasks::get(entry, tasks::FAILURE)),
     };
     let c = collection(runtime, frame);
-    if c.strategy == Strategy::Timeout && index == 1 && !c.finishing && result.is_ok() {
-        result = Err(failure_of(runtime, function, 0));
+    if c.strategy == Strategy::Timeout && timeout_result(runtime, frame, function, index, &mut result) {
+        return;
     }
     let ignore = match result {
         Err(failure) => {
@@ -1268,6 +1278,88 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
     }
 }
 
+/// How far `origin` had got when a timeout looked at it (devtrace `async`): settled, or the innermost frame of its
+/// await chain, as `deliver_cancel` walks it: a parked driver (a cancellation reaches it), a driver woken and not
+/// run, or a frame whose own `await` has finished (a cancellation waits for its next `await`, Bible 20.5).
+fn origin_progress(runtime: &Runtime, origin: Word) -> String {
+    match tasks::get(origin, tasks::STATE) {
+        DONE => return "settled value".into(),
+        FAILURE_STATE => return "settled failure".into(),
+        _ => {}
+    }
+    let mut frame = origin;
+    let mut depth = 0;
+    loop {
+        let awaited = tasks::get(frame, tasks::AWAITING);
+        if awaited == UNBOUND
+            || crate::heap::kind(runtime.heap.header_of(awaited)) != crate::heap::FRAME
+            || tasks::get(awaited, tasks::STATE) != tasks::RUNNING
+        {
+            break;
+        }
+        frame = awaited;
+        depth += 1;
+    }
+    let function = runtime.function_of(frame);
+    let symbol = &runtime.loaded.program.functions[function].symbol;
+    let how = if !runtime.loaded.functions[function].driver {
+        if tasks::get(frame, tasks::AWAITING) == UNBOUND { "await finished" } else { "awaiting" }
+    } else if Runtime::parked(frame) {
+        "driver parked"
+    } else {
+        "driver woken"
+    };
+    format!("{how} depth {depth} {symbol} {frame:#x}")
+}
+
+/// Within/Before: what an input's outcome means (#1335, owner, 2026-12-05). A timer that settles first wins: its
+/// value becomes `TimedOut` and the origin is asked to stop (a cancellation somebody else had requested of the origin
+/// before is recorded as its own). The origin's actual outcome then decides: `TimedOut` stands only when the
+/// deadline's request stopped it (it ended `Cancelled`, not cancelled independently); a value is returned, and a
+/// failure of its own (a `Cancelled` it was given by somebody else included) is the one thrown. A cancellation of
+/// the wrapper itself (`external`) stays the outcome. True when the origin was consumed here.
+#[inline(never)]
+fn timeout_result(runtime: &mut Runtime, frame: Word, function: usize, index: usize, result: &mut Result<Word, Word>)
+    -> bool {
+    let c = collection(runtime, frame);
+    if index == 1 {
+        if !c.finishing && result.is_ok() {
+            let origin = c.entries[0];
+            c.independent = tasks::get(origin, FLAGS) & tasks::CANCEL_REQUESTED != 0;
+            c.timed_out = true;
+            *result = Err(failure_of(runtime, function, 0));
+        }
+        return false;
+    }
+    if !c.finishing {
+        return false;
+    }
+    let cancelled = match *result {
+        Ok(_) => false,
+        Err(failure) => runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)),
+    };
+    let c = collection(runtime, frame);
+    okkama_devtrace::event!("async", "timeout origin after the decision",
+        outcome = match (*result, cancelled) { (Ok(_), _) => "value", (_, true) => "cancelled", _ => "failure" },
+        external = c.external.is_some(), independent = c.independent);
+    if !c.timed_out || c.external.is_some() || (cancelled && !c.independent) {
+        return false;
+    }
+    debug_assert!(!c.consumed[0], "origin consumed twice");
+    c.consumed[0] = true;
+    c.remaining -= 1;
+    c.failures.clear();
+    c.failed.clear();
+    match *result {
+        Ok(value) => c.winner = Some(value),
+        Err(failure) => {
+            c.failed.insert(failure);
+            c.failures.push(failure);
+        }
+    }
+    true
+}
+
 /// Preserve a timeout's taking origin (a receive or a selection, #940, #1304) before attempting cancellation.
 /// This only publishes a hand-off the channel has already committed: it never starts or polls an uncommitted
 /// origin, nor changes races of origins that are not taking.
@@ -1310,6 +1402,11 @@ fn collect_finish(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
     let c = collection(runtime, frame);
     let (strategy, entries, winner, mut failures, external) =
         (c.strategy, c.entries.clone(), c.winner, c.failures.clone(), c.external);
+    if external.is_some() && c.timed_out && !failures.is_empty() {
+        // #1335: a cancelled wrapper is cancelled; its own `TimedOut` (the first failure: the timer's consumption
+        // pushed it, nothing before) is no failure of the cleanup.
+        failures.remove(0);
+    }
     if let Some(primary) = external.or_else(|| failures.first().copied()) {
         // AllFutures keeps the first observed failure as primary and attaches
         // the others in input order.

@@ -33,7 +33,8 @@ cargo build --offline --locked -j 4 --manifest-path examples/extensions/imagekit
 The `okkama-rs -> ../../okkama-rs` symlink in this directory keeps the SDK and
 vendored num-bigint path dependencies valid after Blade copies imagekit into
 `thumbs/pkg/imagekit`. It is development scaffolding for this checkout; a
-published package should use a pinned SDK revision instead of this path layout.
+package outside the repository depends on `okkama-ext` by version instead
+([docs/extensions.md](../../docs/extensions.md#from-an-empty-project-to-a-blade-package)).
 Blade does not rewrite Cargo path dependencies.
 
 `thumbs/generate.py` regenerates the three tiny RGB fixtures deterministically.

@@ -217,6 +217,32 @@ jobs:
         if: always()
         run: test "${ocs_status:-1}" = 0 || { echo "::error::conformance cases failed (see the annotations)"; exit 1; }
 
+  sdk:
+    # #1238: the Rust extension SDK as crates.io consumers will get it. tools/sdk/check.py packages okkama-ext-abi,
+    # okkama-ext-macros and okkama-ext from the commit (file lists as tools/sdk/package-files.txt), serves them and
+    # their crates.io dependencies from a local registry that replaces crates.io in an empty CARGO_HOME, runs the
+    # unpacked packages' own tests and builds consumers naming `okkama-ext = "0.1.0"` only (the guide's extension,
+    # the README's example on edition 2021 with strict lints, the conformance extension), on the SDK's MSRV exactly
+    # and on stable. Nothing is published.
+    name: Rust SDK packages (${{ matrix.toolchain }})
+    if: inputs.suites != 'conformance'
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.97.0", stable]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Rust
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' okkama-rs/Cargo.toml)"
+          rustup toolchain install "$version" --profile minimal && rustup default "$version"
+          rustup toolchain install "${{ matrix.toolchain }}" --profile minimal
+      - name: Package and consume
+        run: python3 tools/sdk/check.py "$RUNNER_TEMP/sdk" --toolchain "${{ matrix.toolchain }}"
+
   maps:
     name: Code maps current
     runs-on: ubuntu-24.04

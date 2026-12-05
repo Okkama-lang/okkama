@@ -1,8 +1,16 @@
 [package]
 name = "okkama-ext-macros"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
+description = "Procedural macros of okkama-ext, the Rust SDK for Okkama native extensions"
+# Released together with okkama-ext, which pins this version exactly (#1238).
+version = "0.1.0"
+edition = "2024"
+# The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
+rust-version = "1.97"
+# The SDK only; the rest of Okkama is GPL-3.0-only (owner, 2026-12-05). Texts: LICENSE-MIT, LICENSE-APACHE.
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Okkama-lang/okkama"
+documentation = "https://docs.rs/okkama-ext-macros"
+readme = "README.md"
 publish = false
 
 [lib]
@@ -10,5 +18,6 @@ proc-macro = true
 
 [dependencies]
 syn = { version = "2.0.119", features = ["full"] }
-quote = "1"
-proc-macro2 = "1"
+# Lower bounds are syn 2.0.119's own (checked with `cargo +nightly update -Z direct-minimal-versions`, #1238).
+quote = "1.0.35"
+proc-macro2 = "1.0.91"

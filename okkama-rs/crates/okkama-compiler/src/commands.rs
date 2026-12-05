@@ -446,15 +446,33 @@ pub fn passes_after(pass: &str) -> Result<String, String> {
 /// findings come from the test pass only: without the tests, an import or `hidden` that only they need would
 /// look unused.
 pub fn inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
+    inspect_passes(source, loader, false)
+}
+
+/// `okkama lint`'s diagnostics (#1337): [`inspect`], each pass also running the stages `okkama check` runs after
+/// the analysis (lowering, the literal Regex patterns) on its analysis, so lint reports what check reports
+/// without analysing the file again. The editor keeps [`inspect`].
+pub fn lint_inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
+    inspect_passes(source, loader, true)
+}
+
+fn inspect_passes<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L, checked: bool) -> Inspection {
+    let pass = |parsed, loader: &mut L, test_mode| {
+        if checked {
+            lowering::inspect_checked(source, parsed, loader, test_mode, &mut regex::literal_patterns)
+        } else {
+            lowering::inspect_parsed(source, parsed, loader, test_mode)
+        }
+    };
     // One full parse decides the mode and is the first pass's parse (#472): without test items it is also
     // the production parse.
     let full = syntax::parse(source, &ParseOptions::default()).ok();
     let test_mode = full.as_ref().is_none_or(crate::ide::program_has_tests);
-    let mut inspection = lowering::inspect_parsed(source, full, &mut loader(test_mode), test_mode);
+    let mut inspection = pass(full, &mut loader(test_mode), test_mode);
     if !test_mode || !inspection.parsed {
         return inspection;
     }
-    let production = lowering::inspect(source, &mut loader(false), false);
+    let production = pass(None, &mut loader(false), false);
     for found in production.diagnostics {
         let error = found.severity == Severity::Error;
         if error && !inspection.diagnostics.contains(&found) {

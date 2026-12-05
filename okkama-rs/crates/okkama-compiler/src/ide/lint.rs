@@ -3,7 +3,7 @@
 //!
 //! | код | правило |
 //! | --- | --- |
-//! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле |
+//! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле, и ни одна встроенная форма файла на него не опирается (`ordering` на `Comparing`, #1336) |
 //! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале и объектов с `destroy`: их держат ради области жизни) |
 //! | `unused-hidden` | `hidden`-действие объекта нигде не вызывается |
 //! | `unreachable` | оператор после `return`, `throw`, `next`, `last` или другого ухода управления |
@@ -46,7 +46,7 @@ pub fn lint(
         linter.local_names(body);
         linter.accessor(body);
     }
-    linter.imports(registry.modules[root].program);
+    linter.imports(root);
     linter.hidden_actions(root);
     linter.declarations(registry.modules[root].program);
     linter
@@ -344,7 +344,8 @@ impl Linter<'_, '_> {
 
     // ---- исходник ----
 
-    fn imports(&mut self, program: &ast::Program) {
+    fn imports(&mut self, root: usize) {
+        let program = self.registry.modules[root].program;
         let text = self.source.text();
         let lexed = lexer::lex(text);
         let inside_imports = |span: Span| {
@@ -378,8 +379,26 @@ impl Linter<'_, '_> {
                         true,
                     );
                 }
+            // #1336: a standard declaration a builtin form of this file rested on (`ordering` on `Comparing`)
+            // is used without being named, when this import is what loads its module: no name of the import
+            // is used otherwise, and no other import of the file reaches the module.
+            let imported = self.registry.modules[root]
+                .imports
+                .iter()
+                .find(|(_, decl)| std::ptr::eq(*decl, import))
+                .map(|(module, _)| *module);
+            let loads_it = imported.is_some_and(|module| {
+                !import.take.iter().any(|name| used.contains(name.text.as_str()))
+                    && !self.loaded_without(root, import).contains(&module)
+            });
+            let relied = |name: &str| {
+                loads_it
+                    && imported
+                        .and_then(|module| self.registry.modules[module].own.types.get(name))
+                        .is_some_and(|decl| self.registry.relied.contains(&(root, *decl)))
+            };
             for name in &import.take {
-                if !used.contains(name.text.as_str()) {
+                if !used.contains(name.text.as_str()) && !relied(&name.text) {
                     self.warn(
                         name.span,
                         "unused-import",
@@ -389,6 +408,23 @@ impl Linter<'_, '_> {
                 }
             }
         }
+    }
+
+    /// The modules the file loads through its imports other than `skip`, transitively (#1336).
+    fn loaded_without(&self, root: usize, skip: &ast::ImportDecl) -> HashSet<usize> {
+        let mut loaded = HashSet::new();
+        let mut pending: Vec<usize> = self.registry.modules[root]
+            .imports
+            .iter()
+            .filter(|(_, decl)| !std::ptr::eq(*decl, skip))
+            .map(|(module, _)| *module)
+            .collect();
+        while let Some(module) = pending.pop() {
+            if loaded.insert(module) {
+                pending.extend(self.registry.modules[module].imports.iter().map(|(next, _)| *next));
+            }
+        }
+        loaded
     }
 
     fn declarations(&mut self, program: &ast::Program) {

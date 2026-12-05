@@ -1068,6 +1068,10 @@ mod session_tests;
 #[cfg(test)]
 mod embedding_tests;
 
+// #1333: only where the check exists (debug assertions) and on the JIT it checks.
+#[cfg(all(test, debug_assertions, feature = "jit"))]
+mod loan_check_jit_tests;
+
 #[cfg(test)]
 mod uncaught_report_tests {
     use super::{Site, Uncaught};

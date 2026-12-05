@@ -26,9 +26,14 @@ const STACK: u64 = 64 << 20;
 
 /// Run `source`'s entry on `engine`.
 fn run(source: &str, engine: Engine, stress: bool, limits: Limits) -> Outcome {
+    run_on(source, engine, stress, limits, STACK)
+}
+
+/// `run` with a machine stack of `stack` bytes (it also bounds the interpreter's register stack).
+fn run_on(source: &str, engine: Engine, stress: bool, limits: Limits, stack: u64) -> Outcome {
     let source = source.to_owned();
     std::thread::Builder::new()
-        .stack_size((STACK as usize) * 2)
+        .stack_size((stack as usize) * 2)
         .spawn(move || {
             let program = okkama_sparrow::assemble(&source).unwrap_or_else(|error| panic!("{error}\n{source}"));
             let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
@@ -44,7 +49,7 @@ fn run(source: &str, engine: Engine, stress: bool, limits: Limits) -> Outcome {
             runtime.limits = limits;
             // Workers run in this instance (#1127), as without the host: no process starts (#1144).
             runtime.emulated_workers = true;
-            let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(STACK));
+            let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(stack));
             if engine == Engine::Interpreter {
                 // One engine per runtime: every entry from Rust went through the seam to the interpreter.
                 assert!(runtime.invocations.iter().all(|entry| entry.code == 0), "the interpreter's runtime compiled code");
@@ -67,7 +72,11 @@ fn engines_with(source: &str, limits: Limits) -> Outcome {
     let jit = run(source, Engine::Jit, false, limits.clone());
     #[cfg(not(feature = "jit"))]
     let jit = run(source, Engine::Interpreter, false, limits.clone());
-    for stress in [false, true] {
+    // Without the JIT the reference already is the interpreter without stress. #1331: under Miri (a build without the
+    // JIT) a stressed run multiplies the time by collections at every safepoint; the collector's walk of interpreter
+    // frames under Miri is `frames_root_their_registers_under_gc_stress`'s.
+    let stresses: &[bool] = if cfg!(miri) { &[] } else if cfg!(feature = "jit") { &[false, true] } else { &[true] };
+    for &stress in stresses {
         let interpreted = run(source, Engine::Interpreter, stress, limits.clone());
         assert_eq!(interpreted, jit, "the interpreter (GC stress: {stress}) differs from the JIT\n{source}");
     }
@@ -771,9 +780,11 @@ entry f5
 /// it is reached at differs, a known divergence of the design, §6.3).
 #[test]
 fn deep_recursion_is_a_stack_overflow() {
-    let source = program("", "", r#"
+    // #1331: under Miri a frame of 64 registers, so that a stack of 2 MiB overflows after a few thousand frames.
+    let registers = if cfg!(miri) { vec!["t0"; 64].join(", ") } else { "t0, t0, t0".to_owned() };
+    let source = program("", "", &r#"
 function f4 "down" {
-    registers [t0, t0, t0]
+    registers [REGISTERS]
     params [r0]
     result t0
     0: const r1, int 1
@@ -790,10 +801,11 @@ function f5 "main" {
     2: ret r1
 }
 entry f5
-"#);
+"#.replace("REGISTERS", &registers));
+    let stack = if cfg!(miri) { 2 << 20 } else { STACK };
     #[cfg(feature = "jit")]
-    let jit = run(&source, Engine::Jit, false, Limits::default());
-    let interpreted = run(&source, Engine::Interpreter, false, Limits::default());
+    let jit = run_on(&source, Engine::Jit, false, Limits::default(), stack);
+    let interpreted = run_on(&source, Engine::Interpreter, false, Limits::default(), stack);
     #[cfg(not(feature = "jit"))]
     let jit = interpreted.clone();
     for outcome in [&jit, &interpreted] {
@@ -1201,7 +1213,9 @@ fn async_bodies_suspend_resume_and_settle_alike() {
     assert!(outcome.result.as_ref().unwrap_err().contains("oops"), "{outcome:?}");
     assert_eq!(sites(&outcome), vec![(11, 1), (13, 11), (14, 26)]);
     // Every resumption is a step, as every entry of the JIT's body: a budget stops both at one point.
-    for steps in [3, 12, 40, 400] {
+    // #1331: under Miri two budgets (a stop inside the first resumption and one later) instead of four.
+    let budgets: &[u64] = if cfg!(miri) { &[3, 40] } else { &[3, 12, 40, 400] };
+    for &steps in budgets {
         engines_with(include_str!("../tests/mnemonics/async.spa"), Limits { steps: Some(steps), ..Limits::default() });
     }
     // `await.take` consumes the Future: a second await of it is a panic.
@@ -1236,7 +1250,7 @@ entry f5
 /// survives a collection at every safepoint, and its fields read back.
 #[test]
 fn frames_root_their_registers_under_gc_stress() {
-    let outcome = engines(&program("type t5 object obj0", r#"object obj0 "Cell" { field "text" t1 field "next" t5 }"#, r#"
+    let source = program("type t5 object obj0", r#"object obj0 "Cell" { field "text" t1 field "next" t5 }"#, r#"
 function f4 "build" {
     registers [t0, t5, t1, t5, t0, t4, t0]
     params [r0, r1]
@@ -1270,9 +1284,15 @@ function f5 "main" {
     11: ret r5
 }
 entry f5
-"#));
+"#);
+    let outcome = engines(&source);
     assert_eq!(outcome.output, lines(&["1", "2"]));
     assert_eq!(outcome.result, Ok(1));
+    // #1331: `engines` runs no GC stress under Miri; this test does, so that the collector's walk of the interpreter's
+    // frames (through its raw owner) runs under Miri.
+    if cfg!(miri) {
+        assert_eq!(run(&source, Engine::Interpreter, true, Limits::default()), outcome, "the interpreter under GC stress");
+    }
 }
 
 #[test]
@@ -1291,13 +1311,46 @@ fn the_register_stack_keeps_frames_in_place_and_refuses_past_its_limit() {
     assert_eq!((stack.chunk, stack.top), (0, 0));
 }
 
+/// #1329: a frame writes through its registers while frames above it are pushed and popped, in its chunk and in the
+/// next one, as an interpreter frame does when the runtime re-enters the interpreter above it. With the chunks kept as
+/// boxes, `push` took each new frame's pointer through a `&mut` to the whole chunk, which invalidated the pointers of
+/// the frames below under Rust's aliasing models (Miri: Stacked and Tree Borrows).
+#[test]
+fn the_register_stack_keeps_outer_frames_writable_1329() {
+    let mut stack = Stack { limit: 8 * (CHUNK as u64 * 4), ..Stack::default() };
+    let (outer, at_outer) = stack.push(8).unwrap();
+    // SAFETY (here and below): each pointer addresses a live frame of at least one register.
+    unsafe { outer.write(1) };
+    let (inner, at_inner) = stack.push(8).unwrap();
+    unsafe { inner.write(2) };
+    unsafe { outer.write(*outer + *inner) };
+    let (big, at_big) = stack.push(CHUNK + 1).unwrap();
+    unsafe { big.write(4) };
+    unsafe { outer.write(*outer + *big) };
+    stack.pop(at_big, (CHUNK + 1) as u32);
+    let (again, at_again) = stack.push(CHUNK + 1).unwrap();
+    unsafe { again.write(5) };
+    unsafe { inner.write(*inner + *again) };
+    assert_eq!(unsafe { (*outer, *inner) }, (7, 7));
+    stack.pop(at_again, (CHUNK + 1) as u32);
+    // A chunk too small for the next frame is replaced (truncate, then a new one) while the frames below live on.
+    let (wide, at_wide) = stack.push(2 * CHUNK + 1).unwrap();
+    unsafe { wide.add(2 * CHUNK).write(3) };
+    unsafe { outer.write(*outer + *wide.add(2 * CHUNK)) };
+    assert_eq!(unsafe { *outer }, 10);
+    stack.pop(at_wide, (2 * CHUNK + 1) as u32);
+    stack.pop(at_inner, 8);
+    stack.pop(at_outer, 8);
+    assert_eq!((stack.chunk, stack.top, stack.live), (0, 0, 0));
+}
+
 /// The Rust stack bounds the runtime's own re-entries: an entry below the context's limit is a stack overflow.
 #[test]
 fn an_entry_past_the_rust_stack_limit_is_a_stack_overflow() {
     let source = program("", "", "function f4 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 1\n 1: ret r0\n}\nentry f4\n");
     let program = okkama_sparrow::assemble(&source).unwrap();
     let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
-    runtime.interp = Some(Box::new(Interp::new(runtime.loaded.program.functions.len())));
+    runtime.interp = Some(crate::interp::Owned::new(Interp::new(runtime.loaded.program.functions.len())));
     let mut ctx = Ctx { status: OK, stack_limit: u64::MAX, failure: word::UNBOUND, runtime: &mut *runtime, entry_frame: 0, scratch: word::UNBOUND };
     assert_eq!(invoke(&mut ctx, 4, &[]), 0);
     assert_eq!(ctx.status, FAILED);
@@ -1412,7 +1465,7 @@ entry f5
             let program = okkama_sparrow::assemble(&source).unwrap();
             let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
             runtime.use_engine(crate::Engine::Interpreter);
-            runtime.interp.as_mut().unwrap().reentries = reentries;
+            unsafe { (*runtime.interp.as_ref().unwrap().ptr()).reentries = reentries };
             let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(STACK));
             (result.map_err(|error| error.0), String::from_utf8(output).unwrap())
         })

@@ -1,0 +1,27 @@
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+// Blocking calls that never poll learn of the limit's cancellation from the watcher (#1289): its callback wakes a
+// condition, its future wakes a parked thread; each returns well before its 10 s limit.
+async main() is int {
+    let limit = Duration(seconds: rat(50, 1000));
+    let watched = try {
+        await Within(origin: wait_watched(limit_ms: 10000), limit: limit, clock: SystemClock()).outcome();
+        "completed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln(watched);
+    let waited = try {
+        await Within(origin: wait_future(limit_ms: 10000), limit: limit, clock: SystemClock()).outcome();
+        "completed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln(waited);
+    Stdout().writeln(watch_fired());
+    0;
+}
