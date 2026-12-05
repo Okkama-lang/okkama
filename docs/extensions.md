@@ -189,11 +189,19 @@ against the Rust definitions, and a test compares the header's declarations with
 ABI 1 as released (the same in Okkama 0.6.8 through 0.7.3). That the declarations
 are unchanged does not mean every release was tested: only the cells below were.
 
+**License.** The three SDK crates are `MIT OR Apache-2.0`: their manifests
+say so, each package holds `LICENSE-MIT` and `LICENSE-APACHE`, and each source
+file and `okkama_ext.h` start with that SPDX identifier. This covers the SDK
+crates only. The rest of Okkama (the compiler, the runtime and the standard
+library) stays GPL-3.0-only. An additional permission under section 7 of the
+GPL v3, for extensions that use only the C ABI described above, is being
+drafted; it is not in effect, and until it is, the runtime's license has no
+exception. This page describes the files and fields, not what the licenses
+allow for a particular extension.
+
 **Not published yet.** The crates are `publish = false` and are not on
-crates.io. Their manifests carry the repository's license field (GPL-3.0-only),
-and each package holds the repository's LICENSE, byte for byte; the terms
-under which the SDK will be published, and the first publication itself, are
-still the owner's decision. Until then a project gets the SDK
+crates.io; the first publication is still the owner's decision. Until then a
+project gets the SDK
 either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
 at a release tag) or from a registry that holds the packaged crates (below).
 

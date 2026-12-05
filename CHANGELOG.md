@@ -135,6 +135,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- **The Rust extension SDK is MIT OR Apache-2.0 (#1238, owner's decision).** `okkama-ext`, `okkama-ext-macros` and
+  `okkama-ext-abi` state `license = "MIT OR Apache-2.0"`, each package holds `LICENSE-MIT` and `LICENSE-APACHE`
+  (copies of tools/sdk/licenses, the official texts) instead of the repository's GPL `LICENSE`, and their sources and
+  `okkama_ext.h` carry the SPDX identifier. The rest of Okkama (compiler, runtime, standard library) stays
+  GPL-3.0-only. `sdk_crates_carry_their_license` and tools/sdk/check.py check the field and both texts byte for byte
+  in the tree and in every packaged `.crate`. The crates stay unpublished (`publish = false`). An additional
+  permission under GPL v3 section 7 for extensions using only the C ABI is a draft under review, not in effect.
 - **`Within` and `Before` return what the origin actually ended with (#1335, owner's decision).** The limit asks the
   origin to stop and the wrapper waits for its outcome, as before; now `TimedOut` is thrown only when that cancellation
   stopped the origin. An origin that finishes anyway, because its last `await` had already finished when the limit
