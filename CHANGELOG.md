@@ -39,6 +39,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Every package installs the licence text (#1340).** The macOS `.pkg` carried no licence at all, and
+  `install.sh --prefix` from the tar.gz left LICENSE in the unpacked archive; the `.rpm` marked it `%doc`, so
+  `dnf` in container images (`tsflags=nodocs`) dropped it. The texts listed in tools/package-licenses.txt (the
+  GPL-3.0-only LICENSE and the Unicode License V3 of the CLDR, Unicode and IDNA data the runtime embeds, as they are
+  in the repository) now go to `<prefix>/share/doc/okkama/` from the tar.gz (also inside the archive) and its
+  install.sh (uninstall.sh removes them), to `/usr/local/share/doc/okkama/` from the `.pkg`, into
+  `/usr/share/doc/okkama/copyright` from the `.deb` (the texts concatenated: minimised Ubuntu images keep only that
+  file) and to `/usr/share/licenses/okkama/` as `%license` from the `.rpm`. tools/check-installed-license.sh checks
+  each format byte for byte; packages.yml runs it on every platform's packages and after `dpkg -i` and
+  `rpm -i --excludedocs` in each install-test image, and fails on a missing or different text.
+
 - **`okkama lint`: an import a builtin needs is not unused (#1336).** `import "compare" take Comparing;` for
   `ordering()` was reported as unused, though the program does not compile without it (examples/bible/08-collections,
   08-words, std/config/ini.ok). The checker records the standard declarations a file's builtin forms rest on: a

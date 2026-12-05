@@ -4,6 +4,30 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
+
+- One list, tools/package-licenses.txt: the repository's LICENSE (GPL-3.0-only) and tools/data/cldr-46.1/LICENSE
+  (Unicode License V3, installed as LICENSE.unicode: the runtime embeds CLDR 46.1 tables and the Unicode/IDNA tables
+  of okkama-runtime-core/data, and that licence asks for its notice in every copy). Not listed: tzdb (public domain,
+  its BSD part names files we do not ship), ICU (loaded from the host, not shipped), the SDK crates' copies (#1238).
+  Texts are installed unchanged; no new text.
+- tar.gz and `install.sh --prefix P`: `P/share/doc/okkama/` (GNU docdir, `$datarootdir/doc/$package`; the prefix
+  already has share/man). The archive lays out the installation, so it holds share/doc/okkama/ too; LICENSE at the
+  archive's top stays (the unpacked archive's own notice, and the runtime image #1237 copies it from there).
+  uninstall.sh removes share/doc/okkama.
+- .pkg: `/usr/local/share/doc/okkama/` in the payload (the same tree under /usr/local).
+- .deb: `/usr/share/doc/okkama/copyright` only, the texts concatenated in list order (Debian Policy 12.5: all
+  licences in copyright; minimised Ubuntu images path-exclude /usr/share/doc/* except copyright, checked on
+  ubuntu:20.04).
+- .rpm: `/usr/share/licenses/okkama/<name>` as `%license`, replacing `%doc /usr/share/doc/okkama/copyright`:
+  `--excludedocs` and dnf's tsflags=nodocs in container images drop %doc but keep %license.
+- tools/check-installed-license.sh is the one check (kinds dist, archive, pkg, deb, rpm, prefix, deb-root, rpm-root);
+  packages.yml runs `dist` after packaging on every platform and `deb-root`/`rpm-root` in each install-test image;
+  the CLI test of the package archive asserts the installed LICENSE and runs `prefix`.
+- Open (not in #1340): third-party notices of the statically linked Rust crates (MIT/Apache, vendored num-bigint),
+  the Public Suffix List (MPL-2.0) and WHATWG entities embedded in the runtime have no text in the repository; the
+  list is where they would go.
+
 ## async/collect: documentation follows the behaviour of repeated calls (#1339, 2026-12-05; coordinator's brief)
 
 - Each `results()`, `winner()`, `outcome()` call is a new Future over inputs that never restart; settled inputs

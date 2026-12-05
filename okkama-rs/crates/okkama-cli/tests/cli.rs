@@ -3702,11 +3702,18 @@ fn man_publishing_package_archive_installs_and_uninstalls_its_own_pages() {
     let installed = Command::new("bash").arg(payload.join("install.sh")).arg("--prefix").arg(&prefix).output().unwrap();
     assert!(installed.status.success(), "{}", stderr(&installed));
     assert!(prefix.join("share/man/man3/io-stdout.3ok").is_file());
+    // #1340: the installed prefix carries the licence texts, byte for byte as the repository's.
+    let licence = prefix.join("share/doc/okkama/LICENSE");
+    assert_eq!(std::fs::read(&licence).unwrap(), std::fs::read(repo.join("LICENSE")).unwrap());
+    let checked = Command::new("bash").arg(repo.join("tools/check-installed-license.sh")).arg("prefix").arg(&prefix)
+        .output().unwrap();
+    assert!(checked.status.success(), "{}{}", stdout(&checked), stderr(&checked));
     let unrelated = prefix.join("share/man/man3/unrelated.3ok");
     std::fs::write(&unrelated, "Unrelated package").unwrap();
     let removed = Command::new("bash").arg(prefix.join("lib/okkama/uninstall.sh")).output().unwrap();
     assert!(removed.status.success(), "{}", stderr(&removed));
     assert!(!prefix.join("share/man/man3/io-stdout.3ok").exists());
+    assert!(!licence.exists());
     assert!(unrelated.exists());
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,0 +1,15 @@
+# Licence texts that every Okkama package installs (#1340), byte for byte as in the repository.
+# tools/package.sh installs them, tools/check-installed-license.sh checks them.
+#
+# <source in the repository>       <name in the package's licence directory>
+#
+# Where they land: tar.gz and `install.sh --prefix P` → P/share/doc/okkama/, .pkg → /usr/local/share/doc/okkama/,
+# .deb → /usr/share/doc/okkama/copyright (all texts in this order, concatenated), .rpm → /usr/share/licenses/okkama/
+# (%license).
+#
+# Okkama itself: GPL-3.0-only.
+LICENSE                            LICENSE
+# Unicode License V3: the runtime embeds data derived from the Unicode data files (CLDR 46.1 locale tables,
+# the Unicode character and IDNA tables in okkama-runtime-core/data), and the licence asks that its notice
+# accompany every copy.
+tools/data/cldr-46.1/LICENSE       LICENSE.unicode

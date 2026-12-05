@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1340 from 54f9821b4 (release/074); target t-0740-1340. Audit of Packages run 47511766886
+(54f9821b4): tar.gz has LICENSE at its top only, install.sh --prefix installs none; .pkg payload none; .deb
+/usr/share/doc/okkama/copyright = LICENSE; .rpm %doc /usr/share/doc/okkama/copyright (gone under --excludedocs and
+Fedora's dnf tsflags=nodocs). Now (decisions.md): tools/package-licenses.txt (LICENSE + Unicode License V3 as
+LICENSE.unicode) → share/doc/okkama in the tar.gz and the prefix, /usr/local/share/doc/okkama in the .pkg, the .deb's
+copyright = the texts concatenated, %license /usr/share/licenses/okkama in the .rpm; tools/check-installed-license.sh
+checks all, packages.yml runs it (dist step on all three platforms, deb-root/rpm-root in the 9 install images, rpm -i
+--excludedocs). Local: package.sh --no-build --installer on the candidate's unstripped binaries (symbols archives of
+the run, no rebuild): macOS aarch64/x86_64 tar.gz+pkg on the host, Linux tar.gz+deb+rpm in ubuntu:22.04 (amd64,
+rustc stub for TOOLCHAIN); checker green under bash 3.2 and 5; dnf/rpm -i (--excludedocs) on fedora:41, rocky 8/9,
+amazonlinux 2/2023 and dpkg -i on debian 11/12, ubuntu 20.04/24.04 green with okkama --version; mutations (a changed
+or missing text, a changed archive copy) fail; the old candidate's packages fail. Not local: `.pkg` install by
+`installer` (payload checked only), the real CI build; to confirm with Packages workflow_dispatch after the merge.
+Open: third-party notices without a text in the repository (crates, PSL MPL-2.0, WHATWG entities): no ticket yet.
+
 ## #1339 async/collect: repeated calls are new Futures — docs/1339-collect-outcome, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1339 from f4ff94105 (release/074); binary okkama-work/t-0740-1339/okkama (copy of the
