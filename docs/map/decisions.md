@@ -10,8 +10,8 @@ the session's memory; older rulings live in the commits and tickets named.
   from the block's address (`as_mut_ptr` borrows the `Block`, not its words), never from a `&mut` to a chunk.
 - Not this ticket (Miri, interpreter-only build, both models, after the fix): every test that runs a program still
   stops in `interp::parts` (`&mut *(*ctx).runtime`, `&mut **runtime.interp`) or in the heap reached through the
-  runtime while an outer `&mut Runtime` is protected (`Runtime::run_entry` builds `Ctx { runtime: &mut **self }`
-  and then calls `self.invoke(&mut ctx, …)`). That is the runtime's re-entry aliasing (runtime, interpreter, heap
+  runtime while an outer `&mut Runtime` is protected (`Runtime::run_function_with` builds
+  `Ctx { runtime: &mut **self }` and then calls `self.invoke(&mut ctx, …)`). Now #1330. That is the runtime's re-entry aliasing (runtime, interpreter, heap
   structs), a design question of its own: reported to the coordinator as a ticket candidate.
 
 ## Heap memory addressed by words is a raw block, never a Box (#1328, 2026-12-05; coordinator's brief, Fable's finding in the #1326 review)

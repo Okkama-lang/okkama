@@ -393,7 +393,8 @@ struct Page {
 /// #1328: heap memory addressed by integer `Word`s (the collector, the allocator and machine code): a raw
 /// allocation of `words` u64s with `Layout::array::<u64>(words)`, freed by its drop. A `Box<[u64]>` is retagged as
 /// unique whenever it moves or is reborrowed, and that invalidates the integer addresses taken from it under Rust's
-/// aliasing models (Miri's Stacked and Tree Borrows); a raw allocation has no owner but its exposed address.
+/// aliasing models (Miri's Stacked and Tree Borrows); a raw allocation has no owner but its exposed address. The
+/// interpreter's register chunks are blocks too (#1329).
 #[derive(Debug)]
 pub(crate) struct Block {
     base: Word,

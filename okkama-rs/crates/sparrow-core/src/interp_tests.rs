@@ -1313,6 +1313,12 @@ fn the_register_stack_keeps_outer_frames_writable_1329() {
     unsafe { inner.write(*inner + *again) };
     assert_eq!(unsafe { (*outer, *inner) }, (7, 7));
     stack.pop(at_again, (CHUNK + 1) as u32);
+    // A chunk too small for the next frame is replaced (truncate, then a new one) while the frames below live on.
+    let (wide, at_wide) = stack.push(2 * CHUNK + 1).unwrap();
+    unsafe { wide.add(2 * CHUNK).write(3) };
+    unsafe { outer.write(*outer + *wide.add(2 * CHUNK)) };
+    assert_eq!(unsafe { *outer }, 10);
+    stack.pop(at_wide, (2 * CHUNK + 1) as u32);
     stack.pop(at_inner, 8);
     stack.pop(at_outer, 8);
     assert_eq!((stack.chunk, stack.top, stack.live), (0, 0, 0));

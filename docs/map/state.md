@@ -12,8 +12,10 @@ an_entry_past_… at 386), TB heap.rs:988 (`add_page` through a runtime protecte
 and interp.rs:160/254 (`*mut Interp` frozen by the reborrow at 240). Reported as a ticket candidate; logs
 okkama-work/ext-1329 (base-sb, fix-sb, fix-tb). A/B vs a10af7174 on the interpreter (`SPARROW_CORE_INTERPRET=1`,
 the JIT path is untouched): ladder 01–11 instructions −0.20…+0.01%, wall −0.7…+7.1% (01-arith +7.1, IPC 4.98 →
-4.58 with the same instructions); `interp::run` is byte-identical between the two binaries but starts 20 bytes later
-(alignment), so layout, not code. Micro (Docker, seeds 1/2, n 10^5, INCONCLUSIVE): recursion −0.9/−0.3, baseline
+4.58 with the same instructions). `interp::run` is the same code (relocations aside); `interp::enter` changed
+(`Stack::push` is inlined there: 266 → 293 instructions, −0.16…−0.20% instructions on the call-heavy steps).
+01-arith executes no changed function; its +7.1% is the address `run` lands at: with `run` at the same address in
+both binaries (every function aligned to 128 bytes) the difference is −0.4% (Fable's control builds). Micro (Docker, seeds 1/2, n 10^5, INCONCLUSIVE): recursion −0.9/−0.3, baseline
 −2.4/+0.8, constructor +1.5/+0.7, method-call +3.0/+1.2, role-call +4.4/+2.0, closure-call +1.1/+7.2% (ranges
 overlap). Builds, volumes and the base worktree removed.
 

@@ -1,8 +1,9 @@
 # The native bridge's shared values under Miri (#43): drops,
 # reference counts and value lifetimes without undefined behaviour.
 # And Sparrow's heap (#1328): pages and large objects are raw blocks addressed by
-# integer words, and so are the interpreter's register chunks (#1329), checked under Stacked and Tree Borrows. The heap, its collector and
-# the JIT's code all work on integer addresses, so int-to-pointer casts are the design:
+# integer words, and so are the interpreter's register chunks (#1329), checked under Stacked and Tree
+# Borrows. The heap, its collector and the JIT's code all work on integer addresses, so int-to-pointer
+# casts are the design:
 # -Zmiri-permissive-provenance accepts them (exposed provenance), the aliasing models stay on.
 #
 # Miri interprets the code about a thousand times slower than it runs, so the
