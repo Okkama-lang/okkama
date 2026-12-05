@@ -728,6 +728,8 @@ impl Runtime {
         } else if !Self::parked(frame) {
             // Not waiting (or its wait already completed): the cancellation
             // stays requested for the next `await`.
+            okkama_devtrace::event!("async", "cancel waits for the next await", task = format!("{task:#x}"),
+                frame = format!("{frame:#x}"));
             return;
         }
         set(frame, FLAGS, get(frame, FLAGS) & !PARKED);

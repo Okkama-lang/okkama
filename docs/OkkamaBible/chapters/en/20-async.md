@@ -285,7 +285,10 @@ The rule is the one that keeps information: a value that arrived is not
 discarded, a failure that happened is not hidden behind `Cancelled`, and a
 task that is cancelled still stops at its next suspension. A sibling of an
 `AllFutures` that failed in the same turn appears among the secondary
-failures, in input order.
+failures, in input order. `Within` and `Before` apply the
+rule to their origin (Section 20.7): an origin that finishes although the
+deadline cancelled it keeps its value or its failure, and an origin still
+awaiting a frame of its own is stopped at that `await` like any other task.
 
 A related rule settles what a stream of completions does after it is
 cancelled (issue #548). Cancelling a pending `completion()` request
@@ -436,11 +439,33 @@ owns them all. `async/collect` and `async/timeout` provide them:
   order of completion. If one fails, the others are cancelled and their
   cleanup awaited before the failure is thrown.
 - `Within(origin:, limit:, clock:).outcome()` gives the courier 20 milliseconds.
-  When time wins, the courier's request is cancelled and its cleanup runs
-  (`courier: request withdrawn`) before `TimedOut` is thrown. Time wins only
-  over a courier that has not finished: one that settled in the same turn as
-  the timer keeps its value or its failure, as in Section 20.5. `Before` is the
-  same with a deadline computed once and shared by several operations.
+  When the limit passes, the courier's request is cancelled, and `Within`
+  waits for what the courier actually does. Here the cancellation stops it:
+  its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
+  thrown. `TimedOut` means that the deadline's cancellation stopped the
+  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  finishes anyway because its last `await` had already finished when it was
+  cancelled (Section 20.5), and one that catches the `Cancelled` and returns
+  a fallback or throws keep their outcome: `Within` returns the value or
+  throws the courier's own failure (issue #1335). The limit is therefore a
+  request, not a hard bound on the clock: a value can arrive later than the
+  limit. A cancellation of the task that awaits `Within` stays a
+  cancellation, and so does a cancellation of the courier that somebody else
+  requested before `Within` asked it to stop: another wrapper's limit over the
+  same courier, or a second pending `outcome()`, counts as somebody else. One
+  case cannot be told apart: a courier that ends `Cancelled` because a future
+  it awaited was cancelled by somebody else gives `TimedOut` once the limit
+  has passed. Each `outcome()` is its own race with its own limit; to share
+  one outcome, keep the future it returned. `Before` is the same with a
+  deadline computed once and shared by several operations.
+
+One case gives `TimedOut` although a value was made. A courier that is itself
+still awaiting a frame of its own, Okkama code two frames or more above the
+wait, is stopped at that `await` by the rule of Section 20.5, even when the
+inner frame makes its value in the same turn. The value stays in the inner
+future. To keep such values, put only the waiting call under `Within` and
+process its result outside, or keep the inner future and `await` it after
+`TimedOut`.
 
 A deadline on an action that returns nothing, such as `flush()`, `commit()` or
 `close()`, is written the same way. `Within<T>` uses `T` only as a result, so a

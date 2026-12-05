@@ -4,6 +4,41 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Within/Before: the origin's actual outcome decides; TimedOut only when the deadline stopped it (#1335, 2026-12-05; owner, option A; Fable's review)
+
+- The deadline requests cooperative cancellation and the wrapper waits for the origin's actual outcome (as before).
+  A value → the waiter gets it. An ordinary failure → it is the PRIMARY failure thrown (TimedOut neither replaces nor
+  wraps it); an origin that catches `Cancelled` and returns a fallback or throws decides the same way. `TimedOut` only
+  when the deadline's cancellation really stopped the origin (it ended `Cancelled`; a cleanup failure while
+  unwinding stays attached to `TimedOut`). No hard deadline by the clock: a value can arrive after the limit.
+- Independent cancellations are not masked (Fable П3): a cancellation of the origin requested by somebody else
+  before the timer won (`CANCEL_REQUESTED` on the origin at the decision, `Collection::independent`) leaves the
+  origin's `Cancelled` as the outcome. Limit: an origin that ends `Cancelled` because a future it awaited was
+  cancelled by somebody else (no request on the origin itself) is indistinguishable and gives `TimedOut` (Bible 20.7,
+  timeout.ok name it). Consequence (Fable's delta Д1, accepted): two pending `outcome()` calls of one wrapper, like
+  two wrappers over one origin, are each other's "somebody else": the first whose limit passes throws `TimedOut`,
+  the other `Cancelled` (0.7.3: `TimedOut` twice). Sharing one outcome = keeping the Future `outcome()` returned.
+  `TimedOut` for both would need a "requested by a deadline" mark on the origin: not in #1335.
+- A cancellation of the wrapper itself (`external`) stays `Cancelled`, whatever the origin ends with, and its own
+  synthetic `TimedOut` is not attached to it (Fable П2; `collect_finish` drops `Collection::timed_out` when
+  `external` is set): a run ending while a timed-out wrapper waits for its origin's cleanup exits 0. A failure of the
+  origin's own after that is still attached.
+- Owner (2026-12-05): the plain-await rule (`tasks.rs::wake_waiter`) is NOT in scope and does not change. Its
+  consequence is documented (Bible 20.5/20.7, timeout.ok, CHANGELOG): an origin two Okkama frames or more above its
+  wait can make a value inside and still end `Cancelled` at its own `await`, so the wrapper throws `TimedOut`; the
+  value stays in the inner future. Recommended: put only the waiting call under `Within` (process the result
+  outside), or keep the inner future and `await` it after `TimedOut`. Test: std/testing/time.ok "an origin two frames
+  above its wait is stopped, its inner value kept" (intended behaviour of this contract).
+- Repeated `outcome()` (Fable П4): the text follows the code. Each call is a new race over the same origin: an
+  immutable wrapper has nowhere to keep an outcome (std objects hold no hidden mutable state), and the origin's
+  future already keeps it; once the origin has settled, a later call returns that outcome at once (`timeout_start`),
+  so after a `TimedOut` the next call throws the origin's `Cancelled`, the truth about the origin. "Returns the same
+  future" was removed.
+- Why: investigation of the #1283 finding (state.md): the old boundary ("settled before the wrapper looked") depended
+  on the depth of the origin's await chain; a one-frame wrapper over a wait lost 989/1000 values in the repro.
+  Rejected: B (decide at the end of the scheduler turn: a new scheduler phase, plain await not covered), C (keep and
+  document the `await origin` pattern; the pattern stays valid).
+
 ## lint = the inspection plus check; a builtin's import is needed where it loads the module (#1336, #1337, 2026-12-05; coordinator's brief, design by me)
 
 - `okkama lint` = the inspection plus check's later stages on the same analysis (`lowering::inspect_checked`,

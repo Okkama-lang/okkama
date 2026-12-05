@@ -40,6 +40,7 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("jit", "JIT compilation"),
     ("interp", "the interpreter (SPARROW_CORE_INTERPRET): entries from Rust, async bodies resumed, functions planned, failures caught"),
     ("gc", "collections"),
+    ("async", "timer batches of the scheduler, Within/Before decisions (how far the origin had got, what became of it)"),
 ];
 
 #[derive(Debug)]

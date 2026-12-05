@@ -3652,6 +3652,42 @@ fn delivery_a_collector_passing_over_a_nested_wrapper_delivers_its_origin() {
     }
 }
 
+/// #1335 (Fable's review): a `Within` whose limit has passed at once (a zero limit) asks its origin to stop and waits
+/// for its slow cleanup; `main` returns meanwhile, so the end of the run cancels the wrapper. Its outcome is that
+/// cancellation alone, a quiet one: nothing is reported (exit 0). Before, its own `TimedOut` went with it as a
+/// "Secondary cleanup failure" and the run failed (exit 1).
+#[test]
+fn a_timed_out_wrapper_cancelled_at_the_end_of_the_run_is_not_reported() {
+    let program = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/timeout" take Within;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+object Origin {
+    has gate is Event;
+    Origin(:gate);
+    async slow() is int {
+        defer await SystemClock().wait(Duration(seconds: rat(50, 1000)));
+        await gate.wait();
+        7;
+    }
+}
+async main() is int {
+    let bounded is Within<int> = Within(origin: Origin(gate: Event()).slow(), limit: Duration(seconds: 0.rat()),
+        clock: SystemClock());
+    let outcome is async () is int = bounded.outcome;
+    let task = spawn outcome();
+    Stdout().writeln("main ends, done " + task.done().string());
+    0;
+}
+"#;
+    let (status, stdout, stderr, _, _) = three_engines("timed-out-wrapper-at-the-end", program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "main ends, done false\n", "{stderr}");
+    assert!(!stderr.contains("TimedOut") && !stderr.contains("Cancelled"), "{stderr}");
+}
+
 /// #1320 (coordinator and Fable): two spawned relays rethrow the same record (both awaited one Future that is not
 /// spawned). Delivered through the first, the record is delivered: the second is not reported (exit 0). Before #1320
 /// the second relay was reported (exit 1).
