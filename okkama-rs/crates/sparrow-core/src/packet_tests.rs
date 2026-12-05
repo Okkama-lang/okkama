@@ -1186,3 +1186,54 @@ fn the_gate_keeps_a_kept_packet_the_childs_walk_dissolves() {
     assert_eq!(owners[q], "elsewhere", "what the close does not keep goes to the keeper: {owners:?}");
     assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[below]), "pinned by the child");
 }
+
+/// #1311: a lent pin whose keeper is the region now closing (the child's group drained in this close, and the child
+/// is closed here too) is dropped: the region destroys the identity itself. Honouring it would hand the identity to
+/// the very region that is closing, after it had passed it, and nothing would destroy it.
+#[test]
+fn a_lent_pin_whose_keeper_is_the_closing_region_is_dropped() {
+    let mut twin = Twin::new();
+    let closing = twin.region();
+    let res = twin.res();
+    twin.adopt(closing, res);
+    let child = future_of(&mut twin, res, crate::tasks::DONE);
+    twin.both(|side| {
+        let (child, res, closing) = (side.objects[child], side.objects[res], side.regions[closing]);
+        let spare = side.spare;
+        side.runtime.lend_survivor(child, spare, spare, false, None);
+        let holder = side.runtime.resources.lent_holders[&child];
+        side.runtime.resources.lent_keepers.get_mut(&holder).expect("lent").keeper = closing;
+        side.runtime.pin(res, holder);
+    });
+    twin.close(closing, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the closing region destroys it: {}", twin.on.destroys());
+}
+
+/// #1353 (fix A): a scope that tracks a free value another holder pins owns it (no callee can take it over as a fresh
+/// argument); without another holder's pin it only tracks it, and its own pins (`claim_pins`) do not count.
+#[test]
+fn a_tracked_free_value_another_holder_pins_is_owned_by_the_scope() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pinned = twin.res();
+    let node = twin.node(pinned, None, None);
+    let plain = twin.res();
+    let own = twin.res();
+    let lone = twin.res();
+    twin.both(|side| {
+        let (node, own, lone, scope) = (side.objects[node], side.objects[own], side.objects[lone], side.regions[scope]);
+        let spare = side.spare;
+        side.runtime.pin(node, spare);
+        side.runtime.pin(lone, spare);
+        side.runtime.pin(own, scope);
+    });
+    twin.track(scope, lone);
+    twin.track(scope, node);
+    twin.track(scope, plain);
+    twin.track(scope, own);
+    let owners = twin.on.owners();
+    assert_eq!((owners[node].as_str(), owners[pinned].as_str()), ("r0", "r0"), "owned, with what it reaches: {owners:?}");
+    assert_eq!(owners[lone], "r0", "a lone identity (no walk) too: {owners:?}");
+    assert_eq!(owners[plain], "Free", "{owners:?}");
+    assert_eq!(owners[own], "Free", "its own pin does not count: {owners:?}");
+}
