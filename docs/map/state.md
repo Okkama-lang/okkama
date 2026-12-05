@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1332 part: the JIT's `invoke` under the loan — fix/1332a-jit-invoke, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1332a from 22f77d00b; target t-0740-1332a. Code e9b4da3ac: `lend_to_ctx` around
+`jit::invoke` in the hot `Runtime::invoke` and the JIT branch of `invoke_cold`, provenance exposed in the loan;
+`resume`/`resume_cold` (JIT) without a loan, their comment names the open part of #1332; `ctx_root` stays null only
+with the interpreter (a null root on the JIT would need the `resume` loan). The full loan (with `resume`) is on
+fix/1332-jit-seam 2f7a16dc7, where it cost 2–3 ns per async resumption on the Linux release build (not layout);
+Fable looks for the mechanism and a cheaper form there. rt_exec frame 416 bytes on both toolchains; layout_ 7,
+jit:: 70, --test closure_bridge 10, future_inputs 10. A/B vs 22f77d00b: ladder 01–11 (JIT) instructions
+−0.10…+0.47%, wall −1.9…+2.2%; full lang micro (71 cells, seeds 1/2, n 10^5, A1 B1 B2 A2; ext-1332/micro-1332a):
+the cells over 3% on both seeds (cancel-async-cleanup, map-plus, rat-div) and the large single-seed ones (async-await,
+map-literal, map-keys, map-int-literal, ext-state, closure-create, constructor) were re-run as ABBA within each seed
+(abba-1332a, abba2-1332a) and flip sign or fall within ±3% there: no reproducible regression. Toolchains
+tc-1332-*/tc-1332a-* and their volumes kept for Fable's work on `resume`.
+
 ## #1331 interpreter entries lend the runtime (#1330 step 1) — fix/1331-reentry-interp, pushed, on review (2026-12-05)
 
 Worktree okkama-work/p-0740-1331 from f652722bc (release/074 with #1329); targets t-0740-1331, t-0740-1331-nodef,

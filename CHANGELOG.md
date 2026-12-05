@@ -39,6 +39,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow: the JIT's synchronous entries lend the runtime too (#1332, part of step 2 of #1330).**
+  `Runtime::invoke`, through which Rust calls compiled code synchronously (a closure called by its helper, a destroy,
+  a function an intrinsic calls), now runs the machine code under the entering frame's loan, as the interpreter's
+  entries do since #1331; the loan also exposes the reference's provenance, which machine code uses when it writes
+  runtime fields at fixed addresses. Three instructions per such entry, no measurable cost (micro and ladder A/B).
+  Async bodies (`resume`) are not lent yet: that form cost 2–3 ns per resumption and is still open in #1332.
 - **Sparrow interpreter: entries from Rust without a re-derived `&mut` (#1331, step 1 of #1330).** The runtime put a
   pointer to itself in the context and went on using its own `&mut` (the root), kept that `&mut` protected over
   each entry while the code under it reached the runtime only through the context (the seam), and kept the
