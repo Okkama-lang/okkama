@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1329 interpreter register chunks as heap blocks — fix/1329-interp-stack, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1329 from release/074 a10af7174; targets t-0740-1329, t-0740-1329-miri(-nodef).
+`Stack::chunks: Vec<heap::Block>` (6d187da9d). Test `the_register_stack_keeps_outer_frames_writable_1329`: UB on
+a10af7174 under SB (read through a popped tag, interp.rs:171 created / 157 invalidated) and TB (write through a
+Frozen tag), passes after; miri.yml `sparrow-heap` runs `heap:: the_register_stack` under both models. Interpreter
+tests that run programs (11, `--no-default-features`, interpreter only) still stop under Miri before and after, all
+in the runtime's re-entry aliasing, not the chunks: SB `interp::parts` (interp.rs:239, `&mut *(*ctx).runtime`;
+an_entry_past_… at 386), TB heap.rs:988 (`add_page` through a runtime protected by `Runtime::invoke`, runtime.rs:1409)
+and interp.rs:160/254 (`*mut Interp` frozen by the reborrow at 240). Reported as a ticket candidate; logs
+okkama-work/ext-1329 (base-sb, fix-sb, fix-tb). A/B vs a10af7174 on the interpreter (`SPARROW_CORE_INTERPRET=1`,
+the JIT path is untouched): ladder 01–11 instructions −0.20…+0.01%, wall −0.7…+7.1% (01-arith +7.1, IPC 4.98 →
+4.58 with the same instructions); `interp::run` is byte-identical between the two binaries but starts 20 bytes later
+(alignment), so layout, not code. Micro (Docker, seeds 1/2, n 10^5, INCONCLUSIVE): recursion −0.9/−0.3, baseline
+−2.4/+0.8, constructor +1.5/+0.7, method-call +3.0/+1.2, role-call +4.4/+2.0, closure-call +1.1/+7.2% (ranges
+overlap). Builds, volumes and the base worktree removed.
+
 ## #1328 heap blocks raw, Miri SB/TB — fix/1328-large-blocks, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1328, rebased on release/074 26001a65b; targets t-0740-1328, t-0740-1328-miri. `Block`

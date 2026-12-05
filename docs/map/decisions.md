@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The interpreter's register chunks are heap blocks too (#1329, 2026-12-05; coordinator's brief, found by me in #1328)
+
+- `Stack::chunks: Vec<heap::Block>` (zeroed), `Block::new`, `as_mut_ptr`, `len` pub(crate). A frame pointer comes
+  from the block's address (`as_mut_ptr` borrows the `Block`, not its words), never from a `&mut` to a chunk.
+- Not this ticket (Miri, interpreter-only build, both models, after the fix): every test that runs a program still
+  stops in `interp::parts` (`&mut *(*ctx).runtime`, `&mut **runtime.interp`) or in the heap reached through the
+  runtime while an outer `&mut Runtime` is protected (`Runtime::run_entry` builds `Ctx { runtime: &mut **self }`
+  and then calls `self.invoke(&mut ctx, …)`). That is the runtime's re-entry aliasing (runtime, interpreter, heap
+  structs), a design question of its own: reported to the coordinator as a ticket candidate.
+
 ## Heap memory addressed by words is a raw block, never a Box (#1328, 2026-12-05; coordinator's brief, Fable's finding in the #1326 review)
 
 - Pages and large objects are `Block`s: `(base, words)` from `alloc`/`alloc_zeroed` with `Layout::array::<u64>`,

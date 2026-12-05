@@ -39,6 +39,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Sparrow interpreter: the register stack's chunks are raw blocks (#1329).** Its chunks were `Box<[Word]>`, and
+  each new frame's pointer was taken through a `&mut` to the whole chunk, which under Rust's aliasing models
+  invalidated the register pointers of the frames below it; the interpreter writes them again when the runtime
+  re-enters it above them. Miri (Stacked and Tree Borrows) reported undefined behaviour in a test of exactly that.
+  A chunk is now one of the heap's raw blocks (#1328), addressed only by its exposed address; stack limits, the
+  overflow refusal and frames are unchanged. The CI Miri job runs the register stack's tests under both models.
 - **Sparrow heap: pages and large objects are raw blocks (#1328).** The heap kept them as `Box<[u64]>` and addressed
   their cells by integer words taken from the box before it moved into its page or into the list of large objects;
   under Rust's aliasing models a moved or reborrowed box invalidates those addresses, and Miri reported undefined
