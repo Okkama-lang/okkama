@@ -156,12 +156,13 @@ impl Runtime {
             && found.iter().any(|&object| self.kept_by_close(object, closing.kept) && self.owns_region(object, keeper))
         {
             okkama_devtrace::count!("runtime", "lent gate: the close keeps its keeper's owner (#1311)");
-            let mut also = HashSet::default();
-            // A kept packet taken whole dissolves (a pin would dissolve it anyway, P1): its members are what is kept
-            // and pinned one by one (Fable's rake 1, #1250).
+            // What the close keeps, one identity at a time: a kept packet dissolves (a pin would dissolve it anyway,
+            // P1), and so does one this walk met below its root; outside a destroy loop neither is recorded as kept
+            // (`dissolved`), so its members are taken from the keep walk again (Fable's rake 1, #1250).
+            okkama_devtrace::count!("runtime", "walk from: lent gate, what the close keeps");
+            let also: HashSet<Word> = self.resource_graph(closing.keep, Some(region)).into_iter().collect();
+            // A kept packet this walk took whole: walk again, to find its members one by one.
             if info.packets.iter().any(|token| closing.kept.contains(token)) {
-                okkama_devtrace::count!("runtime", "walk from: lent gate, kept packets");
-                also.extend(self.resource_graph(closing.keep, Some(region)));
                 info = packets::WalkInfo::measuring(std::mem::take(&mut info.stops));
                 info.lent = true;
                 found = self.walk(roots, Some(region), None, Some(&mut info));
