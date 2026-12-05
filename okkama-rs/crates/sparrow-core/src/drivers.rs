@@ -918,15 +918,15 @@ struct Collection {
     failed: FastSet<Word>,
     external: Option<Word>,
     finishing: bool,
-    /// Within/Before: the timer won and the origin was asked to stop; the `TimedOut` it made (#1335).
-    timed_out: Option<Word>,
+    /// Within/Before: the timer won and the origin was asked to stop; its `TimedOut` is `failures[0]` (#1335). A bool,
+    /// like `independent`, so that the payload stays 256 bytes: 24 more cost `AllFutures` ~1% instructions.
+    timed_out: bool,
     /// Within/Before: the origin's cancellation had been requested by somebody else before the timer won.
     independent: bool,
 }
 impl Payload for Collection {
     fn trace(&self, visit: &mut dyn FnMut(Word, Repr)) {
-        self.entries.iter().chain(&self.failures).chain(&self.external).chain(&self.timed_out)
-            .for_each(|&w| visit(w, Repr::Ref));
+        self.entries.iter().chain(&self.failures).chain(&self.external).for_each(|&w| visit(w, Repr::Ref));
         if let Some(winner) = self.winner {
             visit(winner, self.winner_repr);
         }
@@ -990,7 +990,7 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             failed: FastSet::default(),
             external: None,
             finishing: false,
-            timed_out: None,
+            timed_out: false,
             independent: false,
         };
         set_state(runtime, frame, Box::new(payload));
@@ -1318,6 +1318,7 @@ fn origin_progress(runtime: &Runtime, origin: Word) -> String {
 /// deadline's request stopped it (it ended `Cancelled`, not cancelled independently); a value is returned, and a
 /// failure of its own (a `Cancelled` it was given by somebody else included) is the one thrown. A cancellation of
 /// the wrapper itself (`external`) stays the outcome. True when the origin was consumed here.
+#[inline(never)]
 fn timeout_result(runtime: &mut Runtime, frame: Word, function: usize, index: usize, result: &mut Result<Word, Word>)
     -> bool {
     let c = collection(runtime, frame);
@@ -1325,9 +1326,8 @@ fn timeout_result(runtime: &mut Runtime, frame: Word, function: usize, index: us
         if !c.finishing && result.is_ok() {
             let origin = c.entries[0];
             c.independent = tasks::get(origin, FLAGS) & tasks::CANCEL_REQUESTED != 0;
-            let failure = failure_of(runtime, function, 0);
-            collection(runtime, frame).timed_out = Some(failure);
-            *result = Err(failure);
+            c.timed_out = true;
+            *result = Err(failure_of(runtime, function, 0));
         }
         return false;
     }
@@ -1342,7 +1342,7 @@ fn timeout_result(runtime: &mut Runtime, frame: Word, function: usize, index: us
     okkama_devtrace::event!("async", "timeout origin after the decision",
         outcome = match (*result, cancelled) { (Ok(_), _) => "value", (_, true) => "cancelled", _ => "failure" },
         external = c.external.is_some(), independent = c.independent);
-    if c.timed_out.is_none() || c.external.is_some() || (cancelled && !c.independent) {
+    if !c.timed_out || c.external.is_some() || (cancelled && !c.independent) {
         return false;
     }
     debug_assert!(!c.consumed[0], "origin consumed twice");
@@ -1402,9 +1402,10 @@ fn collect_finish(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
     let c = collection(runtime, frame);
     let (strategy, entries, winner, mut failures, external) =
         (c.strategy, c.entries.clone(), c.winner, c.failures.clone(), c.external);
-    if let (Some(_), Some(deadline)) = (external, c.timed_out) {
-        // #1335: a cancelled wrapper is cancelled; its own `TimedOut` is no failure of the cleanup.
-        failures.retain(|&failure| failure != deadline);
+    if external.is_some() && c.timed_out && !failures.is_empty() {
+        // #1335: a cancelled wrapper is cancelled; its own `TimedOut` (the first failure: the timer's consumption
+        // pushed it, nothing before) is no failure of the cleanup.
+        failures.remove(0);
     }
     if let Some(primary) = external.or_else(|| failures.first().copied()) {
         // AllFutures keeps the first observed failure as primary and attaches

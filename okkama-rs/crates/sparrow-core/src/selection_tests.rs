@@ -337,7 +337,7 @@ fn selection_commit_wins_when_timeout_is_observed_before_origin_publication() {
             consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
             ready: VecDeque::from([0]), inbox: vec![origin], positions: vec![],
             winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-            external: None, finishing: false, timed_out: None, independent: false,
+            external: None, finishing: false, timed_out: false, independent: false,
         }));
         // The timer is observed first, although receive has already committed.
         // Function 2 supplies an empty error layout for the timer failure.
@@ -433,7 +433,7 @@ fn selection_commit_survives_cancellation_of_timeout_wrapper() {
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     match super::collect(&mut r, std::ptr::null_mut(), bounded, 0, Intrinsic::TimeoutWithin, true) {
         Done(item) => assert_eq!(number(&r, r.heap.field(item, 1)), 42),
@@ -484,7 +484,7 @@ fn cancel_timeout_during_timer_cleanup(kind: Origin, intrinsic: Intrinsic) {
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::from([0]), inbox: vec![], positions: vec![(timer, 1)],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     tasks::set(bounded, FLAGS, tasks::get(bounded, FLAGS) | tasks::INBOX);
     r.listen(timer, bounded);
@@ -585,7 +585,7 @@ fn origin_ends_after_time_won(ending: Ending, around: Around) -> (Box<Runtime>, 
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::new(), inbox: vec![], positions: vec![],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     if around == Around::OriginCancelledBefore {
         r.cancel(std::ptr::null_mut(), origin);
@@ -595,7 +595,7 @@ fn origin_ends_after_time_won(ending: Ending, around: Around) -> (Box<Runtime>, 
     assert!(r.cancel_requested(origin));
     assert_eq!(tasks::get(origin, tasks::STATE), tasks::RUNNING);
     let c = collection(&mut r, bounded);
-    assert!(c.timed_out.is_some() && c.finishing && c.cancelled[0] && c.winner.is_none());
+    assert!(c.timed_out && c.finishing && c.cancelled[0] && c.winner.is_none());
     assert_eq!(c.independent, around == Around::OriginCancelledBefore);
     assert_eq!((c.failures.len(), c.remaining), (1, 1));
     if around == Around::WrapperCancelled {
@@ -701,11 +701,17 @@ fn a_cancelled_wrapper_stays_cancelled_without_its_timed_out() {
             other => panic!("the wrapper's own cancellation was replaced ({ending:?}): {other:?}"),
         }
     }
-    // A failure of the origin's own is still reported with the cancellation.
-    let (r, step, made) = origin_ends_after_time_won(Ending::Failure, Around::WrapperCancelled);
-    match step {
-        Failed(failure) => assert!(r.is_cancelled(failure) && secondaries(&r, failure) == vec![made]),
-        other => panic!("the wrapper's own cancellation was replaced: {other:?}"),
+    // A failure of the origin's own, or its cancellation carrying a cleanup failure, is still reported with the
+    // wrapper's cancellation; only the wrapper's TimedOut is dropped.
+    for ending in [Ending::Failure, Ending::CancelledWithCleanupFailure] {
+        let (r, step, made) = origin_ends_after_time_won(ending, Around::WrapperCancelled);
+        match step {
+            Failed(failure) => {
+                assert!(failure != made && r.is_cancelled(failure), "{ending:?}");
+                assert_eq!(secondaries(&r, failure), vec![made], "{ending:?}");
+            }
+            other => panic!("the wrapper's own cancellation was replaced ({ending:?}): {other:?}"),
+        }
     }
 }
 
@@ -822,7 +828,7 @@ fn a_committed_receive_wins_when_timeout_is_observed_before_origin_publication()
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     consume(&mut r, std::ptr::null_mut(), bounded, 2, 1);
     let c = collection(&mut r, bounded);
@@ -848,7 +854,7 @@ fn a_committed_receive_survives_cancellation_of_timeout_wrapper() {
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     match super::collect(&mut r, std::ptr::null_mut(), bounded, 2, Intrinsic::TimeoutWithin, true) {
         Done(received) => assert_eq!(number(&r, received), 42),
@@ -872,7 +878,7 @@ fn a_wrapper_that_declines_a_delivered_cancellation_re_arms_the_task() {
         consumed: vec![false; 2], cancelled: vec![false; 2], remaining: 2,
         ready: VecDeque::from([1]), inbox: vec![], positions: vec![],
         winner: None, winner_repr: Repr::Ref, failures: vec![], failed: FastSet::default(),
-        external: None, finishing: false, timed_out: None, independent: false,
+        external: None, finishing: false, timed_out: false, independent: false,
     }));
     tasks::set(bounded, FLAGS, tasks::get(bounded, FLAGS) | PARKED);
     let task = awaiting(&mut r, bounded);
