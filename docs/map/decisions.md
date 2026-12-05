@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The SDK packages carry the licence text (#1238, 2026-12-05; owner's acceptance item, method by me)
+
+- Each of okkama-ext, okkama-ext-macros and okkama-ext-abi holds a byte copy of the repository's LICENSE (and
+  would hold any root NOTICE*, COPYRIGHT*, AUTHORS*). The licence is not changed: `license.workspace = true`
+  (GPL-3.0-only) stays, no `license-file`. This closes "no LICENSE file in the packages" from Fable's review
+  below; the licence for publication stays the owner's decision.
+- Copies, not symlinks or `license-file`: cargo packages nothing from outside the crate's directory, and
+  check.py's git archive holds okkama-rs only, so a symlink to the root would dangle there. Drift is caught twice:
+  the workspace test `sdk_crates_carry_the_project_license` (copies equal to the root, in `include`) and
+  tools/sdk/check.py (each packaged .crate's LICENSE equal to `git show <commit>:LICENSE`).
+- Notices: none apply today. The SDK packages contain only their own sources; num-bigint comes from crates.io in a
+  consumer (the workspace patch to vendor/num-bigint does not travel), and CLDR, tzdb and cranelift-frontend are not
+  in them.
+
 ## Debug builds check the loans dynamically (#1333, #1330 step 3, 2026-12-05; coordinator's brief, my design)
 
 - Design: "take while held". Helpers derive the runtime only through `runtime::derive` (via `runtime()` in

@@ -112,6 +112,38 @@ fn sdk_crates_are_released_together() {
     }
 }
 
+/// Each SDK crate ships the project's licence. Cargo packages nothing from outside a crate's directory, so every
+/// crate holds a copy of the root LICENSE (and of any NOTICE*, COPYRIGHT* or AUTHORS* there), byte for byte, and
+/// lists it where the manifest has an `include`. The licence stays the workspace's (`license.workspace = true`,
+/// GPL-3.0-only); a copy that drifts from the root fails here, before tools/sdk/check.py finds it in the packages.
+#[test]
+fn sdk_crates_carry_the_project_license() {
+    let repo = format!("{CRATES}/../..");
+    let notice = |n: &str| ["NOTICE", "COPYRIGHT", "AUTHORS"].iter().any(|p| n.to_uppercase().starts_with(p));
+    let mut legal: Vec<String> = std::fs::read_dir(&repo).unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n == "LICENSE" || notice(n))
+        .collect();
+    legal.sort();
+    assert!(legal.iter().any(|n| n == "LICENSE"), "the repository has a LICENSE");
+    let workspace = std::fs::read_to_string(format!("{CRATES}/../Cargo.toml")).unwrap();
+    assert!(workspace.contains("license = \"GPL-3.0-only\""), "the workspace licence is GPL-3.0-only");
+    for name in SDK {
+        let text = std::fs::read_to_string(format!("{CRATES}/{name}/Cargo.toml")).unwrap();
+        assert!(text.contains("license.workspace = true"), "{name} takes the workspace licence");
+        assert_eq!(package_key(&text, "license-file"), None, "{name} names its licence by SPDX, not by file");
+        let include = text.lines().find(|line| line.starts_with("include = "));
+        for file in &legal {
+            let root = std::fs::read(format!("{repo}/{file}")).unwrap();
+            let copy = std::fs::read(format!("{CRATES}/{name}/{file}")).unwrap_or_else(|e| panic!("{name}/{file}: {e}"));
+            assert!(copy == root, "{name}/{file} differs from the repository's {file}; copy it again");
+            if let Some(include) = include {
+                assert!(include.contains(&format!("\"{file}\"")), "{name}'s include lists {file}: {include}");
+            }
+        }
+    }
+}
+
 /// A packaged SDK crate holds only its own directory, so none of its sources (tests included: the package ships
 /// them) may read a file outside it; one that did built in the workspace and failed in the package.
 #[test]

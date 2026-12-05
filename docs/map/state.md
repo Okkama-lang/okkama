@@ -1,6 +1,28 @@
 # State (update at the end of every task)
 
-## #1333 in the required CI on the real JIT — fix/1333-ci-debug, local, not pushed (2026-12-05)
+## #1238 the licence inside each SDK .crate — fix/1238-crate-license, merged into release/074 (2026-12-05)
+
+Worktree okkama-work/p-0740-1238l from 9b0bcf240 (release/074 with #1333); target target-p-0740-1238l; check output
+okkama-work/check-1238l. f0bf83ea2: okkama-rs/crates/{okkama-ext,okkama-ext-abi,okkama-ext-macros}/LICENSE are byte
+copies of the root LICENSE (GPL v3, sha256 3972dc97…6986); okkama-ext-abi's `include` lists "LICENSE";
+`license.workspace = true` (GPL-3.0-only) unchanged; package-files.txt lists LICENSE for the three (cargo order:
+after Cargo.toml.orig). Test okkama-runtime-abi `sdk_tests::sdk_crates_carry_the_project_license`: each crate's
+LICENSE (and any root NOTICE*, COPYRIGHT*, AUTHORS*; none today) equal to the root's, listed in an `include`, no
+`license-file`; mutations (one byte appended to okkama-ext-macros/LICENSE, LICENSE dropped from the ABI's include,
+a root NOTICE.txt) fail it. tools/sdk/check.py `check_legal` reads LICENSE and notices out of each packaged .crate
+and compares them with `git show <commit>:<file>`; a crate with one byte more or without LICENSE stops the run
+(checked on synthetic .crate files). 0cc34779b: READMEs and docs/extensions.md say the packages hold LICENSE. git
+archive of the commit carries the three copies identical to the root. Notices: none apply (no NOTICE/COPYRIGHT in
+the repo; vendored num-bigint/cranelift-frontend, CLDR and tzdb are not in the SDK packages, which take num-bigint
+from crates.io). Full check.py on 0cc34779b (--toolchain 1.97.0 --toolchain stable, --okkama/--blade released
+0.7.3, --minimal-versions; Rust 1.97.0 and 1.97.1, macOS arm64): "# done: every check passed" (log
+okkama-work/check-1238l/check.log), "legal: LICENSE in every package"; the six unpacked crates' LICENSE cmp-equal
+to the root. .crate sha256:
+- okkama-ext-abi-0.1.0.crate 514da5d29c86586aa61706bfe736e4fcc135dc39fb5e3d5f6d82501f8a8e3554
+- okkama-ext-macros-0.1.0.crate 50951a7998385bfa24c90fdb6b473339191c8af81a6381095d5aa902a7404699
+- okkama-ext-0.1.0.crate be7ae499fa33d0f86a050ad5617bd84e6b1868ef93a1817e1c9d1b85d4a39211
+
+## #1333 in the required CI on the real JIT — fix/1333-ci-debug, merged into release/074 as 04995d398 (2026-12-05)
 
 Worktree okkama-work/p-0740-1333ci from 9b0bcf240; target t-0740-1333ci. New lib test module
 `loan_check_jit_tests` (cfg(test, debug_assertions, feature "jit")): `loan_check_on_the_jit_through_nested_entries`
