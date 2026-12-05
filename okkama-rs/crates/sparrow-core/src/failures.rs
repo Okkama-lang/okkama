@@ -2533,15 +2533,25 @@ impl Runtime {
                         self.region_push(region, child);
                         self.dev_owned(child, region);
                         self.queue_private(child, &mut groups, &mut futures);
-                        // #1311: a child lent to this packet is this region's now; until the loop reaches it (it is
-                        // detached to the root or closed then), what its pins hand over stays here, not in the
-                        // packet that is closing (nothing would close that one again).
+                        // #1311: a child lent to this packet is this region's now, and its pins must not hand
+                        // anything to the packet that is closing (nothing would close that one again). Until the
+                        // loop reaches the child, its keeper is where the loop will send it: another group that
+                        // lists it, the root if it still runs (§20.9: what it borrows goes with it), else this
+                        // region, which closes it (a pin handing to the closing region is dropped).
                         if group && !self.resources.lent_holders.is_empty()
-                            && let Some(holder) = self.resources.lent_holders.get(&child)
-                            && let Some(lent) = self.resources.lent_keepers.get_mut(holder)
-                            && lent.keeper == owned
+                            && let Some(&holder) = self.resources.lent_holders.get(&child)
+                            && self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.keeper == owned)
                         {
-                            lent.keeper = region;
+                            let next = match self.resources.identities.get(&child).and_then(|identity| identity.groups.first()) {
+                                Some(&packet) => packet,
+                                None if !self.resources.root_closing
+                                    && heap::kind(self.heap.header_of(child)) == heap::FRAME
+                                    && crate::tasks::get(child, crate::tasks::STATE) == crate::tasks::RUNNING => self.root_region(),
+                                None => region,
+                            };
+                            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
+                                lent.keeper = next;
+                            }
                         }
                     }
                 }
