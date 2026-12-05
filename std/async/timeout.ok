@@ -30,13 +30,25 @@ import "async/event" take Event;
 //
 // An origin which is already settled wins without starting a clock wait. When
 // the limit passes, the origin is asked to stop (cancelled) and its actual
-// outcome is awaited, cleanup included. `TimedOut` is thrown only when the
-// cancellation stopped it; an origin that finishes anyway (its last `await`
-// had already finished) returns its value or throws its own failure. So the
-// limit is not a hard bound: a value can arrive after it. A cancellation of
-// the task awaiting `outcome()` stays a cancellation. Origin values and
-// failures retain their identity. Repeated `outcome()` calls return the same
-// future.
+// outcome is awaited, cleanup included. `TimedOut` is thrown only when that
+// cancellation stopped it. An origin that finishes anyway, because its last
+// `await` had already finished, returns its value or throws its own failure;
+// so does one that catches the `Cancelled` and returns a fallback or throws.
+// The limit is therefore not a hard bound: a value can arrive after it. A
+// cancellation of the origin by somebody else stays `Cancelled`, and so does
+// a cancellation of the task awaiting `outcome()`.
+//
+// An origin that is itself still awaiting a frame of its own (Okkama code two
+// frames or more above the wait) is stopped at that `await` (Bible 20.5), even
+// when the inner frame makes its value in the same turn: the wrapper throws
+// `TimedOut`, and the value stays in the inner future. To keep such values,
+// put only the waiting call under `Within` and process its result outside,
+// or keep the inner future and `await` it after `TimedOut`.
+//
+// Origin values and failures retain their identity. Each `outcome()` call
+// races the origin anew; once the origin has settled, a later call returns its
+// outcome at once, so after a `TimedOut` the next call throws the `Cancelled`
+// the origin ended with.
 //
 // Deadlines are monotonic runtime-local readings. Civil `Instant` values are
 // deliberately not accepted and cannot be converted into timeout deadlines.

@@ -108,13 +108,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **`Within` and `Before` return what the origin actually ended with (#1335, owner's decision).** The limit asks the
   origin to stop and the wrapper waits for its outcome, as before; now `TimedOut` is thrown only when that
   cancellation stopped the origin. An origin that finishes anyway, because its last `await` had already finished when
-  the limit passed, returns its value, or throws its own failure as the primary one, instead of the value being
-  dropped behind `TimedOut`. Before, the boundary depended on the depth of the origin's code: one frame of Okkama code
-  over a wait (a wrapper around a native pull, #1283) lost a value it made whenever the origin's wait and a shorter
-  limit fell due in the same scheduler turn (an origin waiting 2 ms under a 1 ms limit: 989 of 1000 timeouts lost a
-  value; now none). The limit is a request, not a hard bound: a value can arrive after it. A cancellation of the task
-  awaiting the wrapper stays `Cancelled`; a plain `await` is unchanged. Devtrace `OKKAMA_DEV=async` shows each timer
-  batch and each timeout's decision.
+  the limit passed, returns its value, or throws its own failure as the primary one; so does an origin that catches
+  the `Cancelled` and returns a fallback or throws (both gave `TimedOut` before). A cancellation somebody else
+  requested of the origin stays `Cancelled`, and so does a cancellation of the wrapper itself, now without its own
+  `TimedOut` attached as a "Secondary cleanup failure" (a run that ended while a timed-out wrapper waited for its
+  origin's cleanup failed with exit 1). The limit is a request, not a hard bound: a value can arrive after it. The
+  boundary still depends on the depth of the origin's code, one frame further than before: an origin of one Okkama
+  frame over its wait (a wrapper around a native pull, #1283) used to lose a value it made whenever its wait and a
+  shorter limit fell due in the same scheduler turn (989 of 1000 timeouts in the repro) and now keeps it; an origin
+  two frames or more above the wait is still stopped at its own `await` (a plain `await` is unchanged, Bible 20.5)
+  and gives `TimedOut`, the value staying in the inner future. Put only the waiting call under `Within`, or keep the
+  inner future and `await` it after `TimedOut`. A repeated `outcome()` races the origin anew (after a `TimedOut` it
+  throws the origin's `Cancelled`); the comment that said it returns the same future was wrong. Devtrace
+  `OKKAMA_DEV=async` shows each timer batch and each timeout's decision.
 - **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
   `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
   so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose
