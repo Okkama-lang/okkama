@@ -89,6 +89,35 @@ impl Runtime {
         }
     }
 
+    /// #1346: `future`, a finished child with result pins, closes in `region`: its cache's destroys run there, maybe
+    /// suspended. Its holder stays until `region`'s close has ended (`release_result_pins`), with `region` as the keeper:
+    /// an owner that closes meanwhile hands the borrowed value to `region`, whose resumed close destroys it after the
+    /// result. False when `future` has no such holder.
+    pub(super) fn defer_result_pins(&mut self, future: Word, region: Word) -> bool {
+        if crate::tasks::get(future, crate::tasks::STATE) != crate::tasks::DONE {
+            return false;
+        }
+        let Some(&holder) = self.resources.lent_holders.get(&future) else { return false };
+        okkama_devtrace::count!("runtime", "finished child: result borrows kept to the end of its close");
+        let until_closed = self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.until_closed);
+        self.resources.lent_keepers.insert(holder, Lent { keeper: region, future, until_closed });
+        self.resources.result_pins.push((region, future));
+        true
+    }
+
+    /// #1346: `region`'s close has ended: the result pins it kept go.
+    pub(super) fn release_result_pins(&mut self, region: Word) {
+        let mut at = 0;
+        while at < self.resources.result_pins.len() {
+            if self.resources.result_pins[at].0 == region {
+                let (_, future) = self.resources.result_pins.swap_remove(at);
+                self.release_lent(future);
+            } else {
+                at += 1;
+            }
+        }
+    }
+
     /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
     /// was already handed to its keeper stays there).
     pub(crate) fn release_lent(&mut self, future: Word) {

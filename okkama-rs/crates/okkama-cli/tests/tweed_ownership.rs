@@ -5005,3 +5005,82 @@ fn a_finished_group_child_whose_result_borrows_nothing_pins_nothing() {
         "inner ends\npool closed: outer\nmain ends\n");
     assert_eq!(devtrace_count(&summary, "finished child: result borrows pinned"), 0, "{summary}");
 }
+
+/// #1346: the Session's destroy is async and waits on `gate` before it reads `pool`; while it waits, the task that owns
+/// `pool` (`Owner.run`, which started the child in the group) ends, and only then does `gate` open. By the owner's rule
+/// `pool` lives through the end of the Session's destroy: it is destroyed once, after it.
+const RESULT_BORROWS_ASYNC: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+object Pool {
+    has name is string;
+    Pool(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+object Session {
+    has pool is Pool;
+    has gate is Event;
+    Session(pool is Pool, gate is Event) { self.pool = pool; self.gate = gate; }
+    async destroy {
+        Stdout().writeln("session returning");
+        await gate.wait();
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open(gate is Event) is Session { Session(pool, gate); }
+}
+object Owner {
+    Owner();
+    async run(group is FutureGroup<Session>, gate is Event, started is Event, release is Event) is int {
+        let pool = Pool("outer");
+        { let client = Client(pool); group.start(client.open(gate)); }
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+}
+object Releaser {
+    Releaser();
+    async run(owner is Future<int>, release is Event, gate is Event) is int {
+        release.set();
+        await owner;
+        Stdout().writeln("owner settled");
+        gate.set();
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    let started = Event();
+    let release = Event();
+    {
+        let group is FutureGroup<Session> = FutureGroup();
+        let owner = spawn Owner().run(group, gate, started, release);
+        await started.wait();
+        let releaser = spawn Releaser().run(owner, release, gate);
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+#[test]
+fn a_finished_group_childs_session_keeps_the_pool_through_its_suspended_async_destroy() {
+    let (status, stdout, stderr, destroyed, summary) = three_engines("result-borrows-async", RESULT_BORROWS_ASYNC);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "block ends\nsession returning\nowner ends\nowner settled\nsession returns to outer\n\
+        pool closed: outer\nmain ends\n", "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Pool ")).count(), 1, "{destroyed:?}");
+    assert_eq!(devtrace_count(&summary, "finished child: result borrows kept to the end of its close"), 1, "{summary}");
+}

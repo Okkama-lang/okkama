@@ -8,6 +8,13 @@ SHAPE=outer_owner: `pool closed: outer` now after `session returns to outer` (an
 runs of Fable's probes (scratchpad r075/fable-probes, every SHAPE) unchanged against #1314. Bible 20.9 EN/RU (build.py,
 --check), CHANGELOG Fixed. Tests: tweed_ownership block `RESULT_BORROWS` at the end (outer block closes first, group
 first, int result pins nothing; three engines, OKKAMA_VERIFY_OWNERSHIP=1 green); mutation (no call) fails the first.
+Async destroy of the result (coordinator, 2026-12-06): the child's holder is no longer released when the child closes
+but when the region closing it has ended its destroys (`defer_result_pins`/`release_result_pins`, `result_pins`), with
+that region as keeper, so an owner closing in another task while the result's async destroy is suspended hands the
+value to it and its resumed close destroys it after the result; a pin of that region's own value is dropped before its
+destroy (`drop_result_pins_of`, in `region_action`), since the result is newer and goes first. Test
+`a_finished_group_childs_session_keeps_the_pool_through_its_suspended_async_destroy` (three engines, verify on);
+mutations: the old release point fails it; without `drop_result_pins_of` the group-first case leaks the pool.
 
 ## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
 
