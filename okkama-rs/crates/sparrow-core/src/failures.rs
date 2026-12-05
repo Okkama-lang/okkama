@@ -1386,17 +1386,23 @@ impl Runtime {
                     if owner == Owner::Free || Some(owner) == via.map(Owner::Region) {
                         found.push(object);
                     }
+                    // #1313: a child lent a finished Future reads its result, which may reach what only its
+                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it. #1314 (owner's
+                    // rule, 2026-12-06): and only into it and its own regions, never its retained arguments, which it
+                    // reads no more: what only they reach is not kept for the child.
+                    if whole.as_ref().is_some_and(|info| info.lent)
+                        && let Some(result) = self.finished_result(object)
+                    {
+                        self.finished_holdings(object, &mut pending);
+                        pending.push(result);
+                        continue;
+                    }
                     // Retained inputs keep the #578 transfer rules even when
                     // the Future itself is already owned through another edge.
                     let function = heap::payload(header) as usize;
                     let layout = &self.heap.layouts().frames[function];
                     for index in self.retained_arguments(function).rev() {
                         pending.push((self.heap.field(object, index), layout[index]));
-                    }
-                    // #1313: a child lent a finished Future reads its result, which may reach what only its
-                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it too.
-                    if whole.as_ref().is_some_and(|info| info.lent) {
-                        pending.extend(self.finished_result(object));
                     }
                     continue;
                 }
@@ -1703,6 +1709,17 @@ impl Runtime {
             let repr = self.heap.layouts().frames[self.function_of(frame)][1];
             (crate::tasks::get(frame, crate::tasks::RESULT), repr)
         })
+    }
+
+    /// #1314: what finished Future `frame` holds besides its result, for a lent walk: the entries of its own regions
+    /// (its cache, and the INPUTS a driver keeps until it closes). Its retained arguments are not among them.
+    pub(super) fn finished_holdings(&self, frame: Word, pending: &mut Vec<(Word, Repr)>) {
+        for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+            let region = self.held(frame, held);
+            if region != UNBOUND {
+                pending.extend((0..self.region_len(region)).map(|index| (self.region_get(region, index), Repr::Ref)));
+            }
+        }
     }
 
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline

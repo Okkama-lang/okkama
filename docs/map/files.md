@@ -120,10 +120,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1232 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 819 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 4604 lines
+## ownership-runtime — 4 files, 4620 lines
 
-- `sparrow-core/src/failures.rs` 2933 — Failures, resource regions and the text of a failure that reaches the top.
-- `sparrow-core/src/lent.rs` 297 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
+- `sparrow-core/src/failures.rs` 2945 — Failures, resource regions and the text of a failure that reaches the top.
+- `sparrow-core/src/lent.rs` 301 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 347 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1027 — Stackless async: the heap frame of an async call is also its Future.
 

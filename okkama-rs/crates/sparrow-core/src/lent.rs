@@ -342,14 +342,18 @@ impl Runtime {
                             own.push(region);
                         }
                     }
-                    // Its retained arguments, as the walk reads them.
-                    let function = heap::payload(header) as usize;
-                    let layout = &self.heap.layouts().frames[function];
-                    for index in self.retained_arguments(function) {
-                        pending.push((self.heap.field(object, index), layout[index]));
+                    // Its retained arguments, as the walk reads them; once it has finished, its own regions'
+                    // entries and its result instead (#1314).
+                    if let Some(result) = self.finished_result(object) {
+                        self.finished_holdings(object, &mut pending);
+                        pending.push(result);
+                    } else {
+                        let function = heap::payload(header) as usize;
+                        let layout = &self.heap.layouts().frames[function];
+                        for index in self.retained_arguments(function) {
+                            pending.push((self.heap.field(object, index), layout[index]));
+                        }
                     }
-                    // And its result once it has finished, as a lent walk reads it.
-                    pending.extend(self.finished_result(object));
                 }
                 continue;
             }

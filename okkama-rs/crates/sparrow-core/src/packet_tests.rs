@@ -1237,3 +1237,46 @@ fn a_tracked_free_value_another_holder_pins_is_owned_by_the_scope() {
     assert_eq!(owners[plain], "Free", "{owners:?}");
     assert_eq!(owners[own], "Free", "its own pin does not count: {owners:?}");
 }
+
+/// Twin of `lend`'s survivor (#1252) whose argument is Future `inner` of `lent` (f5), both made in one scope: `inner`
+/// has finished (DONE with an int) or is still running, `outer` runs. The scope adopts the resource and both Futures
+/// and closes; the destroys that close ran.
+fn a_survivor_borrowing_a_future_of(done: bool) -> usize {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let lent = twin.res();
+    twin.adopt(scope, lent);
+    let inner = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[lent]]);
+        if done {
+            crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::DONE);
+            crate::tasks::set(frame, crate::tasks::RESULT, 3);
+        } else {
+            crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        }
+        side.keep(frame)
+    });
+    twin.adopt(scope, inner);
+    let outer = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[inner]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(scope, outer);
+    twin.close(scope, &[]);
+    assert!(twin.on.runtime.resources.lent_holders.contains_key(&twin.on.objects[outer]), "the survivor went to the root");
+    twin.on.destroys().lines().count()
+}
+
+/// #1314 (owner's rule, 2026-12-06): a finished Future a survivor borrows reads its receiver no more, so the
+/// resource only that receiver names closes with its scope instead of going to the root with the survivor.
+#[test]
+fn a_resource_only_a_finished_futures_argument_names_closes_with_its_scope() {
+    assert_eq!(a_survivor_borrowing_a_future_of(true), 1, "the scope destroys its resource");
+}
+
+/// #1314, the other side (Bible 20.9): a Future that can still run reads its argument, so the survivor keeps it.
+#[test]
+fn a_resource_a_running_futures_argument_names_goes_with_the_survivor() {
+    assert_eq!(a_survivor_borrowing_a_future_of(false), 0, "kept for the survivor");
+}
