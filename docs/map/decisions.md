@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## lint = the inspection plus check; a builtin's import is needed where it loads the module (#1336, #1337, 2026-12-05; coordinator's brief, design by me)
+
+- `okkama lint` runs `commands::check` after the inspection and prints check's findings the inspection did not
+  report (same file, line and message), as `severity: message`; an error or a warning fails it. So no stage of
+  check (lowering limits, #1221 Regex literals, the test profile) can be missing from lint. The editor (LSP) still
+  shows the inspection only.
+- unused-import for a name the file never writes: used when a builtin form of the file rested on that standard
+  declaration (`Registry::relied`, recorded by the checker at the forms that need it) and the import is what loads
+  its module (no other name of it used, no other import reaching the module). Exactly "the file would not compile
+  without the import"; a name the module gets anyway is still reported. Not a per-builtin table in the linter.
+
 ## `@byte` copy costs are stated per platform, as measured (#1334, 2026-12-05; coordinator's brief, figures by me)
 
 - docs/extensions.md gives the VM thread's time per call by platform and condition (local machine or shared GitHub

@@ -39,6 +39,23 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **`okkama lint`: an import a builtin needs is not unused (#1336).** `import "compare" take Comparing;` for
+  `ordering()` was reported as unused, though the program does not compile without it (examples/bible/08-collections,
+  08-words, std/config/ini.ok). The checker records the standard declarations a file's builtin forms rest on: a
+  standard type in a builtin's signature (`order` gives `Order`, `cursor` a `Cursor`), `ordering` through `Comparing`,
+  operators through their roles and `Order`, `for` through `Iterating` or `Batching`, `<-` through `Writing` and
+  `ByteSource`. Such a name is used when its import is what loads the module; with the module loaded anyway (another
+  name of the import is used, another import reaches it) it is still reported. Over std and examples, removing every
+  import lint reports leaves each of the 57 files compiling (before: 3 did not).
+- **`okkama lint` reports what `okkama check` reports (#1337).** lint stopped after the analysis, so it missed the
+  errors and warnings of later stages: the generic specialization limit of lowering (a documented
+  17-grow-rejected passed lint with exit 0) and the literal Regex patterns outside Dialect 1 (#1221). It now prints
+  every finding of check the inspection did not, at check's place and as `severity: message`; an error or a warning
+  fails the run as lint's own do. The 69 compile-time rejected Bible examples get check's diagnostic, without
+  duplicates; std/regex/pattern.ok and examples/bible/06-patterns.ok show the Regex warning check shows.
+- **`okkama lint --help` names doc-note (#1338).** The help, the Book's §28.3 tables (EN, RU), the VS Code README and
+  okkama-rs/README.md now list every lint rule (doc-note; unresolved-doc-link in the Book; the README had the old name
+  unused-private) and say that lint prints check's findings too.
 - **Sparrow: debug builds check the runtime's loans (#1333, step 3 of #1330).** For developers, no visible behaviour:
   in a debug build a helper that derives the runtime from the context takes the loan out of it until it returns,
   so code it reaches with the context alone may derive the runtime only under a loan of its own; a missing loan,

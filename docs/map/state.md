@@ -1,5 +1,32 @@
 # State (update at the end of every task)
 
+## #1336–#1338 lint fixes — fix/1336-1338-lint, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-lint from 183536218; target t-0740-lint; logs okkama-work/ext-lintcheck (before: std-*,
+ex-*; after: after-*; joint-*: the removal probe; lint-tree.sh, unused_import_joint.py). Commits: 4078c91d6 and
+27db217ce #1336 (Registry::relied per module, Checker::rely at builtin signatures, `ordering`, operators,
+negation, `for`, `<-`; lint keeps a relied name only where its import loads the module, `loaded_without`),
+c1dcd0b26 #1337 (lint_command merges commands::check's findings the inspection did not report: same file, line,
+message; exit 1 on an error or a warning; a placeless finding only without an inspection error), f82c7426b #1338
+(help, Book §28.3 EN/RU, VS Code README, okkama-rs/README.md). Tests (cli.rs): lint_counts_an_import_a_builtin_
+needs_as_used, lint_reports_what_check_reports_after_the_analysis, help_pages_are_complete_and_check_refuses_format
+(doc-note); mutations (no relied check, no loads_it restriction, empty check merge) fail them. Narrow runs green:
+okkama-compiler --lib lint, ide::, check::; okkama-cli --test cli lint, man_, check_rejects_fake_in_production,
+missing_docs_user_warning, help_pages; --test agents lint. Release build of the branch over std (506 files, one at
+a time) and examples (276, without *-rejected), before → after:
+
+| | std | examples |
+|---|---|---|
+| unused-import | 105 → 104 (ini.ok `Comparing` kept, it loads `compare`) | 3 → 1 (08-collections, 08-words) |
+| warning without rule (check) | 8 → 9 (+ regex/pattern.ok:571 Regex, as check) | 0 → 1 (06-patterns.ok:29 Regex, as check) |
+| other rules (missing-docs, accessor, unused-let, doc-note, unreachable, snake-case, errors) | unchanged | unchanged |
+| exit 0 / 1 | 177 / 329 → 177 / 329 | 77 / 199 → 78 / 198 |
+
+Removing every import lint reports as unused, per file at once: before 3 of 59 files stopped compiling (08-collections,
+08-words, ini.ok), after 0 of 57. Rejected Bible examples: lint gives check's diagnostic on all 69 compile-time ones
+(before 68: 17-grow missed), no duplicate lines. Regex literals (81 patterns): lint's 61 lines equal check's.
+Not run here: clippy, the whole suites (Wave).
+
 ## #1334 @byte copy costs per platform in docs/extensions.md — fix/1334-linux-copy-figures, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1334 from c1675985a (release/074); targets t-0740-1334 (okkama release, devtrace on),
