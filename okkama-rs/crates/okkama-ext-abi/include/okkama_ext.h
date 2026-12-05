@@ -43,6 +43,31 @@ typedef struct {
     uint32_t (*complete)(okk_call *, void *, okk_slot *);
     void (*drop)(void *);
 } okk_async;
+/* Descriptor strings are NUL-terminated UTF-8 that lives as long as the process.
+ * symbol is MODULE@MAJOR::NAME/ARITY, for example "small/native@0::uppercase/1".
+ * MODULE is components joined by '/', NAME one component; a component is one or
+ * more of A-Z a-z 0-9 _. MAJOR is decimal digits, the module's major version
+ * (0 for a module without a version). ARITY is the signature's parameter count.
+ * A symbol is unique among the loaded extensions; the "runtime/" namespace and
+ * the symbols of the std native table are reserved.
+ * signature is [async ](TYPE, ...) -> TYPE, for example "(int, @byte) -> ?string"
+ * or "async (Text) -> string"; "()" takes no parameters, spaces around a TYPE
+ * are allowed, ") -> " is written as shown. A TYPE is one of
+ *   int, float, rat, bool, byte, char, string;
+ *   @T (array of T); %K:V (map from K to V); ?T (Maybe of T, one level);
+ *   a state name: short ("Text", in the symbol's module) or full, the module
+ *   with '.' for '/' ("small.native::Text"), naming an entry of states;
+ *   void, as the result only.
+ * An async signature needs async set and sync null; any other needs sync set
+ * and async null. The signature must match the Okkama declaration of the same
+ * symbol (native NAME(...) is ...; in module MODULE), or binding is refused.
+ * params names the parameters for `okkama ext declare`: one name per signature
+ * parameter, joined by ',' (spaces allowed), "" for none; each starts with a
+ * letter or _, then A-Z a-z 0-9 _, and no two are equal.
+ * name names the extension; declare uses it as the module when there are no
+ * exports. A state name (okk_state_type) is one or more of A-Z a-z 0-9 _,
+ * unique in states, and its Okkama declaration is native object NAME; in the
+ * module of the exports that use it. */
 typedef struct {
     const char *symbol;
     const char *signature;

@@ -681,6 +681,8 @@ Symbols are `module@major::name/arity`, for example
 State identity uses the full module and type name. A signature mismatch refuses
 binding before any native callback; an absent provider refuses when called.
 Duplicate symbols and names in the reserved `runtime/` namespace are refused.
+The formats of the descriptor's strings (`symbol`, `signature`, `params`,
+state names) are written out in `okkama_ext.h`, above `okk_export`.
 
 ```sh
 okkama ext declare path/to/libsmall_extension.so > native.ok
