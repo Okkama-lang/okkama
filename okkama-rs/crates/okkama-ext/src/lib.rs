@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
 //! Use `#[native(blocking)]` for work exceeding one millisecond. Blocking inputs
 //! are copied; only `Shared<T>` may retain a state while the VM releases it.

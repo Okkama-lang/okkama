@@ -161,6 +161,21 @@ fn sdk_crates_carry_their_license() {
     }
 }
 
+/// Every source of the SDK (Rust, tests included, and the C header) starts with its SPDX licence identifier. The
+/// rest of the repository has none: the SDK carries them because its files are copied into other projects.
+#[test]
+fn sdk_sources_state_their_license() {
+    let mut files = Vec::new();
+    for name in SDK { rust_files(Path::new(&format!("{CRATES}/{name}")), &mut files); }
+    assert!(files.len() >= 10, "found the SDK's sources: {files:?}");
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.starts_with("// SPDX-License-Identifier: MIT OR Apache-2.0\n"), "{} starts with its SPDX line", file.display());
+    }
+    let header = std::fs::read_to_string(format!("{CRATES}/okkama-ext-abi/include/okkama_ext.h")).unwrap();
+    assert!(header.starts_with("/* SPDX-License-Identifier: MIT OR Apache-2.0 */\n"), "okkama_ext.h starts with its SPDX line");
+}
+
 /// A packaged SDK crate holds only its own directory, so none of its sources (tests included: the package ships
 /// them) may read a file outside it; one that did built in the workspace and failed in the package.
 #[test]

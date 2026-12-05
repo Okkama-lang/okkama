@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! #1289: the extension's one watcher thread turns the host's poll-only flag into a callback, a readable descriptor
 //! and a future. A stand-in host flag counts its reads, so the tests also see when the watcher stops reading it.
 use okkama_ext::{__private, extension, native, Cancel, CANCEL_TICK};

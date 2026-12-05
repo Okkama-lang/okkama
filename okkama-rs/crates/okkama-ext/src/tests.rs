@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Callback tests use a call-local fake host, without linking Sparrow.
 use super::*;
 use std::{ffi::{c_void, CStr}, ptr, sync::atomic::{AtomicUsize, Ordering}};

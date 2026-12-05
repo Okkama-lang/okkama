@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
 //!
 //! The C ABI between an Okkama host and a native extension, and nothing else: no dependencies, no compiler or VM

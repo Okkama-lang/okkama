@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Macro support, not an independent extension API.
 use super::*;
 /// The C names the macros' output uses.

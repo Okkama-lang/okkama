@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* Extension ABI 1. Keep in sync with src/lib.rs of the okkama-ext-abi crate; tests/header.rs checks both. */
 #ifndef OKKAMA_EXT_H
 #define OKKAMA_EXT_H

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! #1256: an extension may name its functions and types as it likes. The names below are the ones the generated
 //! code uses itself (the SDK's hidden helpers, the shim's own items, std prelude names), plus `std::io::{Read,
 //! Write}` and a one-argument `Result` alias, which a driver crate typically has in scope. This file is an ordinary

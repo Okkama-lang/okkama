@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! #1257: a `#[native(blocking)]` function that takes `cancel: &Cancel` last sees the host's `okk_cancel` flag turn
 //! true while it runs. A stand-in host flag drives the shims through the descriptor (integer arguments need no host
 //! table); the exported signature leaves the parameter out.

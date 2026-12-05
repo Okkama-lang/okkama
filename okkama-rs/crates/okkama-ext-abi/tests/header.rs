@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! `include/okkama_ext.h` and the Rust definitions describe one ABI (#1238). Rust states every struct's size,
 //! alignment, field offsets and field types, and every constant's value; the C compiler checks them against the
 //! header with static assertions. A field's type is written once below and spelled for both languages, so a

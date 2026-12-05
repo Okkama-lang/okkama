@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! #1289: notifications over ABI 1's poll-only `okk_cancel`. One watcher thread per extension (one copy of this
 //! crate) polls the flags of the calls that asked to be told, every [`TICK`], and only while there are such calls;
 //! with none it sleeps on a condition variable. A call registers on first use and is removed before its `execute`
