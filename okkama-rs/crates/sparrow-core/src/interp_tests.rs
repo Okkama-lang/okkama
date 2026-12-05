@@ -1250,7 +1250,7 @@ entry f5
 /// survives a collection at every safepoint, and its fields read back.
 #[test]
 fn frames_root_their_registers_under_gc_stress() {
-    let outcome = engines(&program("type t5 object obj0", r#"object obj0 "Cell" { field "text" t1 field "next" t5 }"#, r#"
+    let source = program("type t5 object obj0", r#"object obj0 "Cell" { field "text" t1 field "next" t5 }"#, r#"
 function f4 "build" {
     registers [t0, t5, t1, t5, t0, t4, t0]
     params [r0, r1]
@@ -1284,9 +1284,15 @@ function f5 "main" {
     11: ret r5
 }
 entry f5
-"#));
+"#);
+    let outcome = engines(&source);
     assert_eq!(outcome.output, lines(&["1", "2"]));
     assert_eq!(outcome.result, Ok(1));
+    // #1331: `engines` runs no GC stress under Miri; this test does, so that the collector's walk of the interpreter's
+    // frames (through its raw owner) runs under Miri.
+    if cfg!(miri) {
+        assert_eq!(run(&source, Engine::Interpreter, true, Limits::default()), outcome, "the interpreter under GC stress");
+    }
 }
 
 #[test]

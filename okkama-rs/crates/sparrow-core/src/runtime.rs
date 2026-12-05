@@ -461,6 +461,7 @@ impl Runtime {
         #[cfg(not(feature = "jit"))]
         let _ = objects_before;
         if let Some(interp) = &self.interp {
+            // SAFETY: between runs (an extension), when no reference to the interpreter is alive.
             unsafe { (*interp.ptr()).extend(functions) };
         }
         if let Some(host) = &mut self.host {
@@ -567,6 +568,8 @@ impl Runtime {
         self.prune_spawned();
         #[cfg(feature = "jit")]
         let jit = &self.jit;
+        // SAFETY: at a safepoint the interpreter's code holds no reference to it (`run` takes them per instruction),
+        // so a shared one for the root walk aliases nothing that writes.
         let interp = self.interp.as_ref().map(|interp| unsafe { &*interp.ptr() });
         let constants = &self.constants;
         let roots = &self.roots;
@@ -1230,6 +1233,7 @@ impl Runtime {
         let stack = self.limits.memory.map_or(stack, |memory| stack.min(memory.max(2 << 20)));
         if let Some(interp) = &self.interp {
             // #1120, #1141: the register stack is bounded as the machine stack is, for a sync and an async entry.
+            // SAFETY: before the run's context exists, when no reference to the interpreter is alive.
             unsafe { (*interp.ptr()).limit(stack) };
         }
         let marker = 0u8;

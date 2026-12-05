@@ -1,0 +1,217 @@
+; #1331: lowered (okkama build -t, then sparrow --disassemble) from this program, which runs a FutureScope whose body
+; awaits a FutureScope of its own: drivers.rs's group wait calls the body (`rt_call_closure`) and settles the scope
+; (`rt_region_settle`) on the outer and on a nested level, both through `Runtime::lend_to_ctx`. Regenerate it the same way.
+;
+;     module scope_reentry;
+;
+;     import "async/scope" take FutureScope, Supervising;
+;
+;     // A child of a scope.
+;     object Job {
+;         has n is int;
+;
+;         // For n.
+;         Job(:n);
+;
+;         // Its number.
+;         async run() is int {
+;             n;
+;         }
+;     }
+;
+;     // The body of the inner scope: one child, then 2.
+;     object Inner {
+;         // An inner body.
+;         Inner() {}
+;
+;         // Starts a child and answers 2.
+;         async run(group is Supervising<int>) is int {
+;             group.start(Job(n: 1).run());
+;             2;
+;         }
+;     }
+;
+;     // The body of the outer scope: a whole scope inside it, then a child.
+;     object Outer {
+;         // An outer body.
+;         Outer() {}
+;
+;         // Awaits an inner scope, starts a child and answers 40 more.
+;         async run(group is Supervising<int>) is int {
+;             let inner is FutureScope<int, int> = FutureScope(action: Inner().run);
+;             let value = await inner.outcome();
+;             group.start(Job(n: value).run());
+;             value + 40;
+;         }
+;     }
+;
+;     async test "a scope's body runs a scope of its own" {
+;         let outer is FutureScope<int, int> = FutureScope(action: Outer().run);
+;         test.is(await outer.outcome(), 42);
+;     }
+;
+sparrow 19
+module "scope_reentry" ""
+type t0 int
+type t1 future t0
+type t2 str
+type t3 role role0
+type t4 fn [t3] -> t1
+type t5 object obj0
+type t6 object obj1
+type t7 object obj2
+type t8 object obj3
+type t9 object obj4
+type t10 object obj5
+type t11 variant variant0
+type t12 bool
+role role0 "async.scope::Supervising<int>" {
+    method "start" [t1] -> void
+    method "active" [] -> t0
+    method "cancel" [] -> void
+}
+role role1 "Error" builtin {
+    method "text" [] -> t2
+}
+object obj0 "Job" {
+    field "n" t0
+}
+object obj1 "Inner" {
+}
+object obj2 "Outer" {
+}
+object obj3 "async.scope::FutureScope<int, int>" {
+    field "action" t4
+}
+object obj4 "async.scope::FutureGroup<int>" {
+    does role0 [f10, f11, f12]
+}
+object obj5 "async.scope::FinishedFutureGroup" {
+    does role1 [f13]
+}
+variant variant0 "async.scope::FinishedFutureGroup" {
+    case "finished" obj5
+}
+function f0 "Job.new#0" {
+    registers [t0, t5]
+    params [r0]
+    result t5
+    0: obj.new r1, obj0, [r0]
+    1: ret r1
+}
+function f1 "Job.run" async {
+    registers [t5, t0]
+    params [r0]
+    result t0
+    0: obj.get r1, r0, 0
+    1: ret r1
+}
+function f2 "Inner.new#0" {
+    registers [t6]
+    params []
+    result t6
+    0: obj.new r0, obj1, []
+    1: ret r0
+}
+function f3 "Inner.run" async {
+    registers [t6, t3, t0, t5, t1]
+    params [r0, r1]
+    result t0
+    0: const r2, int 1
+    1: call r3, f0, [r2]
+    2: call r4, f1, [r3]
+    3: call.role _, r1, role0, 0, [r4]
+    4: const r2, int 2
+    5: ret r2
+}
+function f4 "Outer.new#0" {
+    registers [t7]
+    params []
+    result t7
+    0: obj.new r0, obj2, []
+    1: ret r0
+}
+function f5 "Outer.run" async {
+    registers [t7, t3, t6, t4, t8, t1, t0, t5, t0, t0]
+    params [r0, r1]
+    result t0
+    0: call r2, f2, []
+    1: fn.closure r3, f3, [r2]
+    2: call r4, f7, [r3]
+    3: call r5, f8, [r4]
+    4: await.take r6, r5
+    5: call r7, f0, [r6]
+    6: call r5, f1, [r7]
+    7: call.role _, r1, role0, 0, [r5]
+    8: const r8, int 40
+    9: int.add r9, r6, r8
+    10: ret r9
+}
+function f6 "test#0" async {
+    registers [t7, t4, t8, t1, t0, t0]
+    params []
+    result void
+    0: call r0, f4, []
+    1: fn.closure r1, f5, [r0]
+    2: call r2, f7, [r1]
+    3: call r3, f8, [r2]
+    4: await.take r4, r3
+    5: const r5, int 42
+    6: call _, f9, [r4, r5]
+    7: ret _
+}
+function f7 "async.scope::FutureScope<int, int>.new#0" {
+    registers [t4, t8]
+    params [r0]
+    result t8
+    0: obj.new r1, obj3, [r0]
+    1: ret r1
+}
+function f8 "async.scope::FutureScope<int, int>.outcome" async intrinsic "okkama.scope.FutureScope.outcome" [obj4] [] {
+    registers [t8]
+    params [r0]
+    result t0
+}
+function f9 "okkama.test.is#9" intrinsic "okkama.test.is" [] [] {
+    registers [t0, t0]
+    params [r0, r1]
+    result void
+}
+function f10 "async.scope::FutureGroup<int>.start" intrinsic "okkama.scope.FutureGroup.start" [obj5] [] {
+    registers [t9, t1]
+    params [r0, r1]
+    result void
+}
+function f11 "async.scope::FutureGroup<int>.active" intrinsic "okkama.scope.FutureGroup.active" [] [] {
+    registers [t9]
+    params [r0]
+    result t0
+}
+function f12 "async.scope::FutureGroup<int>.cancel" intrinsic "okkama.scope.FutureGroup.cancel" [] [] {
+    registers [t9]
+    params [r0]
+    result void
+}
+function f13 "async.scope::FinishedFutureGroup.finished.text" {
+    registers [t10, t11, t2]
+    params [r0]
+    result t2
+    0: variant.of r1, r0, variant0
+    1: call r2, f14, [r1]
+    2: ret r2
+}
+function f14 "async.scope::FinishedFutureGroup.$text" {
+    registers [t11, t0, t0, t12, t2]
+    params [r0]
+    result t2
+    0: variant.tag r1, r0
+    1: const r2, int 0
+    2: int.cmp eq, r3, r1, r2
+    3: br r3, @4, @6
+    4: const r4, str "FinishedFutureGroup.finished"
+    5: ret r4
+    6: trap empty, "Enum variant tag is out of range"
+}
+tests {
+    test "a scope's body runs a scope of its own" f6
+}
