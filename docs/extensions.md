@@ -166,9 +166,10 @@ ABI 1 as released (the same in Okkama 0.6.8 through 0.7.3). That the declaration
 are unchanged does not mean every release was tested: only the cells below were.
 
 **Not published yet.** The crates are `publish = false` and are not on
-crates.io. Their manifests carry the repository's license field (GPL-3.0-only);
-the terms under which the SDK will be published, and the first publication
-itself, are still the owner's decision. Until then a project gets the SDK
+crates.io. Their manifests carry the repository's license field (GPL-3.0-only),
+and each package holds the repository's LICENSE, byte for byte; the terms
+under which the SDK will be published, and the first publication itself, are
+still the owner's decision. Until then a project gets the SDK
 either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
 at a release tag) or from a registry that holds the packaged crates (below).
 

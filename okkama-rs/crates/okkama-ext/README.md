@@ -41,4 +41,4 @@ only. Build with unwinding (the default): `panic = "abort"` ends the host proces
 `okkama-ext-abi` are released together with the same version; `okkama-ext` pins the macros exactly. Before 1.0 a
 new wire ABI, a breaking Rust API change or a higher MSRV raises the minor version. MSRV: Rust 1.97.
 
-**License:** see the `license` field of this package and the repository.
+**License:** GPL-3.0-only (the `license` field); the full text is in this package's `LICENSE`, a copy of the repository's.
