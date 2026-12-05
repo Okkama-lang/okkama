@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## async/collect: documentation follows the behaviour of repeated calls (#1339, 2026-12-05; coordinator's brief)
+
+- Each `results()`, `winner()`, `outcome()` call is a new Future over inputs that never restart; settled inputs
+  answer at once in input order, so a second call may end `Cancelled`. The comment and Bible 20.7 say this and
+  recommend keeping the returned Future to share an outcome (as #1335 did for `Within`). Tests in
+  std/async/collect.ok fix it for `Raced` and `AllFutures`. Returning "the same future" would be a contract change:
+  the owner's decision, open in #1339.
+
 ## lint = the inspection plus check; a builtin's import is needed where it loads the module (#1336, #1337, 2026-12-05; coordinator's brief, design by me)
 
 - `okkama lint` = the inspection plus check's later stages on the same analysis (`lowering::inspect_checked`,
