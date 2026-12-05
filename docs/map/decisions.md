@@ -22,6 +22,13 @@ the session's memory; older rulings live in the commits and tickets named.
   drivers.rs 693 (scope_reentry), in the hot `invoke` (jit::) or `resume` (future_inputs, JIT) or in the
   interpreter's `resume_cold` branch fails with the message. What it does not: a reference derived from `ctx`
   kept across a call (rule 3) inside the interpreter (Miri's), and anything in release builds.
+- In the required CI (2026-12-05, owner's acceptance of 0.7.4): job `Tests (debug)` (dev profile) runs the two loan
+  check tests by exact name — the unit test and `loan_check_jit_tests::loan_check_on_the_jit_through_nested_entries`
+  (a scope inside a scope's body, destroys through the hot `invoke`, async bodies through `resume`; each case asserts
+  no interpreter and published machine code, and prints the count) — and fails unless both passed and the JIT line
+  is in the log; then `--test future_inputs --test scope_reentry --test all_futures`. Removing the loan at drivers.rs
+  693 or 874, in the hot `invoke` or the hot `resume` fails that test with the check's message. Chosen over a
+  okkama-cli integration test: the sparrow-core test can assert the engine and the published code directly.
 - Release: `Held` is empty and `derive`/`peek` are plain dereferences; the release binary's functions are the same
   as before (all 14 434 compared, masked relocations).
 

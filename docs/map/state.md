@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## #1333 in the required CI on the real JIT — fix/1333-ci-debug, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1333ci from 9b0bcf240; target t-0740-1333ci. New lib test module
+`loan_check_jit_tests` (cfg(test, debug_assertions, feature "jit")): `loan_check_on_the_jit_through_nested_entries`
+runs tests/scope_reentry.spa's test, a region whose destroys concatenate text and tests/mnemonics/async.spa on the
+JIT (`use_engine(Jit)`), asserting no interpreter and published machine code (9, 2 and 11 functions) and printing
+it. ci.yml `Tests (debug)` gains the step "Loan check (#1333, debug, JIT)": the unit test and this one by exact name
+(`--nocapture`; the unit test's expected panic messages show up in the log), a check for "2 passed" and the JIT
+line, then `--test future_inputs --test scope_reentry --test all_futures`. Mutations (ext-1333ci): no loan at
+drivers.rs 693, 874, hot `invoke`, hot `resume` → the test fails with the #1333 message.
+
 ## #1333 debug loan check (#1330 step 3) — fix/1333-loan-check, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1333 from 3d59397eb (release/074 with #1332); targets t-0740-1333, t-0740-1333-miri-nodef.
