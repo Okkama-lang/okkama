@@ -1366,11 +1366,17 @@ impl Runtime {
             0 => return self.invoke_cold(ctx, function, words),
             code => code,
         };
-        // SAFETY: compiled functions take the context and their parameters.
-        Ok(unsafe { crate::jit::invoke(code, ctx, words) })
+        // SAFETY: compiled functions take the context and their parameters. #1332: machine code and its helpers
+        // reach the runtime through `ctx`, so it holds this frame's reference while they run.
+        Ok(self.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) }))
     }
 
     /// Start or resume the async body of `frame` (a RUNNING frame of `function`): true while it is pending.
+    ///
+    /// Open part of #1332 (#1330 step 2): an async body's machine code still runs without a loan of this reference
+    /// (here and in `resume_cold`'s JIT branch). The loan's form cost 2–3 ns per resumption on the Linux release
+    /// build (async-await +3…+10%, not layout); a cheaper form is being looked for. Until then the debug root stays
+    /// null only with the interpreter (`ctx_root`).
     #[cfg(feature = "jit")]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
@@ -1391,8 +1397,9 @@ impl Runtime {
             return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)));
         }
         let code = crate::jit::compile(self, function)?;
-        // SAFETY: compiled functions take the context and their parameters.
-        Ok(unsafe { crate::jit::invoke(code, ctx, words) })
+        // SAFETY: compiled functions take the context and their parameters. #1332: machine code and its helpers
+        // reach the runtime through `ctx`, so it holds this frame's reference while they run.
+        Ok(self.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) }))
     }
 
     #[cfg(feature = "jit")]
@@ -1418,10 +1425,16 @@ impl Runtime {
     /// Code that reaches the runtime only through `ctx` (helpers, the interpreter) derives it from this reference
     /// meanwhile, so its writes are its child's, not a foreign write under this frame's protected `&mut`. `body`
     /// cannot touch `self`: the borrow checker sees to that.
+    ///
+    /// #1332: the loan also exposes the reference's provenance. Machine code reads and writes fields of the runtime
+    /// (the free lists' heads) at addresses fixed at compile time, not through `ctx`; by the model such an access
+    /// may only use an exposed tag, and this one is the entering frame's. It costs no instruction.
     #[inline]
     pub(crate) fn lend_to_ctx<T>(&mut self, ctx: *mut Ctx, body: impl FnOnce(*mut Ctx) -> T) -> T {
+        let runtime: *mut Runtime = self;
+        let _ = runtime.expose_provenance();
         // SAFETY: `ctx` is the live context of this run (the callers' contract for every `*mut Ctx`).
-        let lent = unsafe { std::ptr::replace(&raw mut (*ctx).runtime, self) };
+        let lent = unsafe { std::ptr::replace(&raw mut (*ctx).runtime, runtime) };
         let result = body(ctx);
         // SAFETY: as above.
         unsafe { (*ctx).runtime = lent };
