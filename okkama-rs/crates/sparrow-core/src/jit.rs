@@ -558,7 +558,8 @@ pub(crate) unsafe fn invoke(code: u64, ctx: *mut Ctx, words: &[Word]) -> Word {
             8 => std::mem::transmute::<u64, extern "C" fn(*mut Ctx, W, W, W, W, W, W, W, W) -> W>(code)(c, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]),
             // #1074: wider calls through the adapter of their arity.
             arity => {
-                let runtime = &mut *(*c).runtime;
+                // #1333: checked for a loan in debug builds; nothing taken, the reference ends before the call.
+                let runtime = crate::runtime::peek(c);
                 match runtime.jit.spread(arity) {
                     Ok(spread) => std::mem::transmute::<u64, extern "C" fn(*mut Ctx, *const W, u64) -> W>(spread)(c, w.as_ptr(), code),
                     Err(error) => crate::runtime::fatal(&mut *c, runtime, error.0),
@@ -3231,14 +3232,23 @@ impl Emitter<'_, '_> {
                 let value = self.word(register);
                 match offset {
                     // #909: pin in machine code: a free owner word becomes static (`Runtime::resource_pin`).
+                    // #1250: a packet member's word (bit 2 set) is free when its packet is; the helper decides.
                     Some(offset) => {
                         let owner = self.builder.ins().load(types::I64, MEMORY, value, offset + 8);
                         let free = self.builder.ins().icmp_imm_u(IntCC::Equal, owner, 0);
-                        let (pin, done) = (self.builder.create_block(), self.builder.create_block());
-                        self.builder.ins().brif(free, pin, &[], done, &[]);
+                        let (pin, other, packet, done) = (self.builder.create_block(), self.builder.create_block(),
+                            self.builder.create_block(), self.builder.create_block());
+                        self.builder.ins().brif(free, pin, &[], other, &[]);
                         self.builder.switch_to_block(pin);
                         let pinned = self.iconst(2);
                         self.builder.ins().store(MEMORY, pinned, value, offset + 8);
+                        self.builder.ins().jump(done, &[]);
+                        self.builder.switch_to_block(other);
+                        let tag = self.builder.ins().band_imm_u(owner, 7);
+                        let member = self.builder.ins().icmp_imm_u(IntCC::Equal, tag, 4);
+                        self.builder.ins().brif(member, packet, &[], done, &[]);
+                        self.builder.switch_to_block(packet);
+                        self.helper(|h| h.resource_pin, &[ctx, value]);
                         self.builder.ins().jump(done, &[]);
                         self.builder.switch_to_block(done);
                     }

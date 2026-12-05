@@ -103,3 +103,35 @@ async test "a permit nobody closed is given back once when its owner goes" {
     }
     test.is(semaphore.permits(), 2);
 }
+
+hidden object PermitTaker {
+    has semaphore is Semaphore;
+
+    PermitTaker(:semaphore);
+
+    async take() is int {
+        let permit = await semaphore.permit();
+        1;
+    }
+}
+
+// #1304: a permit is not a taking wait. One granted to a task cancelled
+// before it ran is dropped with the cancelled acquire, and gives its permit
+// back.
+async test "a permit granted to a cancelled task is given back" {
+    let semaphore = Semaphore(permits: 1);
+    let first = await semaphore.permit();
+    let task = spawn PermitTaker(semaphore: semaphore).take();
+    first.close();
+    task.cancel();
+    test.is(
+        try {
+            (await task).string();
+        }
+        catch error is Cancelled {
+            "cancelled";
+        },
+        "cancelled"
+    );
+    test.is(semaphore.permits(), 1);
+}

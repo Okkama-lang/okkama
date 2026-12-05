@@ -1,0 +1,3 @@
+module copy_cost;
+native async take(value is @byte) is int;
+native async give(size is int) is @byte;

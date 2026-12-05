@@ -239,6 +239,34 @@ fn a_clean_program_has_no_diagnostics_and_an_outline() {
     assert_eq!(members, ["total", "Wallet", "add"]);
 }
 
+/// #1267: an index or a key fallback that throws inspects like any expression: no diagnostics, the local has the
+/// element's type, and the names inside the thrown value resolve.
+#[test]
+fn an_index_fallback_that_throws_inspects() {
+    let text = r#"module app v1.0.0;
+
+// A lookup that found nothing.
+enum Missing is Error = (
+    // The key that was not there.
+    key(name is string)
+);
+
+main() is int {
+    let prices = ["apple": 3];
+    let wanted = "apple";
+    let price = prices[wanted] else throw Missing.key(wanted);
+    price;
+}
+"#;
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    let price = at(&inspection, text, "price;", 0, 1);
+    assert!(price.hover.contains("let price is int"), "{}", price.hover);
+    let wanted = at(&inspection, text, "wanted);", 0, 1);
+    assert!(wanted.hover.contains("let wanted is string"), "{}", wanted.hover);
+}
+
 #[test]
 fn locals_hover_with_their_type_and_lead_to_their_binding() {
     let inspection = inspect(MAIN);
@@ -512,6 +540,166 @@ main() is int {
     assert_eq!(lints(text), [("non-exhaustive-match".to_string(), 5), ("missing-docs".to_string(), 1), ("missing-docs".to_string(), 1), ("missing-docs".to_string(), 1), ("missing-docs".to_string(), 1)]);
     let diagnostics = inspect(text).diagnostics;
     assert!(diagnostics[0].message.contains("does not handle captured"));
+}
+
+/// `accessor` findings of `text` (in test mode when asked): line, column of the start, end column, message.
+fn accessors(text: &str, test_mode: bool) -> Vec<(u32, u32, u32, String)> {
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("shop/money".to_string(), LIBRARY.to_string())]));
+    let inspection = lowering::inspect(&source, &mut loader, test_mode);
+    let errors: Vec<_> = inspection.diagnostics.iter().filter(|found| found.severity == Severity::Error).collect();
+    assert!(errors.is_empty(), "the example must compile: {errors:?}");
+    inspection
+        .diagnostics
+        .iter()
+        .filter(|found| found.code.as_deref() == Some("accessor"))
+        .map(|found| {
+            assert_eq!(found.severity, Severity::Note);
+            assert!(!found.unnecessary);
+            assert_eq!(found.range.start.line, found.range.end.line);
+            (found.range.start.line, found.range.start.character, found.range.end.character, found.message.clone())
+        })
+        .collect()
+}
+
+/// #1195: the words `okkama lint` prints and the playground's `severity`; a note is the third.
+#[test]
+fn severities_have_their_words() {
+    let words = [Severity::Error, Severity::Warning, Severity::Note].map(Severity::as_str);
+    assert_eq!(words, ["error", "warning", "note"]);
+}
+
+/// #1195 (style guide 1.2): a public action of a public object whose body only returns one of its fields, written
+/// bare or through `self`, with `return` or without, documented or not, in a generic object, or returned as a role.
+/// One finding per action, on its name.
+#[test]
+fn lint_reports_accessors() {
+    let text = r#"module app v1.0.0;
+import "shop/money" take Money;
+
+role Priced {
+    cost() is int;
+}
+
+object Line does Priced {
+    has price, count is int;
+    has name is string;
+    has money is Money;
+    Line(:price, :count, :name, :money);
+    price() is int { price; }
+    count() is int { self.count; }
+    // The line's name.
+    name() is string { return name; }
+    money() is Money {
+        money;
+    }
+    cost() is int { price * count; }
+}
+
+object Holder<T> {
+    has item is T;
+    Holder(:item);
+    item() is T { item; }
+}
+
+object Shelf {
+    has line is Line;
+    Shelf(:line);
+    priced() is Priced { line; }
+}
+
+main() is int {
+    let line = Line(price: 2, count: 3, name: "tea", money: Money(5));
+    line.price() + line.count() + line.cost() + Holder(item: 1).item() + Shelf(line: line).priced().cost()
+        + line.name().length();
+}
+"#;
+    let found = accessors(text, false);
+    let places: Vec<_> = found.iter().map(|(line, start, end, _)| (*line, *start, *end)).collect();
+    assert_eq!(places, [(12, 4, 9), (13, 4, 9), (15, 4, 8), (16, 4, 9), (25, 4, 8), (31, 4, 10)], "{found:?}");
+    assert_eq!(
+        found[0].3,
+        "action `price` of `Line` only returns its field `price`; give `Line` the action its callers need instead \
+         (tell, don't ask: style guide 1.2)"
+    );
+    assert!(found[1].3.contains("`count` of `Line` only returns its field `count`"), "{found:?}");
+    assert!(found[4].3.contains("`item` of `Holder` only returns its field `item`"), "{found:?}");
+    assert!(found[5].3.contains("`priced` of `Shelf` only returns its field `line`"), "{found:?}");
+}
+
+/// #1195: what `accessor` leaves alone. A computed answer, a call on a field, a parameter or a local, an action
+/// with parameters, a hidden action, an action of a hidden object, an async action, a successor, a void action,
+/// a `once let`, constructors, a cap, `main`, tests, a role's fake (test code), and an action that answers a
+/// role the object does (a composite's leaf, a decorator chain's base, a fixed clock: the role asks), and
+/// `string() is string`, the language's text conversion.
+#[test]
+fn lint_accepts_actions_that_are_not_accessors() {
+    let text = r#"module app v1.0.0;
+
+role Counter {
+    count() is int;
+    fake {
+        has kept is int = 3;
+        count() is int { kept; }
+        stored() is int { kept; }
+    }
+}
+
+role Labelled {
+    label() is string;
+}
+
+object Tab does Labelled {
+    has total is int;
+    has label is string;
+    Tab(:total, :label);
+    doubled() is int { total * 2; }
+    text() is string { label.string(); }
+    size() is int { label.length(); }
+    label() is string { label; }
+    string() is string { label; }
+    echo(total is int) is int { total; }
+    stored(unit is int) is int { total; }
+    hidden kept() is int { total; }
+    async later() is int { total; }
+    ordered(price is int) is ^Tab { ^total = total + price; }
+    noted() is void { total; }
+    cached() is int {
+        once let value = total;
+        value;
+    }
+    first() is int {
+        let local = self.kept();
+        local;
+    }
+    logged() is int {
+        self.kept();
+        total;
+    }
+    cap Card {
+        total is int { total; }
+    }
+    test "tab" {
+        test.is(Tab(total: 1, label: "a").doubled() + Counter.fake().count(), 5);
+    }
+}
+
+hidden object Secret {
+    has code is int;
+    Secret(:code);
+    code() is int { code; }
+}
+
+main() is int {
+    let tab = Tab(total: 1, label: "a").ordered(2);
+    let card is Tab::Card = tab::Card;
+    tab.doubled() + tab.text().length() + tab.size() + tab.label().length() + tab.string().length() + tab.echo(1) + tab.stored(1) + tab.cached() + tab.first()
+        + tab.logged() + card::total + Secret(code: 1).code();
+}
+"#;
+    for test_mode in [false, true] {
+        assert_eq!(accessors(text, test_mode), [], "test mode {test_mode}");
+    }
 }
 
 /// Дополнения в позиции после `marker` в `edited` по проверке `MAIN`.
@@ -1066,4 +1254,26 @@ fn answers_come_from_the_last_analysed_inspection() {
     assert!(inspection.analysed, "an analysed text with an error in its body still answers");
     answers.record(&std::rc::Rc::from(changed.as_str()), &std::rc::Rc::new(inspection));
     assert_eq!(&**answers.answering().unwrap().0, changed);
+}
+
+/// #1295: a local holding a specialization inferred as void hovers with it.
+#[test]
+fn a_void_specialization_hovers_as_void() {
+    let text = r#"module app v1.0.0;
+object W { W() {} async run() is void {} }
+object Relay<T> {
+    has origin is Future<T>;
+    Relay(:origin);
+}
+main() is int {
+    let relay = Relay(origin: W().run());
+    let origin = W().run();
+    0;
+}
+"#;
+    let inspection = inspect(text);
+    let relay = at(&inspection, text, "relay =", 0, 1);
+    assert!(relay.hover.contains("let relay is Relay<void>"), "{}", relay.hover);
+    let origin = at(&inspection, text, "origin =", 0, 1);
+    assert!(origin.hover.contains("let origin is Future<void>"), "{}", origin.hover);
 }

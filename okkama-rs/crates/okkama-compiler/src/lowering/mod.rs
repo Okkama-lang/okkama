@@ -368,17 +368,38 @@ pub fn check_linked(
     root_name: &str,
     loader: &mut dyn ModuleLoader,
 ) -> CheckResult {
-    check_roots(&[(program, root_name, None)], loader, false)
+    check_roots(&[(program, root_name, None)], loader, false, None)
 }
 
 /// [`check_linked`] для корня из нескольких файлов (§5.1).
 pub fn check_linked_files(files: &[RootFile<'_>], loader: &mut dyn ModuleLoader) -> CheckResult {
-    check_roots(&roots(files), loader, false)
+    check_roots(&roots(files), loader, false, None)
 }
 
 /// [`check_linked_files`] в тестовом режиме (§14).
 pub fn check_linked_tests(files: &[RootFile<'_>], loader: &mut dyn ModuleLoader) -> CheckResult {
-    check_roots(&roots(files), loader, true)
+    check_roots(&roots(files), loader, true, None)
+}
+
+/// What `okkama check` adds to a clean analysis (#1221): from the analysis, the index of the first root module,
+/// each module's source and the loader, more warnings of the checked files.
+pub type Inspect<'i> = dyn FnMut(
+        &crate::analysis::Analysis<'_>,
+        usize,
+        &dyn Fn(usize) -> Option<SourceFile>,
+        &mut dyn ModuleLoader,
+    ) -> Vec<crate::analysis::SemanticError>
+    + 'i;
+
+/// [`check_linked_files`] (`test_mode`: [`check_linked_tests`]) whose analysis `inspect` reads too, once the
+/// program has no error: `okkama check` validates literal Regex patterns so (`commands::regex`).
+pub fn check_linked_inspected(
+    files: &[RootFile<'_>],
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    inspect: &mut Inspect<'_>,
+) -> CheckResult {
+    check_roots(&roots(files), loader, test_mode, Some(inspect))
 }
 
 /// A lowering error as `okkama check` reports it. An internal error keeps the kind `okkama build` gives it,
@@ -396,6 +417,7 @@ fn check_roots(
     roots: &[modules::Root<'_>],
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
+    inspect: Option<&mut Inspect<'_>>,
 ) -> CheckResult {
     let link_error = |error| match error {
         LinkError::Load(text) => Err(text),
@@ -433,9 +455,14 @@ fn check_roots(
             error,
         }]));
     }
+    let inspected = match inspect {
+        Some(inspect) => inspect(&analysis, first_root, &|module| source_of(&graph, roots, module), loader),
+        None => Vec::new(),
+    };
     Ok(analysis
         .warnings
         .into_iter()
+        .chain(inspected)
         .filter(|warning| warning.module >= first_root)
         .map(|error| CheckError {
             source: source_of(&graph, roots, error.module),
@@ -653,6 +680,30 @@ pub fn inspect_parsed(
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
 ) -> crate::ide::Inspection {
+    inspect_stages(source, parsed, loader, test_mode, None)
+}
+
+/// [`inspect_parsed`] for `okkama lint` (#1337): when the analysis has no error, the stages `okkama check` runs
+/// after it run on the same analysis, as in [`check_linked_inspected`]: lowering (the specialization limit,
+/// infinite recursion, what lowering does not support) and `late` (check's literal Regex patterns). Their error
+/// or the root's warnings join the diagnostics; no second parse or analysis.
+pub fn inspect_checked(
+    source: &SourceFile,
+    parsed: Option<crate::syntax::ast::Program>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    late: &mut Inspect<'_>,
+) -> crate::ide::Inspection {
+    inspect_stages(source, parsed, loader, test_mode, Some(late))
+}
+
+fn inspect_stages(
+    source: &SourceFile,
+    parsed: Option<crate::syntax::ast::Program>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    late: Option<&mut Inspect<'_>>,
+) -> crate::ide::Inspection {
     use crate::ide::{Diagnostic, Inspection, LineIndex, Severity};
     use crate::syntax::{self, ParseMode, ParseOptions, prune};
 
@@ -792,6 +843,23 @@ pub fn inspect_parsed(
     {
         report(warning, Severity::Warning);
     }
+    // #1337: check's later stages on this analysis, only without an error, as check runs them.
+    let (registry, bodies) = match late {
+        Some(late) if registry.errors.is_empty() => {
+            let analysis = crate::analysis::Analysis { registry, bodies, warnings: Vec::new() };
+            match lower_analyzed(&analysis, &program, Vec::new(), test_mode, false) {
+                Err((module, error)) => report(&checked_lowering_error(module, &error), Severity::Error),
+                Ok(_) => {
+                    let found = late(&analysis, root, &|module| files.get(module).cloned(), loader);
+                    for warning in found.iter().filter(|warning| warning.module == root) {
+                        report(warning, Severity::Warning);
+                    }
+                }
+            }
+            (analysis.registry, analysis.bodies)
+        }
+        _ => (registry, bodies),
+    };
     inspection
         .diagnostics
         .extend(crate::ide::lint(&registry, &bodies, source, root));

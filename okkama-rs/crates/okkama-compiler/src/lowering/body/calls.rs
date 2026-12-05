@@ -353,6 +353,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return Ok(Out::Diverged);
         };
         let target = self.take(target, receiver.span);
+        // A builtin that lends parts of a temporary receiver (an item, a slice, keys, values) reads it in place:
+        // the scope owns it first (#1251). One whose result is plain lends nothing.
+        if Self::is_temporary(receiver) {
+            let result = self.expr_type(expr)?;
+            if !self.ctx.is_plain(&result) {
+                self.adopt_temporary(receiver, &target, receiver.span);
+            }
+        }
         let mut operands = Vec::new();
         for arg in args {
             let Some(value) = self.value(arg)? else {

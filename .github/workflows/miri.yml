@@ -1,9 +1,15 @@
 # The native bridge's shared values under Miri (#43): drops,
 # reference counts and value lifetimes without undefined behaviour.
+# And Sparrow's heap (#1328): pages and large objects are raw blocks addressed by
+# integer words, and so are the interpreter's register chunks (#1329), checked under Stacked and Tree
+# Borrows. The heap, its collector and the JIT's code all work on integer addresses, so int-to-pointer
+# casts are the design:
+# -Zmiri-permissive-provenance accepts them (exposed provenance), the aliasing models stay on.
 #
 # Miri interprets the code about a thousand times slower than it runs, so the
-# tests take smaller sizes there (`scaled` in heap.rs). It runs when the runtime core changes, every night and
-# by hand, not on every push.
+# tests take smaller sizes there: `scaled` in okkama-runtime-core's heap.rs; in sparrow-core, `cfg!(miri)` sizes
+# and `cfg_attr(miri, ignore)` on the tests that take minutes or build a JIT. It runs when the runtime core or
+# Sparrow's core changes, every night and by hand, not on every push.
 name: Miri
 
 on:
@@ -11,11 +17,15 @@ on:
     branches: [develop]
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
+      - "okkama-rs/crates/sparrow-core/src/**"
+      - "okkama-rs/crates/sparrow-core/tests/**"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   pull_request:
     paths:
       - "okkama-rs/crates/okkama-runtime-core/**"
+      - "okkama-rs/crates/sparrow-core/src/**"
+      - "okkama-rs/crates/sparrow-core/tests/**"
       - "okkama-rs/Cargo.lock"
       - ".github/workflows/miri.yml"
   schedule:
@@ -41,3 +51,69 @@ jobs:
       - name: Miri
         working-directory: okkama-rs
         run: "cargo +nightly miri test --locked -p okkama-runtime-core --lib -- heap::"
+
+  sparrow-heap:
+    name: "Miri (Sparrow heap blocks and register stack, #1328, #1329)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install nightly --profile minimal --component miri && cargo +nightly miri setup
+      # Tests that take minutes under Miri, or build a Runtime (its JIT cannot run there), carry
+      # cfg_attr(miri, ignore); everything else in heap:: runs.
+      - name: Miri, Stacked Borrows (heap::, the interpreter's register stack)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance
+        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap:: the_register_stack"
+      - name: Miri, Tree Borrows (heap::, the interpreter's register stack)
+        working-directory: okkama-rs
+        env:
+          MIRIFLAGS: -Zmiri-permissive-provenance -Zmiri-tree-borrows
+        run: "cargo +nightly miri test --locked -p sparrow-core --lib -- heap:: the_register_stack"
+
+  sparrow-interp:
+    name: "Miri (Sparrow interpreter entries, ${{ matrix.model }}, #1331)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: Stacked Borrows
+            flags: -Zmiri-permissive-provenance
+          - model: Tree Borrows
+            flags: -Zmiri-permissive-provenance -Zmiri-tree-borrows
+    env:
+      MIRIFLAGS: ${{ matrix.flags }}
+      # The interpreter tests that run programs (`interp::tests::NAME`, matched exactly; the step checks the count).
+      INTERP_TESTS: >-
+        calls_of_every_kind closures_of_natives_and_of_full_captures a_region_runs_destroys_through_the_seam
+        a_thrown_error_is_described_by_its_text_method entries_from_rust_nest_only_so_deep
+        frames_root_their_registers_under_gc_stress async_bodies_suspend_resume_and_settle_alike
+        deep_recursion_is_a_stack_overflow an_entry_past_the_rust_stack_limit_is_a_stack_overflow
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: rustup toolchain install nightly --profile minimal --component miri && cargo +nightly miri setup
+      # #1331 (#1330 step 1): the interpreter-only build (no JIT, which Miri cannot run) entering Okkama code from
+      # Rust: calls, closures, destroys through the seam, failures, nested entries, async bodies, stack overflows,
+      # the collector walking interpreter frames. The runtime reaches these entries through a loan of the entering
+      # frame's own reference (`Runtime::lend_to_ctx`), never through a pointer a protected `&mut Runtime` outlives.
+      - name: Interpreter entries
+        working-directory: okkama-rs
+        run: |
+          set -o pipefail
+          names=$(for name in $INTERP_TESTS; do printf 'interp::tests::%s ' "$name"; done)
+          cargo +nightly miri test --locked -p sparrow-core --no-default-features --lib -- --exact $names | tee miri-interp.log
+          set -- $INTERP_TESTS
+          count=$#
+          grep -q "test result: ok. $count passed" miri-interp.log
+      # The loans of Rust code that calls a helper directly: tasks.rs's future inputs and scope cleanup
+      # (future_inputs, all_futures), drivers.rs's scope body call and settle (scope_reentry, nested too).
+      - name: Direct helper calls
+        working-directory: okkama-rs
+        run: >-
+          cargo +nightly miri test --locked -p sparrow-core --no-default-features
+          --test future_inputs --test all_futures --test scope_reentry

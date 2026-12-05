@@ -26,8 +26,7 @@ import "async/event" take Event;
 // own `await` had already completed when the cancellation came runs on to its
 // next `await`, where the cancellation reaches it; if it fails before that,
 // its failure is one of the secondaries. Cancelling `results()` applies
-// the same structured cleanup rule. Repeated calls return the same future and
-// never restart the inputs.
+// the same structured cleanup rule.
 //
 // `Raced<T>` returns the value of the first settled input. A failing first
 // settlement remains a failure; the race does not wait for a later success.
@@ -47,6 +46,39 @@ import "async/event" take Event;
 //
 // Neither selector accepts an empty input; both throw `NoFutures`. A successful
 // winner is not published when cancelling a loser exposes a cleanup failure.
+//
+// A selector returns one outcome and destroys none: every origin is still its
+// own future. A loser settles with `Cancelled` when the cancellation reaches it
+// first, and with its own outcome when it had already finished. A channel
+// `item()` that had already taken its message is finished, so a losing receive
+// holds that message. Keep the origins and await them afterwards:
+//
+//     let origins is @Future<int> = [a.receiving().item(), b.receiving().item()];
+//     let first = await Raced(origins: origins).winner();
+//     for origins -> origin {
+//         try {
+//             out.writeln((await origin).string());
+//         }
+//         catch cancelled is Cancelled {}
+//     }
+//
+// The winner answers `first` again; a loser answers the message it took, or
+// throws `Cancelled`. A loser nobody awaits takes its message with it. A race
+// of receives takes a message from every channel that has one; to take exactly
+// one, use `SelectedReceiving` (async/channel).
+//
+// Each call of `results()`, `winner()` or `outcome()` returns a new Future
+// over the same inputs, which are never restarted: an input that has already
+// settled answers at once, earlier inputs first. A later call can therefore
+// end differently. After a race, the loser the race cancelled may come first,
+// so a second `winner()` throws `Cancelled`; after a failure, a second
+// `results()` meets the sibling the first call cancelled and throws
+// `Cancelled` too. To share one outcome, keep the Future a call returned and
+// await it wherever it is needed:
+//
+//     let winning = Raced(origins: requests).winner();
+//     let response = await winning;
+//     audit.record(await winning);  // the same response
 //
 // `FutureCompletions<T>` exposes settlement order without turning a suspending
 // operation into a synchronous cursor. `completion()` returns the original,
@@ -91,6 +123,7 @@ object AllFutures<T> {
 }
 
 // The result of whichever future settles first; the others are cancelled.
+// A loser that had already finished keeps its outcome in its own future.
 object Raced<T> {
     has origins is Sequencing<Future<T>>;
 
@@ -104,6 +137,7 @@ object Raced<T> {
 }
 
 // The result of the first future to succeed; failures wait for the others.
+// A loser that had already finished keeps its outcome in its own future.
 object FirstSuccessful<T> {
     has origins is Sequencing<Future<T>>;
 
@@ -156,4 +190,105 @@ async test "all futures, races and first successes" {
         "none"
     );
     test.ok(!never.ready());
+}
+
+// An input that waits for its gate, or never finishes.
+hidden object CollectedInput {
+    has gate is Event;
+
+    CollectedInput(:gate);
+
+    async value(value is int) is int {
+        await gate.wait();
+        value;
+    }
+
+    async never() is int {
+        await Event().wait();
+        0;
+    }
+
+    async fails() is int {
+        await gate.wait();
+        throw CollectedFailure.failed;
+    }
+}
+
+hidden enum CollectedFailure is Error = (failed);
+
+// What a collector's Future ends with, as text.
+hidden object CollectedOutcome {
+    CollectedOutcome();
+
+    async winner(outcome is Future<int>) is string {
+        try {
+            (await outcome).string();
+        }
+        catch error is CollectedFailure {
+            "failed";
+        }
+        catch cancelled is Cancelled {
+            "cancelled";
+        }
+    }
+
+    async results(outcome is Future<Sequencing<int>>) is string {
+        try {
+            (await outcome).size().string();
+        }
+        catch error is CollectedFailure {
+            "failed";
+        }
+        catch cancelled is Cancelled {
+            "cancelled";
+        }
+    }
+}
+
+// Each winner() is a new race over the same inputs, which never restart: the
+// second call answers with the first settled input in input order, here the
+// loser the first race cancelled. A kept Future answers the same every time.
+async test "a repeated winner() races the settled inputs again" {
+    let gate = Event();
+    let input = CollectedInput(gate: gate);
+    let described = CollectedOutcome();
+    let racing is @Future<int> = [input.never(), input.value(5)];
+    let race is Raced<int> = Raced(origins: racing);
+    gate.set();
+    test.is(await described.winner(race.winner()), "5");
+    test.is(await described.winner(race.winner()), "cancelled");
+    let leading is @Future<int> = [input.value(7), input.never()];
+    let first is Raced<int> = Raced(origins: leading);
+    test.is(await described.winner(first.winner()), "7");
+    test.is(await described.winner(first.winner()), "7");
+    let again is @Future<int> = [input.never(), input.value(9)];
+    let kept = Raced(origins: again).winner();
+    test.is(await described.winner(kept), "9");
+    test.is(await described.winner(kept), "9");
+}
+
+// Each results() is a new collection over the same inputs, which never
+// restart. After a failure, the second call meets the sibling the first one
+// cancelled, earlier in input order, and ends Cancelled. A kept Future answers
+// the same every time.
+async test "a repeated results() collects the settled inputs again" {
+    let gate = Event();
+    let input = CollectedInput(gate: gate);
+    let described = CollectedOutcome();
+    let values is @Future<int> = [input.value(1), input.value(2)];
+    let all is AllFutures<int> = AllFutures(origins: values);
+    let first = all.results();
+    let second = all.results();
+    gate.set();
+    test.is(await described.results(first), "2");
+    test.is(await described.results(second), "2");
+    test.is(await described.results(all.results()), "2");
+    let failing is @Future<int> = [input.never(), input.fails()];
+    let broken is AllFutures<int> = AllFutures(origins: failing);
+    test.is(await described.results(broken.results()), "failed");
+    test.is(await described.results(broken.results()), "cancelled");
+    let again is @Future<int> = [input.never(), input.fails()];
+    let kept = AllFutures(origins: again).results();
+    test.is(await described.results(kept), "failed");
+    test.is(await described.results(kept), "failed");
 }

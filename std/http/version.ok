@@ -76,3 +76,26 @@ test "HTTP2 identity cannot be serialized as an HTTP1 version" {
         true;
     });
 }
+
+test "only HTTP/1.0 and HTTP/1.1 are HTTP/1 versions (#1270)" {
+    for [
+        "HTTP/2.0",
+        "HTTP/2",
+        "HTTP/3",
+        "HTTP/1.2",
+        "http/1.1",
+        "HTTP/1.10",
+        "HTTP/01.1",
+        "HTTP/1.1 "
+    ] -> text {
+        let refused = try {
+            ParsedHttp1Version(text).version();
+            false;
+        }
+        catch e is UnsupportedHttpVersion {
+            true;
+        };
+        test.ok(refused);
+    }
+    test.ok(ParsedHttp1Version("HTTP/1.0").version() == HttpVersion.http_1_0);
+}

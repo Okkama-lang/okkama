@@ -1123,7 +1123,9 @@ cash.add_bonus(bonus: 10);
   A call may leave them out — positionally from the end, or by name in any
   combination — and each left-out parameter takes its value, evaluated at
   that call in the *declaring* module: it sees module names, not the caller's
-  locals or `self`. A parameter after a defaulted one needs a default too;
+  locals or `self`. In a generic object a default may name the object's type
+  parameters, `pick(c is Maybe<T> = Maybe<T>.none)`: `T` is the call's type
+  argument (#1294). A parameter after a defaulted one needs a default too;
   variadic actions, role signatures, natives and enum payloads have none.
 - Anonymous actions are ordinary expression values and use the same call
   syntax; their grammar, lexical capture and explicit signatures are covered
@@ -1135,10 +1137,13 @@ cash.add_bonus(bonus: 10);
 xs[2];
 prices["apple"];
 prices["missing"] else "fallback";
+prices[name] else throw Missing.item(name);
 ```
 
 The `else` fallback expression is evaluated only when the index/key is
-missing. Without it, a missing index/key is a runtime error.
+missing. Without it, a missing index/key is a runtime error. Like the fallback
+of a `Maybe`, it may be `throw error` or `panic "…"` (#1267): the error is built
+only on the missing path.
 
 ### 11.6 `if` and `match` as expressions
 
@@ -2170,7 +2175,12 @@ result declaration: `is <type>` or `is void`. The module entry point is
 restricted to `main() is int` (optionally `async`); `is void` is forbidden
 there. Omitting a result declaration is a syntax error.
 `void` is a result marker, not a type or a value: it cannot be used for fields,
-parameters, variables, array elements, map entries or generic arguments.
+parameters, variables, array elements, map entries, and it cannot be written as
+a generic argument. A type parameter that its object uses only as a result
+(the argument of `Future<…>`, an action's result, or such a parameter of
+another generic object) is inferred as `void` from a void future or a void
+action, so `Within(origin: journal.flush(), …)` is a `Within<void>`; any other
+use of the parameter makes that specialization an error (§25.2, #1295).
 A synchronous void call, or an await of an async void call, may run for its
 effects. Using its absent result as a value (including an initializer, argument,
 operator operand, chained receiver or typed result) is a semantic error when
@@ -3629,6 +3639,16 @@ generic parameter: `Extremes([3, 9, 4])` infers `T = int` from the
 element tag (or, for an untagged literal, from its elements). An untagged
 empty literal still has no evidence.
 
+A void future or a void action is evidence too, for a parameter the object
+uses only as a result (#1295): `origin is Future<T>` met with `job.run()`,
+declared `async run() is void`, gives `T = void`, and so does a field
+`work is async () is T` met with a void action. Such a specialization is
+valid only while no field, parameter, local, element, key, `Maybe<T>`, bound
+or expression of type `T` in a body uses `T` as a value, including through
+another generic object that `T` is passed to; otherwise construction fails
+and the error names the parameter and that use. `void` itself is never
+written as a type argument, and a variant's parameter is never `void`.
+
 ### 25.3 Specialization is identity
 
 Each runtime object retains its specialization. `Box<int>` and `Box<float>`
@@ -4221,7 +4241,8 @@ HTTP/1.1 by ALPN. On SIGTERM or SIGINT it stops accepting, gives the
 requests in flight 10 seconds and returns; a second signal ends the
 process at once. In tests
 `await WebTestClient(routes).get("/notes/7")` sends a request through the
-routes without a network and answers the `ClientResponse` a real client gets.
+routes without a network and answers the `ClientResponse` a real client gets,
+the server's 500 for an error that is not an `Exception` included (#1269).
 Every method takes `headers:`, and `WebTestClient(routes: routes, cookies:
 MemoryCookieJar())` keeps the cookies replies set and sends them back, so a
 login and the requests after it are tested end to end.
@@ -4754,6 +4775,14 @@ what was meant:
 | `non-exhaustive-match` | a `match` over a payload-free enum misses cases |
 | `hidden-error` | a public action throws a hidden error enum |
 | `missing-docs` | a public declaration has no documentation |
+| `doc-note` | a comment documents no declaration, or a module overview is on both sides of the imports |
+| `unresolved-doc-link` | a `[Name]` link in documentation names nothing |
+| `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
+
+A finding is a warning, except `accessor`, which is a note: a review aid that
+lint prints and the editor shows as information, but that never makes lint's
+exit status 1. Errors and warnings do. Lint also prints everything `okkama
+check` reports for the file.
 
 ### 28.4 `okkama man`
 

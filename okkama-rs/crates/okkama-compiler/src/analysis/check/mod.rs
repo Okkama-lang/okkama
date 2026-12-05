@@ -90,6 +90,10 @@ pub(super) struct Checker<'r, 'a> {
     pub object: Option<ObjectId>,
     /// Видимые параметры типа (generic-объявление).
     pub generics: Vec<(String, ParamId)>,
+    /// What visible type parameters stand for: a parameter's default value,
+    /// checked at a call of a generic object's member, names the object's
+    /// parameters and gets the call's type arguments (#1294). Empty elsewhere.
+    pub bound: Vec<(ParamId, Ty)>,
     /// Тип `self` (объект с параметрами как аргументами).
     pub self_ty: Option<Ty>,
     /// Объявленный результат тела; `None` — `void`.
@@ -136,6 +140,8 @@ pub(super) struct Checker<'r, 'a> {
 /// Проверить все тела программы: зависимости раньше корня, в порядке исходника.
 pub(super) fn check_bodies(reg: &mut Registry<'_>) -> Vec<Body> {
     let mut bodies = Vec::new();
+    // Declarations first: their uses name the parameter best (#1295).
+    reg.note_declared_value_uses();
     // Every constant, used or not, is computed once and reports its errors (#153).
     for id in 0..reg.consts.len() {
         let _ = consts::evaluate(reg, id);
@@ -170,6 +176,11 @@ pub(super) fn check_bodies(reg: &mut Registry<'_>) -> Vec<Body> {
             }
     }
     reg.check_key_arguments();
+    // Defaults that failed only at a call (#1294): said when nothing else is.
+    let failures = std::mem::take(&mut reg.default_failures);
+    if reg.errors.is_empty() {
+        reg.errors.extend(failures);
+    }
     bodies
 }
 
@@ -256,7 +267,7 @@ fn writable(ty: &Ty) -> bool {
         Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => args.iter().all(writable),
         Ty::Action(action) => action.params.iter().all(writable) && action.result.as_ref().is_none_or(writable),
         Ty::Future(Some(result)) => writable(result),
-        Ty::Future(None) | Ty::Range | Ty::Successor(_) | Ty::Varargs(_) | Ty::Test | Ty::Never | Ty::Error => false,
+        Ty::Future(None) | Ty::Range | Ty::Successor(_) | Ty::Varargs(_) | Ty::Test | Ty::Never | Ty::Void | Ty::Error => false,
     }
 }
 
@@ -474,6 +485,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             kind,
             object,
             generics,
+            bound: Vec::new(),
             self_ty,
             result,
             is_async: false,
@@ -496,6 +508,13 @@ impl<'r, 'a> Checker<'r, 'a> {
         }
     }
 
+    /// A type written in the body, with the visible type parameters and what
+    /// they stand for (#1294).
+    pub(super) fn resolve_type(&mut self, ty: &ast::TypeExpr) -> Ty {
+        let generics = self.generics.clone();
+        self.reg.resolve(ty, &generics).subst(&self.bound)
+    }
+
     pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, block: Block, span: Span) -> Body {
         if self.is_async
             && let Some(cell) = self.reg.standard.cell
@@ -505,6 +524,9 @@ impl<'r, 'a> Checker<'r, 'a> {
             if let Some(at) = local.or_else(|| super::thir::first_expr(&block, &|expr| expr.ty.as_ref().is_some_and(|ty| ty.holds_object(cell)))) {
                 self.error(at, "A Cell cannot be used in an async action: a cell stays in synchronous code; share state between tasks with Atomic");
             }
+        }
+        if !self.generics.is_empty() {
+            self.note_value_uses(&owner, &block);
         }
         let returns_value =
             self.result.is_some() && !matches!(self.kind, Kind::Successor | Kind::Ctor);
@@ -523,6 +545,71 @@ impl<'r, 'a> Checker<'r, 'a> {
         }
         super::flow::check(self.reg, &body);
         body
+    }
+
+    /// The type parameters this body uses as values (#1295): a local, or any
+    /// expression, whose type has one outside `Future<…>` and an action
+    /// type's result. `void` cannot be inferred for them.
+    fn note_value_uses(&mut self, owner: &BodyOwner, block: &Block) {
+        let module = self.module;
+        let place = match owner {
+            BodyOwner::Method { object, method } => {
+                format!("action \"{}\"", self.reg.objects[object.0].methods[*method].name)
+            }
+            BodyOwner::Ctor { .. } => "the constructor".to_string(),
+            BodyOwner::Default { object, field } => {
+                format!("the default of field \"{}\"", self.reg.objects[object.0].fields[*field].name)
+            }
+            BodyOwner::Destroy { .. } => "destroy".to_string(),
+            BodyOwner::CapField { object, cap, field } => {
+                let cap = &self.reg.objects[object.0].caps[*cap];
+                format!("cap field \"{}::{}\"", cap.name, cap.fields[*field].0)
+            }
+            BodyOwner::Closure => "an anonymous action".to_string(),
+            BodyOwner::Entry | BodyOwner::Test(_) => "a body".to_string(),
+        };
+        let locals: Vec<(String, Ty)> = self
+            .locals
+            .iter()
+            .filter(|local| !local.name.starts_with('$'))
+            .map(|local| (local.name.clone(), local.ty.clone()))
+            .collect();
+        for (name, ty) in locals {
+            self.reg.note_value_uses(&ty, false, &|reg| {
+                format!("local \"{name}\" in {place} has type {}", reg.type_name_in(module, &ty))
+            });
+        }
+        fn typed(expr: &Expr, types: &mut Vec<Ty>) {
+            if let Some(ty) = &expr.ty {
+                let mut found = Vec::new();
+                ty.value_params(&mut found);
+                if !found.is_empty() && !types.contains(ty) {
+                    types.push(ty.clone());
+                }
+            }
+            super::thir::each_child(expr, &mut |child| typed(child, types));
+        }
+        let mut types = Vec::new();
+        super::thir::each_block_expr(block, &mut |expr| typed(expr, &mut types));
+        for ty in types {
+            self.reg.note_value_uses(&ty, false, &|reg| {
+                format!("an expression in {place} has type {}", reg.type_name_in(module, &ty))
+            });
+        }
+    }
+
+    // ----- опора на std (#1336) -----
+
+    /// A builtin form of this module rests on the standard declarations `ty` names (#1336): the role an
+    /// operator or `for` goes through, a builtin's `Order` or `Cursor`. An import of one is then used, though
+    /// the file never names it; declarations outside [`super::registry::Standard`] are not recorded.
+    pub fn rely(&mut self, ty: &Ty) {
+        let standard = self.reg.standard.declarations();
+        let mut found = Vec::new();
+        named_declarations(ty, &mut found);
+        for decl in found.into_iter().filter(|decl| standard.contains(decl)) {
+            self.reg.relied.insert((self.module, decl));
+        }
     }
 
     // ----- ошибки -----
@@ -1123,5 +1210,32 @@ impl<'r, 'a> Checker<'r, 'a> {
             diverges: diverged,
             span,
         }
+    }
+}
+
+/// Every object, role and enum `ty` names, its arguments included (#1336).
+fn named_declarations(ty: &Ty, found: &mut Vec<super::registry::TypeRef>) {
+    use super::registry::TypeRef;
+    match ty {
+        Ty::Object(id, args) | Ty::Cap(id, args, _) => {
+            found.push(TypeRef::Object(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Role(id, args) => {
+            found.push(TypeRef::Role(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Enum(id) => found.push(TypeRef::Enum(*id)),
+        Ty::Variant(id, args) => {
+            found.push(TypeRef::Enum(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => named_declarations(inner, found),
+        Ty::Map(key, value) => {
+            named_declarations(key, found);
+            named_declarations(value, found);
+        }
+        Ty::Future(Some(inner)) => named_declarations(inner, found),
+        _ => {}
     }
 }

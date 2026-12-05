@@ -22,6 +22,10 @@ use crate::syntax::ast;
 
 /// Скрытое последнее поле объекта, чей конструктор отдаёт `self`: `true`,
 /// пока создание не завершено (#271).
+///
+/// A compiler–runtime convention by name (#1308): Sparrow finds this `bool` field per descriptor at load
+/// (`failures::pending_fields`) and runs no destroy, sync or async, of an object whose `$pending` is unbound. Renaming
+/// it changes both ends.
 pub(super) const PENDING_FIELD: &str = "$pending";
 
 /// Специализация объекта в OIR.
@@ -1024,7 +1028,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
                 Type::Cap(self.cap_instance(*decl, args.clone(), *cap, span)?)
             }
             Ty::Test => return Err(unsupported_type(span, "test mode")),
-            Ty::Param(_) | Ty::Error => {
+            Ty::Param(_) | Ty::Void | Ty::Error => {
                 return Err(unlowerable_type(span, &self.reg.plain_type_name(ty)));
             }
         })
@@ -1036,9 +1040,10 @@ impl<'r, 'a> Ctx<'r, 'a> {
         env: &[(ParamId, Ty)],
         span: Span,
     ) -> Result<ResultType> {
-        Ok(match result {
+        // A parameter inferred as `void` leaves no result (#1295).
+        Ok(match Ty::subst_result(result.as_ref(), env) {
             None => ResultType::Void,
-            Some(ty) => ResultType::Value(self.ir_type(&ty.subst(env), span)?),
+            Some(ty) => ResultType::Value(self.ir_type(&ty, span)?),
         })
     }
 
@@ -1808,10 +1813,15 @@ fn decl_plain_ty(ty: &Ty, objects: &[bool], roles: &[bool]) -> bool {
     }
 }
 
-/// A group's intrinsic registration retains Futures outside its declared fields.
+/// A group's intrinsic registration retains Futures outside its declared fields: `async/scope`'s FutureGroup and std's
+/// internal DiscardingFutureGroup (#1291).
 fn group_decl(reg: &Registry<'_>, object: usize) -> bool {
-    reg.objects.get(object).is_some_and(|info|
-        info.name == "FutureGroup" && reg.modules[info.module].name == "async/scope")
+    reg.objects.get(object).is_some_and(|info| {
+        matches!(
+            (reg.modules[info.module].name.as_str(), info.name.as_str()),
+            ("async/scope", "FutureGroup") | ("async/internal/discarding", "DiscardingFutureGroup")
+        )
+    })
 }
 
 /// The channel capabilities of `async/channel`, which own their unread messages (#587).

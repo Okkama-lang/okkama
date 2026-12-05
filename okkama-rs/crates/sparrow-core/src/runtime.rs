@@ -115,7 +115,15 @@ impl Invocation {
     }
 }
 
+/// The runtime of one program.
+///
+/// Layout rule (0.7.3 micro regression, #1320; docs/map/decisions.md): `repr(C)` keeps the declared order, so the hot
+/// fields (read per instruction, call, await or allocation) come first and keep their offsets when a field is added.
+/// A new field goes into the cold part at the end; a new hot field at the end of the hot part, with a micro A/B. A hot
+/// path never holds a `Runtime` by value (`worker::spawn` is out of line for this): on `ops::rt_exec`'s frame its size
+/// set the stack every generic instruction probed. `layout_tests` guards the order.
 #[derive(Debug)]
+#[repr(C)]
 pub struct Runtime {
     pub heap: Heap,
     pub loaded: Loaded,
@@ -127,12 +135,6 @@ pub struct Runtime {
     pub(crate) scratch_words: Vec<Word>,
     /// Stable allocation embedded in machine code; code is 0 until compiled.
     pub invocations: Box<[Invocation]>,
-    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
-    capacities: Option<Capacities>,
-    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
-    session: (Option<Word>, Option<Word>),
-    /// Same-binary diagnostic control, read once at runtime construction.
-    pub(crate) closure_bridge_reference: bool,
     /// Constants embedded in machine code; always roots.
     pub constants: Vec<(Word, Repr)>,
     /// Values held by Rust while machine code runs (entry arguments, results).
@@ -140,9 +142,6 @@ pub struct Runtime {
     /// `const` arrays and maps (#153), built at their first read; each is
     /// then also in `constants`, so it stays a root.
     pub globals: Vec<Option<Word>>,
-    pub fatal: Option<String>,
-    /// The last failure `describe` reported, as the OCS protocol sees it.
-    pub uncaught: Option<crate::Uncaught>,
     pub resources: crate::failures::Resources,
     /// Async frames ready to resume; spawned tasks; frames running on the
     /// machine stack (innermost last). All are roots.
@@ -165,6 +164,32 @@ pub struct Runtime {
     pub io: crate::io::Io,
     /// Event counts by name when `SPARROW_CORE_STATS` is set (diagnostics).
     pub stats: Option<Box<std::collections::HashMap<String, u64>>>,
+    /// Budgets of the next run (`budget::Limits`); set before it starts.
+    pub limits: crate::budget::Limits,
+    /// A native panicked: the runtime's state is unknown and it runs nothing more.
+    pub poisoned: bool,
+    pub(crate) budget: Budget,
+    /// #1120: the interpreter, when `SPARROW_CORE_INTERPRET` chose it at construction; then no function is ever
+    /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
+    /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
+    pub(crate) interp: Option<crate::interp::Owned>,
+    // ---- Cold: off the per-op path (setup, shutdown, diagnostics, rare async bookkeeping). ----
+    /// #588: the capacities of a session runtime (`Runtime::session`), which `extend` grows within.
+    capacities: Option<Capacities>,
+    /// #588: the session region (what the REPL's variables own) and the values the last cell kept; GC roots.
+    session: (Option<Word>, Option<Word>),
+    /// Same-binary diagnostic control, read once at runtime construction.
+    pub(crate) closure_bridge_reference: bool,
+    pub fatal: Option<String>,
+    /// The last failure `describe` reported, as the OCS protocol sees it.
+    pub uncaught: Option<crate::Uncaught>,
+    /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
+    /// order, to report at the end of the run unless someone awaited the member since (roots).
+    pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
+    /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
+    /// record carries without scanning `spawned`.
+    pub(crate) failed_tasks: Box<crate::word::FastMap<Word, crate::tasks::FailedTasks>>,
     /// When this runtime was made: `--stats` reports the run's wall time, so
     /// machine code ≈ run − compile − collection (#55).
     created: crate::clock::Instant,
@@ -174,15 +199,6 @@ pub struct Runtime {
     /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
     /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
     pub emulated_workers: bool,
-    /// Budgets of the next run (`budget::Limits`); set before it starts.
-    pub limits: crate::budget::Limits,
-    /// A native panicked: the runtime's state is unknown and it runs nothing more.
-    pub poisoned: bool,
-    pub(crate) budget: Budget,
-    /// #1120: the interpreter, when `SPARROW_CORE_INTERPRET` chose it at construction; then no function is ever
-    /// compiled, every code address stays 0, and the collector finds the roots of active frames in its register
-    /// stack instead of machine frames. One engine per runtime: stacks are never mixed.
-    pub(crate) interp: Option<Box<crate::interp::Interp>>,
 }
 
 /// Budget state of the current run.
@@ -288,7 +304,7 @@ impl Runtime {
                 // #1122: its frames trace every register; nothing has been allocated with the old layouts' frames.
                 self.loaded.without_pointer_free();
                 self.heap.relayout(self.loaded.layouts());
-                Some(Box::new(crate::interp::Interp::new(self.loaded.program.functions.len())))
+                Some(crate::interp::Owned::new(crate::interp::Interp::new(self.loaded.program.functions.len())))
             }
         };
     }
@@ -343,7 +359,7 @@ impl Runtime {
             status: OK,
             stack_limit: (&marker as *const u8 as u64).saturating_sub(crate::STACK_BYTES.saturating_sub(STACK_HEADROOM)),
             failure: UNBOUND,
-            runtime: &mut **self,
+            runtime: self.ctx_root(),
             entry_frame: frame_pointer!(),
             scratch: UNBOUND,
         };
@@ -444,8 +460,9 @@ impl Runtime {
         self.jit.extend_dispatch(&loaded.program, objects_before);
         #[cfg(not(feature = "jit"))]
         let _ = objects_before;
-        if let Some(interp) = &mut self.interp {
-            interp.extend(functions);
+        if let Some(interp) = &self.interp {
+            // SAFETY: between runs (an extension), when no reference to the interpreter is alive.
+            unsafe { (*interp.ptr()).extend(functions) };
         }
         if let Some(host) = &mut self.host {
             host.extend(&loaded.program);
@@ -473,6 +490,8 @@ impl Runtime {
                 is_async: f.is_async,
             })
         }).collect::<Result<Box<[_]>, Error>>()?;
+        // #1250: a malformed packet threshold stops the program before it runs, as other count switches do.
+        crate::env_switch::count("SPARROW_CORE_PACKET_MIN", crate::failures::PACKET_MIN_MAX).map_err(Error)?;
         let resources = crate::failures::Resources::new(&loaded.program);
         heap.set_identity_words(resources.inline.iter().map(Option::is_some).collect());
         heap.set_shareable(shareable_objects(&loaded.program, &held_objects(&loaded.program), &loaded.layouts()));
@@ -490,6 +509,8 @@ impl Runtime {
             ready: std::collections::VecDeque::new(),
             spawned: Vec::new(),
             running: Vec::new(),
+            let_go_failures: Vec::new(),
+            failed_tasks: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -510,7 +531,7 @@ impl Runtime {
             limits: crate::budget::Limits::default(),
             poisoned: false,
             budget: Budget::default(),
-            interp: interpret.then(|| Box::new(crate::interp::Interp::new(loaded.program.functions.len()))),
+            interp: interpret.then(|| crate::interp::Owned::new(crate::interp::Interp::new(loaded.program.functions.len()))),
             heap,
             #[cfg(feature = "jit")]
             jit: crate::jit::Jit::new()?,
@@ -547,7 +568,9 @@ impl Runtime {
         self.prune_spawned();
         #[cfg(feature = "jit")]
         let jit = &self.jit;
-        let interp = self.interp.as_deref();
+        // SAFETY: at a safepoint the interpreter's code holds no reference to it (`run` takes them per instruction),
+        // so a shared one for the root walk aliases nothing that writes.
+        let interp = self.interp.as_ref().map(|interp| unsafe { &*interp.ptr() });
         let constants = &self.constants;
         let roots = &self.roots;
         // The scheduler's roots are visited where they live, without a
@@ -557,10 +580,16 @@ impl Runtime {
         let states = &self.states;
         // #817: the root region of detached Futures, until the root closer closes it.
         let mut kept: Vec<Word> = self.resources.root.into_iter().collect();
+        // #1291: members discarding groups have yet to let go.
+        kept.extend(self.resources.discarded.iter().copied());
+        // #1317: let-go failures still to report.
+        kept.extend(self.let_go_failures.iter().flat_map(|&(frame, failure)| [frame, failure]));
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
         kept.extend(self.pin_roots());
+        // #1250: kept packets live while their token or a member does.
+        let packets = &self.resources.packets;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -600,14 +629,24 @@ impl Runtime {
                     state.trace(visit);
                 }
             }
+            if !packets.is_empty() {
+                Runtime::packet_ephemerons(packets, marked, visit);
+            }
         });
         let released = self.heap.take_released();
+        self.discarding_released(&released);
         self.resources.forget(&released);
         for object in &released {
             self.states.remove(object);
         }
         if let Some(host) = &mut self.host {
-            host.released(&released);
+            // #1324: what the states that outlived this collection declared, now held.
+            let native = host.released(&released);
+            self.heap.settle_native(native);
+        } else {
+            // A provider has the host (`with_host`), and no collection runs inside one: here the host would miss
+            // its released handles and the heap the settled native bytes it subtracts on a later release (#1324).
+            debug_assert!(false, "a collection while a native provider holds the host");
         }
         if let (Some(allocations), Some(started)) = (&mut self.heap.allocations, started) {
             allocations.around_nanos += started.elapsed().as_nanos() as u64;
@@ -636,7 +675,8 @@ impl Runtime {
             ("collections".to_string(), heap.collections as u64),
             // Rust memory owned by heap objects, estimated (#331).
             ("owned Rust bytes charged, estimate".to_string(), heap.external_allocated_bytes as u64),
-            ("owned Rust bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
+            // #1324: with the bytes live extension states declared.
+            ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
         ];
         #[cfg(feature = "jit")]
@@ -718,10 +758,84 @@ impl Runtime {
 // with; its runtime pointer is valid and not otherwise borrowed while machine
 // code runs.
 
-unsafe fn runtime<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
-    let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
-    (ctx, runtime)
+unsafe fn runtime<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime, Held) {
+    let (runtime, held) = unsafe { derive(ctx) };
+    (unsafe { &mut *ctx }, runtime, held)
+}
+
+/// #1333 (#1330 step 3): what a helper holds while it uses the runtime it derived from `ctx`. Under debug
+/// assertions the loan is out of `ctx` (null) until this drops and puts it back, so code that the helper's frame
+/// calls with `ctx` alone must get a loan of its own (`Runtime::lend_to_ctx`) before it may derive the runtime: a
+/// derivation without one fails at once, nested or not. In release builds it is empty and nothing is taken.
+#[must_use = "the runtime stays borrowed from `ctx` while this lives"]
+#[derive(Debug)]
+pub(crate) struct Held {
+    #[cfg(debug_assertions)]
+    ctx: *mut Ctx,
+    #[cfg(debug_assertions)]
+    runtime: *mut Runtime,
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: the context outlives the helper that derived from it; this puts back what `derive` took.
+        unsafe { (*self.ctx).runtime = self.runtime };
+    }
+}
+
+/// The runtime lent to `ctx`, for a helper (#1330 rule 1: only helpers and the interpreter derive it). Debug builds
+/// take the loan out of `ctx` for the life of the returned `Held` and check that there was one.
+///
+/// SAFETY: `ctx` is the live context of a helper's call, derived from the parameter itself (not through a `&mut Ctx`
+/// that is used afterwards), and its runtime is not otherwise borrowed meanwhile.
+#[inline(always)]
+pub(crate) unsafe fn derive<'a>(ctx: *mut Ctx) -> (&'a mut Runtime, Held) {
+    // SAFETY: the caller's contract.
+    let runtime = unsafe { (*ctx).runtime };
+    #[cfg(debug_assertions)]
+    {
+        if runtime.is_null() {
+            loan_missing();
+        }
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = std::ptr::null_mut() };
+        (unsafe { &mut *runtime }, Held { ctx, runtime })
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        (unsafe { &mut *runtime }, Held {})
+    }
+}
+
+/// The runtime lent to `ctx`, for code that derives it again and again within one loan and keeps no reference across
+/// a call that takes `ctx` (the interpreter, `jit::invoke`'s spread adapter): nothing is taken, but debug builds
+/// check that there is a loan, so a missing one fails with the same message as in `derive`.
+///
+/// SAFETY: `ctx` is a live context and its runtime is not otherwise borrowed while the reference is used.
+#[inline(always)]
+pub(crate) unsafe fn peek<'a>(ctx: *mut Ctx) -> &'a mut Runtime {
+    // SAFETY: the caller's contract.
+    let runtime = unsafe { (*ctx).runtime };
+    #[cfg(debug_assertions)]
+    if runtime.is_null() {
+        loan_missing();
+    }
+    // SAFETY: as above.
+    unsafe { &mut *runtime }
+}
+
+/// #1333: a derivation found no loan in `ctx`: a frame that holds the runtime (a helper that derived it, or Rust code
+/// with `&mut Runtime`) gave `ctx` to code that derives it without lending its own reference first.
+#[cfg(debug_assertions)]
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn loan_missing() -> ! {
+    panic!(
+        "internal error (#1333 loan check): the runtime was derived from the context without a loan; the frame that \
+         holds the runtime must call this code through `Runtime::lend_to_ctx` (or `lend_open`)"
+    )
 }
 
 fn fail(ctx: &mut Ctx, runtime: &mut Runtime, kind: FailureKind) -> Word {
@@ -744,7 +858,7 @@ pub(crate) fn fatal(ctx: &mut Ctx, runtime: &mut Runtime, message: String) -> Wo
 #[inline(never)]
 pub extern "C" fn rt_allocate(ctx: *mut Ctx, words: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     runtime.count(|_| "allocation slow path".into());
     if let (Some(limit), Some(used)) = (runtime.limits.memory, runtime.memory_used()) {
         // A small cell comes from a new page when its free list is empty.
@@ -764,7 +878,7 @@ pub extern "C" fn rt_allocate(ctx: *mut Ctx, words: u64) -> Word {
 /// other budgets and the interrupt flag, and give the next slice.
 #[inline(never)]
 pub extern "C" fn rt_poll(ctx: *mut Ctx) {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // #1136: an embedding that batches output hands it over here, so none waits while the program computes.
     okkama_runtime_core::stdout::tick();
     if let Some(what) = runtime.over_budget() {
@@ -899,7 +1013,7 @@ fn polling_fixed(fixed: bool) -> String {
 #[cfg(feature = "jit")]
 #[inline(never)]
 pub extern "C" fn rt_compile(ctx: *mut Ctx, function: u64) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::jit::compile(runtime, function as usize) {
         Ok(code) => code,
         Err(error) => fatal(ctx, runtime, error.0),
@@ -915,7 +1029,7 @@ pub const INT_MOD: u64 = 3;
 #[inline(never)]
 pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // Borrow BigInt operands instead of cloning them; inline ones are widened.
     fn widen(n: Integer<'_>) -> std::borrow::Cow<'_, BigInt> {
         match n {
@@ -956,7 +1070,7 @@ pub extern "C" fn rt_int(ctx: *mut Ctx, op: u64, left: Word, right: Word) -> Wor
 /// Integer order beyond two inline integers: -1, 0 or 1.
 #[inline(never)]
 pub extern "C" fn rt_int_order(ctx: *mut Ctx, left: Word, right: Word) -> i64 {
-    let (_, runtime) = unsafe { runtime(ctx) };
+    let (_, runtime, _held) = unsafe { runtime(ctx) };
     match runtime.integer_value(left).cmp(&runtime.integer_value(right)) {
         std::cmp::Ordering::Less => -1,
         std::cmp::Ordering::Equal => 0,
@@ -967,7 +1081,7 @@ pub extern "C" fn rt_int_order(ctx: *mut Ctx, left: Word, right: Word) -> i64 {
 #[inline(never)]
 pub extern "C" fn rt_concat(ctx: *mut Ctx, left: Word, right: Word) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // A string holds at most 4 GiB (#985), as `join` already checked.
     if let Some(message) = crate::ops::concat_too_long(runtime, left, right) {
         return fail(ctx, runtime, FailureKind::Program(message));
@@ -985,7 +1099,7 @@ pub extern "C" fn rt_concat(ctx: *mut Ctx, left: Word, right: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_concat_n(ctx: *mut Ctx, parts: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let parts = unsafe { std::slice::from_raw_parts(parts, count as usize) };
     let word = match crate::ops::concat_parts(runtime, parts, |runtime, bytes| !runtime.would_exceed(bytes as u64)) {
         Err(message) => return fail(ctx, runtime, FailureKind::Program(message)),
@@ -1003,7 +1117,7 @@ pub const ARRAY_BYTES: u64 = 3;
 #[inline(never)]
 pub extern "C" fn rt_array(ctx: *mut Ctx, repr: u64, elements: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let elements = unsafe { std::slice::from_raw_parts(elements, count as usize) };
     let word = if elements.is_empty() {
         // #1168: one shared empty array per representation.
@@ -1021,7 +1135,7 @@ pub extern "C" fn rt_array(ctx: *mut Ctx, repr: u64, elements: *const Word, coun
 /// A program failure with a constant message string.
 #[inline(never)]
 pub extern "C" fn rt_trap(ctx: *mut Ctx, message: Word) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let message = runtime.heap.text(message).to_owned();
     fail(ctx, runtime, FailureKind::Program(message))
 }
@@ -1030,7 +1144,7 @@ pub extern "C" fn rt_trap(ctx: *mut Ctx, message: Word) -> Word {
 /// caps the stack, otherwise the failure `Stack overflow`.
 #[inline(never)]
 pub extern "C" fn rt_stack_overflow(ctx: *mut Ctx) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     if runtime.budget.stack_capped {
         return runtime.exhaust(ctx, Exhausted::Memory);
     }
@@ -1040,7 +1154,7 @@ pub extern "C" fn rt_stack_overflow(ctx: *mut Ctx) -> Word {
 /// `throw value`.
 #[inline(never)]
 pub extern "C" fn rt_throw(ctx: *mut Ctx, value: Word) -> Word {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let header = runtime.heap.header_of(value);
     let native = heap::kind(header) == heap::OBJECT
         && runtime.loaded.program.objects[heap::payload(header) as usize].is_native_failure();
@@ -1098,7 +1212,7 @@ fn ordered_sites(trace: &[(u32, u32)], omitted: u64, tail: usize) -> Vec<crate::
 /// interpreter's register base.
 #[inline(never)]
 pub extern "C" fn rt_trace(ctx: *mut Ctx, function: u64, pc: u64, frame: u64) {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let failure = ctx.failure;
     if let Some(failure) = runtime.heap.payload_mut::<Failure>(failure)
         && failure.last_frame != Some((function as u32, frame)) {
@@ -1114,7 +1228,7 @@ pub extern "C" fn rt_trace(ctx: *mut Ctx, function: u64, pc: u64, frame: u64) {
 #[inline(never)]
 pub extern "C" fn rt_native(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     // SAFETY: the caller's argument slot outlives the call; natives do not collect.
     let arguments = unsafe { std::slice::from_raw_parts(arguments, count as usize) };
     runtime.count(|r| format!("native {}", r.loaded.program.functions[function as usize].symbol));
@@ -1191,9 +1305,10 @@ impl Runtime {
         // A memory budget also bounds the machine stack.
         self.budget.stack_capped = self.limits.memory.is_some_and(|memory| memory.max(2 << 20) < stack);
         let stack = self.limits.memory.map_or(stack, |memory| stack.min(memory.max(2 << 20)));
-        if let Some(interp) = &mut self.interp {
+        if let Some(interp) = &self.interp {
             // #1120, #1141: the register stack is bounded as the machine stack is, for a sync and an async entry.
-            interp.limit(stack);
+            // SAFETY: before the run's context exists, when no reference to the interpreter is alive.
+            unsafe { (*interp.ptr()).limit(stack) };
         }
         let marker = 0u8;
         let mut ctx = Ctx {
@@ -1201,7 +1316,7 @@ impl Runtime {
             // R2: the VM thread has a large stack; keep a headroom below the limit.
             stack_limit: (&marker as *const u8 as u64).saturating_sub(stack.saturating_sub(STACK_HEADROOM)),
             failure: UNBOUND,
-            runtime: &mut **self,
+            runtime: self.ctx_root(),
             entry_frame: frame_pointer!(),
             scratch: UNBOUND,
         };
@@ -1215,26 +1330,63 @@ impl Runtime {
             if ctx.status == OK {
                 self.schedule(&mut ctx, root);
             }
+            // #1315: the failure the run ends with: a spawned task's unobserved failure (§20.13), else the root
+            // Future's own. The root closes on that path too, so what it keeps is destroyed exactly once (Bible
+            // 11.4), and a destroy that fails there is attached to that failure as a secondary.
+            let mut primary = if ctx.status == OK { self.shutdown(&mut ctx) } else { None };
             if ctx.status == OK
-                && let Some(failure) = self.shutdown(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
-            if ctx.status == OK
-                && let Some(failure) = self.close_root(&mut ctx) {
-                    let message = self.describe(&mut ctx, failure);
-                    self.drop_root(root);
-                    return Err(Error(message));
-                }
-            if ctx.status == OK {
-                let state = unsafe { *((root + crate::tasks::STATE) as *const u64) };
-                if state == crate::tasks::FAILURE_STATE {
-                    ctx.failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
-                    ctx.status = FAILED;
+                && unsafe { *((root + crate::tasks::STATE) as *const u64) } == crate::tasks::FAILURE_STATE
+            {
+                let failure = unsafe { *((root + crate::tasks::FAILURE) as *const u64) };
+                // #1318 (owner, 2026-12-04): when a task's failure ends the run, main's own failure follows it as a
+                // secondary, with the failures of its scope's destroys already linked to it (linking allocates
+                // nothing).
+                primary = Some(match primary {
+                    Some(primary) if primary != failure => self.failure_link(primary, failure, true),
+                    Some(primary) => primary,
+                    None => failure,
+                });
+            }
+            // Shutdown let go of the spawned tasks: the failure stays alive while the root's destroys run.
+            let mut rooted = primary.is_some();
+            if let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+            }
+            // #1309: members that ended while shutdown settled the tasks leave the root before it closes, on a
+            // failing exit too, so the root closes what it closes on a normal one.
+            if ctx.status == OK && !self.resources.discarded.is_empty() {
+                self.drain_discarded(&mut ctx);
+            }
+            // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
+            // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
+            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
+            self.failed_tasks.clear();
+            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+                if ctx.status == OK && !Self::observed(frame) {
+                    primary = Some(match primary {
+                        Some(primary) => self.failure_link(primary, failure, true),
+                        None => failure,
+                    });
                 }
             }
+            if !rooted && let Some(failure) = primary {
+                self.roots.push((failure, Repr::Ref));
+                rooted = true;
+            }
+            // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
+            let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
+            if rooted {
+                self.roots.pop();
+            }
+            // #1309, #1311: after the root closed (a run the engine stopped leaves its regions open).
+            if ctx.status == OK {
+                self.dev_left_owned_at_shutdown();
+            }
+            if ctx.status == OK
+                && let Some(failure) = closed {
+                    ctx.failure = failure;
+                    ctx.status = FAILED;
+                }
             let result = unsafe { *((root + crate::tasks::RESULT) as *const u64) };
             // #588: a session's cell hands its result on, as `await.take` does: the root Future's cache gives up
             // what it owns, so the session adopts the result exactly as after a synchronous cell.
@@ -1288,11 +1440,15 @@ impl Runtime {
             0 => return self.invoke_cold(ctx, function, words),
             code => code,
         };
-        // SAFETY: compiled functions take the context and their parameters.
-        Ok(unsafe { crate::jit::invoke(code, ctx, words) })
+        // SAFETY: compiled functions take the context and their parameters. #1332: machine code and its helpers
+        // reach the runtime through `ctx`, so it holds this frame's reference while they run.
+        Ok(self.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) }))
     }
 
     /// Start or resume the async body of `frame` (a RUNNING frame of `function`): true while it is pending.
+    ///
+    /// #1332: the body runs under an open loan (`lend_open`), on both engines: `ctx.runtime` is not put back here.
+    /// `run_body`, the only caller, holds what `ctx` held before and puts it back when it returns.
     #[cfg(feature = "jit")]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
@@ -1301,7 +1457,7 @@ impl Runtime {
             code => code,
         };
         // SAFETY: async bodies take their frame.
-        Ok(unsafe { crate::jit::invoke(code, ctx, &[frame]) } != 0)
+        Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
 
     /// A function without code: the interpreter runs it, or the JIT compiles it first.
@@ -1310,11 +1466,12 @@ impl Runtime {
     #[inline(never)]
     fn invoke_cold(&mut self, ctx: *mut Ctx, function: usize, words: &[Word]) -> Result<Word, Error> {
         if self.interp.is_some() {
-            return Ok(crate::interp::invoke(ctx, function, words));
+            return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)));
         }
         let code = crate::jit::compile(self, function)?;
-        // SAFETY: compiled functions take the context and their parameters.
-        Ok(unsafe { crate::jit::invoke(code, ctx, words) })
+        // SAFETY: compiled functions take the context and their parameters. #1332: machine code and its helpers
+        // reach the runtime through `ctx`, so it holds this frame's reference while they run.
+        Ok(self.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) }))
     }
 
     #[cfg(feature = "jit")]
@@ -1322,24 +1479,77 @@ impl Runtime {
     #[inline(never)]
     fn resume_cold(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
         if self.interp.is_some() {
-            return Ok(crate::interp::resume(ctx, function, frame));
+            return Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame)));
         }
         let code = crate::jit::compile(self, function)?;
         // SAFETY: async bodies take their frame.
-        Ok(unsafe { crate::jit::invoke(code, ctx, &[frame]) } != 0)
+        Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
 
     /// Without the JIT (#1124) the interpreter runs every function: no code is ever published.
     #[cfg(not(feature = "jit"))]
     #[inline]
     pub(crate) fn invoke(&mut self, ctx: *mut Ctx, function: usize, words: &[Word]) -> Result<Word, Error> {
-        Ok(crate::interp::invoke(ctx, function, words))
+        Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)))
+    }
+
+    /// #1331 (#1330, a loan at the seam): lend this reference to `ctx` for `body`, then put back what `ctx` held.
+    /// Code that reaches the runtime only through `ctx` (helpers, the interpreter) derives it from this reference
+    /// meanwhile, so its writes are its child's, not a foreign write under this frame's protected `&mut`. `body`
+    /// cannot touch `self`: the borrow checker sees to that.
+    ///
+    /// #1332: the loan also exposes the reference's provenance. Machine code reads and writes fields of the runtime
+    /// (the free lists' heads) at addresses fixed at compile time, not through `ctx`; by the model such an access
+    /// may only use an exposed tag, and this one is the entering frame's. It costs no instruction.
+    #[inline]
+    pub(crate) fn lend_to_ctx<T>(&mut self, ctx: *mut Ctx, body: impl FnOnce(*mut Ctx) -> T) -> T {
+        let runtime: *mut Runtime = self;
+        let _ = runtime.expose_provenance();
+        // SAFETY: `ctx` is the live context of this run (the callers' contract for every `*mut Ctx`).
+        let lent = unsafe { std::ptr::replace(&raw mut (*ctx).runtime, runtime) };
+        let result = body(ctx);
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = lent };
+        result
+    }
+
+    /// #1332: a loan as `lend_to_ctx` makes it, left open: when `body` returns, `ctx.runtime` is not put back. The
+    /// caller of the lender does that: it reads `ctx.runtime` before it calls the lender and writes that value back
+    /// before it returns itself (`run_body` around `resume`). Until then nothing may derive the runtime from `ctx`
+    /// without a loan of its own, which is the rule everywhere outside a loan; `lend_to_ctx` and a nested open loan
+    /// save and put back whatever `ctx` holds, so they nest inside the gap.
+    ///
+    /// Why not `lend_to_ctx`: a store between the return of an async body and `run_body`'s `running.pop` cost 2-3 ns
+    /// per resumption on the Linux release build (any store there did, to any address; #1332). The same store after
+    /// the pop is free, and `run_body` keeps it there.
+    ///
+    /// Checked builds leave null instead of the ended loan, so a derivation in the gap fails at once, as on the null
+    /// root.
+    #[inline]
+    pub(crate) fn lend_open<T>(&mut self, ctx: *mut Ctx, body: impl FnOnce(*mut Ctx) -> T) -> T {
+        let runtime: *mut Runtime = self;
+        let _ = runtime.expose_provenance();
+        // SAFETY: `ctx` is the live context of this run (the callers' contract for every `*mut Ctx`).
+        unsafe { (*ctx).runtime = runtime };
+        let result = body(ctx);
+        if cfg!(debug_assertions) {
+            // SAFETY: as above.
+            unsafe { (*ctx).runtime = std::ptr::null_mut() };
+        }
+        result
+    }
+
+    /// #1331, #1332: the runtime a new context starts with. Under debug assertions it is null, on both engines, so a
+    /// path that derives the runtime from `ctx` on the outer level without a loan (`lend_to_ctx`) fails at once
+    /// instead of writing under a protected `&mut Runtime`; otherwise it is this runtime, as before.
+    fn ctx_root(&mut self) -> *mut Runtime {
+        if cfg!(debug_assertions) { std::ptr::null_mut() } else { self }
     }
 
     #[cfg(not(feature = "jit"))]
     #[inline]
     pub(crate) fn resume(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
-        Ok(crate::interp::resume(ctx, function, frame))
+        Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame)))
     }
 }
 
@@ -1352,7 +1562,7 @@ pub fn repr_of(kind: Option<Kind>) -> Repr {
 /// Float operation whose inline result was not finite (or a zero divisor).
 #[inline(never)]
 pub extern "C" fn rt_float(ctx: *mut Ctx, op: u64, left: u64, right: u64) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::scalar::float_binary(op, f64::from_bits(left), f64::from_bits(right)) {
         Ok(value) => value.to_bits(),
         Err(message) => fail(ctx, runtime, FailureKind::Program(message.into())),
@@ -1363,7 +1573,7 @@ pub extern "C" fn rt_float(ctx: *mut Ctx, op: u64, left: u64, right: u64) -> u64
 #[inline(never)]
 pub extern "C" fn rt_closure(ctx: *mut Ctx, function: u64, captures: *const Word, count: u64) -> Word {
     let frame = frame_pointer!();
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     let Some(entry) = usize::try_from(function).ok().and_then(|index| runtime.invocations.get(index)) else {
         return fatal(ctx, runtime, "invalid closure function".into());
     };
@@ -1382,7 +1592,7 @@ pub extern "C" fn rt_closure(ctx: *mut Ctx, function: u64, captures: *const Word
 /// parameters of its function.
 #[inline(never)]
 pub extern "C" fn rt_call_closure(ctx: *mut Ctx, closure: Word, arguments: *const Word, count: u64) -> Word {
-    let (ctx_ref, runtime) = unsafe { runtime(ctx) };
+    let (ctx_ref, runtime, _held) = unsafe { runtime(ctx) };
     runtime.count(|_| "closure call".into());
     let function = heap::payload(runtime.heap.header_of(closure)) as usize;
     let Some(mut entry) = runtime.invocations.get(function).copied() else {
@@ -1439,7 +1649,7 @@ pub extern "C" fn rt_call_closure(ctx: *mut Ctx, closure: Word, arguments: *cons
 /// Look a key up: 1 and the value in `scratch` when present, else 0.
 #[inline(never)]
 pub extern "C" fn rt_map_find(ctx: *mut Ctx, function: u64, pc: u64, map: Word, key: Word) -> u64 {
-    let (ctx, runtime) = unsafe { runtime(ctx) };
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
     match crate::ops::map_find(runtime, function as usize, pc as usize, map, key) {
         Some(value) => {
             ctx.scratch = value;
@@ -1507,6 +1717,47 @@ pub(crate) fn held_objects(program: &okkama_sparrow::Program) -> Vec<bool> {
     held
 }
 
+/// The layout rule of `Runtime` (docs/map/decisions.md, 0.7.3 micro regression): a change here moves the fields the
+/// per-op paths read; re-measure the micro A/B (v0.7.2 against the candidate, both seeds) and then update the numbers.
+#[cfg(test)]
+mod layout_tests {
+    use super::Runtime;
+    use std::mem::offset_of;
+
+    #[test]
+    fn layout_runtime_keeps_the_hot_part_first() {
+        assert_eq!(offset_of!(Runtime, heap), 0, "the heap leads the hot part");
+        assert!(offset_of!(Runtime, loaded) < offset_of!(Runtime, resources), "the hot part keeps its declared order");
+        assert!(offset_of!(Runtime, interp) < offset_of!(Runtime, capacities), "the hot part ends before the cold one");
+    }
+
+    /// `ops::rt_exec` runs every generic instruction; a `Runtime` built by value on its frame (an emulated worker's,
+    /// through an inlined `worker::spawn`) made the runtime's size the cost of each call. The attribute is the guard.
+    #[test]
+    fn layout_worker_spawn_stays_out_of_rt_exec() {
+        let source = include_str!("worker.rs");
+        assert!(
+            source.contains("#[inline(never)]\n#[cold]\npub fn spawn("),
+            "worker::spawn must stay out of line: it builds a Runtime by value"
+        );
+    }
+
+    /// Pinned on macOS aarch64 with the default features (`jit`, and `host`: `Io` has host fields) in the test build
+    /// (`Jit` has a test-only field, so they exceed a release build's by a constant). Other targets and feature sets
+    /// are guarded only by the test above.
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    #[test]
+    fn layout_runtime_hot_part_and_size_are_pinned() {
+        assert_eq!(offset_of!(Runtime, capacities), PINNED_COLD, "the hot part changed: re-measure the micro A/B");
+        assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
+    }
+
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_COLD: usize = 5920;
+    #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
+    const PINNED_SIZE: usize = 6216;
+}
+
 #[cfg(test)]
 mod embedding_tests {
     use super::*;
@@ -1552,6 +1803,37 @@ mod embedding_tests {
 
     fn bridge_context(runtime: &mut Runtime) -> Ctx {
         Ctx { status: OK, stack_limit: 0, failure: UNBOUND, runtime, entry_frame: 0, scratch: UNBOUND }
+    }
+
+    /// #1333: a helper's derivation takes the loan out of `ctx` until its `Held` drops; code it calls with `ctx`
+    /// alone may derive again only under a loan of its own. (Debug builds: release builds take nothing.)
+    #[cfg(debug_assertions)]
+    #[test]
+    fn loan_check_takes_the_loan_and_wants_a_new_one_for_nested_code() {
+        let mut runtime = bridge_runtime();
+        let mut ctx = bridge_context(&mut runtime);
+        let ctx: *mut Ctx = &mut ctx;
+        let lent = unsafe { (*ctx).runtime };
+        {
+            let (outer, _held) = unsafe { derive(ctx) };
+            assert!(unsafe { (*ctx).runtime }.is_null(), "taken while the helper holds it");
+            // Nested code with `ctx` alone: without a loan the derivation fails with the check's message.
+            let missing = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let (_, _held) = unsafe { derive(ctx) };
+            }));
+            let payload = missing.expect_err("a derivation without a loan");
+            let message = payload.downcast_ref::<&str>().copied().unwrap_or_default();
+            assert!(message.contains("#1333 loan check"), "{message}");
+            assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { peek(ctx) }.loaded.program.functions.len())).is_err());
+            // Under the outer frame's loan it may.
+            let inner = outer.lend_to_ctx(ctx, |ctx| {
+                let (inner, _held) = unsafe { derive(ctx) };
+                inner as *mut Runtime
+            });
+            assert_eq!(inner, outer as *mut Runtime);
+            assert!(unsafe { (*ctx).runtime }.is_null(), "the loan put back what the helper left: still taken");
+        }
+        assert_eq!(unsafe { (*ctx).runtime }, lent, "put back when the helper's hold ends");
     }
 
     #[test]

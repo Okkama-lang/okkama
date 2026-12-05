@@ -16,6 +16,7 @@ use crate::source::{SourceFile, Span};
 use crate::syntax::print::{Format, PrintOptions, print_program, tokens_json, tokens_text};
 use crate::syntax::{self, ParseMode, ParseOptions, ast, lexer, prune};
 
+pub mod regex;
 pub mod trace;
 
 /// One diagnostic as a command prints it, and where it points.
@@ -182,6 +183,7 @@ pub fn missing_docs(sources: &[SourceFile], loader: &mut dyn ModuleLoader) -> Re
 /// its warnings. Code that exists only in test mode, tests and fakes, is checked too (#649): a second pass
 /// in test mode. Test mode is not a superset of production (`Role.fake()` is allowed there), so production
 /// keeps its own pass, and what both passes find is reported once. `tests` checks the test profile alone.
+/// Check alone also warns about a literal pattern of the standard `Regex` that is not Dialect 1 ([`regex`], #1221).
 pub fn check<L: ModuleLoader>(sources: &[SourceFile], tests: bool, loader: &mut impl FnMut(bool) -> L) -> Report {
     if let Err(report) = missing_docs(sources, &mut loader(false)) {
         return report;
@@ -206,7 +208,9 @@ pub fn check<L: ModuleLoader>(sources: &[SourceFile], tests: bool, loader: &mut 
             }
         }
     }
-    // Errors fail the check and are all it prints; without them, the warnings.
+    // Errors fail the check and are all it prints; without them, the warnings, by place (file, then position):
+    // the test profile's and check's own (#1221) come after the analysis's.
+    warnings.sort_by(|a, b| (a.file.as_str(), a.span.map(|span| span.start)).cmp(&(b.file.as_str(), b.span.map(|span| span.start))));
     Report::listed(if errors.is_empty() { warnings } else { errors })
 }
 
@@ -219,11 +223,8 @@ fn check_profile(
 ) -> (Vec<Finding>, Vec<Finding>) {
     let source = &sources[0];
     let roots = roots(sources, &programs);
-    let checked = if tests {
-        lowering::check_linked_tests(&roots, loader)
-    } else {
-        lowering::check_linked_files(&roots, loader)
-    };
+    // After the analysis, the literal patterns of the checked files (#1221).
+    let checked = lowering::check_linked_inspected(&roots, loader, tests, &mut regex::literal_patterns);
     match checked {
         Ok(warnings) => (Vec::new(), warnings.iter().map(|found| Finding::warning(found, source)).collect()),
         Err(Err(text)) => (vec![Finding::rendered(text)], Vec::new()),
@@ -445,15 +446,33 @@ pub fn passes_after(pass: &str) -> Result<String, String> {
 /// findings come from the test pass only: without the tests, an import or `hidden` that only they need would
 /// look unused.
 pub fn inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
+    inspect_passes(source, loader, false)
+}
+
+/// `okkama lint`'s diagnostics (#1337): [`inspect`], each pass also running the stages `okkama check` runs after
+/// the analysis (lowering, the literal Regex patterns) on its analysis, so lint reports what check reports
+/// without analysing the file again. The editor keeps [`inspect`].
+pub fn lint_inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
+    inspect_passes(source, loader, true)
+}
+
+fn inspect_passes<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L, checked: bool) -> Inspection {
+    let pass = |parsed, loader: &mut L, test_mode| {
+        if checked {
+            lowering::inspect_checked(source, parsed, loader, test_mode, &mut regex::literal_patterns)
+        } else {
+            lowering::inspect_parsed(source, parsed, loader, test_mode)
+        }
+    };
     // One full parse decides the mode and is the first pass's parse (#472): without test items it is also
     // the production parse.
     let full = syntax::parse(source, &ParseOptions::default()).ok();
     let test_mode = full.as_ref().is_none_or(crate::ide::program_has_tests);
-    let mut inspection = lowering::inspect_parsed(source, full, &mut loader(test_mode), test_mode);
+    let mut inspection = pass(full, &mut loader(test_mode), test_mode);
     if !test_mode || !inspection.parsed {
         return inspection;
     }
-    let production = lowering::inspect(source, &mut loader(false), false);
+    let production = pass(None, &mut loader(false), false);
     for found in production.diagnostics {
         let error = found.severity == Severity::Error;
         if error && !inspection.diagnostics.contains(&found) {

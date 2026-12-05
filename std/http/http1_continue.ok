@@ -1,7 +1,7 @@
 module http/http1_continue v1.0.0;
 
 // `Expect: 100-continue` on the client side: the head goes first, the body
-// after a 100 or after a short wait.
+// after a 100; with no response within the wait, TimedOut and no body.
 
 import "http/message" take Request, InvalidHttpMessage;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits;
@@ -133,7 +133,8 @@ object Http1ContinueState {
         ^sent = true;
     }
 
-    // The response head, sending the body on 100 or when the wait ends.
+    // The response head; TimedOut, and the read cancelled, when the wait for
+    // 100 ends first.
     reading(
         origin is Future<Http1HeadRead<Http1ResponseHead>>
     ) is Future<Http1HeadRead<Http1ResponseHead>> {

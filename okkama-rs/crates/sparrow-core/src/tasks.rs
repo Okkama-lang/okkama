@@ -51,9 +51,86 @@ pub enum Held {
     Inputs,
 }
 
+/// #1320: the tasks whose failure one record is (`Runtime::failed_tasks`): nearly always one, kept inline, so a
+/// failing spawned task allocates nothing for it (a `Vec` per failure cost the `cancel` cell ~10%, 0.7.3).
+#[derive(Debug, Default)]
+pub(crate) struct FailedTasks {
+    first: Option<Word>,
+    more: Vec<Word>,
+}
+
+impl FailedTasks {
+    pub(crate) fn push(&mut self, task: Word) {
+        match self.first {
+            None => self.first = Some(task),
+            Some(_) => self.more.push(task),
+        }
+    }
+
+    pub(crate) fn contains(&self, task: Word) -> bool {
+        self.first == Some(task) || self.more.contains(&task)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.first.is_none()
+    }
+
+    /// Keep the tasks `keep` accepts, in order, in place (`prune_spawned` runs it on every collection).
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Word) -> bool) {
+        let drop_first = self.first.is_some_and(|task| !keep(task));
+        self.more.retain(|&task| keep(task));
+        if drop_first {
+            self.first = (!self.more.is_empty()).then(|| self.more.remove(0));
+        }
+    }
+}
+
+impl IntoIterator for FailedTasks {
+    type Item = Word;
+    type IntoIter = std::iter::Chain<std::option::IntoIter<Word>, std::vec::IntoIter<Word>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.first.into_iter().chain(self.more)
+    }
+}
+
+/// #1320: a short list of failure records for `deliver_records`, on the stack up to eight, then on the heap.
+#[derive(Default)]
+struct Records {
+    inline: [Word; 8],
+    len: usize,
+    spill: Vec<Word>,
+}
+
+impl Records {
+    fn push(&mut self, record: Word) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = record;
+            self.len += 1;
+        } else {
+            self.spill.push(record);
+        }
+    }
+
+    fn pop(&mut self) -> Option<Word> {
+        self.spill.pop().or_else(|| {
+            (self.len > 0).then(|| {
+                self.len -= 1;
+                self.inline[self.len]
+            })
+        })
+    }
+
+    fn contains(&self, record: Word) -> bool {
+        self.inline[..self.len].contains(&record) || self.spill.contains(&record)
+    }
+}
+
 const SPAWNED: u64 = 1;
+/// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
+/// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
+/// leaves the failure to report.
 const OBSERVED: u64 = 2;
-const CANCEL_REQUESTED: u64 = 4;
+pub(crate) const CANCEL_REQUESTED: u64 = 4;
 const CANCEL_DELIVERED: u64 = 8;
 /// Resumed to receive its task's cancellation at the pending `await`.
 pub const DELIVER_NOW: u64 = 16;
@@ -78,6 +155,21 @@ const COMPLETING: u64 = 512;
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
 pub const SELECTING: u64 = 2048;
+/// A driver that declined a delivered cancellation because it holds a committed taking outcome (#1304): the await
+/// of it takes that outcome, and the request was re-armed for the next await (`decline_cancel`).
+const KEPT: u64 = 4096;
+/// #1309: a member its discarding group cancelled (the group's own `cancel()`), still running when the group closed:
+/// the root keeps it only until it ends quietly (`Runtime::let_go`), not until the program ends. Set at the group's
+/// close (`region_close_until`), or by a `cancel()` that comes after the close, as an owner's destroy does
+/// (`linger_after_close`, for members already at the root); read at the detach and at the let-go, never by looking
+/// the group up later (the collector may reclaim it).
+pub(crate) const LINGERING: u64 = 8192;
+/// #1291: a member of a `DiscardingFutureGroup` that has not been let go: settling with no waiter queues it for the
+/// scheduler's drain between turns (`Runtime::drain_discarded`), never handled inside `publish`.
+pub(crate) const DISCARDING_MEMBER: u64 = 16384;
+/// #1291: let go by its discarding group (unlisted; closed when the group's packet owned it). A running group wait
+/// treats it as settled.
+pub(crate) const DISCARDED: u64 = 32768;
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
@@ -233,18 +325,41 @@ impl Runtime {
         self.publish(frame, state, value);
     }
 
+    /// #1320: `frame`, a spawned task, failed with `failure`: findable by its record until delivered. Out of line, so
+    /// `publish` stays small on the paths that settle a Future without failing.
+    #[inline(never)]
+    fn note_failed_task(&mut self, frame: Word, failure: Word) {
+        self.failed_tasks.entry(failure).or_default().push(frame);
+    }
+
     /// Settle a Future whose outcome is already owned: its waiters see it now.
     fn publish(&mut self, frame: Word, state: u64, value: Word) {
+        // #1252: a child that has ended reads nothing it borrowed any more.
+        if !self.resources.lent_holders.is_empty() {
+            self.release_lent(frame);
+        }
         set(frame, STATE, state);
         if state == DONE {
             set(frame, RESULT, value);
         } else {
             set(frame, FAILURE, value);
+            // #1320: a spawned task's failure, findable by its record until delivered.
+            if get(frame, FLAGS) & SPAWNED != 0 {
+                self.note_failed_task(frame, value);
+            }
         }
         let waiters = get(frame, WAITER);
         set(frame, WAITER, UNBOUND);
         if waiters == UNBOUND {
+            // #1291: a discarding group's member nobody awaits is let go between turns, not here.
+            if get(frame, FLAGS) & DISCARDING_MEMBER != 0 {
+                self.resources.discarded.push(frame);
+            }
             return;
+        }
+        // #1291: a group's wait reads no result, so a member only group waits await is let go too.
+        if get(frame, FLAGS) & DISCARDING_MEMBER != 0 && self.only_group_waits(frame, waiters) {
+            self.resources.discarded.push(frame);
         }
         // One waiter, the common `await`, is the frame itself: woken without
         // a vector (#440). Several are a `Waiters` list.
@@ -258,12 +373,29 @@ impl Runtime {
         }
     }
 
+    /// #1291: are `waiters` (one frame or a `Waiters` list) all group waits of `frame` (`FutureGroup.wait`, a
+    /// scope's while it waits for its members), which never read a member's result? A scope does read its body's
+    /// result (`drivers::group_wait_reads`): that wait keeps the member. No program reaches that today (a scope's body
+    /// is made inside the scope's driver, out of reach of a discarding group's `start`); the guard keeps the rule
+    /// exact if one ever does.
+    fn only_group_waits(&self, frame: Word, waiters: Word) -> bool {
+        let group_wait = |waiter: Word| match self.intrinsics[self.function_of(waiter)] {
+            Some(crate::intrinsics::Intrinsic::GroupWait) => true,
+            Some(crate::intrinsics::Intrinsic::ScopeResult) => !crate::drivers::group_wait_reads(self, waiter, frame),
+            _ => false,
+        };
+        if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
+            return group_wait(waiters);
+        }
+        self.heap.payload::<Waiters>(waiters).is_some_and(|list| list.0.iter().all(|&waiter| group_wait(waiter)))
+    }
+
     /// Wake `waiter`, which waited for the settled `frame`.
     fn wake_waiter(&mut self, frame: Word, waiter: Word) {
         if get(waiter, AWAITING) == frame {
             set(waiter, AWAITING, UNBOUND);
             let flags = get(waiter, FLAGS);
-            if flags & CANCEL_REQUESTED != 0 {
+            if flags & CANCEL_REQUESTED != 0 && get(frame, FLAGS) & KEPT == 0 {
                 set(waiter, FLAGS, flags & !AWAIT_SUSPENDED);
             }
         } else if get(waiter, FLAGS) & INBOX != 0 && !crate::drivers::settled(self, waiter, frame) {
@@ -298,6 +430,25 @@ impl Runtime {
             self.running.pop();
             return !pending;
         }
+        // #1332: `resume` leaves its loan open (`Runtime::lend_open`): what `ctx` held before it goes back here, on
+        // every way out of the step, not right after the body returns. (A driver's frame, above, may come without a
+        // context in the tests; a frame with a body always has one.)
+        // SAFETY: `ctx` is the live context of this run.
+        let lent = unsafe { (*ctx).runtime };
+        let over = self.body_step(ctx, function, frame);
+        // The store below stays after the step's last one (`running.pop`): right before it, it is the store that
+        // cost 2-3 ns per resumption (#1332; swapping the two in the binary moves the cost both ways). The fence is
+        // no instruction; it only keeps the optimiser from reordering the stores.
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = lent };
+        over
+    }
+
+    /// One step of the body of `frame`, which is not a driver's (see `run_body`). `resume` leaves `ctx.runtime`
+    /// lent: `run_body` puts back what it held.
+    #[inline(always)]
+    fn body_step(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> bool {
         self.running.push(frame);
         if get(frame, FLAGS) & COMPLETING == 0 {
             // A compiled body's address is in the invocation table: `compile`'s frame is not worth a call (#932);
@@ -355,7 +506,7 @@ impl Runtime {
         let inputs = self.held(frame, Held::Inputs);
         if inputs != UNBOUND {
             let failure = get(frame, FAILURE);
-            if rt_region_settle(ctx, frame, inputs, UNBOUND, failure) == AWAIT_PENDING {
+            if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, inputs, UNBOUND, failure)) == AWAIT_PENDING {
                 return;
             }
             match status(ctx) {
@@ -383,7 +534,7 @@ impl Runtime {
             // A reserved result that a destroy failure aborted: its resources go first.
             let owned = self.held(frame, Held::Owned);
             if owned != UNBOUND {
-                if rt_region_settle(ctx, frame, owned, UNBOUND, failure) == AWAIT_PENDING {
+                if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, owned, UNBOUND, failure)) == AWAIT_PENDING {
                     return;
                 }
                 if status(ctx) != OK {
@@ -454,6 +605,75 @@ impl Runtime {
         None
     }
 
+    /// True when a cancellation that would reach driver `frame` is requested
+    /// and not delivered: its own (a task, or an input a collection cancels),
+    /// or one of the frames awaiting it up to their task, as `deliver_cancel`
+    /// walks them down. A driver woken but not run yet is not parked, so the
+    /// request stays here; a driver that has not published its result treats
+    /// it as delivered (#1302). The single-waiter chain, the common `await`,
+    /// is walked without allocating.
+    pub(crate) fn cancel_requested(&self, frame: Word) -> bool {
+        let flags = get(frame, FLAGS);
+        if flags & CANCEL_REQUESTED != 0 {
+            return flags & CANCEL_DELIVERED == 0;
+        }
+        // Another task's cancellation reaches a task only through
+        // `cancel_running`, which sets its own request.
+        if flags & (SPAWNED | SHIELDED) != 0 {
+            return false;
+        }
+        let mut awaited = frame;
+        loop {
+            let waiter = get(awaited, WAITER);
+            if waiter == UNBOUND {
+                return false;
+            }
+            if heap::kind(self.heap.header_of(waiter)) != heap::FRAME {
+                return self.requested_above(awaited).is_some();
+            }
+            if get(waiter, AWAITING) != awaited {
+                return false;
+            }
+            let flags = get(waiter, FLAGS);
+            if flags & CANCEL_REQUESTED != 0 && flags & CANCEL_DELIVERED == 0 {
+                return true;
+            }
+            if flags & (SPAWNED | SHIELDED) != 0 {
+                return false;
+            }
+            awaited = waiter;
+        }
+    }
+
+    /// Driver `frame` declines a cancellation delivered to it, because it holds a committed taking outcome that it
+    /// will publish (#1304: a Within/Before whose origin committed). That outcome was there before the request, so
+    /// the `await` of `frame` takes it (KEPT keeps the waiter's re-entry, #663), and the request, which stays, is
+    /// re-armed: the frame above whose request reached `frame` is marked undelivered again, and its task's next
+    /// `await` raises `Cancelled` (Bible 20.5). A driver cancelled by its own request keeps it: its outcome is its own.
+    pub(crate) fn decline_cancel(&mut self, frame: Word) {
+        let flags = get(frame, FLAGS);
+        set(frame, FLAGS, flags | KEPT);
+        if flags & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        let mut pending = Vec::new();
+        self.push_waiters(frame, &mut pending);
+        while let Some((awaited, waiter)) = pending.pop() {
+            if get(waiter, AWAITING) != awaited {
+                continue;
+            }
+            let flags = get(waiter, FLAGS);
+            if flags & CANCEL_REQUESTED != 0 && flags & CANCEL_DELIVERED != 0 {
+                set(waiter, FLAGS, flags & !CANCEL_DELIVERED);
+                return;
+            }
+            if flags & (SPAWNED | SHIELDED) != 0 {
+                continue;
+            }
+            self.push_waiters(waiter, &mut pending);
+        }
+    }
+
     /// Push the waiters of `frame`, each paired with `frame`, so that the
     /// first waiter is popped first.
     fn push_waiters(&self, frame: Word, pending: &mut Vec<(Word, Word)>) {
@@ -471,7 +691,7 @@ impl Runtime {
 
     /// Deliver a cancellation to a suspended task: its innermost waiting
     /// frame resumes and its pending `await` raises Cancelled.
-    fn deliver_cancel(&mut self, task: Word) {
+    fn deliver_cancel(&mut self, ctx: *mut Ctx, task: Word) {
         let mut frame = task;
         loop {
             let awaited = get(frame, AWAITING);
@@ -496,7 +716,7 @@ impl Runtime {
                 set(task, FLAGS, get(task, FLAGS) | CANCEL_DELIVERED);
                 set(frame, FLAGS, get(frame, FLAGS) | DELIVER_NOW);
                 // The await receipt (draft 3 §4.1): this waiter stays to see its own child settle.
-                self.cancel_running(awaited);
+                self.cancel_running(ctx, awaited);
                 return;
             }
             break;
@@ -508,6 +728,8 @@ impl Runtime {
         } else if !Self::parked(frame) {
             // Not waiting (or its wait already completed): the cancellation
             // stays requested for the next `await`.
+            okkama_devtrace::event!("async", "cancel waits for the next await", task = format!("{task:#x}"),
+                frame = format!("{frame:#x}"));
             return;
         }
         set(frame, FLAGS, get(frame, FLAGS) & !PARKED);
@@ -540,6 +762,13 @@ impl Runtime {
                     return;
                 }
             self.poll_io();
+            // #1291: members discarding groups let go, between turns.
+            if !self.resources.discarded.is_empty() {
+                self.drain_discarded(ctx);
+                if unsafe { (*ctx).status } != OK {
+                    return;
+                }
+            }
             let Some(frame) = self.ready.pop_front() else {
                 if self.wait_external() {
                     continue;
@@ -564,7 +793,6 @@ impl Runtime {
     /// Await `future` from driver `frame`: its result, its failure, or None
     /// when `frame` now waits for it (parked; woken when it settles).
     pub(crate) fn driver_await(&mut self, ctx: *mut Ctx, frame: Word, future: Word) -> Option<Result<Word, Word>> {
-        set(future, FLAGS, get(future, FLAGS) | OBSERVED);
         if get(future, STATE) == COLD {
             set(future, STATE, RUNNING);
             self.run_body(ctx, future);
@@ -602,12 +830,8 @@ impl Runtime {
             let state = get(task, STATE);
             let needed = match state {
                 COLD | RUNNING => true,
-                FAILURE_STATE => {
-                    let reported = get(task, FLAGS) & OBSERVED == 0
-                        && !matches!(self.failure(get(task, FAILURE)).map(|f| &f.kind), Some(FailureKind::Cancelled));
-                    // A detached driver that failed keeps its record while its INPUTS wait for the root closer.
-                    reported
-                }
+                // A detached driver that failed keeps its record while its INPUTS wait for the root closer.
+                FAILURE_STATE => self.undelivered(task),
                 // KL-1 (draft 3 §7.2, #699): a detached Future keeps its record while its outcome packet
                 // waits for the root closer at shutdown.
                 _ => false,
@@ -617,10 +841,91 @@ impl Runtime {
             }
         }
         self.spawned = kept;
+        self.forget_failed_tasks();
+    }
+
+    /// #1320: drop from `failed_tasks` the tasks neither `spawned` nor `let_go_failures` keeps alive any more.
+    pub(crate) fn forget_failed_tasks(&mut self) {
+        if self.failed_tasks.is_empty() {
+            return;
+        }
+        let alive: std::collections::HashSet<Word> =
+            self.spawned.iter().copied().chain(self.let_go_failures.iter().map(|&(frame, _)| frame)).collect();
+        self.failed_tasks.retain(|_, tasks| {
+            tasks.retain(|task| alive.contains(&task));
+            !tasks.is_empty()
+        });
     }
 
     pub(crate) fn observe(future: Word) {
         set(future, FLAGS, get(future, FLAGS) | OBSERVED);
+    }
+
+    /// Was `future`'s failure delivered (it is someone's, not the run's)?
+    pub(crate) fn observed(future: Word) -> bool {
+        get(future, FLAGS) & OBSERVED != 0
+    }
+
+    /// #1320: `failure`, the outcome of `future`, was delivered: an `await` returned it, or a collector consumed it.
+    /// `future` is delivered, and so is every spawned or let-go task whose own failure the record carries (it, its
+    /// causes and secondaries): what a wrapper (`Within`, a collection, a group's `wait()`) threw or attached. The
+    /// walk costs the record's size: the tasks are found in `failed_tasks`, never by scanning `spawned`. A record
+    /// with no cause and no secondary (the common case, a plain cancellation) is delivered without allocating.
+    #[inline]
+    pub(crate) fn delivered(&mut self, future: Word, failure: Word) {
+        Self::observe(future);
+        if !self.failed_tasks.is_empty() {
+            self.deliver_records(failure);
+        }
+    }
+
+    /// `delivered`'s walk, out of line: the await paths that call `delivered` stay small (0.7.3: inlined into
+    /// `await_future`, the walk cost every `await` of the `cancel` cell its frame).
+    #[inline(never)]
+    fn deliver_records(&mut self, failure: Word) {
+        // The common record has no cause and no secondary (a plain cancellation): its own tasks, and nothing to walk.
+        self.deliver_tasks_of(failure);
+        let mut pending = Records::default();
+        match self.failure(failure) {
+            Some(record) if record.cause.is_some() || !record.secondary.is_empty() => {
+                for &link in record.cause.iter().chain(&record.secondary) {
+                    pending.push(link);
+                }
+            }
+            _ => return,
+        }
+        // `seen` holds every record whose links were followed, so a cycle of causes and secondaries ends; a record
+        // without links adds nothing, and meeting it again finds its tasks already taken. Both lists stay on the
+        // stack for a record with a few links (a cancellation with its cause): no allocation per delivery.
+        let mut seen = Records::default();
+        seen.push(failure);
+        while let Some(record_word) = pending.pop() {
+            if seen.contains(record_word) {
+                continue;
+            }
+            self.deliver_tasks_of(record_word);
+            if let Some(record) = self.failure(record_word)
+                && (record.cause.is_some() || !record.secondary.is_empty())
+            {
+                seen.push(record_word);
+                for &link in record.cause.iter().chain(&record.secondary) {
+                    pending.push(link);
+                }
+            }
+        }
+    }
+
+    /// The tasks noted under `record` are delivered: each still failing with it is marked.
+    fn deliver_tasks_of(&mut self, record: Word) {
+        if let Some(tasks) = self.failed_tasks.remove(&record) {
+            for task in tasks {
+                // Only while `record` is still the task's failure: a let-go close may have given it a new one, and
+                // the old record's address may since belong to another failure.
+                if get(task, FAILURE) == record {
+                    Self::observe(task);
+                }
+            }
+        }
     }
 
     /// After the root: cancel running spawned tasks and wait for them; an
@@ -631,6 +936,7 @@ impl Runtime {
         }
         let failure = self.shutdown_report();
         self.spawned.clear();
+        self.forget_failed_tasks();
         failure
     }
 
@@ -658,38 +964,76 @@ impl Runtime {
         }
     }
 
-    /// The first unobserved failure of a spawned task that is not a
-    /// cancellation, in spawn order.
+    /// The first undelivered failure of a spawned task, in spawn order (#1320).
     pub(crate) fn shutdown_report(&self) -> Option<Word> {
-        self.spawned.iter().copied().find_map(|task| {
-            let failed = get(task, STATE) == FAILURE_STATE && get(task, FLAGS) & OBSERVED == 0;
-            let failure = get(task, FAILURE);
-            (failed && !matches!(self.failure(failure).map(|f| &f.kind), Some(FailureKind::Cancelled)))
-                .then_some(failure)
-        })
+        self.spawned.iter().copied().find_map(|task| self.undelivered(task).then(|| get(task, FAILURE)))
+    }
+
+    /// #1320: `task` failed and its failure reached no one (no `await` returned it, no collector consumed it), so the
+    /// run reports it. A plain cancellation is not reported (the scheduler asked for it); one carrying a secondary
+    /// failure (a cleanup that failed while it unwound) is.
+    fn undelivered(&self, task: Word) -> bool {
+        get(task, STATE) == FAILURE_STATE
+            && get(task, FLAGS) & OBSERVED == 0
+            && !self.failure(get(task, FAILURE))
+                .is_some_and(|f| matches!(f.kind, FailureKind::Cancelled) && f.secondary.is_empty())
     }
 
     pub(crate) fn cancel(&mut self, ctx: *mut Ctx, future: Word) {
-        let _ = ctx;
         // A Future settles by its own rows: a cold one with its emergency failure (draft 3 §4.3).
         match get(future, STATE) {
             COLD => {
                 let failure = self.cancelled_failure();
                 self.settle(future, FAILURE_STATE, failure);
             }
-            RUNNING => self.cancel_running(future),
+            RUNNING => self.cancel_running(ctx, future),
             _ => {}
         }
     }
 
-    fn cancel_running(&mut self, future: Word) {
-        let flags = get(future, FLAGS);
-        if flags & CANCEL_REQUESTED == 0 {
-            set(future, FLAGS, flags | CANCEL_REQUESTED);
-            if get(future, AWAITING) != UNBOUND || Self::parked(future) {
-                self.deliver_cancel(future);
+    fn cancel_running(&mut self, ctx: *mut Ctx, future: Word) {
+        if get(future, FLAGS) & CANCEL_REQUESTED != 0 {
+            return;
+        }
+        // #1304: a committed taking wait (a receive, a selection, a send whose message was taken) is finished at
+        // its commit, which came before this request: its driver publishes now, before the request is recorded,
+        // so the waiter's `await` takes the outcome and the request waits for its next `await` (#663).
+        if let Some(driver) = self.committed_taking_below(future) {
+            self.run_body(ctx, driver);
+            if get(future, STATE) != RUNNING {
+                return;
             }
         }
+        set(future, FLAGS, get(future, FLAGS) | CANCEL_REQUESTED);
+        if get(future, AWAITING) != UNBOUND || Self::parked(future) {
+            self.deliver_cancel(ctx, future);
+        }
+    }
+
+    /// The innermost frame of `future`'s await chain, walked as `deliver_cancel` walks it, when that frame is a
+    /// committed taking driver (#1304). A spawned or shielded frame ends the walk (its own cancellation, if any,
+    /// makes its own walk), except a spawned frame that is itself the committed taking driver (a receive started in
+    /// a group, then awaited): its wait finished at the commit, whoever started it.
+    fn committed_taking_below(&self, future: Word) -> Option<Word> {
+        let mut frame = future;
+        loop {
+            let awaited = get(frame, AWAITING);
+            if awaited == UNBOUND
+                || heap::kind(self.heap.header_of(awaited)) != heap::FRAME
+                || get(awaited, STATE) != RUNNING
+            {
+                break;
+            }
+            let flags = get(awaited, FLAGS);
+            if flags & SHIELDED != 0 {
+                return None;
+            }
+            if flags & SPAWNED != 0 {
+                return crate::drivers::committed_taking(self, awaited).then_some(awaited);
+            }
+            frame = awaited;
+        }
+        crate::drivers::committed_taking(self, frame).then_some(frame)
     }
 }
 
@@ -697,10 +1041,10 @@ impl Runtime {
 
 // ---- helpers called from machine code ----
 
-unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
-    let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
-    (ctx, runtime)
+unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime, crate::runtime::Held) {
+    // #1333: through `derive`, which checks and holds the loan in debug builds.
+    let (runtime, held) = unsafe { crate::runtime::derive(ctx) };
+    (unsafe { &mut *ctx }, runtime, held)
 }
 
 /// A cold Future of async `function` with `count` argument words.
@@ -708,7 +1052,7 @@ unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
 pub extern "C" fn rt_future_new(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
     okkama_devtrace::count!("runtime", "rt_future_new");
     let frame_pointer = crate::runtime::frame_pointer!();
-    let (ctx, runtime) = unsafe { parts(ctx) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx) };
     let arguments = unsafe { std::slice::from_raw_parts(arguments, count as usize) };
     let future = runtime.future_new(function as usize, arguments);
     runtime.safepoint(frame_pointer, ctx, &[(future, Repr::Ref)]);
@@ -729,7 +1073,7 @@ pub extern "C" fn rt_await(ctx_ptr: *mut Ctx, this: Word, future: Word) -> u64 {
 /// The await protocol; `take` consumes a delivered result (`rt_await_take`) in the same call (#932).
 #[inline(never)]
 fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 {
-    let (ctx, runtime) = unsafe { parts(ctx_ptr) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.count(|_| "await".into());
     // Re-entry after the awaited Future settled first (#663): only a
     // delivered cancellation raises. A cancellation requested after the
@@ -748,7 +1092,6 @@ fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 
         ctx.status = FAILED;
         return AWAIT_READY;
     }
-    set(future, FLAGS, get(future, FLAGS) | OBSERVED);
     if get(future, STATE) == COLD {
         set(future, STATE, RUNNING);
         runtime.run_body(ctx_ptr, future);
@@ -777,6 +1120,8 @@ fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 
         FAILURE_STATE => {
             ctx.failure = get(future, FAILURE);
             ctx.status = FAILED;
+            // #1320: delivered here, not when the wait started.
+            runtime.delivered(future, ctx.failure);
             AWAIT_READY
         }
         _ => {
@@ -808,7 +1153,7 @@ pub extern "C" fn rt_region_settle(ctx_ptr: *mut Ctx, this: Word, region: Word, 
     let _cost = okkama_devtrace::span!("cleanup-time", "rt_region_settle");
     okkama_devtrace::count!("cleanup-count", "rt_region_settle");
     okkama_devtrace::count!("runtime", "rt_region_settle");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let unwind = failure != UNBOUND;
     // #530: a region machine code never made holds nothing to settle.
     if region == UNBOUND {
@@ -897,7 +1242,7 @@ pub extern "C" fn rt_region_settle(ctx_ptr: *mut Ctx, this: Word, region: Word, 
 #[inline(never)]
 pub extern "C" fn rt_resource_settle(ctx_ptr: *mut Ctx, this: Word, object: Word, failure: Word) -> u64 {
     okkama_devtrace::count!("runtime", "rt_resource_settle");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let unwind = failure != UNBOUND;
     let link = |runtime: &mut Runtime, primary: Option<Word>, cleanup: Word| match primary {
         Some(primary) => runtime.failure_link(primary, cleanup, true),
@@ -956,7 +1301,7 @@ pub extern "C" fn rt_resource_settle(ctx_ptr: *mut Ctx, this: Word, object: Word
 #[inline(never)]
 pub extern "C" fn rt_complete(ctx: *mut Ctx, frame: Word, value: Word) {
     okkama_devtrace::count!("runtime", "rt_complete");
-    let (_, runtime) = unsafe { parts(ctx) };
+    let (_, runtime, _held) = unsafe { parts(ctx) };
     runtime.complete_action(frame, DONE, value);
 }
 
@@ -964,7 +1309,7 @@ pub extern "C" fn rt_complete(ctx: *mut Ctx, frame: Word, value: Word) {
 #[inline(never)]
 pub extern "C" fn rt_spawn(ctx_ptr: *mut Ctx, future: Word) -> Word {
     okkama_devtrace::count!("runtime", "rt_spawn");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.spawn(ctx_ptr, future);
     future
 }
@@ -973,7 +1318,7 @@ pub extern "C" fn rt_spawn(ctx_ptr: *mut Ctx, future: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_fut(ctx_ptr: *mut Ctx, op: u64, future: Word) -> Word {
     okkama_devtrace::count!("runtime", "rt_fut");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let state = get(future, STATE);
     match op {
         0 => {

@@ -6,6 +6,644 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.4] — 2026-12-05
+
+Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
+
+**Rust extension SDK.** It now stands on its own (#1238). `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi`
+(C ABI 1, unchanged) build outside this repository as packaged crates that a project names as `okkama-ext = "0.1.0"`.
+They are licensed MIT OR Apache-2.0; the rest of Okkama stays GPL-3.0-only. They have been checked on macOS arm64 and
+Linux x86_64 with this release's binaries, and the external packages were built on them. New in the SDK:
+- blocking functions see cancellation as a flag, a callback, a descriptor or a future (#1257, #1289);
+- a taken value goes back when the host discards it (#1290);
+- a state declares the native memory it owns (#1301);
+- any function name can be exported (#1256).
+
+**Runtime.** Sparrow's interpreter, JIT entries and heap reach their memory through raw blocks and loans, not
+re-derived references (#1328–#1333). A live extension state stays counted (#1324), and a large `@byte` is written once
+(#1326).
+
+**Language and std.** `Within` and `Before` return what the origin actually ended with, a value or its own failure, and
+end with `TimedOut` only when the deadline stopped it (#1335).
+
+**Tooling.** `okkama lint` reports what `okkama check` reports and no longer calls a builtin's import unused
+(#1336–#1338).
+
+**Packaging.** Every package installs the licence text and the third-party notices (#1340, #1341). An official CLI
+image, `ghcr.io/okkama-lang/okkama:0.7.3`, repackages the published archive (#1237).
+
+### Added
+
+- **An official CLI image (#1237).** `ghcr.io/okkama-lang/okkama:0.7.3` runs Okkama without installing it:
+  `docker run --rm -v "$PWD:/work" ghcr.io/okkama-lang/okkama:0.7.3 run hello.ok`. It is the published v0.7.3 Linux
+  x86_64 archive, checked against its SHA-256, on `debian:trixie-slim` pinned by digest, as a non-root user
+  (uid 10001), linux/amd64 only and with no `latest` tag (tools/docker/runtime/README.md). The `Image` workflow builds
+  and smokes it on every change and publishes a version only from a manual run on main, never over an existing tag.
+- **Rust SDK: a state can declare the native memory it owns (#1301).** `#[state(bytes = method)]` (with or without
+  `shared`) names a `fn(&self) -> usize`; the SDK adds its value to the payload box's size in `state_new`, so a
+  `#[state(shared, bytes = held)] struct Image(Picture)` holding 200 MB of pixels is no longer reported as a few dozen
+  bytes. Another signature is a compile error. The value is read once, at creation (ABI 1 cannot report growth,
+  #1321), on the VM thread, and capped at `u32::MAX`, the host's limit; if it panics, a `Taken` state goes back to
+  its source (#1290). Additive inside ABI 1: such an extension loads on 0.7.3, whose
+  host counts the bytes only until the next collection (#1324).
+- **Rust SDK: blocking functions can see cancellation (#1257).** A `#[native(blocking)]` function may take
+  `cancel: &Cancel` as its last parameter; `cancel.requested()` reads the host's `okk_cancel` flag, which turns true
+  when the task is cancelled (a `Within`/`Before` limit too), the run times out or is interrupted, or the runtime
+  tears down. The parameter is not part of the Okkama signature, and ABI 1 already passed the flag, so released
+  hosts work unchanged: with Okkama 0.7.2, a 100 ms `Within` over a 3 s cooperative call returns after ~150 ms instead
+  of ~3 s. Functions without the parameter behave as before. docs/extensions.md states the contract: cancellation is
+  a request, the outcome is unknown, the host discards the result.
+- **Rust SDK: cancellation as a callback, a descriptor or a future (#1289).** `cancel.on_cancel(f)` (a guard),
+  `cancel.fd()` (unix, readable on the request, for `poll(2)`) and `cancel.wait()` (a future for any executor) are
+  served by one watcher thread per extension that polls registered calls every 2 ms and sleeps while there are none,
+  instead of a helper thread per call. Registrations end before the function returns. Latency ≤ one tick (median
+  1.2 ms); a registration costs ~0.2 µs. With Okkama 0.7.2, `Within(100 ms)` around a read that never returns
+  settles after 102–105 ms, also for 32 concurrent calls (one watcher thread). No new dependency, ABI 1 unchanged.
+- **Rust SDK: a value taken from a source goes back when the host discards it (#1290).** A function that pulls (a
+  consumer poll, a queue pop, a stream read) returns `Taken::new(value, give_back)` (or `Result<Taken<T>, Failure>`);
+  the SDK calls `give_back(value)` exactly when the value did not reach the program: the host discarded the result
+  after a cancellation (also one after the function returned) or refused an allocation while writing it. The shim now
+  keeps the value in the job until the host has accepted it. With Okkama 0.7.2, 400 pulls under a 1 ms `Within`
+  lose 19–31 items without it and none before publication with it (10 runs, 251 give-backs). The Okkama signature is
+  `T`'s; ABI 1, released hosts and the shims of functions without `Taken` are unchanged (macro expansion
+  byte-identical). Values lost by the runtime after publication are #1302.
+
+### Fixed
+
+- **Third-party notices ship with the binaries, also in the symbols archives (#1341).** okkama, sparrow and blade
+  statically link 182 Rust crates (MIT, Apache-2.0, BSD, ISC, Zlib and others; C from AWS-LC, ring/BoringSSL,
+  zstd, mimalloc and SQLite) and the Rust standard library, and embed the Public Suffix List (MPL-2.0), tzdb and
+  Unicode data; none of their notices were shipped, and the `-symbols.tar.gz` archives with the unstripped binaries
+  carried no licence at all. tools/third-party/notices.py generates THIRD-PARTY-NOTICES from `cargo tree` of the
+  three release targets and tools/third-party/inventory.json: every linked crate with its licence and every distinct
+  licence text once, unchanged, (also AWS-LC's s2n-bignum and jitterentropy licences, which aws-lc-sys refers to but does not ship, fetched from the
+  upstream commit), plus the embedded data with provenance (the PSL's Source Code Form included) and the
+  open questions. It is installed with the Rust standard library's COPYRIGHT-library.html (RUST-STD-COPYRIGHT.html)
+  through tools/package-licenses.txt in every format, and beside the binaries in the symbols archive;
+  tools/check-installed-license.sh gains `symbols`. `notices.py --check` (packages.yml, audit.yml) fails when a
+  linked crate has a licence outside the allowed list or no licence text, or when the committed file is stale.
+
+- **Every package installs the licence text (#1340).** The macOS `.pkg` carried no licence at all, and
+  `install.sh --prefix` from the tar.gz left LICENSE in the unpacked archive; the `.rpm` marked it `%doc`, so
+  `dnf` in container images (`tsflags=nodocs`) dropped it. The texts listed in tools/package-licenses.txt (the
+  GPL-3.0-only LICENSE and the Unicode License V3 of the CLDR, Unicode and IDNA data the runtime embeds, as they are
+  in the repository) now go to `<prefix>/share/doc/okkama/` from the tar.gz (also inside the archive) and its
+  install.sh (uninstall.sh removes them), to `/usr/local/share/doc/okkama/` from the `.pkg`, into
+  `/usr/share/doc/okkama/copyright` from the `.deb` (the texts concatenated: minimised Ubuntu images keep only that
+  file) and to `/usr/share/licenses/okkama/` as `%license` from the `.rpm`. tools/check-installed-license.sh checks
+  each format byte for byte; packages.yml runs it on every platform's packages and after `dpkg -i` and
+  `rpm -i --excludedocs` in each install-test image, and fails on a missing or different text.
+
+- **`okkama lint`: an import a builtin needs is not unused (#1336).** `import "compare" take Comparing;` for
+  `ordering()` was reported as unused, though the program does not compile without it (examples/bible/08-collections,
+  08-words, std/config/ini.ok). The checker records the standard declarations a file's builtin forms rest on: a
+  standard type in a builtin's signature (`order` gives `Order`, `cursor` a `Cursor`), `ordering` through `Comparing`,
+  operators through their roles and `Order`, `for` through `Iterating` or `Batching`, `<-` through `Writing` and
+  `ByteSource`. Such a name is used when its import is what loads the module; with the module loaded anyway (another
+  name of the import is used, another import reaches it) it is still reported. Over std and examples, removing every
+  import lint reports leaves each of the 57 files compiling (before: 3 did not).
+- **`okkama lint` reports what `okkama check` reports (#1337).** lint stopped after the analysis, so it missed the
+  errors and warnings of later stages: the generic specialization limit of lowering (a documented
+  17-grow-rejected passed lint with exit 0) and the literal Regex patterns outside Dialect 1 (#1221). Each of lint's
+  passes (test mode and production, as check's profiles) now runs those stages on its own analysis when it has no
+  error, as check does, so nothing is analysed twice: lint over std takes 27.1 s instead of 24.5 s. An error or a
+  warning fails the run as lint's own do. The 69 compile-time rejected Bible examples get check's diagnostic,
+  without duplicates; std/regex/pattern.ok and examples/bible/06-patterns.ok show the Regex warning check shows.
+  The editor keeps the inspection without them.
+- **`okkama lint --help` names doc-note (#1338).** The help, the Book's §28.3 tables (EN, RU), the VS Code README and
+  okkama-rs/README.md now list every lint rule (doc-note; unresolved-doc-link in the Book; the README had the old name
+  unused-private) and say that lint prints check's findings too.
+- **Sparrow: debug builds check the runtime's loans (#1333, step 3 of #1330).** For developers, no visible behaviour:
+  in a debug build a helper that derives the runtime from the context takes the loan out of it until it returns,
+  so code it reaches with the context alone may derive the runtime only under a loan of its own; a missing loan,
+  nested or not, on the JIT or the interpreter, stops with "internal error (#1333 loan check)" instead of going
+  unnoticed. Release builds are unchanged byte for byte.
+- **Sparrow: the JIT's entries lend the runtime too (#1332, step 2 of #1330).** Every entry from Rust into compiled
+  code now runs under the entering frame's loan, as the interpreter's entries do since #1331. `Runtime::invoke` (a
+  closure called by its helper, a destroy, a function an intrinsic calls) lends and puts back around the call. An
+  async body (`resume`, both engines) runs under an open loan that `run_body` puts back on its way out, after
+  `running.pop`: a store between the body's return and that pop cost 2–3 ns per resumption on the Linux release
+  build, the same store after it costs nothing. The loan exposes the reference's provenance, which machine code uses
+  when it writes runtime fields at fixed addresses. In a debug build a context starts with no runtime on both
+  engines again. No measurable cost on the micro and ladder A/B.
+- **Sparrow interpreter: entries from Rust without a re-derived `&mut` (#1331, step 1 of #1330).** The runtime put a
+  pointer to itself in the context and went on using its own `&mut` (the root), kept that `&mut` protected over
+  each entry while the code under it reached the runtime only through the context (the seam), and kept the
+  interpreter behind a `Box` that every entry reborrowed. Under Rust's aliasing models each of these is undefined
+  behaviour on the very first entry; Miri stopped every interpreter test that runs a program. Now the interpreter
+  has a raw owner, the interpreter's entries and the four places where Rust calls a helper directly lend the
+  entering frame's own reference to the context (`Runtime::lend_to_ctx`), and with the interpreter in a debug build
+  the context starts with no runtime at all, so a missing loan on the outer level fails at once (nested ones are
+  Miri's). The nine interpreter tests that run programs, and three tests that reach the direct helper calls
+  (future inputs, all futures, a scope inside a scope's body), pass under Miri (Stacked and Tree Borrows) in a build
+  without the JIT, in a new CI job. The JIT's hot entry is unchanged (#1332).
+- **Sparrow interpreter: the register stack's chunks are raw blocks (#1329).** Its chunks were `Box<[Word]>`, and
+  each new frame's pointer was taken through a `&mut` to the whole chunk, which under Rust's aliasing models
+  invalidated the register pointers of the frames below it; the interpreter writes them again when the runtime
+  re-enters it above them. Miri (Stacked and Tree Borrows) reported undefined behaviour in a test of exactly that.
+  A chunk is now one of the heap's raw blocks (#1328), addressed only by its exposed address; stack limits, the
+  overflow refusal and frames are unchanged. The CI Miri job runs the register stack's tests under both models.
+- **Sparrow heap: pages and large objects are raw blocks (#1328).** The heap kept them as `Box<[u64]>` and addressed
+  their cells by integer words taken from the box before it moved into its page or into the list of large objects;
+  under Rust's aliasing models a moved or reborrowed box invalidates those addresses, and Miri reported undefined
+  behaviour in 46 (Stacked Borrows) and 44 (Tree Borrows) of the 57 heap tests. No miscompilation was seen, but the compiler was
+  free to make one. A `Block` is a raw allocation with `Layout::array::<u64>`, addressed only by its exposed address
+  and freed by its drop; #1326's uninitialised and zeroed `@byte` paths are kept, and accounting and layouts are
+  unchanged. The heap tests now pass under Miri with both models, and a new CI Miri job runs `heap::` under each
+  (the 14 that take minutes there and the one that builds a JIT are skipped under Miri).
+- **Sparrow: a large `@byte` is written once (#1326).** `bytes_new` zero-filled a large array before copying the
+  extension's bytes over all of it, and `bytes_reserve` built a temporary zeroed vector and copied it in (twice the
+  memory at its peak, two passes). Now every large `@byte` the runtime builds from a slice (an extension's result,
+  but also file reads, `+`, codecs, the worker wire) is allocated uninitialised and the copy fills it (the padding
+  after the last byte is zeroed), and a reserved array is zeroed in place; the collector sees an array only once it
+  is whole. Measured at the heap level on an M2 Max, release, median of 5: `bytes_new` 64 MiB 1.80–1.88 →
+  1.30–1.31 ms (16 MiB 0.50–0.56 → 0.30–0.32), `bytes_reserve` 64 MiB 2.41–2.45 → 0.54 ms (16 MiB 0.80–0.84 → 0.13).
+  ABI 1 is unchanged. docs/extensions.md now states what remains (#1300): ABI 1 copies `@byte` arguments and
+  results of async exports on the VM thread (per platform, as measured, since #1334), with the alternatives for
+  large data.
+- **Sparrow: a live extension state's size stays counted (#1324).** The `bytes` an extension declares in
+  `state_new` were charged once, as pressure, and dropped out at the first collection: a live state declaring 64 MiB
+  left the runtime's held memory (`MemoryScope::Runtime`, the embedders' and the playground's memory budget) and the
+  collection threshold, so 100 dead 8 MiB states next to it took 101 collections instead of 13. Now a state's bytes
+  are pressure while fresh, then part of the held memory and the threshold until its payload drops (explicit release
+  or collection); a state released before the next collection no longer brings it closer. The CLIs' `--max-memory`
+  (the process allocator's reading) is unchanged. The allocation path is unchanged; ABI 1 too. Under a runtime's
+  own memory budget (embedders, the playground) a program that passed on 0.7.3 can now stop earlier: its live
+  states, and the ones it left to the collector until a collection finds them, count there; Fable's probe, four
+  unreleased states of 48 MiB under 64 MiB, stops at the second.
+- **Rust SDK: any function name can be exported (#1256).** A `#[native]` function named `execute`, `guard` or `job`
+  no longer clashes with the SDK's hidden helpers: the generated shims name every SDK item by its full path and
+  their own locals `__okk_*`, so the user's functions, types (`Job`, `Call`, `Work`), imports (`std::io::Read`), a
+  `Result` alias or lowercase constants cannot break them; a raw name such as `r#box` is accepted by `extension!`.
+  Exported symbols, signatures and ABI 1 are unchanged.
+
+### Changed
+
+- **The Rust extension SDK is MIT OR Apache-2.0 (#1238, owner's decision).** `okkama-ext`, `okkama-ext-macros` and
+  `okkama-ext-abi` state `license = "MIT OR Apache-2.0"`, each package holds `LICENSE-MIT` and `LICENSE-APACHE`
+  (copies of tools/sdk/licenses, the official texts) instead of the repository's GPL `LICENSE`, and their sources and
+  `okkama_ext.h` carry the SPDX identifier. The rest of Okkama (compiler, runtime, standard library) stays
+  GPL-3.0-only. `sdk_crates_carry_their_license` and tools/sdk/check.py check the field and both texts byte for byte
+  in the tree and in every packaged `.crate`. The crates stay unpublished (`publish = false`). An additional
+  permission under GPL v3 section 7 for extensions using only the C ABI is a draft under review, not in effect.
+- **`Within` and `Before` return what the origin actually ended with (#1335, owner's decision).** The limit asks the
+  origin to stop and the wrapper waits for its outcome, as before; now `TimedOut` is thrown only when that cancellation
+  stopped the origin. An origin that finishes anyway, because its last `await` had already finished when the limit
+  passed, returns its value, or throws its own failure as the primary one; so does an origin that catches the
+  `Cancelled` and returns a fallback or throws (both gave `TimedOut` before). A cancellation somebody else requested of
+  the origin before the wrapper did stays `Cancelled`, and so does a cancellation of the wrapper itself, now without its
+  own `TimedOut` attached as a "Secondary cleanup failure" (a run that ended while a timed-out wrapper waited for its
+  origin's cleanup failed with exit 1). The limit is a request, not a hard bound: a value can arrive after it. The
+  boundary still depends on the depth of the origin's code, one frame further than before: an origin of one Okkama frame
+  over its wait (a wrapper around a native pull, #1283) used to lose a value it made whenever its wait and a shorter
+  limit fell due in the same scheduler turn (989 of 1000 timeouts in the repro) and now keeps it; an origin two frames
+  or more above the wait is still stopped at its own `await` (a plain `await` is unchanged, Bible 20.5) and gives
+  `TimedOut`, the value staying in the inner future. Put only the waiting call under `Within`, or keep the inner future
+  and `await` it after `TimedOut`. A repeated `outcome()` races the origin anew, with its own limit (after a `TimedOut`
+  it throws the origin's `Cancelled`); the comment that said it returns the same future was wrong. Two pending
+  `outcome()` calls of one wrapper, like two wrappers over one origin, are each other's "somebody else": when the limit
+  passes, the first throws `TimedOut` and the second `Cancelled` (0.7.3: `TimedOut` twice); keep the Future that
+  `outcome()` returned to share one outcome. One case still gives `TimedOut` without the deadline stopping the origin:
+  it ends `Cancelled` because a future it awaited was cancelled by somebody else. Devtrace `OKKAMA_DEV=async` shows each
+  timer batch and each timeout's decision.
+- **Rust extension SDK on its own (#1238).** The extension ABI 1 (the `okk_*` types and constants, and
+  `okkama_ext.h`) moved unchanged into a new crate `okkama-ext-abi` with no dependencies; the runtime re-exports it,
+  so Sparrow and the SDK share one definition. `okkama-ext` now depends on it instead of `okkama-runtime-abi`, whose
+  std native table stays internal, so the SDK (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) contains no
+  compiler, Sparrow or other workspace crate and needs no vendored patch. The SDK has its own version, 0.1.0, apart
+  from Okkama's and from the wire ABI's number; existing extensions build unchanged unless they named ABI 1's C
+  names through `okkama_ext` (`okkama_ext::okk_slot`, `OKK_OK`, …), which it no longer re-exports: take them from
+  `okkama-ext-abi`. ABI 1 is frozen: the ABI crate checks every layout at compile time on each target, and tests
+  compile the C header against the Rust definitions and compare its declarations with ABI 1 as released (identical
+  from 0.6.8 to 0.7.3). The header now states that `cancelled()` may be called from any thread until `execute`
+  returns. Each crate has a README, its MSRV (1.97) and edition written out and, for `okkama-ext` and the ABI crate,
+  `[package.metadata.okkama] ext-abi = 1`; `extension!` documents the descriptor it adds, so a crate with
+  `missing_docs` gets no warning. `tools/sdk/check.py` (also a Wave job, on Rust 1.97.0 and stable) packages the
+  three crates from a commit, serves them from a local registry that replaces crates.io in an empty `CARGO_HOME`,
+  runs the unpacked packages' tests and builds consumers that name `okkama-ext = "0.1.0"` only; with a released
+  host it also runs a conformance extension (including `Cancel`, the cancellation watcher and `Taken`) and the
+  guide's Blade walkthrough, and with `--minimal-versions` resolves each package to its minimal direct versions on
+  nightly: `okkama-ext-macros` now asks for the quote 1.0.35 and proc-macro2 1.0.91 that syn 2.0.119 needs, where it
+  asked for any 1.x (#1325). Checked with the released Okkama
+  0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
+  tested combinations. Nothing is published to crates.io yet.
+
+### Documentation
+
+- **`@byte` copy costs per platform (#1334).** docs/extensions.md gave about 0.025–0.09 ms per MiB (an M2 Max) for
+  the copies an async export's `@byte` makes on the VM thread; okkama-image measured about 7 times that on GitHub's
+  Linux runner. It now gives the figures per platform and condition, measured with the new `tools/sdk/copy-cost`
+  (an extension that only copies, timed by the host's own callback timing, so decoding and other work stay out):
+  the local M2 Max (0.022 ms/MiB, up to 0.09 on fresh pages), GitHub's macOS runner (0.05–0.5 ms/MiB) and GitHub's
+  Linux x86_64 runner with glibc (an argument of 32 MiB or more 0.42–1.05 ms/MiB on every call, because glibc maps
+  such a block anew each time; smaller ones 0.4–0.6 ms/MiB the first time and 0.07–0.1 later; a result 0.08–0.29
+  ms/MiB). On that Linux runner 1 ms is reached from about 2–4 MiB on the first call, not from 12 MiB. The tool
+  repeats the measurement on any machine with a development build.
+- **Repeated `results()`, `winner()` and `outcome()` calls (#1339).** async/collect said that repeated calls
+  return the same future. They do not: each call is a new Future over the same inputs, which are never restarted,
+  and an input that has already settled answers at once, earlier inputs first. A second `Raced.winner()` can
+  therefore throw `Cancelled` (the loser the first race cancelled comes first), and so can a second
+  `AllFutures.results()` after a failure. The module comment and the Bible (20.7, EN/RU) now say so and show how to
+  share one outcome: keep the Future the call returned and await it wherever it is needed. Two tests in
+  std/async/collect.ok fix the repeated calls and the kept Future for `Raced` and `AllFutures`. Behaviour is
+  unchanged.
+
+## [0.7.3] — 2026-12-04
+
+Okkama 0.7.3 continues the 0.7.x development series with tooling and runtime fixes; the first stable release is planned
+for 0.8.0 (#1224). Many of the fixes were found while external packages (Prometheus, #1262, and the native ones) were
+written on 0.7.2 or while this release was prepared. Tooling: `okkama check` catches an invalid literal Regex pattern
+before the program runs and `okkama lint` notes an action that only hands out a field, both advisory; `okkama run -t`
+refuses an argument after its files (exit 2). Language: a type parameter used only as a result is inferred as `void`, so
+a deadline fits a void action; an index or a key fallback may `throw`; a default value may name its object's type
+parameters. Runtime: a cancellation no longer loses a value that has settled or a message that was committed (#1302,
+#1304); a value a running child can still read is no longer destroyed under it (#1313); what the end of the program
+keeps is destroyed, exactly once, also when a task's failure ends it, and no failure is lost there: neither `main`'s
+own, nor one that reached no one (#1315, #1317, #1318, #1320); a constructor that hands out `self` keeps its group and
+resources and never destroys an unfinished object (#1303, #1307, #1308). Std: a `Surrounding` learns which route
+matched, a request log line carries the status the server answers, HTTP clients and servers no longer keep request
+bodies, finished connections, HTTP/2 streams or a client's connections until the program ends (#1271, #1291, #1309), a
+client of both HTTP versions no longer hangs on a second request (#1310), and HTTP/2 bodies no longer shrink to tiny
+frames (#1293). The Bible now says that a race destroys no outcome (#1306).
+
+Programs that relied on the old behaviour should read the entries of #1270, #1280, #1295, #1304, #1313 (some values are
+destroyed later: while a child can still read them), #1315 and #1318 (when a task's failure ends the run, the `destroy`s
+of what the end of the program keeps now run, and their failures and `main`'s own follow the task's failure as
+secondaries), and #1320 (a spawned task's failure that reached no one now fails the run: every waiter was cancelled
+first, or a failed completion taken from `FutureCompletions` was never awaited; and a failure that reached someone is
+not reported again for another task that rethrew the same failure).
+
+### Added
+
+- **`okkama check` validates literal Regex patterns (#1221).** A string literal passed straight to the standard
+  `Regex(expression)` (positional or named) that is not Regex Dialect 1, or passes one of its four limits, is a
+  warning at the scalar the runtime's offset names (the closing quote when the offset is the end, the whole literal
+  for a limit), with `prepare()`'s words, for example
+  `app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression`. The check still passes
+  (exit 0): construction stays lazy and the throw catchable, and build and run are unchanged. A dynamic pattern, a
+  constant, a concatenation, the flags overload and any other object named `Regex` are not checked; `okkama lint`,
+  the editor and the playground's IDE calls do not repeat it (the playground's check does). The validator is the
+  runtime's own: the pattern-length limit, the parser and the NFA compiler with its state limit moved unchanged from
+  Sparrow's provider into `okkama_runtime_core::regex_dialect`, which Sparrow and the compiler share (a recorded
+  differential test pins status, offset, kind, limit and the compiled program over every pattern of the regex tests).
+- **`okkama lint` reports accessors (#1195).** The new finding `accessor` marks a public action of a public object,
+  without parameters, whose body is only one of the object's fields (`cents() is int { cents; }`, also `self.cents`
+  and `return cents;`), on the action's name, pointing to the style guide's 1.2 (tell, don't ask). Not reported:
+  hidden and async actions, successors, constructors, caps, `main`, tests, a role's fake, an action that answers a
+  role the object does (the role asks the question), and `string() is string`, the text conversion the language
+  calls. It is the first finding of the new severity `note` (owner's ruling): `okkama lint` prints
+  `file:line:column: note[accessor]: …`, the editor shows it as Information, and a note never makes lint's exit
+  status 1, so a deliberate accessor (style guide 11.4) can stay; errors and warnings keep exit status 1.
+- **A `Surrounding` learns the matched route's template (#1268).** `WebRequest.route()` answers the new
+  `web/request.WebRoute`: `template(pattern)`, the full pattern of the route that matched with every `Scope` and
+  `Resource` prefix (`"/api/notes/:id"` for `/api/notes/7`, the text a named route links from), or `fallback` for a
+  request no route matched (the table's `Fallback` or its 404) and for a `WebRequest` built without a table. One
+  `Around` at the top of a table can now label metrics, logs and traces by route, with a bounded number of series,
+  instead of repeating each path in a per-resource `Around`; the request's path never appears in it. A HEAD answered by
+  a GET route gives the GET route's template, `Any`, `Files` (`"/assets/*file"`) and `WebSocket` routes give theirs,
+  and a table with named routes keeps it. The template is fixed when the table is built; `http/routing` is unchanged.
+  Requests the table answers before any chain (405, a malformed path, the redirect to a declared final slash) still
+  pass no `Surrounding`, and a table served under another http table reports its own template, without the outer
+  prefix. `WebRequest(…)` takes an optional `route:` (default `WebRoute.fallback`); `AccessLog` and the
+  `WebApplication` logger write what they wrote before.
+- **A deadline on a void action: a type parameter used only as a result is inferred as `void` (#1295).**
+  `Within(origin: txn.commit(), limit: …, clock: …).outcome()` over an `async commit() is void` was
+  `Cannot infer generic parameter "T" for object "Within"`; it is now a `Within<void>`, its `outcome()` is a void
+  action, the action's own failure arrives as itself, and the limit cancels it, runs its cleanup and throws
+  `TimedOut`; `Before` likewise. The rule (owner's approval of the reviewer's option (a), Bible 17.3): a parameter
+  that its object uses only as the argument of `Future<…>`, as an action's or action type's result, or as such a
+  parameter of another generic object is inferred as `void` from a void future or a void action; any other use (a
+  field, a parameter, a local, an element, a key, `Maybe<T>`, a bound, any expression of type `T` in a body,
+  `let x = await origin;` included, or passing it to an object that uses it so) refuses `void` at the construction,
+  naming the parameter and the use (`Generic parameter "T" for object "Kept" cannot be void: field "latest" has type
+  Maybe<T>, and void stands only for a result`). `void` stays a result marker: `Within<void>` cannot be written, a
+  variant's parameter is never `void`, and a void future and an `int` one at once is the usual conflict. User
+  generics that pass a `Future<T>` on, std's `Raced`, `FirstSuccessful` and `FutureCompletions` over void futures,
+  and `FutureScope` with a body that returns nothing gain the same (`AllFutures`, whose `results()` holds values,
+  refuses void).
+  `FutureGroup` and `FutureScope` children stay one value type: `start` with a void future now says so. Compiler only
+  (analysis and the specialization's result in lowering); no syntax or runtime change.
+
+### Fixed
+
+- **A spawned task's failure is reported unless it reached someone (#1320)**: it counted as received when a waiter
+  started waiting, so a task whose waiters were all cancelled first failed silently (exit 0), and so did a cancelled
+  task whose cleanup failed; now the run exits 1 with it.
+- **When a task's failure ends the run, `main`'s own failure is no longer lost (#1318)**: it follows the task's, with
+  its cleanup failures, as a secondary (Bible 20.13); the exit status and the first line are unchanged.
+- **A failing `destroy` of the result of a task that std's internal discarding group lets go is reported once,
+  independently of the collector (#1317)**: exit 1 with it, a secondary of the run's own failure, or its awaiter's.
+- **`SPARROW_TRACE_DESTROY` marks a refused async destroy as `destroy refused:` instead of a destroy (#1319).**
+- **A value lent to a spawned child is destroyed when the program ends with a failure (#1315).** When a spawned
+  child's unobserved failure ended the run, the values the end of the program keeps (Bible 20.9: what a child still
+  running borrows) were never destroyed: their `destroy` did not run, against chapter 11's exactly once. They are now
+  destroyed after `main` ends on that path too. The exit status and the report stay the child's failure; a `destroy`
+  that fails there is printed after it as a `Secondary cleanup failure`. The same holds when `async main` itself
+  fails: such a failing `destroy` used to replace `main`'s failure in the report, and is now its secondary.
+- **A child keeps what its fresh receiver borrows (#1313).** Bible 20.9 says a value a running child can still read
+  is not destroyed when its owner ends. A child whose receiver or argument was made in the start expression,
+  `group.start(Reader(lamp).later(gate))` or `spawn Reader(lamp).later(gate)`, reached `lamp` only through that
+  receiver, so `lamp` was destroyed with the starter's scope and the child then read a destroyed value (the same on
+  0.6.9). A Future of the starter held by such a receiver, not yet run or already finished, was destroyed the same way
+  before the child awaited it, and so was what a finished Future's result reached only through its own receiver
+  (`spawn Caster(lamp).wrapped()` handed to a child). All of them now stay as when the child is given them directly:
+  until the group closes, or the program ends for a spawned task. The receiver still ends with the child; a child that
+  has finished keeps nothing.
+- **A constructor that fails after `self` escaped no longer destroys the unfinished object (#1307).** The Bible
+  (12, `12-partial`) says the object never existed, so its own `destroy` does not run; its fields close. Once `self`
+  had escaped, a region owned the object and its destroy ran anyway, on a half-built object: a destroy reading a field
+  the constructor never bound trapped, or quietly added a secondary failure. The lowered `destroy` of an object whose
+  constructor hands out `self` now returns at once while its construction is unfinished, the twin of the check that
+  refuses its actions; other objects' destroys are unchanged.
+- **A failed constructor of an object with an async destroy reports its own failure alone (#1308).** A constructor
+  unwinds synchronously, where an async destroy is refused before its body runs, so the #1307 check never ran and the
+  failure carried a secondary "an object with an async destroy was released in a synchronous scope" for an object
+  that never existed. Sparrow now gives an object whose construction never completed no destroy at all, sync or
+  async; a completed object with an async destroy released by a synchronous scope is still refused.
+- **A constructor that makes a Future from `self` keeps its own group and resources (#1303).** Once a constructor
+  uses `self` as a value, the object is built there (#279), but it was left without an owner until the constructor
+  returned, while the field values it holds already belonged to the constructor. The first walk that took free values
+  took it: a new Future's inputs (`continuing = Helper(self).run();`), a spawned task, a callee storing it. The
+  constructor's exit then could not reach the fields through the object and closed them: the object's `FutureGroup`
+  was dead, so every later `start` was an orphan of #817 and its running child went to the root until the program
+  ended; a resource the object holds was destroyed while a child could still read it. The object now belongs to the
+  constructor's root from the moment it is built, like its fields; a Future made from it owns only the collaborator
+  and borrows the object. The HTTP/2 server's stream (`Http2ServerStream`) has this shape: its child no longer starts
+  orphaned, and with #1291 it no longer goes to the root when `headers()` returns either. Found alongside: #1307 (a
+  constructor that fails after `self` escaped runs the unfinished object's `destroy`; long-standing).
+- **A settled await keeps its value under `Within`, `Before` and cancellation (#1302).** Bible 20.5 says a value that
+  arrived is not discarded, but two orderings dropped one. Under `Within`/`Before`, when the timer's notification was
+  queued just before the origin's, the outcome was `TimedOut` although the origin had already settled; now an origin
+  that has settled wins, with its value or its failure, whatever it is (until now only a channel selection, #940). And a
+  native async call (an extension's job or a builtin request) whose result was ready but not yet published could be
+  published after a cancellation was requested, by a `Within` that had given up or of the task awaiting it: the
+  extension's `complete` ran and the value was lost. A cancellation requested before publication now withdraws the
+  result: the call fails with `Cancelled` without `complete`, and the job's `drop` lets the extension take the value
+  back (#1290's give-back). A cancellation after publication still leaves the value to its awaiter. The 400-pull probe
+  of #1302 now receives every value with none lost after publication. Found alongside: a committed channel receive
+  has the same hole under task cancellation (#1304).
+- **HTTP/2 bodies no longer slow to a crawl (#1293).** The receiving side of an HTTP/2 connection announced
+  flow-control credit on every read, so a reader taking each DATA frame as it came sent a WINDOW_UPDATE pair per
+  frame, and an Okkama sender, which sends whatever credit it has, shrank its frames to the size of those updates: a
+  4 MiB PUT between an Okkama client and server over h2c went out in ~8 400 DATA frames of ~500 bytes and took
+  ~650 ms. Credit is now announced when what is held reaches what the peer has left of the window (half the window
+  when the body is drained), for the connection and for each stream; the peer can always send, and DATA beyond the
+  announced windows is still a FLOW_CONTROL_ERROR. The same PUT now takes ~40 ms in frames of ~11 KiB on average
+  (32 × 4 MiB: 25.0 → 2.2 s; 4 concurrent 4 MiB PUTs on one connection: ~2.3 s → ~0.17 s; a 4 MiB GET: ~830 →
+  ~50–95 ms; Linux, loopback, two processes). HTTP/1.1 stays faster (~3 ms per 4 MiB): the rest is the HTTP/2
+  stack's per-frame cost (#1305).
+- **A client of both HTTP/1.1 and HTTP/2 no longer hangs on a second request (#1310).** With
+  `protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])` (and through a proxy, whatever the protocols),
+  a request sent while an earlier response's body was still unread waited, with no timeout, for that HTTP/1.1
+  connection, which the body kept until it was read or dropped: over cleartext, or over TLS when ALPN chose
+  HTTP/1.1. The pool now opens another connection, as the HTTP/1.1 client does, and waits for a connection in use
+  only when `connections` are all taken; an HTTP/2 connection is still shared. Not a regression: 0.7.2 hangs alike.
+- **A deadline that keeps a committed receive no longer swallows the cancellation (#1304).** When the task awaiting
+  a `Within` or `Before` was cancelled after the origin's receive had committed, the wrapper kept the value but the
+  task's cancellation counted as delivered, so the task ran on past its next `await` to the end (a selection since
+  #940, a plain receive with #1304). The wrapper now declines the cancellation and re-arms it: the `await` of the
+  wrapper takes the value and the task's next `await` raises `Cancelled` (Bible 20.5). The same holds when the
+  awaited future is a receive that was started in a group and then awaited, as std starts its reads (it was lost,
+  the awaiting task raised `Cancelled`); a spawned child with code of its own keeps the structured rule. Bible 20.7
+  now says that a losing origin of `Raced` or `FirstSuccessful` keeps its outcome in its own future and the race
+  does not return it: a losing receive that had already taken a message holds it, so keep the losing receives and
+  `await` them; `SelectedReceiving` takes exactly one message and leaves the others in their channels (#1306).
+- **A committed channel hand-off is finished at its commit (#1304).** A sender that hands a message to a parked
+  receive commits it: the message leaves the channel and the send completes. If the receiving task was cancelled
+  before the receive's driver published, its `await` raised `Cancelled` and the message was lost (a plain receive, a
+  selection, a buffered channel alike); a sender cancelled after its message was taken reported `Cancelled` too; and
+  under `Within`/`Before` a plain receive committed by the timer's own send lost to `TimedOut` (only a selection was
+  kept, #940). A taking wait (a channel receive, a selection, the sender's half of the hand-off) is now finished at
+  the commit: a cancellation that comes after it lets the `await` take the value or the send's success and waits for
+  the next `await`, and the committed origin of `Within`/`Before` wins over the timer, also when the wrapper is
+  cancelled while its timer cleans up, as a selection did (#940). An uncommitted receive is still
+  cancelled, and the next value goes to the next waiter. Event, timer, barrier and group waits are unchanged (#663); a
+  lock guard or a permit granted to a task cancelled before it ran is dropped and gives its permit back, as before.
+  Bible 20.6.
+- **A refused certificate chain names the rule it broke (#1299).** X.509 verification follows RFC 5280 strictly below
+  the root (as `openssl verify -x509_strict`): a leaf without `authorityKeyIdentifier`, as `openssl x509 -req` makes
+  it unless told, fails as `CertificateFailure.invalid_chain`, and nothing said why. The failure's cause (the
+  `NativeFailure` a diagnostic shows under "Caused by") now names the rule, for example "invalid_chain: the leaf has
+  no authorityKeyIdentifier (strict RFC 5280 profile)", and so does every other strict, CA and path refusal; the
+  `CertificateFailure` value is unchanged. `crypto/x509/trust` documents the strict profile and the OpenSSL recipe.
+  Whether to accept such leaves is a security-policy question for the owner; verification is unchanged.
+- **The HTTP client's body limit and compression documented as they behave (#1297, documentation).**
+  `HttpLimits.body_bytes()` said "Bytes in a body read whole", and `okkama man http/client` that a body is read
+  whole within the body limit "or piece by piece with reading()", as if `reading()` were unbounded. It is not, as the
+  okkama-docs contracts say: the limit bounds every response body, whole or streamed (HTTP/1.1 refuses a longer
+  Content-Length at the head and stops a chunked body at the limit), and a compressed answer the client decodes is
+  bounded by its decoded bytes (`CompressionLimitExceeded`). The page also never said that a request without an
+  `Accept-Encoding` of its own asks for `br, gzip`. Both now say so; behaviour is unchanged. A separate limit for
+  streamed bodies, or not offering compression by default, is a proposal for the owner.
+- **`okkama man net/failure` shows a pattern that compiles (#1298, documentation).** The module overview, and so
+  the SYNOPSIS of `okkama man net/failure`, gave `catch NetworkFailure.detailed(kind, operation, code, message)`:
+  four fields in the wrong order, copied from `DbFailure`, so copying it was "Wrong number of variant pattern
+  bindings". `NetworkFailure.detailed` has three, `(operation, kind, message)`, as the comment on the enum said.
+  The overview now gives a checked `okkama` fence, which `okkama run -t` (and the std gate) compiles, so it cannot
+  drift again. A scan of every `Enum.variant(…)` in std comments against its declaration found no other wrong
+  synopsis; `smtp_session`'s `SmtpFailure.rejected(hello)` now reads `rejected(SmtpStep.hello, …)`.
+- **`okkama fmt` keeps a `case _ { … }` remainder (#1296).** A `match` whose remainder arm was written
+  `case _ { … }` (a block body) passed `okkama check`, but `okkama fmt` printed it as `else { … }`, its own
+  token check refused the result, and `fmt --check` failed with "formatting would change tokens … Case became
+  Else". The parser now records how the remainder was spelled (`case _` or `else`), and the formatter prints it
+  that way, as it already did for the compact `case _: value;`. The token check is unchanged.
+- **`Expect: 100-continue` documented as it behaves (#1292, documentation).** The module header of
+  `http/http1_continue` (and so `okkama man` and the Bible's std index) and the comment on `Http1Session`'s
+  constructor with `continue_wait` said the body goes after the wait. It does not, as the session's contract and the
+  Book say: with no interim or final response within `continue_wait`, `exchange` throws `TimedOut`, closes the
+  connection and never sends the body. The comments now say so; behaviour is unchanged. Sending the body once the
+  wait is over (RFC 9110 §10.1.1 allows it) is a proposal for the owner.
+- **An index or a key fallback may `throw` (#1267).** `m[k] else throw E.missing(k)` and
+  `xs[i] else throw E.position(i)` were a syntax error ("Expect \";\" after let declaration"), though the language
+  guide (section 5, Absence) and the Bible (7.5) give the fallback after a `Maybe`, an index or a key the same three
+  right sides. The index postfix parsed its `else` with a plain expression; it now shares the general fallback's
+  right side (a value, `panic "…"` or `throw value`, also used by a compact match case). The fallback stays lazy:
+  the error and its arguments are built only when the element or the key is missing; the expression has the
+  element's type, and a value of another type is still an error.
+- **`okkama run -t` refuses an argument after its files (#1280).** Test options are read before the file only, and
+  a test run has no `main` to receive program arguments, so `okkama run -t app.ok --filter TEXT` used to drop the
+  filter and run every test. Anything after the module's files is now a usage error (exit 2) that names the order:
+  an option (`--filter`, `--seed`, `--report`, `--workers`, a budget) gets "`--filter` after the file is not read:
+  with -t, options go before the file", a missing `.ok` file "is not a file", and any other word "a test run takes no
+  program arguments". `okkama run` without `-t` still passes what follows the file to the program. The agents'
+  language guide (section 8) wrote the filter after the file; it and the workflow guide now show
+  `okkama run -t [--filter TEXT] app.ok`, and `okkama help run` says that options go before FILE.
+- **`spawn`'s diagnostic and the guides show how to start an existing object's action (#1288, documentation and
+  diagnostic only).** `spawn` takes `Receiver(…).action(…)` or a call of a typed bound action value, so an object
+  made earlier and shared (a batch exporter, a pool, a scheduler) is started through a bound action; the error did
+  not say so. It now reads "spawn requires a direct object action or a typed bound action value; to spawn an action
+  of an existing object, bind it first: `let run is async () is void = batch.run; spawn run();`". The language guide
+  (3.10, with a runnable example), the style guide (7.2) and the Bible (20.4, example `20-started`, EN and RU) show
+  the bound form. The language is unchanged: `spawn local.action(…)` is still refused.
+- **`WebTestClient` answers an endpoint's error as `HttpServer` does (#1269).** An error that leaves the route table
+  and is not an `Exception` (an escaped `Exception` too, which the server does not know) used to reach the test as
+  the error; it now comes back as the server's response, 500 with `Connection: close` and no body, which both take
+  from one internal value (`http/internal/failure_response`). The five errors the HTTP/1 server answers from its
+  connection's state still reach the test, as documented in `web/testing`: `Cancelled`, `TimedOut`,
+  `HttpServerBodyTimedOut`, `InvalidHttpMessage` and `Http1LimitExceeded`. Arounds see the error pass, as under a
+  server, and a `WebApplication` logger logs it at error; the 500 is made after the chain. A test that wants the
+  error calls the table's `handling()` directly. The Bible (chapter 24) now says that a `TimedOut` leaving an
+  endpoint reaches the client as 503, as the server answers it, not 500.
+- **A request log line carries the status the server answers (#1270).** `WebApplication(…, logger:)` and `AccessLog`
+  wrote 500 for every error that left the routes, and an `Exception` that escaped them with its own status at info,
+  while the server answered 503 for a `TimedOut`, 400/408/413/431 over HTTP/1.1 for a broken or too large request,
+  and 500 for the escaped `Exception`. Both now ask the servers' own tables (`http/internal/failure_response`,
+  HTTP/1 by phase and HTTP/2, which `HttpServer` uses too), by the request's version: the status token changes, an
+  escaped `Exception` is logged at error with itself as cause; format, levels otherwise and the `address` field
+  are unchanged. A cancelled handler is still logged as 500 (documented): the server answers 503 when its deadline
+  cancelled it and nothing when the client left, which the log cannot tell apart.
+- **An HTTP/1.1 client request no longer keeps its body until the program ends (#1271).** Every request an
+  `HttpClient` sent over HTTP/1.1 kept about its body's size in memory for the rest of the run (8 MiB × 32 PUTs
+  peaked at about 600 MiB), whether the client was kept, made fresh per request or the body streamed in pieces. The
+  session's two per-exchange groups, the request's write and the response head's read, were made inside the
+  lease's constructor and named only by an `Atomic`, which borrows, so their owner had closed before anything
+  started in them: each write, with the head and body bytes it sends, and each head read went to the root and stayed
+  there until the program ended (Bible 20.9). The exchange now owns both groups, and they end with it: the same 32
+  PUTs peak at about 280 MiB, as 4 do; HTTP/2 is the next entry (#1291). `OKKAMA_DEV=runtime`
+  counts the Futures left to the root by function (`future detached to the root: <function>`).
+- **An HTTP/2 client request no longer keeps its body until the program ends, nor a server its finished connections
+  and streams (#1291).** Over HTTP/2 each request left its stream's task to the root, which keeps it until the program
+  ends (Bible 20.9), and the task named the request: 4 MiB × 32 PUTs peaked at about 530 MiB. The stream's task now
+  ends with the response that keeps it: the read that delivers the end of the body, the exchange when the answer is a
+  head alone, and an exchange that fails or times out before its response wait for a stream that is over, so nothing
+  is left behind; the same 32 PUTs peak at about 250 MiB, as 4 do. A response left unread, or a stream that ends after
+  its response or never, cannot wait; its task no longer names the request (32 unread responses: 539 → 262 MiB), and
+  it is now let go as soon as it finishes, instead of staying until the program ends. So are the HTTP/2 server's
+  streams and every server connection, HTTP/1.1 too: one HTTP/2 connection carrying 10^5 requests peaks at 250 MiB
+  instead of 2172 MiB, and the server's root entries at shutdown for 8 and 40 requests fall from 25 and 121 to none. A
+  failure of that work is still reported when the server or session closes. A client's connections follow in the next
+  entry (#1309). The cost is within noise on the micro A/B (geomean −0.2%), except one HTTP/2 session exchange, +1.9%.
+  `OKKAMA_DEV=runtime` reports `root reaches bytes at shutdown`, the byte arrays the root's Futures keep alive.
+- **An HTTP client's connections end with the client (#1309).** Each `HttpClient`, HTTP/1.1, HTTP/2 or both, left
+  its connection's work to the root, which kept it until the program ended (Bible 20.9) with what it reached, among
+  it the client's TLS settings (about 160 KB per client). A connection is now let go when it ends: when the pool
+  drops it, when the client is closed, or when the client leaves its scope without `close()`; its work stops on the
+  scheduler's next turns. Six clients a round, closed or left, over HTTP/1.1 and h2c leave nothing at shutdown
+  instead of 2 root entries per HTTP/1.1 client, and a client's own clock and resolver are destroyed with its scope.
+  A connection that fails to open still fails the request that waited for it, as before. Behind it, a group of
+  std's own lets go of a child it cancelled once the child ends, instead of keeping it to the end of the program; a
+  failure there is still reported at the end. `OKKAMA_DEV=runtime` names what the root keeps
+  (`root entry at shutdown: <type>`) and identities whose owner never closed (`identity reclaimed while owned`,
+  `identity left owned at shutdown`).
+- **A default value may name its generic object's type parameters (#1294).** `pick(c is Maybe<T> = Maybe<T>.none)`
+  or `Range(start is Bound<K> = Bound<K>.unbounded)` stopped the compiler with `internal compiler error: type <error>
+  reached lowering` at every call that left the parameter out. A default is checked again at each such call, in the
+  declaring module, and that check saw none of the object's type parameters. It now sees them, standing for the
+  call's type arguments (in generic code, the caller's own parameters), anonymous actions in the default included,
+  and an anonymous action's types resolve in the declaring module even where the caller did not import them (before,
+  `internal compiler error: unreachable expression reached lowering`, also for `Slot<int>`). A default that fits no
+  type argument is still reported once, at its declaration; one that fits there but not at a call (a synchronous
+  action leaving out a default that makes an object with an async destroy) is now a semantic error at that call
+  instead of an internal one. Book 11.4 and Bible 13.2 say so; Bible 17 says "no default type arguments".
+
+### Known limitations
+
+- A `FutureGroup` and what owns it can be left without a destroy. When a Future that reaches the group's owner (one of
+  the owner's own actions, or an action given the owner or a related object) is started in that group from outside the
+  owner, and the owner is then returned or kept past the scope that started it, the scope's close carries the owner into
+  the group, which the owner itself owns, so nothing closes either. The same holds for a returned `FutureGroup` whose
+  child was given the group, and for two objects that start each other's actions. Their `destroy` does not run, not even
+  when the program ends, and neither does that of anything the group holds for its other children; no object is
+  destroyed twice, and a failure of the child is still reported (#1311; an unread channel message that holds its own
+  channel's capability likewise, #1312). Long-standing; the fix changes when some values are destroyed and awaits a
+  decision. To avoid it, start the Future from an action of the object itself (`op.launch()` whose body calls
+  `group.start(self.run())`), which keeps the object with its caller.
+- In the HTTP/2 and mixed clients, when several requests wait for one connection that is still opening and the first of
+  them gives up (its timeout or a cancellation), a few small values of that opening (2 to 3 per such event) stay until
+  the client is closed or leaves its scope; nothing is kept past that (#1316).
+
+## [0.7.2] — 2026-12-03
+
+0.7.2 stabilizes the 0.7.x development line (#1224); the final stable release of this line is planned as 0.8.0. It
+changes no syntax and no std API. It fixes the ownership defects found while preparing it: building a chain of
+resource holders with `reduce` or by recursion is linear again, a fresh value a functional operation reads in place
+can no longer be destroyed by a call it is lent to, a value a scope keeps stays kept while that scope's destroys run,
+and a value lent to a spawned task or a group's child lives while the child can read it.
+
+Compatibility with 0.7.1 (owner's rulings of 2026-12-03, Bible §11.5 and 11.11): three resources may now be destroyed
+earlier, at the end of the operation that last needs them, instead of when the scope around it ends:
+- a `reduce` accumulator a step replaces and neither keeps nor passes on dies at the end of that step;
+- what a `map`, `filter`, `reduce` or `find` does not keep from a temporary source dies when the operation ends;
+- an array a functional operation builds and passes straight to a call is the call's and dies when the call returns.
+A `destroy` that logs or closes something therefore runs sooner in such programs; the conformance case L07
+traversal.early-exits records the new order. Nothing that a program still uses is destroyed earlier.
+
+### Fixed
+
+- **Each `reduce` step owns its accumulator (#1249).** A `reduce` whose accumulator may hold a resource owns the
+  start in a region of its own; each step takes the accumulator it is given into a region of its own and closes it
+  keeping its new value, which the reduce then owns (Bible 11.11: each step is an iteration). The result leaves
+  fresh, so a call, a spawned task or a send that takes it owns it, as before.
+  - Building a chain of resource holders link by link, `(0..n).reduce(Held.none_left) -> rest, i {
+    Held.held(Res(i), rest); }`, was quadratic: 5 000 links 0.99 s, 20 000 links 15.8 s; an object with a `Maybe` link
+    11.4 s for 5 000. The chain stayed free, so every step's region close and a constructor's adopt of the previous
+    link walked all of it. Now 40 000 links take 0.05–0.08 s (17 walk steps a link, with kept packets, #1250).
+  - Resources destroyed while the accumulator still held them: an accumulator passed to a call in a step (the call
+    adopted it); one read by a step's `defer`; items a cursor or a batching source made, which the chain keeps.
+  - A start value passed to a call in a step was destroyed by that call and then used (`reduce(Res(20)) -> acc, i {
+    self.see(acc); acc; }`).
+  - Timing, a difference from 0.7.1 (owner's ruling, Bible 11.11): a replaced accumulator neither kept nor passed on
+    is destroyed at the end of its step; in 0.7.1 it lived until the scope around the `reduce` ended. A fold that
+    rotates a log closes each old segment as soon as its successor exists (examples/bible/11-rotation). A cursor
+    item the chain keeps and later drops dies at the end of the step that drops it.
+  - `SPARROW_CORE_STATS` counts the resource walks' steps (`resource walk steps`).
+- **A fresh value is moved whole or read in place (#1251).** Where a fresh value (a call's result, a literal, what
+  a functional operation built) is used decides who owns it. Moved whole (an argument or receiver of a call, a
+  `spawn` or `send` argument, a constructor field, a literal element, a `let`, a return), its taker owns it. Read
+  in place, an owner adopts it first, so its parts are only lent and no call can adopt and destroy them:
+  - `map`, `filter`, a growing `reduce` and the other functional operations own what they build, and a temporary
+    array or dictionary they read, in a region of their own, closed keeping the result: the result is fresh. An
+    array from `map` passed to a spawned task was owned by the scope that made it and destroyed before the task
+    read it (`kicked c3 c2 c1 back m6`). Passed straight to a call, the call owns it and destroys it when it returns
+    (owner's ruling, Bible §11.5: one rule for fresh direct arguments; in 0.7.1 it lived until the scope ended).
+  - The source of a `for` that is a temporary array or dictionary is owned by the scope around the loop, as a
+    cursor source is (#483); before, `for [Res(1), Res(2)] -> r { … }` destroyed each item at the first call it was
+    lent to, and never destroyed the rest.
+  - A fresh cursor item is owned by its step: a call the step lends it to no longer destroys it; one the step
+    keeps moves on with its value.
+  - The base of an index (`tmp[i]`) and of a builtin that lends a part (`first()`, `values()`, a slice) is owned by
+    the scope that reads it: `map(…)[0].number()` and `[Res(1), Res(2)].filter() -> r { r.number() < 3; }` destroyed
+    the items they read at once.
+  - Timing (owner's ruling): the items a functional operation does not keep from a temporary source die when the
+    operation ends: `map(…).reduce(0) -> s, r { s + r.number(); }` destroys the map's items before the sum is used.
+    That holds for a temporary list or other cursor or batching source too: `self.listed().filter(…)` passed to a
+    spawned task was destroyed before the task read it. An outer borrow never becomes owned; a bound source and
+    the source of a `for` stay with their owner (#483). Conformance case L07 traversal.early-exits changes with it
+    (`-src` before `mapped3` and `found1`), per D2.
+  - A throw in a cursor step of a `reduce` destroys the step's links before the cursor's item: `c2 c1 c3`.
+- **A value lent to a child task is kept while the child can read it (#1252, a 0.7.1 defect).** Bible §20.9 says
+  every owner a child task borrows from keeps the value until the child ends; Sparrow took to a surviving child only
+  the closing scope's own values. A `spawn` of a binding, of a part or of a filter of one, a group child bound in an
+  inner block, a group child lent a parameter: the owner destroyed the value before the child read it. A Future that
+  survives a close (a group child, a running task) now also pins what other owners keep of what it borrows; when such
+  an owner ends while the child can still run, the value goes to the child's group, or to the root for a spawned task,
+  and is destroyed when that ends. A child that has already ended keeps nothing (t/lang/lent-to-children.ok).
+  - A task (a `Future`) lent to a child is kept for it the same way, whether an outer scope or a group owns it: its
+    result was destroyed before the child read it. A task a child registers in its own group still ends with that
+    group, when the child's body ends.
+- **A value a scope keeps stays kept while the scope's destroys run (#1253, a 0.7.1 defect).** A scope that ends
+  keeping a value (a function returning it, a block's value) set the kept resources free before it ran the destroys of
+  the older ones it dropped. A `destroy` that reached the kept value (through an `Atomic`) and passed it to an action
+  let that action take it and destroy it while the scope was returning it, whether the scope owned the value (bound)
+  or only tracked it (a call's result returned unbound). The scope now owns what it keeps until those destroys have
+  run and sets it free afterwards; it is destroyed once, after its last use (t/lang/kept-while-destroying.ok).
+- **A chain of resource holders built by recursion is linear (#1250).** A function that returns what it built
+  closes its region keeping the result, which left every kept identity free; the caller then tracked the result,
+  walking all of it, and its own close walked it again, so each level of `Held.held(Res(i), self.chain(i - 1))`
+  walked the whole chain: 2 000 links 1.7 s (48 M walk steps), 4 000 links 6.9 s. Sparrow now keeps such a graph
+  as one *kept packet*: a close that keeps one value reaching at least 8 identities hands them on as a unit, and the
+  next track, adopt, transfer or close takes the unit at its root instead of walking it (see `docs/map/ownership.md`).
+  - Linear in every shape checked: a variant or an object with a `Maybe` built by recursion, `let rest = ` the
+    recursive call, a tree of two sub-results, async recursion, an accumulator passed down and returned, a
+    successor rebound in a loop. 2 000 links: 8–34 walk steps per link instead of 24 000.
+  - Unchanged: which resources are destroyed, by which scope, in which order and when. Anything that would take a
+    packet apart (a pin, a message, a group) dissolves it first into
+    exactly the state without packets. `SPARROW_CORE_PACKETS=0` turns packets off (the oracle of the differential);
+    `SPARROW_CORE_PACKET_MIN=N` sets the threshold (default 8; 1 is the stress setting).
+  - A region close no longer repeats its keep walk when no group or Future was drained (the same set, walked twice).
+  - Also linear when each link borrows a distinct resource an outer scope owns (#1254): such a packet's frontier grows
+    by one entry a link, and walks skip it while nothing in it can be found (2 000 links: 8 M → 20 k walk steps).
+
 ## [0.7.1] — 2026-12-03
 
 0.7.1 is the unstable release of the 0.7.x line (odd patch numbers are unstable): trees and pattern matching. An enum
@@ -9783,7 +10421,10 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
+[0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
+[0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Okkama-lang/okkama/compare/v0.6.11...v0.7.0
 [0.6.11]: https://github.com/Okkama-lang/okkama/compare/v0.6.10...v0.6.11

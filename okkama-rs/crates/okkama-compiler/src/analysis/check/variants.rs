@@ -41,8 +41,7 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
     ) -> Option<(EnumId, Option<Vec<Ty>>)> {
         if let ast::ExprKind::TypeValue(ty) = &strip_grouping(receiver).kind {
-            let generics = self.generics.clone();
-            return match self.reg.resolve(ty, &generics) {
+            return match self.resolve_type(ty) {
                 Ty::Variant(id, args) => Some((id, Some(args))),
                 _ => None,
             };
@@ -124,7 +123,11 @@ impl Checker<'_, '_> {
             self.error(span, message);
             return Self::poisoned(span);
         }
-        let Some(types): Option<Vec<Ty>> = inference.bindings.into_iter().collect() else {
+        // `void` stands only for an object's result (#1295): a variant's
+        // parameter is not inferred from a void future or action.
+        let Some(types): Option<Vec<Ty>> =
+            inference.bindings.into_iter().map(|binding| binding.filter(|ty| *ty != Ty::Void)).collect()
+        else {
             self.error(span, format!("Cannot infer type arguments for {}.{}; provide an expected type or explicit type arguments", decl.name, name.text));
             return Self::poisoned(span);
         };
@@ -484,8 +487,7 @@ impl Checker<'_, '_> {
                 format!("{}({})", self.pattern_text(callee), args.join(", "))
             }
             ast::ExprKind::TypeValue(ty) => {
-                let generics = self.generics.clone();
-                let resolved = self.reg.resolve(ty, &generics);
+                let resolved = self.resolve_type(ty);
                 self.type_name(&resolved)
             }
             _ => "…".to_string(),

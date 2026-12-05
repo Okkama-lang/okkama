@@ -1197,8 +1197,9 @@ pub(crate) fn is_once_slot(name: &str) -> bool {
 #[inline(never)]
 pub extern "C" fn rt_builder_new(ctx: *mut Ctx, repr: u64) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let word = builder_new(runtime, Repr::from_bits(repr));
     runtime.safepoint(frame, ctx, &[(word, Repr::Ref)]);
     word
@@ -1207,8 +1208,9 @@ pub extern "C" fn rt_builder_new(ctx: *mut Ctx, repr: u64) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_builder_finish(ctx: *mut Ctx, builder: Word, packed: u64) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     // An array past the length limit fails the program (#1033): no panic in a direct helper.
     let outcome = builder_finish(runtime, builder, packed != 0);
     exec_outcome(runtime, ctx, frame, outcome, |_| Repr::Ref)
@@ -1219,8 +1221,9 @@ pub extern "C" fn rt_builder_finish(ctx: *mut Ctx, builder: Word, packed: u64) -
 #[inline(never)]
 pub extern "C" fn rt_rat_new(ctx: *mut Ctx, left: Word, right: Word) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let outcome = rat_new(runtime, left, right);
     exec_outcome(runtime, ctx, frame, outcome, |_| Repr::Ref)
 }
@@ -1231,8 +1234,9 @@ pub extern "C" fn rt_rat_new(ctx: *mut Ctx, left: Word, right: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_map_len(ctx: *mut Ctx, map: Word) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let word = map_len(runtime, map);
     runtime.safepoint(frame, ctx, &[(word, Repr::Int)]);
     word
@@ -1263,8 +1267,9 @@ pub(crate) fn builder_sized(runtime: &mut Runtime, repr: Repr, count: Word) -> W
 #[inline(never)]
 pub extern "C" fn rt_builder_sized(ctx: *mut Ctx, repr: u64, count: Word) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let word = builder_sized(runtime, Repr::from_bits(repr), count);
     runtime.safepoint(frame, ctx, &[(word, Repr::Ref)]);
     word
@@ -1306,7 +1311,7 @@ fn map_len(runtime: &mut Runtime, map: Word) -> Word {
 /// which the next safepoint counts). Returns the builder.
 #[inline(never)]
 pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> Word {
-    let runtime = unsafe { &mut *(*ctx).runtime };
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     runtime.heap.builder_push(builder, item);
     builder
 }
@@ -1314,7 +1319,7 @@ pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> W
 /// Element `position` (in bounds) of a trie array (#250), for machine code.
 #[inline(never)]
 pub extern "C" fn rt_trie_get(ctx: *mut Ctx, array: Word, position: u64) -> Word {
-    let runtime = unsafe { &mut *(*ctx).runtime };
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     if flattening_tries() {
         runtime.heap.trie_read(array, position as usize)
     } else {
@@ -1390,8 +1395,9 @@ pub extern "C" fn rt_exec(
     count: u64,
 ) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let function = function as usize;
     // SAFETY: the functions' code is never mutated while machine code runs
     // (`global` swaps only `program.globals[i].data`, another Vec), so the
@@ -1840,8 +1846,15 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             let keyed = matches!(kind, Kind::Int | Kind::Float | Kind::Raw | Kind::Byte) || ty == Some(Type::Str);
             let mut kept = Vec::with_capacity(items.len());
             if keyed {
-                let keys: std::collections::BTreeSet<_> = excluded.iter().map(|&w| runtime.key(w, kind, ty.as_ref())).collect();
-                kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                let keys: Vec<Key> = excluded.iter().map(|&w| runtime.key(w, kind, ty.as_ref())).collect();
+                if keys.len() <= 8 {
+                    // A few removed keys (`xs - [x]`): a scan with the keys' own equality is cheaper than a tree,
+                    // and leaves no tree build for the inliner to place (0.7.3 micro regression, array-minus).
+                    kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                } else {
+                    let keys: std::collections::BTreeSet<Key> = keys.into_iter().collect();
+                    kept.extend(items.into_iter().filter(|&w| !keys.contains(&runtime.key(w, kind, ty.as_ref()))));
+                }
             } else {
                 for item in items {
                     let mut found = false;
@@ -2151,8 +2164,9 @@ mod small_decimal_text_tests {
 #[inline(never)]
 pub extern "C" fn rt_int_text(ctx: *mut Ctx, word: Word) -> Word {
     let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
     let outcome = int_text(runtime, word);
     exec_outcome(runtime, ctx, frame, outcome, |_| Repr::Ref)
 }

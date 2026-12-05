@@ -1,0 +1,185 @@
+{
+  "comment": "Inventory of the third-party code and data in the release binaries and std (#1341). tools/third-party/notices.py turns it, cargo metadata and cargo tree into THIRD-PARTY-NOTICES; --check is the CI guard. upstream_texts: licence files a package refers to but does not ship, fetched verbatim from the upstream commit; checked by sha256.",
+  "packages": [
+    "okkama-cli",
+    "sparrow-cli",
+    "blade-cli"
+  ],
+  "targets": [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu"
+  ],
+  "allowed_licenses": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib"
+  ],
+  "own_license": "GPL-3.0-only",
+  "crates": {
+    "alloc-stdlib": {
+      "texts_from": "alloc-no-stdlib",
+      "why": "the package ships no licence file; alloc-no-stdlib is published from the same repository (dropbox/rust-alloc-no-stdlib) under the same BSD-3-Clause"
+    },
+    "cranelift-assembler-x64": {
+      "texts_from": "cranelift-codegen",
+      "why": "the package ships no licence file; it is published from the same bytecodealliance/wasmtime release (cranelift 0.137.0) under the same Apache-2.0 WITH LLVM-exception"
+    },
+    "cranelift-bitset": {
+      "texts_from": "cranelift-codegen",
+      "why": "the package ships no licence file; same bytecodealliance/wasmtime release, same licence"
+    },
+    "wasmtime-internal-core": {
+      "texts_from": "cranelift-codegen",
+      "why": "the package ships no licence file; same bytecodealliance/wasmtime release (wasmtime 50.0.0 = cranelift 0.137.0), same licence"
+    },
+    "wasmtime-internal-jit-icache-coherence": {
+      "texts_from": "cranelift-codegen",
+      "why": "the package ships no licence file; same bytecodealliance/wasmtime release, same licence"
+    },
+    "aws-lc-sys": {
+      "files": [
+        "aws-lc/LICENSE",
+        "aws-lc/third_party/fiat/LICENSE"
+      ],
+      "why": "bundles and compiles the AWS-LC C library (OpenSSL/SSLeay-derived code, fiat-crypto, s2n-bignum, jitterentropy)",
+      "upstream_texts": [
+        {
+          "text": "tools/third-party/texts/aws-lc-s2n-bignum-LICENSE",
+          "path": "third_party/s2n-bignum/s2n-bignum-imported/LICENSE",
+          "url": "https://raw.githubusercontent.com/aws/aws-lc/fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6/third_party/s2n-bignum/s2n-bignum-imported/LICENSE",
+          "sha256": "41c6380384dc6065456d01405ef0b43e5fe39ba1bccc4ec67801cc66142728e5"
+        },
+        {
+          "text": "tools/third-party/texts/aws-lc-jitterentropy-LICENSE",
+          "path": "third_party/jitterentropy/jitterentropy-library/LICENSE",
+          "url": "https://raw.githubusercontent.com/aws/aws-lc/fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6/third_party/jitterentropy/jitterentropy-library/LICENSE",
+          "sha256": "088d208b9d22530691f1e9406a85dd7f6f5a42e3cf23d3d6df6582408e3840f7"
+        }
+      ],
+      "upstream": "aws/aws-lc commit fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6 (AWS-LC 5.11.0): the aws-lc-sys/aws-lc submodule of aws/aws-lc-rs at 9df497501436596d4da77109217806b3af7f56cb, the commit in the crate's .cargo_vcs_info.json; aws-lc/LICENSE and base.h's version 5.11.0 match the crate byte for byte. aws-lc/LICENSE also names third_party/googletest and third_party/wycheproof_testvectors, which it lists as testing only, not compiled into libcrypto/libssl."
+    },
+    "ring": {
+      "files": [
+        "third_party/fiat/LICENSE",
+        "src/polyfill/once_cell/LICENSE-MIT",
+        "src/polyfill/once_cell/LICENSE-APACHE"
+      ],
+      "why": "compiles BoringSSL-derived C and assembly and fiat-crypto; carries a copy of once_cell"
+    },
+    "libmimalloc-sys": {
+      "files": [
+        "c_src/mimalloc/v2/LICENSE"
+      ],
+      "why": "compiles mimalloc 2 (the default; the v3 feature is off)"
+    },
+    "zstd-sys": {
+      "files": [
+        "zstd/LICENSE"
+      ],
+      "why": "compiles the zstd C library, dual BSD-3-Clause or GPL-2.0; the BSD licence is used, so zstd/COPYING (GPL-2.0) is not reproduced"
+    },
+    "libsqlite3-sys": {
+      "why": "compiles the bundled SQLite amalgamation, which is in the public domain and has no licence text"
+    },
+    "rustls-webpki": {
+      "why": "its LICENSE names third-party/chromium/LICENSE for files under third-party/chromium, which the package does not contain (test data in the upstream repository), so nothing of them is linked"
+    }
+  },
+  "rust_std": {
+    "name": "Rust standard library (std, core, alloc and their dependencies)",
+    "text": "tools/third-party/texts/rust-std-COPYRIGHT-library.html",
+    "installed_as": "RUST-STD-COPYRIGHT.html",
+    "source": "share/doc/rust/COPYRIGHT-library.html of the pinned release toolchain (tools/release-toolchain.txt)"
+  },
+  "data": [
+    {
+      "name": "Unicode CLDR",
+      "version": "46.1.0",
+      "license": "Unicode-3.0",
+      "source": "cldr-*-full 46.1.0 npm packages and unicode-org/cldr release-46-1 (tools/data/cldr-46.1/manifest.json, SHA-256 pinned)",
+      "in": "okkama-runtime-core/data/cldr-*.dat (in okkama, sparrow) and std/locale/internal/*.ok",
+      "text": "LICENSE.unicode (installed beside this file; tools/data/cldr-46.1/LICENSE)"
+    },
+    {
+      "name": "Unicode Character Database",
+      "version": "17.0.0",
+      "license": "Unicode-3.0",
+      "source": "properties read from ICU4C 78 by okkama-rs/tools/runtime-data/gen-unicode.c; ICU's own code is not shipped",
+      "in": "okkama-runtime-core/data/unicode.dat (in okkama, sparrow)",
+      "text": "LICENSE.unicode"
+    },
+    {
+      "name": "Unicode IDNA Mapping Table (UTS #46) and Bidi_Class/Joining_Type",
+      "version": "as in Net::IDN::UTS46 2.591 and Perl's Unicode::UCD",
+      "license": "Unicode-3.0",
+      "source": "okkama-rs/tools/runtime-data/gen-idna.pl; the Perl modules' code is not shipped",
+      "in": "okkama-runtime-core/data/idna.dat (in okkama, sparrow)",
+      "text": "LICENSE.unicode"
+    },
+    {
+      "name": "Public Suffix List",
+      "version": "2026-10-07_07-28-19_UTC, commit 3929462652695bad04f0a27afb600974014a3c8b",
+      "license": "MPL-2.0",
+      "source": "https://publicsuffix.org/list/public_suffix_list.dat (tools/data/public_suffix_list.dat)",
+      "in": "okkama-runtime-core/data/psl.dat (in okkama, sparrow: the rules without comments)",
+      "text": "tools/third-party/texts/MPL-2.0.txt",
+      "source_code_form": "The Source Code Form of the list is available in the Okkama source repository at the release tag, https://github.com/Okkama-lang/okkama/blob/v<version of this release>/tools/data/public_suffix_list.dat, and upstream at https://github.com/publicsuffix/list/blob/3929462652695bad04f0a27afb600974014a3c8b/public_suffix_list.dat"
+    },
+    {
+      "name": "IANA Time Zone Database",
+      "version": "2026c",
+      "license": "public domain",
+      "source": "https://data.iana.org/time-zones/releases/tzdata2026c.tar.gz (tools/data/tzdb-2026c/SOURCE, SHA-256 pinned)",
+      "in": "okkama-runtime-core/data/tzdb.dat (in okkama, sparrow)",
+      "text": "tools/data/tzdb-2026c/LICENSE"
+    },
+    {
+      "name": "HTML named character references (WHATWG HTML Living Standard)",
+      "version": "2,231 entries",
+      "license": "CC-BY-4.0 (the HTML Standard); see the open questions",
+      "source": "https://html.spec.whatwg.org/entities.json (provenance in the repository not recorded before #1341)",
+      "in": "std/html/events.ok",
+      "text": null
+    },
+    {
+      "name": "IANA Language Subtag Registry",
+      "version": "File-Date 2026-09-17",
+      "license": "CC0-1.0 for the IANA/IETF rights in the registry data (joint statement https://www.iana.org/help/licensing-terms; linked RFC text excluded; third-party rights not affected)",
+      "source": "https://www.iana.org/assignments/language-subtag-registry/language-subtag-registry (tools/data/iana-language-2026-09-17)",
+      "in": "std/locale/internal/iana.ok",
+      "text": null
+    },
+    {
+      "name": "ISO 4217 currency codes (SIX list one)",
+      "version": "published 2026-09-17",
+      "license": "no licence stated by SIX; see the open questions",
+      "source": "https://www.six-group.com/.../list-one.xml (tools/data/iso-4217-2026-09-17)",
+      "in": "std/locale/internal/currencies.ok, okkama-runtime-core/data/cldr-currencies.dat",
+      "text": null
+    },
+    {
+      "name": "HPACK static table (RFC 7541 Appendix A)",
+      "version": "RFC 7541",
+      "license": "IETF Trust Legal Provisions; see the open questions",
+      "source": "https://www.rfc-editor.org/rfc/rfc7541.html#appendix-A (tools/generate-hpack-static.py)",
+      "in": "std/http/internal/hpack_static.ok",
+      "text": null
+    }
+  ],
+  "open_questions": [
+    "WHATWG named character references: the HTML Standard is licensed CC BY 4.0; whether the entity table (a list of names and code points) is copyrightable, and what attribution form is due, is not settled here. The notice gives the source; no CC BY 4.0 text is reproduced.",
+    "ISO 4217 (SIX): no licence is stated for the file; the notice records the source only.",
+    "RFC 7541 Appendix A: whether the IETF Trust Legal Provisions apply to a table taken from an RFC is not settled here; the notice records the source only.",
+    "Public Suffix List: psl.dat is a transformed copy without the file's comments, including its MPL-2.0 header; the notice names the licence and where the Source Code Form is. Whether this satisfies MPL-2.0 sections 3.2 and 3.4 for an embedded table is for the owner to judge.",
+    "Rust standard library: its notice is the toolchain's COPYRIGHT-library.html, shipped unchanged as HTML."
+  ]
+}

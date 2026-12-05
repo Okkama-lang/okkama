@@ -736,6 +736,16 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         };
+        // #1336: a builtin whose signature names a standard declaration (`order` gives `Order`, `cursor` a
+        // `Cursor`) needs it loaded.
+        if let Some(result) = &result {
+            self.rely(result);
+        }
+        for param in &params {
+            if let Param::Exact(ty) = param {
+                self.rely(ty);
+            }
+        }
         if args.iter().any(|arg| arg.name.is_some()) {
             self.error(span, "Builtin actions take positional arguments only");
             return Self::poisoned(span);
@@ -858,9 +868,12 @@ impl Checker<'_, '_> {
                     .standard
                     .comparing
                     .map(|role| Ty::Role(role, vec![(**element).clone()]));
-                let ordered = **element == Ty::Never
-                    || element.is_error()
-                    || comparing.is_some_and(|role| self.reg.assignable(element, &role));
+                let through_role = comparing.as_ref().is_some_and(|role| self.reg.assignable(element, role));
+                let ordered = **element == Ty::Never || element.is_error() || through_role;
+                // #1336: `ordering` compares through `Comparing`, which the file may import without naming it.
+                if let Some(role) = comparing.filter(|_| through_role) {
+                    self.rely(&role);
+                }
                 if !ordered {
                     // Without the role loaded no element type can qualify (#233).
                     let message = if self.reg.standard.comparing.is_none() {

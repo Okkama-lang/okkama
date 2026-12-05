@@ -49,7 +49,7 @@ fn contract(intrinsic: Intrinsic) -> Contract {
         AtomicCompareReplace => (false, "AVV", 'R'),
         AtomicClosed => (false, "A", 'R'),
         AtomicClose => (false, "A", '-'),
-        CancellationNew | TokenNew | LockNew | GroupNew | EventNew => (false, "", 'P'),
+        CancellationNew | TokenNew | LockNew | GroupNew | DiscardingGroupNew | EventNew => (false, "", 'P'),
         Cancelling | ChannelEndpoint => (false, "P", 'P'),
         EndpointNew => (false, "*", 'P'),
         Cancel | EventSet | GrantClose | EndpointClose | GroupCancel | TestFail
@@ -100,7 +100,7 @@ fn related(intrinsic: Intrinsic) -> &'static [Related] {
         AtomicNew | EventNew | EventNewReady => &[Cell],
         AtomicValue | AtomicReplace | AtomicCompareReplace => &[Thrown("")],
         CancellationNew | TokenNew | Cancelling | LockNew | LockGuard | SemaphorePermit | BarrierState
-        | ChannelEndpoint | EndpointNew | GroupNew | ScopeResult => &[New("")],
+        | ChannelEndpoint | EndpointNew | GroupNew | DiscardingGroupNew | ScopeResult => &[New("")],
         ChannelNew => &[New(""), Thrown("I")],
         SelectionNew => &[New("P"), Thrown(""), Thrown("")],
         SelectionItem => &[New(""), Thrown(""), Thrown("")],

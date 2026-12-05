@@ -5,7 +5,11 @@ module t v1.0.0;
 // destroy of its own, a filter, a find, an await of a started Future. Each
 // scope runs three ways: to its end, left by `next` from an inner block (the
 // defer then runs after that block has closed), and failing. All three give
-// the same destroys, once each, after the last use, newest first.
+// the same destroys, once each, after the last use, newest first. The array
+// a reduce or a map makes is a fresh argument of the call it is passed to
+// straight (owner's ruling 2026-12-03, Bible 11.5, #1251): the call owns it
+// and destroys it when it returns, before the mark the call's result makes.
+// A temporary source a map reads in place (Feed) dies when the map ends (D2).
 import "tap" take Tap;
 import "async/atomic" take Atomic;
 import "collections/iteration" take Iterating, Cursor;
@@ -263,47 +267,47 @@ async main() is int {
     let t = Tap(18);
     t = t.is(
         Probe(Atomic("")).reduce_in_defer(0),
-        "b f2 c61 c60 c1 g0 ",
+        "b c61 c60 f2 c1 g0 ",
         "a reduce in a defer, at the end"
     );
     t = t.is(
         Probe(Atomic("")).reduce_in_defer(1),
-        "f2 c61 c60 c1 g0 ",
+        "c61 c60 f2 c1 g0 ",
         "a reduce in a defer, after next"
     );
     t = t.is(
         Probe(Atomic("")).reduce_in_defer(2),
-        "f2 c61 c60 c1 g7 ",
+        "c61 c60 f2 c1 g7 ",
         "a reduce in a defer, on failure"
     );
     t = t.is(
         Probe(Atomic("")).map_in_defer(0),
-        "b m2 c66 c65 c1 g0 ",
+        "b c66 c65 m2 c1 g0 ",
         "a map of resources in a defer, at the end"
     );
     t = t.is(
         Probe(Atomic("")).map_in_defer(1),
-        "m2 c66 c65 c1 g0 ",
+        "c66 c65 m2 c1 g0 ",
         "a map of resources in a defer, after next"
     );
     t = t.is(
         Probe(Atomic("")).map_in_defer(2),
-        "m2 c66 c65 c1 g7 ",
+        "c66 c65 m2 c1 g7 ",
         "a map of resources in a defer, on failure"
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(0),
-        "b x2 cF c1 g0 ",
+        "b cF x2 c1 g0 ",
         "a map over a source with a destroy, at the end"
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(1),
-        "x2 cF c1 g0 ",
+        "cF x2 c1 g0 ",
         "a map over a source with a destroy, after next"
     );
     t = t.is(
         Probe(Atomic("")).cursor_source_in_defer(2),
-        "x2 cF c1 g7 ",
+        "cF x2 c1 g7 ",
         "a map over a source with a destroy, on failure"
     );
     t = t.is(

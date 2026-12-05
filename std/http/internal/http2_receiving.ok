@@ -7,8 +7,10 @@ module http/internal/http2_receiving v1.0.0;
 
 import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents;
 import "http/internal/http2_input" take Http2ControlQueuing;
-import "http/internal/http2_flow" take Http2FlowWindow, Http2DataPayload, Http2WindowFrame;
-import "http/internal/http2_frame" take Http2Fault, Http2FaultScope, Http2FaultView;
+import "http/internal/http2_flow" take Http2FlowWindow, Http2DataPayload, Http2WindowFrame,
+    Http2WindowIncrement;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2Fault, Http2FaultScope,
+    Http2FaultView;
 import "http/internal/http2_controls" take Http2ResetFrame;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -20,7 +22,7 @@ object Http2ReceiveFlow does Http2BodyEvents {
     has controls is Http2ControlQueuing;
     has window is Atomic<Http2FlowWindow>;
     has slots is Atomic<@Http2ReceivingSlot>;
-    has highest is Atomic<int>;
+    has highest, unannounced is Atomic<int>;
     has maximum is int;
     has stopped is Event;
 
@@ -36,6 +38,7 @@ object Http2ReceiveFlow does Http2BodyEvents {
         let empty is @Http2ReceivingSlot = [];
         slots = Atomic(empty);
         highest = Atomic(0);
+        unannounced = Atomic(0);
         stopped = Event();
     }
 
@@ -52,10 +55,11 @@ object Http2ReceiveFlow does Http2BodyEvents {
         let empty is @Http2ReceivingSlot = [];
         slots = Atomic(empty);
         highest = Atomic(0);
+        unannounced = Atomic(0);
         stopped = Event();
     }
 
-    // The connection window left.
+    // The connection window left, credit not yet announced included.
     remaining() is int {
         window.value().remaining();
     }
@@ -137,21 +141,42 @@ object Http2ReceiveFlow does Http2BodyEvents {
         });
     }
 
-    // Returns amount bytes to the connection window.
+    // Returns amount bytes to the connection window. The peer hears of it once
+    // the credit held reaches what the peer has left (#1293): a WINDOW_UPDATE
+    // per read lets a sender that sends whatever credit it has shrink its
+    // frames to the size of each update, and holding no more than the peer has
+    // left keeps it sending.
     return_credit(amount is int) is void {
         if amount > 0 {
             window.replace(window.value().credited(amount));
-            if !stopped.ready() {
-                controls.frame(Http2WindowFrame(stream: 0, amount: amount).frame());
+            let held = unannounced.value() + amount;
+            if held >= window.value().remaining() - held {
+                unannounced.replace(0);
+                if !stopped.ready() {
+                    controls.frame(Http2WindowFrame(stream: 0, amount: held).frame());
+                }
+            }
+            else {
+                unannounced.replace(held);
             }
         }
     }
 
-    // amount bytes of stream were read.
+    // amount bytes of stream were read; the stream's credit is announced as
+    // the connection's is.
     credit(stream is int, amount is int, stream_update is bool) is void {
         self.return_credit(amount);
         if amount > 0 && stream_update && !stopped.ready() {
-            controls.frame(Http2WindowFrame(stream: stream, amount: amount).frame());
+            let matched = self.matching(stream);
+            let held = if matched.size() == 1 && matched[0].bodies().size() == 1 {
+                matched[0].hold(amount, matched[0].bodies()[0].remaining());
+            }
+            else {
+                amount;
+            };
+            if held > 0 {
+                controls.frame(Http2WindowFrame(stream: stream, amount: held).frame());
+            }
         }
     }
 
@@ -167,6 +192,13 @@ object Http2ReceiveFlow does Http2BodyEvents {
     // Charges and delivers a DATA frame.
     data(data is Http2DataPayload) is void {
         confirm !stopped.ready() else throw InvalidState.because("receive ledger stopped");
+        confirm data.flow_bytes() <= window.value().remaining() - unannounced.value()
+            else throw Http2Fault.detailed(
+                Http2FaultScope.connection,
+                3,
+                0,
+                "peer exceeded flow window"
+            );
         window.replace(window.value().received(data.flow_bytes()));
         let stream = data.stream();
         let matched = self.matching(stream);
@@ -197,6 +229,13 @@ object Http2ReceiveFlow does Http2BodyEvents {
             return;
         }
         try {
+            confirm data.flow_bytes() <= body.remaining() - matched[0].held()
+                else throw Http2Fault.detailed(
+                    Http2FaultScope.stream,
+                    3,
+                    stream,
+                    "peer exceeded flow window"
+                );
             body.data(data);
         }
         catch Http2Fault.detailed(scope, _, _, _) {
@@ -256,12 +295,34 @@ object Http2ReceiveFlow does Http2BodyEvents {
 object Http2ReceivingSlot {
     has stream is int;
     has body is Atomic<@Http2BodyBuffer>;
+    has unannounced is Atomic<int>;
 
     // The slot of stream.
     Http2ReceivingSlot(stream is int) {
         self.stream = stream;
         let empty is @Http2BodyBuffer = [];
         body = Atomic(empty);
+        unannounced = Atomic(0);
+    }
+
+    // Stream credit returned but not yet announced.
+    held() is int {
+        unannounced.value();
+    }
+
+    // Holds amount more credit of a window that, with it, has remaining left;
+    // what to announce now: all that is held once it reaches what the peer has
+    // left, else 0.
+    hold(amount is int, remaining is int) is int {
+        let held = unannounced.value() + amount;
+        if held >= remaining - held {
+            unannounced.replace(0);
+            held;
+        }
+        else {
+            unannounced.replace(held);
+            0;
+        }
     }
 
     // The stream.
@@ -280,4 +341,205 @@ object Http2ReceivingSlot {
             else throw InvalidState.because("receive body already attached");
         body.replace([origin]);
     }
+}
+
+// The WINDOW_UPDATEs a ledger queues, as "stream:amount".
+hidden object Http2WindowLog does Http2ControlQueuing {
+    has entries is Atomic<string>;
+
+    Http2WindowLog() {
+        entries = Atomic("");
+    }
+
+    frame(frame is Http2Frame) is void {
+        if frame.header().kind().int() == 8 {
+            let update = Http2WindowIncrement(frame);
+            let separator = if entries.value() == "" {
+                "";
+            }
+            else {
+                " ";
+            };
+            entries.replace(
+                entries.value() + separator + update.stream().string() + ":" +
+                    update.amount().string()
+            );
+        }
+    }
+
+    text() is string {
+        entries.value();
+    }
+}
+
+hidden object Http2LedgerPeer {
+    has flow is Http2ReceiveFlow;
+
+    Http2LedgerPeer(flow is Http2ReceiveFlow) {
+        self.flow = flow;
+    }
+
+    // A body of stream with a 65535-byte window.
+    body(stream is int) is Http2BodyBuffer {
+        let body = Http2BodyBuffer(stream, 65535, 1048576, flow, [], false);
+        flow.open(stream, body);
+        body;
+    }
+
+    // size bytes of DATA on stream.
+    data(stream is int, size is int) is void {
+        flow.data(
+            Http2DataPayload(
+                Http2Frame(
+                    header: Http2FrameHeader(0.byte(), 0.byte(), stream, size),
+                    payload: (0..size).map() -> i {
+                        byte(i % 251);
+                    }
+                )
+            )
+        );
+    }
+
+    // An empty DATA frame that ends stream.
+    ending(stream is int) is void {
+        flow.data(
+            Http2DataPayload(
+                Http2Frame(header: Http2FrameHeader(0.byte(), 1.byte(), stream, 0), payload: [])
+            )
+        );
+    }
+
+    // The scope and code of the fault that DATA of size on stream raises, or "none";
+    // size 0 is an empty DATA frame that ends the stream.
+    refused(stream is int, size is int) is string {
+        try {
+            if size == 0 {
+                self.ending(stream);
+            }
+            else {
+                self.data(stream, size);
+            }
+            "none";
+        }
+        catch Http2Fault.detailed(scope, code, _, _) {
+            let named = if scope == Http2FaultScope.connection {
+                "connection";
+            }
+            else {
+                "stream";
+            };
+            named + " " + code.string();
+        }
+    }
+}
+
+// A reader that takes each DATA frame as it comes is credited by half windows,
+// not per frame: per-frame updates let the peer's frames shrink to their size
+// (#1293).
+async test "a body read frame by frame is credited by half windows (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let body = peer.body(1);
+    for 0..40 -> index {
+        peer.data(1, 1000);
+        test.is((await body.bytes(65536)).size(), 1000);
+    }
+    test.is(log.text(), "0:33000 1:33000");
+    test.is(flow.remaining(), 65535);
+    body.close();
+}
+
+// The connection's credit is held across streams no longer than the peer has
+// window left: two streams that each hold under half their own window still
+// announce the connection's, or the peer could send on neither (#1293).
+async test "credit held by streams does not starve the connection (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let first = peer.body(1);
+    let second = peer.body(3);
+    for 0..2 -> index {
+        peer.data(1, 16000);
+        test.is((await first.bytes(65536)).size(), 16000);
+    }
+    test.is(log.text(), "");
+    for 0..2 -> index {
+        peer.data(3, 16000);
+        test.is((await second.bytes(65536)).size(), 16000);
+    }
+    test.is(log.text(), "0:48000");
+    first.close();
+    second.close();
+}
+
+// Credit held is not the peer's yet: DATA beyond what was announced is a
+// FLOW_CONTROL_ERROR, of the connection or of the stream.
+async test "DATA beyond the announced windows is refused (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let body = peer.body(1);
+    peer.data(1, 1000);
+    test.is((await body.bytes(65536)).size(), 1000);
+    for 0..4 -> index {
+        peer.data(1, 16000);
+    }
+    peer.data(1, 535);
+    test.is(peer.refused(1, 1), "connection 3");
+    body.close();
+    let wide = Http2ReceiveFlow(
+        log,
+        8,
+        Http2FlowWindow(scope: Http2FaultScope.connection, stream: 0, remaining: 1048576)
+    );
+    let stream = Http2LedgerPeer(wide);
+    let other = stream.body(1);
+    stream.data(1, 1000);
+    test.is((await other.bytes(65536)).size(), 1000);
+    for 0..4 -> index {
+        stream.data(1, 16000);
+    }
+    stream.data(1, 535);
+    test.is(stream.refused(1, 1), "stream 3");
+    other.close();
+}
+
+// A stream closed unread gives its bytes back to the connection at once, so the
+// other streams can use the window it took (#1293).
+async test "a stream closed unread returns its connection credit (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let first = peer.body(1);
+    let second = peer.body(3);
+    for 0..4 -> index {
+        peer.data(1, 15000);
+    }
+    test.is(peer.refused(3, 6000), "connection 3");
+    first.close();
+    test.is(log.text(), "0:60000");
+    for 0..4 -> index {
+        test.is(peer.refused(3, 15000), "none");
+    }
+    second.close();
+}
+
+// An empty DATA frame consumes no window: it ends a stream even when the
+// windows are spent (RFC 9113 §6.9.1).
+async test "an empty DATA that ends a stream is taken at a spent window (#1293)" {
+    let log = Http2WindowLog();
+    let flow = Http2ReceiveFlow(log, 8);
+    let peer = Http2LedgerPeer(flow);
+    let body = peer.body(1);
+    for 0..4 -> index {
+        peer.data(1, 16000);
+    }
+    peer.data(1, 1535);
+    test.is(flow.remaining(), 0);
+    test.is(body.remaining(), 0);
+    test.is(peer.refused(1, 0), "none");
+    test.ok(body.wire_ended());
+    test.is((await body.bytes(65536)).size(), 65535);
+    body.close();
 }

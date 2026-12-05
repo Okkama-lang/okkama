@@ -14,7 +14,8 @@ module web/request v1.0.0;
 // A client mistake (a bad number, a body too large or of the wrong type)
 // becomes an Exception with the matching status, 400, 413 or 415, naming the
 // value. The body is read once and kept, so an Around and the endpoint can both
-// read it. request() and context() give the std Request and its context.
+// read it. request() and context() give the std Request and its context, and
+// route() the pattern of the route that matched, for labels (#1268).
 
 import "http/method" take Method;
 import "http/message" take Request, BodyLimitExceeded;
@@ -48,15 +49,37 @@ object WebRequest {
     has origin is Request;
     has details is HttpRequestContext;
     has links is WebLinks;
+    has matched is WebRoute;
     has kept is Atomic<@@byte>;
 
-    // links: the named routes of the table, for link(); a table gives its own.
-    WebRequest(request is Request, context is HttpRequestContext, links is WebLinks = WebLinks()) {
+    // links: the named routes of the table, for link(); route: the route that
+    // matched. A table gives its own; a request built by hand has no links
+    // and the route WebRoute.fallback.
+    WebRequest(
+        request is Request,
+        context is HttpRequestContext,
+        links is WebLinks = WebLinks(),
+        route is WebRoute = WebRoute.fallback
+    ) {
         origin = request;
         details = context;
         self.links = links;
+        matched = route;
         let unread is @@byte = [];
         kept = Atomic(unread);
+    }
+
+    // The route that matched (#1268), to label metrics, logs and traces by
+    // route rather than by path: WebRoute.template("/api/notes/:id") for
+    // /api/notes/7, the full pattern with every Scope and Resource prefix,
+    // as a named route links from it. HEAD answered by a GET route gives the
+    // GET route's template, and Any, Files ("/assets/*file") and WebSocket
+    // routes give theirs. A request no route matches, answered by the table's
+    // Fallback or its 404, and a request built without a table give
+    // WebRoute.fallback. A table served under another http table knows only
+    // its own patterns, without the outer prefix.
+    route() is WebRoute {
+        matched;
     }
 
     // The path of a named route with its parameters filled in, percent-encoded
@@ -500,6 +523,23 @@ hidden object CookieValues does RequestValues {
         RequestValuesFound(kind: "cookie", name: name, values: cookies.list(name));
     }
 }
+
+// The route a request matched (#1268), what request.route() answers. It is
+// never the request's path, so labels made from it stay few. A Surrounding
+// labels by it:
+//
+//     let label = match request.route() {
+//         case WebRoute.template(pattern) {
+//             pattern;
+//         }
+//         case WebRoute.fallback {
+//             "unmatched";
+//         }
+//     };
+//
+// - `template`: The full pattern of the route, every scope prefix included ("/api/notes/:id").
+// - `fallback`: No route matched, or the request was built without a table.
+enum WebRoute = (template(pattern is string), fallback);
 
 // A value for a route parameter in a link (#106):
 // request.link("user", RouteParameter(name: "id", value: "7")).
@@ -1078,6 +1118,28 @@ test "values a client sent are read by name, and a bad one is 400" {
     test.throws(MissingRouteParameter) {
         request.path().text("slug");
     };
+}
+
+test "a request built without a table has the fallback route" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+    );
+    let context = HttpRequestContext(
+        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        cancellation: Cancellation().cancelling(),
+        parameters: ["id": "7"]
+    );
+    let target = OriginTarget(path: "/notes/7", query: Maybe<string>.none);
+    let bare = WebRequest(request: Request(target: target), context: context);
+    test.ok(bare.route() == WebRoute.fallback);
+    let given = WebRequest(
+        request: Request(target: target),
+        context: context,
+        route: WebRoute.template("/notes/:id")
+    );
+    test.ok(given.route() == WebRoute.template("/notes/:id"));
+    test.ok(given.route() != WebRoute.template("/notes/7"));
 }
 
 test "links fill the parameters of named routes" {

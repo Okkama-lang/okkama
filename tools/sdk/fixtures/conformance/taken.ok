@@ -1,0 +1,25 @@
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+// A delivered value stays taken; one the host discards after the limit's cancellation goes back to the front of
+// its queue before the cancelled call settles (#1290).
+async main() is int {
+    queue_fill(count: 3);
+    Stdout().writeln(take_now() else -1);
+    Stdout().writeln(await take_later(delay_ms: 0) else -1);
+    let timed = try {
+        await Within(origin: take_later(delay_ms: 300), limit: Duration(seconds: rat(50, 1000)), clock: SystemClock())
+            .outcome();
+        "completed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln(timed);
+    Stdout().writeln(given_back());
+    Stdout().writeln(queue_size());
+    Stdout().writeln(take_now() else -1);
+    Stdout().writeln(given_back());
+    0;
+}

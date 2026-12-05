@@ -114,6 +114,9 @@ pub struct MatchBody {
     pub else_block: Option<Block>,
     /// The remainder was written compactly, `case _: value;` (#893).
     pub else_compact: bool,
+    /// The remainder was spelled `case _` rather than `else` (#1296): the
+    /// formatter keeps the spelling. Always true when `else_compact` is.
+    pub else_case: bool,
     pub span: Span,
 }
 

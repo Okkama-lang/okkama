@@ -735,12 +735,17 @@ impl Checker<'_, '_> {
             self.error(span, message);
             return Self::poisoned(span);
         }
+        // #1336: the operator goes through its standard role, a comparison through `Order` as well.
+        if let Some(role) = role {
+            self.rely(&Ty::Role(role, Vec::new()));
+        }
         if !comparison {
             return call;
         }
         let Some(order) = self.reg.standard.order else {
             return Self::poisoned(span);
         };
+        self.rely(&Ty::Enum(order));
         let (case_name, negated) = match op {
             B::Less => ("less", false),
             B::LessEqual => ("greater", true),
@@ -786,6 +791,9 @@ impl Checker<'_, '_> {
             );
             self.error(span, message);
             return Self::poisoned(span);
+        }
+        if let Some(role) = self.reg.standard.operators.negating {
+            self.rely(&Ty::Role(role, Vec::new()));
         }
         call
     }
@@ -1070,8 +1078,7 @@ impl Checker<'_, '_> {
 
     /// Тип `catch`: объект, делающий `Error`, error enum или роль `Error`.
     fn catch_type(&mut self, ty: &ast::TypeExpr) -> Option<CatchType> {
-        let generics = self.generics.clone();
-        let resolved = self.reg.resolve(ty, &generics);
+        let resolved = self.resolve_type(ty);
         if resolved.is_error() {
             return None;
         }
@@ -1811,9 +1818,12 @@ impl Checker<'_, '_> {
             self.check_transferable(&value, span);
         }
         if !direct && !bound {
+            // #1288: the bound form is how an existing object's action is
+            // spawned; the message shows it.
             self.error(
                 span,
-                "spawn requires a direct object action or a typed bound action value",
+                "spawn requires a direct object action or a typed bound action value; to spawn an action \
+                 of an existing object, bind it first: `let run is async () is void = batch.run; spawn run();`",
             );
         }
         let ty = match Self::ty_of(&value) {
@@ -1867,6 +1877,10 @@ impl Checker<'_, '_> {
             let ok = writing
                 .as_ref()
                 .is_some_and(|role| self.reg.assignable(&sink_ty, role));
+            // #1336: `<-` writes through `Writing`.
+            if let Some(role) = writing.as_ref().filter(|_| ok) {
+                self.rely(role);
+            }
             if !ok {
                 let message = format!(
                     "The left operand of <- must perform role \"Writing\", got {}",
@@ -1898,12 +1912,12 @@ impl Checker<'_, '_> {
             source_ty
         };
         let byte_source = self.reg.standard.byte_source.map(Ty::role);
-        let accepted = item.is_error()
-            || item == Ty::Str
-            || item == Ty::array(Ty::Byte)
-            || byte_source
-                .as_ref()
-                .is_some_and(|role| self.reg.assignable(&item, role));
+        let through_role = byte_source.as_ref().is_some_and(|role| self.reg.assignable(&item, role));
+        let accepted = item.is_error() || item == Ty::Str || item == Ty::array(Ty::Byte) || through_role;
+        // #1336: a source other than string or @byte is read through `ByteSource`.
+        if let Some(role) = byte_source.as_ref().filter(|_| through_role && item != Ty::Str && item != Ty::array(Ty::Byte)) {
+            self.rely(role);
+        }
         if !accepted {
             let message = format!(
                 "Stream source must be string, @byte or perform role \"ByteSource\", got {}; use an explicit conversion",

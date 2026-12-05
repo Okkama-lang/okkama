@@ -1181,6 +1181,26 @@ fn lower_destroy(ctx: &mut Ctx<'_, '_>, symbol: String, object: ObjectId) -> Res
     let receiver = lowerer.b.new_value(Type::Object(object));
     lowerer.self_value = Some(receiver);
     lowerer.params.push(receiver);
+    // #1307: an object whose constructor fails after `self` escaped never existed, so its destroy does not run
+    // (Bible 12, `12-partial`); its fields close on their own. Whichever region owns the unfinished object, its
+    // destroy returns at once while `$pending` is unbound: the twin of `check_constructed` for actions. Objects
+    // without `$pending` keep their IR.
+    if let Some(field) = lowerer.ctx.objects[object.0].pending {
+        let pending = lowerer.b.emit(InstKind::ObjPending { object: receiver, field }, Type::Bool, span);
+        let skip = lowerer.b.new_block();
+        let run = lowerer.b.new_block();
+        lowerer.b.terminate(
+            TermKind::Cond {
+                condition: pending,
+                then_target: Target::new(skip),
+                else_target: Target::new(run),
+            },
+            span,
+        );
+        lowerer.b.switch_to(skip);
+        lowerer.b.terminate(TermKind::Ret(None), span);
+        lowerer.b.switch_to(run);
+    }
     lowerer.open_root(span);
     lowerer.body_block()?;
     let mut attrs = vec![ir::Attr::Destroy(object)];
@@ -1345,6 +1365,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::CallValue { callee, .. } => matches!(&callee.ty, Some(Ty::Action(action)) if action.is_async),
             ExprKind::Spawn(value) => self.unique_temporary_future(value),
             _ => false,
+        }
+    }
+
+    /// Whether `expr` makes a value no binding names (#1251): a call, a literal, a functional operation, a
+    /// variant, an await, or a block-like expression whose value leaves it. Such a value read in place (an
+    /// element, an item, a projection) is adopted first by the scope that reads it, so a call it lends a part to
+    /// cannot adopt that part; a value moved whole (an argument, a `let`, a field) goes to its taker as before.
+    /// A binding, `self` and its fields are never temporaries: indexing them costs nothing.
+    pub(super) fn is_temporary(expr: &thir::Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Call { .. }
+            | ExprKind::CallValue { .. }
+            | ExprKind::Array(_)
+            | ExprKind::Map(_)
+            | ExprKind::Functional(_)
+            | ExprKind::VariantNew { .. }
+            | ExprKind::Await(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match(_)
+            | ExprKind::Block(_)
+            | ExprKind::Try(_)
+            | ExprKind::Unpack(_) => true,
+            ExprKind::Coerce { value, .. } => Self::is_temporary(value),
+            _ => false,
+        }
+    }
+
+    /// A temporary read in place belongs to the scope that reads it (#1251): adopt it there, unless it is plain.
+    pub(super) fn adopt_temporary(&mut self, expr: &thir::Expr, value: &Typed, span: Span) {
+        if Self::is_temporary(expr) {
+            self.adopt_into(self.home_cleanup(), value, span);
         }
     }
 
@@ -1677,10 +1728,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             span,
         );
         self.early_self = Some((built, fields));
-        Ok(Out::Value(Typed {
+        let typed = Typed {
             value: built,
             ty: Type::Object(object),
-        }))
+        };
+        // #1303: the object belongs to the constructor's root, like the field values it holds, until the
+        // constructor returns it. Left free, the first adopting walk that reaches it (a callee that stores it, a
+        // new Future's inputs: `f = Helper(self).run()`) took it, so the root's `leave keep` stopped at it and
+        // closed the fields the root owns (a FutureGroup set dead: every later start was an orphan, #817).
+        self.adopt_into(scopes::CleanupId::ROOT, &typed, span);
+        Ok(Out::Value(typed))
     }
 
     /// Поле строящегося объекта связано на текущем пути.

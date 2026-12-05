@@ -86,7 +86,7 @@ pub enum Type {
 
 /// Закрытый перечень intrinsics `okkama-rs` (§14.2): действия объектов std,
 /// чьё состояние держит рантайм (`async/*`, параллельные `map` и другие).
-pub const INTRINSICS: [&str; 92] = [
+pub const INTRINSICS: [&str; 97] = [
     "okkama.map.ParallelMapWorkers.bound",
     "okkama.map.ParallelMapWorkers.close",
     "okkama.timeout.Within.outcome",
@@ -171,6 +171,11 @@ pub const INTRINSICS: [&str; 92] = [
     "okkama.scope.FutureGroup.active",
     "okkama.scope.FutureGroup.cancel",
     "okkama.scope.FutureGroup.wait",
+    "okkama.scope.DiscardingFutureGroup.new",
+    "okkama.scope.DiscardingFutureGroup.start",
+    "okkama.scope.DiscardingFutureGroup.active",
+    "okkama.scope.DiscardingFutureGroup.cancel",
+    "okkama.scope.DiscardingFutureGroup.wait",
     "okkama.collect.AllFutures.results",
     "okkama.collect.Raced.winner",
     "okkama.collect.FirstSuccessful.outcome",

@@ -212,14 +212,29 @@ action value is a spawn target, not a block or an arbitrary expression, so
 what crosses the process boundary is always a receiver and arguments that the
 compiler has checked.
 
+The bound action value is how an object made earlier is spawned. A
+long-lived object that owns a background loop, such as a batch exporter that
+a tracer shares, is made first and started later; `spawn batch.run()` names
+a local, not a fresh receiver, and the compiler refuses it, saying how to
+bind it. The action is bound to a typed name first, and its call is spawned:
+
+{{example:20-started}}
+
+The task runs at once, until its first suspension, so its line comes first;
+`batch` stays the tracer's, and `exporting` is the future to await or
+cancel at shutdown.
+
 (This chapter's examples do not start worker processes; they run in a sandbox
 that forbids it. The program above is the specification's.)
 
 A spawned task must be accounted for. When `async main` returns, the
 scheduler cancels every spawned task that has not finished and waits for its
-cleanup. A spawned task that failed and that nobody awaited makes the whole
-run fail, with that task's failure: an error is not lost because nobody was
-listening.
+cleanup. A spawned task whose failure reached no one (no `await` returned
+it, and no group or collector passed it on) makes the whole run fail, with
+that task's failure: an error is not lost because nobody was listening, and
+starting to wait for it is not enough. A task that only stops because the
+scheduler cancels it here has not failed, unless its cleanup fails (Section
+20.13).
 
 ## 20.5 Structured await and cancellation
 
@@ -270,7 +285,10 @@ The rule is the one that keeps information: a value that arrived is not
 discarded, a failure that happened is not hidden behind `Cancelled`, and a
 task that is cancelled still stops at its next suspension. A sibling of an
 `AllFutures` that failed in the same turn appears among the secondary
-failures, in input order.
+failures, in input order. `Within` and `Before` apply the
+rule to their origin (Section 20.7): an origin that finishes although the
+deadline cancelled it keeps its value or its failure, and an origin still
+awaiting a frame of its own is stopped at that `await` like any other task.
 
 A related rule settles what a stream of completions does after it is
 cancelled (issue #548). Cancelling a pending `completion()` request
@@ -368,7 +386,11 @@ The rest of a channel's contract is short:
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
 - cancelling a task blocked in `send` or `item()` ends its wait,
-  and the next value goes to the next waiter.
+  and the next value goes to the next waiter. A hand-off that the other side
+  has already committed is finished and not undone: the cancelled task's
+  `await` takes the value (or the send's success), the cancellation waits for
+  its next `await`, and under `Within` or `Before` the committed receive wins
+  over the deadline.
 
 There is no `try_send`, no `try_receive`, no `closed()`: a task that wants to
 know whether it can proceed waits, and the scheduler runs somebody else
@@ -417,9 +439,50 @@ owns them all. `async/collect` and `async/timeout` provide them:
   order of completion. If one fails, the others are cancelled and their
   cleanup awaited before the failure is thrown.
 - `Within(origin:, limit:, clock:).outcome()` gives the courier 20 milliseconds.
-  When time wins, the courier's request is cancelled and its cleanup runs
-  (`courier: request withdrawn`) before `TimedOut` is thrown. `Before` is the
-  same with a deadline computed once and shared by several operations.
+  When the limit passes, the courier's request is cancelled, and `Within`
+  waits for what the courier actually does. Here the cancellation stops it:
+  its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
+  thrown. `TimedOut` means that the deadline's cancellation stopped the
+  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  finishes anyway because its last `await` had already finished when it was
+  cancelled (Section 20.5), and one that catches the `Cancelled` and returns
+  a fallback or throws keep their outcome: `Within` returns the value or
+  throws the courier's own failure (issue #1335). The limit is therefore a
+  request, not a hard bound on the clock: a value can arrive later than the
+  limit. A cancellation of the task that awaits `Within` stays a
+  cancellation, and so does a cancellation of the courier that somebody else
+  requested before `Within` asked it to stop: another wrapper's limit over the
+  same courier, or a second pending `outcome()`, counts as somebody else. One
+  case cannot be told apart: a courier that ends `Cancelled` because a future
+  it awaited was cancelled by somebody else gives `TimedOut` once the limit
+  has passed. Each `outcome()` is its own race with its own limit; to share
+  one outcome, keep the future it returned. `Before` is the same with a
+  deadline computed once and shared by several operations.
+
+One case gives `TimedOut` although a value was made. A courier that is itself
+still awaiting a frame of its own, Okkama code two frames or more above the
+wait, is stopped at that `await` by the rule of Section 20.5, even when the
+inner frame makes its value in the same turn. The value stays in the inner
+future. To keep such values, put only the waiting call under `Within` and
+process its result outside, or keep the inner future and `await` it after
+`TimedOut`.
+
+A deadline on an action that returns nothing, such as `flush()`, `commit()` or
+`close()`, is written the same way. `Within<T>` uses `T` only as a result, so a
+void action makes it a `Within<void>` (Section 17.3), and its `outcome()` is a
+void action too:
+
+{{example:20-deadline-void}}
+
+The first flush finishes within the limit. The second one is cancelled when
+the limit passes, its cleanup runs (`journal: flush withdrawn`), and
+`TimedOut` reaches the caller. A failure of the action itself arrives as it
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
 
 The other collectors and the two owners of a changing set of children
 follow.
@@ -437,6 +500,22 @@ follow.
   and the later ones travel with it as secondary failures (Section 20.13).
 - With no origins at all, both throw `NoFutures`. `AllFutures` of nothing is
   an empty result instead, since all of nothing has succeeded.
+- A race returns one outcome and destroys none. Every origin is still its
+  own future: a loser settles with `Cancelled` when the cancellation reaches
+  it first, and with its own outcome when it had already finished. A channel
+  receive that had already taken its message is finished (Section 20.6), so
+  a losing receive holds that message. Keep the origins and `await` the
+  losers after the race to get what they hold; a loser that nobody awaits
+  takes its message with it. A race of receives takes a message from every
+  channel that has one. To take exactly one and leave the others in their
+  channels, use `SelectedReceiving` (Section 20.6).
+- Each call of `winner()`, `outcome()` or `results()` is a new Future over
+  the same origins. The origins are never restarted, and one that has already
+  settled answers at once, earlier origins first, so a second call can end
+  differently from the first: after this race, the cancelled waiter 1 comes
+  first, and a second `winner()` throws `Cancelled` (issue #1339). To share
+  one outcome, keep the Future the call returned and `await` it wherever it
+  is needed.
 
 ### In the order they finish: `FutureCompletions`
 
@@ -481,7 +560,9 @@ result once every child has finished (`a done`, `b done`, then `outcome
 batch`). When the body fails, the scope cancels the children it started,
 waits for their cleanup (`c done`), and then throws the body's failure. A
 scope owns children of one result type; children of another type get a
-nested scope. The Trio and Kotlin nurseries of Section 20.5 have the same
+nested scope. The children's type is a value type: a void future cannot be
+started in a group or a scope (#1295), while a body that returns nothing
+makes a scope whose `outcome()` is void. The Trio and Kotlin nurseries of Section 20.5 have the same
 shape. Okkama's version names the capability the body gets (`Supervising`),
 so the body cannot finish the scope it runs in.
 
@@ -622,7 +703,12 @@ The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
-(`await group.wait()`, a `FutureScope`) when that matters.
+(`await group.wait()`, a `FutureScope`) when that matters. The standard
+library's HTTP server and client look after their own work: a server's
+connection, an HTTP/2 stream and a client's connections are let go when they
+end, with what they held, instead of waiting for the end of the program.
+Closing a client, or letting it leave its scope, ends its connections; their
+work stops on the scheduler's next turns.
 
 The rule does not depend on where the child is bound or whose value it reads
 (issue #882). A child created in the same expression that starts it,
@@ -699,11 +785,12 @@ A role's fake (Chapter 15) may have async actions too, and tests may be async:
 {{example:20-store-tests}}
 
 The second test spawns two greeters and awaits both. `spawn` needs a call of
-the form `Receiver(…).action(…)` (or a typed bound action value): the
-receiver is built in the `spawn` itself, so what the task runs on is never a
-local that the spawning code still uses. An async test runs on the same
-scheduler as `async main`; when it ends, its spawned tasks are cancelled and
-drained, and a failure nobody awaited fails the test.
+the form `Receiver(…).action(…)` or of a typed bound action value: in the
+first form the receiver is built in the `spawn` itself, and an object made
+earlier is spawned through its bound action (Section 20.4). An async test runs
+on the same scheduler as `async main`; when it ends, its spawned tasks are
+cancelled and drained; a task that only stops on that cancellation is fine,
+and a failure that reached no one fails the test.
 
 ### Async actions as values
 
@@ -809,17 +896,22 @@ order, deterministically.
 
 A failure inside a task belongs to the task's future. It is kept there, like
 a value, and thrown at every `await` of that future, where an ordinary
-`try`/`catch` takes it. A failure that nobody awaits is not dropped:
+`try`/`catch` takes it. A failure that reaches no one is not dropped:
 
 {{example:20-lost}}
 
 `main` finishes normally, but the run exits with status 1 and prints the
 payment's failure on stderr: `Refused: Refused.because("card expired")`. When
 `async main` returns, the scheduler cancels the spawned tasks still running,
-waits for their cleanup, and then looks for a spawned task that failed and
-was never awaited. The first one found in spawn order fails the run. A
+waits for their cleanup, and then looks for a spawned task whose failure
+reached no one. A failure reaches a task when its `await` returns it, or a
+collector such as a group's `wait()` throws it or attaches it; starting to
+wait is not enough, so a task whose waiters were all cancelled before it
+failed is still reported. The first one found in spawn order fails the run. A
 failure cancelled away is not one of them: `Cancelled` is what the scheduler
-asked for.
+asked for, unless a cleanup failed on the way. When `main` has failed as well, its failure is not lost: the
+task's failure comes first, and `main`'s own failure, with the failures of
+its cleanup, follows it as a secondary (Section 11.14).
 
 The rule is the asynchronous form of the one in Chapter 10: a failure is
 either handled or reported, never lost on the way. A program that really does

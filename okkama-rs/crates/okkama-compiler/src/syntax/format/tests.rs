@@ -65,6 +65,24 @@ main() is int {
     );
 }
 
+/// #1267: the thrown and the panicking fallback of an index or a key print back as written.
+#[test]
+fn an_index_fallback_that_throws_keeps_its_form() {
+    let text = "module app v1.0.0;\nmain() is int {\nlet c = m[k]   else  throw  E.missing(k);\nlet d = (xs[5] else throw E.at(5)) + f(m[a] else throw E.missing(a), 2);\nlet p = xs[0] else panic \"gone\";\n0;\n}\n";
+    assert_eq!(
+        fmt(text),
+        "module app v1.0.0;
+
+main() is int {
+    let c = m[k] else throw E.missing(k);
+    let d = (xs[5] else throw E.at(5)) + f(m[a] else throw E.missing(a), 2);
+    let p = xs[0] else panic \"gone\";
+    0;
+}
+"
+    );
+}
+
 #[test]
 fn else_and_catch_start_their_own_line() {
     let text = "module app v1.0.0;\nmain() is int{if a{x();}else if b{y();}else{z();}let v=try{f();}catch e is Error{0;};return v;}\n";
@@ -629,4 +647,58 @@ test \"rows\" {
 }
 "
     );
+}
+
+/// #1296: the remainder of a `match` keeps its spelling. `case _ { … }` stayed
+/// a token the formatter rewrote to `else`, and its own token check refused
+/// the file.
+#[test]
+fn match_remainder_keeps_its_spelling() {
+    let block = "module app;\n\nmain() is int {\n    let y = match x {\n        case Maybe.some(v): v;\n        case _ {\n            let z = 2;\n            z;\n        }\n    };\n    y;\n}\n";
+    assert_eq!(fmt(block), block);
+    let compact = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        case _: 20;\n    };\n    y;\n}\n";
+    assert_eq!(fmt(compact), compact);
+    let spelled_else = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        else {\n            20;\n        }\n    };\n    y;\n}\n";
+    assert_eq!(fmt(spelled_else), spelled_else);
+}
+
+#[test]
+fn match_remainder_case_block_is_laid_out() {
+    let text = "module app;\nmain() is int { match x { case 1 { 1; } case _ { match y { case 2 { 2; } case _ { 3; } } } } }\n";
+    assert_eq!(
+        fmt(text),
+        "module app;
+
+main() is int {
+    match x {
+        case 1 {
+            1;
+        }
+        case _ {
+            match y {
+                case 2 {
+                    2;
+                }
+                case _ {
+                    3;
+                }
+            }
+        }
+    }
+}
+"
+    );
+}
+
+#[test]
+fn match_remainder_case_block_keeps_comments() {
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case 1 {\n            1;\n        }\n        // the rest\n        case _ {\n            // inside\n            2; // trailing\n        }\n    }\n}\n";
+    assert_eq!(fmt(text), text);
+}
+
+/// Only remainder arms: `case _ { … }` is the first line of the match.
+#[test]
+fn match_with_only_a_case_remainder() {
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case _ {\n            1;\n        }\n    }\n}\n";
+    assert_eq!(fmt(text), text);
 }

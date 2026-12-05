@@ -1,4 +1,5 @@
-/* Extension ABI 1. Keep in sync with src/ext.rs. */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* Extension ABI 1. Keep in sync with src/lib.rs of the okkama-ext-abi crate; tests/header.rs checks both. */
 #ifndef OKKAMA_EXT_H
 #define OKKAMA_EXT_H
 #include <stddef.h>
@@ -26,8 +27,9 @@ typedef uint32_t (*okk_sync)(okk_call *, const okk_slot *, okk_slot *);
  * drop runs exactly once after complete, or instead of complete on cancellation,
  * a rejected successful prepare, or teardown; never concurrently with execute.
  * drop may run on the VM or a pool thread and must not use the host API.
- * cancelled() is valid only during execute; it stays 1 after task cancellation
- * or the run's timeout/interrupt. Cancellation waits for execute to return,
+ * cancelled() is valid only until execute returns; until then it may be called
+ * from any thread, as often as needed (it reads an atomic flag). It stays 1
+ * after task cancellation or the run's timeout/interrupt. Cancellation waits for execute to return,
  * skips complete, drops the job, then resolves the Future as Cancelled.
  * Tokens, call pointers and views cannot be stored in a job. Copy inputs.
  * A state payload can be read in prepare, but release may run during execute:
@@ -41,6 +43,31 @@ typedef struct {
     uint32_t (*complete)(okk_call *, void *, okk_slot *);
     void (*drop)(void *);
 } okk_async;
+/* Descriptor strings are NUL-terminated UTF-8 that lives as long as the process.
+ * symbol is MODULE@MAJOR::NAME/ARITY, for example "small/native@0::uppercase/1".
+ * MODULE is components joined by '/', NAME one component; a component is one or
+ * more of A-Z a-z 0-9 _. MAJOR is decimal digits, the module's major version
+ * (0 for a module without a version). ARITY is the signature's parameter count.
+ * A symbol is unique among the loaded extensions; the "runtime/" namespace and
+ * the symbols of the std native table are reserved.
+ * signature is [async ](TYPE, ...) -> TYPE, for example "(int, @byte) -> ?string"
+ * or "async (Text) -> string"; "()" takes no parameters, spaces around a TYPE
+ * are allowed, ") -> " is written as shown. A TYPE is one of
+ *   int, float, rat, bool, byte, char, string;
+ *   @T (array of T); %K:V (map from K to V); ?T (Maybe of T, one level);
+ *   a state name: short ("Text", in the symbol's module) or full, the module
+ *   with '.' for '/' ("small.native::Text"), naming an entry of states;
+ *   void, as the result only.
+ * An async signature needs async set and sync null; any other needs sync set
+ * and async null. The signature must match the Okkama declaration of the same
+ * symbol (native NAME(...) is ...; in module MODULE), or binding is refused.
+ * params names the parameters for `okkama ext declare`: one name per signature
+ * parameter, joined by ',' (spaces allowed), "" for none; each starts with a
+ * letter or _, then A-Z a-z 0-9 _, and no two are equal.
+ * name names the extension; declare uses it as the module when there are no
+ * exports. A state name (okk_state_type) is one or more of A-Z a-z 0-9 _,
+ * unique in states, and its Okkama declaration is native object NAME; in the
+ * module of the exports that use it. */
 typedef struct {
     const char *symbol;
     const char *signature;
@@ -89,7 +116,8 @@ extern const okk_extension okkama_extension;
  * Successful state_new transfers the payload: drop runs exactly once on this
  * runtime's VM thread at release, dead-cell sweep, or runtime teardown.
  * On failure state_new leaves payload ownership with the caller.
- * bytes charges collector pressure. States carry no language ownership token.
+ * bytes is the native memory the payload holds (at most UINT32_MAX): the host
+ * counts it until the payload drops. States carry no language ownership token.
  * state_get/release require the same type; a foreign type is a contract fault.
  * After release both set NativeFailure already_closed and return OKK_FAILED.
  * Unimplemented entries return OKK_UNSUPPORTED without changing outputs. */

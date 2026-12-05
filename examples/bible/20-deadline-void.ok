@@ -1,0 +1,33 @@
+module bible/deadline_void v1.0.0;
+
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Journal {
+    Journal() {}
+    async flush() is void {
+        Stdout().writeln("journal: flushed");
+    }
+    async stall() is void {
+        defer Stdout().writeln("journal: flush withdrawn");
+        await SystemClock().wait(Duration(seconds: 30.rat()));
+    }
+}
+
+async main() is int {
+    let clock = SystemClock();
+    let limit = Duration(seconds: rat(20, 1000));
+    let journal = Journal();
+    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    let second = try {
+        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        "flushed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln("second flush: " + second);
+    0;
+}

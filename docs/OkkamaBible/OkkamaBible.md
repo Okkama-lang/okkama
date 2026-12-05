@@ -4131,7 +4131,9 @@ found the answer: no phone
 - **Indexes and keys, with a fallback.** `names[5] else "past the end"` and
   `stock["kiwi"] else 0` read an element or an entry that may not exist. Without
   the `else`, a miss is a runtime failure: the fallback is part of the
-  expression, not an afterthought. A map answers `has(key)` without looking the
+  expression, not an afterthought. It follows the rules of §7.5: it is lazy,
+  and when a miss is the caller's failure it throws,
+  `stock[name] else throw Missing.item(name)`. A map answers `has(key)` without looking the
   value up, so an action that wants to return absence is one `if` away from a
   `Maybe` (the `Directory.phone` action above).
 - **Actions that say so.** Any action may declare `is Maybe<T>`; the standard
@@ -7173,8 +7175,8 @@ gave up on slow.example
 
 Two rules make concurrent failure as strict as sequential failure.
 
-- **A failure is never lost.** If a spawned task fails and no one awaits
-  it, the run itself fails: the report is printed and the process exits
+- **A failure is never lost.** If a spawned task fails and its failure
+  reaches no one (no `await` returns it), the run itself fails: the report is printed and the process exits
   with status 1, even when `main` returned 0. A forgotten task cannot hide
   an error. This is a deliberate choice, and the conformance suite pins it
   (`L08.shutdown.unobserved-failure`).
@@ -7578,8 +7580,12 @@ identities, not names.
   with a new identity and its own lifetime (Chapter 13).
 - **Loop iterations are scopes.** What an iteration owns is destroyed when
   the iteration ends. A value the loop produces, through `last value` or the
-  result of `map`, `reduce` and the other functional operations, moves to
-  the enclosing scope.
+  result of `map`, `reduce` and the other functional operations, leaves it
+  fresh, like any other fresh value: whoever takes it owns it. Bound by a
+  `let`, it belongs to the `let`'s block; passed straight to an action, the
+  action owns it and destroys it when it returns, unless it returns it. What a
+  temporary source held that did not go into the result is destroyed when the
+  operation ends.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:
@@ -10163,7 +10169,10 @@ first_negative(values is @int) is int {
 and no `null` behind it. A field, a parameter, a variable or a collection
 element cannot have it as a type. Using the absent result of a void call as
 a value is a compile error. The final expression of a void body is
-evaluated and discarded.
+evaluated and discarded. A generic object may still be specialized for a void
+action or a void future: a type parameter it uses only as a result is inferred
+as `void` (Section 17.3), which is how `Within` and `Before` bound a void
+action (Section 20.7). `void` is never written as a type argument.
 
 An action that returns its own receiver says so: `touch() is Cash { self; }`.
 That is the only way to return `self`, and it needs both the explicit
@@ -10321,7 +10330,9 @@ int 7 / string x / something else
 - **Where a default is computed.** The default is evaluated at each call,
   in the *declaring* module. It sees module names, not the caller's locals
   and not `self`. Moving a call to another module never changes what a
-  default means.
+  default means. In a generic object it may name the object's type
+  parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
+  `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
   left to right, in the caller's scope.
 
@@ -14384,6 +14395,113 @@ The key's type `(Job) is int` meets the parameter `key is (T) is K`, giving
 result, and the same call needed `let quickest is SortedBy<Job, int> = …`
 (#214).
 
+### A parameter that stands for a result: `void`
+
+`void` is a result marker, not a type (Section 13.1), so no equation can give
+`T = void` from a value. A future and an action are different: an async action
+declared `is void` gives a `Future<void>`, and a void action has no result.
+Since 0.7.3 a parameter may stand for `void` when its object uses it only as a
+result (#1295):
+
+> A type parameter of an object may stand for `void` when the object uses it
+> only as a result: as the argument of `Future<…>`, as the result of an action
+> or of an action type, or as the argument of another generic object that uses
+> its own parameter only so. Such a parameter is inferred as `void` from a void
+> future or a void action. `void` is still not a type of values and cannot be
+> written as a type argument. Any other use of the parameter (a field, a
+> parameter, a local, an element, a key, `Maybe<T>`, the argument of a role,
+> among them a role the object does, a bound, any expression of type `T` in a
+> body) makes `void` an error at the specialization.
+
+```okkama
+module bible/void_result v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void { Stdout().writeln("ledger: flushed"); }
+    async total() is int { 42; }
+}
+
+// T stands only for a result: a Future<T> comes in and goes out.
+object Logged<T> {
+    has origin is Future<T>;
+    Logged(:origin);
+    started() is Future<T> {
+        Stdout().writeln("logged: started");
+        origin;
+    }
+}
+
+async main() is int {
+    let ledger = Ledger();
+    await Logged(origin: ledger.flush()).started();
+    let total = await Logged(origin: ledger.total()).started();
+    Stdout().writeln("total " + total.string());
+    0;
+}
+```
+
+Output:
+
+```text
+logged: started
+ledger: flushed
+logged: started
+total 42
+```
+
+`Logged(origin: ledger.flush())` meets `origin is Future<T>` with a
+`Future<void>` and is a `Logged<void>`; `started()` hands on a `Future<void>`,
+and awaiting it gives no value, as awaiting any void action does. The same
+object built from `ledger.total()` is a `Logged<int>`, in the same program.
+This is what lets `Within` and `Before` put a deadline on `commit()`, `close()`
+or `flush()` (Section 20.7). A void future and an `int` one at once
+(`Pair(a: job.run(), b: job.count())`) is the usual conflict:
+`Generic parameter "T" for object "Pair" cannot be both void and int`.
+
+Any use of `T` as a value refuses `void` at the construction, and the error
+names the parameter and the use:
+
+```okkama
+module bible/void_rejected v1.0.0;
+
+object Ledger {
+    Ledger() {}
+    async flush() is void {}
+}
+
+// T is also the type of a field here: a value, which void is not.
+object Kept<T> {
+    has origin is Future<T>;
+    has latest is Maybe<T> = Maybe<T>.none;
+    Kept(:origin);
+}
+
+main() is int {
+    let kept = Kept(origin: Ledger().flush());
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+17-void-rejected.ok:16:16: semantic error: Generic parameter "T" for object "Kept" cannot be void: field "latest" has type Maybe<T>, and void stands only for a result
+```
+
+The uses are found in the declaration and in every body of the object.
+`let x = await origin;` uses `T` as a value, and so does a bare
+`await origin;` anywhere in a body, even when its value is discarded: the
+expression has the type `T`. A
+parameter passed on to another generic object follows that object: in
+`Wrap<U> { has inner is Kept<U>; }`, `U` cannot be void either, and the error
+says `it is passed on as "T" of "Kept"`. A variant's parameter is never
+inferred as void, and `FutureGroup` and `FutureScope` do not supervise void
+futures: their children share one value type, and `FutureGroup<void>` cannot
+be written (Section 20.7).
+
 ### No explicit specialization
 
 There is no syntax to specialize at the call: `Box<int>(value: 7)` is an error
@@ -14466,7 +14584,8 @@ What bounds cannot do is as deliberate as what they can:
   conversion. Generic arithmetic is written with the operator roles of
   Section 14.7, `Adding<T, R>` and its siblings, which an object implements per
   operand type.
-- **No bounds on role parameters** yet, no defaults, no variance annotations.
+- **No bounds on role parameters** yet, no default type arguments, no variance
+  annotations.
 
 ## 17.5 Parameters used as map keys
 
@@ -14762,10 +14881,12 @@ that disagree.
 - **No variance.** `Box<Square>` is not a `Box<Shape>`. Declare the target
   type at construction instead.
 - **One bound, on objects only.** No multiple bounds, no bounds on role
-  parameters, no category bounds such as `T: number`, no default arguments,
-  no higher-kinded parameters.
+  parameters, no category bounds such as `T: number`, no default type
+  arguments (`<T = int>`), no higher-kinded parameters.
 - **No call-site specialization.** `Box<int>(…)` is not valid source; the
   specialization comes from the arguments or from a declared target.
+- **`void` only by inference, only for a result.** `Box<void>` cannot be
+  written, and a parameter used as a value is never `void` (Section 17.3).
 - **Polymorphic recursion requiring unbounded specializations is rejected.**
 
 ```okkama
@@ -17333,14 +17454,79 @@ action value is a spawn target, not a block or an arbitrary expression, so
 what crosses the process boundary is always a receiver and arguments that the
 compiler has checked.
 
+The bound action value is how an object made earlier is spawned. A
+long-lived object that owns a background loop, such as a batch exporter that
+a tracer shares, is made first and started later; `spawn batch.run()` names
+a local, not a fresh receiver, and the compiler refuses it, saying how to
+bind it. The action is bound to a typed name first, and its call is spawned:
+
+```okkama
+module bible/started v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Batch {
+    has name is string;
+
+    Batch(name is string) {
+        self.name = name;
+    }
+
+    async run() is void {
+        Stdout().writeln(name + ": exporting");
+    }
+
+    describe() is string {
+        "batch " + name;
+    }
+}
+
+object Tracer {
+    has batch is Batch;
+
+    Tracer(batch is Batch) {
+        self.batch = batch;
+    }
+
+    describe() is string {
+        "tracer over " + batch.describe();
+    }
+}
+
+async main() is int {
+    let batch = Batch("spans");
+    let tracer = Tracer(batch);
+    // `spawn batch.run()` is refused: bind the action, then spawn the call.
+    let run is async () is void = batch.run;
+    let exporting = spawn run();
+    Stdout().writeln(tracer.describe());
+    await exporting;
+    0;
+}
+```
+
+Output:
+
+```text
+spans: exporting
+tracer over batch spans
+```
+
+The task runs at once, until its first suspension, so its line comes first;
+`batch` stays the tracer's, and `exporting` is the future to await or
+cancel at shutdown.
+
 (This chapter's examples do not start worker processes; they run in a sandbox
 that forbids it. The program above is the specification's.)
 
 A spawned task must be accounted for. When `async main` returns, the
 scheduler cancels every spawned task that has not finished and waits for its
-cleanup. A spawned task that failed and that nobody awaited makes the whole
-run fail, with that task's failure: an error is not lost because nobody was
-listening.
+cleanup. A spawned task whose failure reached no one (no `await` returned
+it, and no group or collector passed it on) makes the whole run fail, with
+that task's failure: an error is not lost because nobody was listening, and
+starting to wait for it is not enough. A task that only stops because the
+scheduler cancels it here has not failed, unless its cleanup fails (Section
+20.13).
 
 ## 20.5 Structured await and cancellation
 
@@ -17449,7 +17635,10 @@ The rule is the one that keeps information: a value that arrived is not
 discarded, a failure that happened is not hidden behind `Cancelled`, and a
 task that is cancelled still stops at its next suspension. A sibling of an
 `AllFutures` that failed in the same turn appears among the secondary
-failures, in input order.
+failures, in input order. `Within` and `Before` apply the
+rule to their origin (Section 20.7): an origin that finishes although the
+deadline cancelled it keeps its value or its failure, and an origin still
+awaiting a frame of its own is stopped at that `await` like any other task.
 
 A related rule settles what a stream of completions does after it is
 cancelled (issue #548). Cancelling a pending `completion()` request
@@ -17617,7 +17806,11 @@ The rest of a channel's contract is short:
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
 - cancelling a task blocked in `send` or `item()` ends its wait,
-  and the next value goes to the next waiter.
+  and the next value goes to the next waiter. A hand-off that the other side
+  has already committed is finished and not undone: the cancelled task's
+  `await` takes the value (or the send's success), the cancellation waits for
+  its next `await`, and under `Within` or `Before` the committed receive wins
+  over the deadline.
 
 There is no `try_send`, no `try_receive`, no `closed()`: a task that wants to
 know whether it can proceed waits, and the scheduler runs somebody else
@@ -17784,9 +17977,92 @@ eta: -1
   order of completion. If one fails, the others are cancelled and their
   cleanup awaited before the failure is thrown.
 - `Within(origin:, limit:, clock:).outcome()` gives the courier 20 milliseconds.
-  When time wins, the courier's request is cancelled and its cleanup runs
-  (`courier: request withdrawn`) before `TimedOut` is thrown. `Before` is the
-  same with a deadline computed once and shared by several operations.
+  When the limit passes, the courier's request is cancelled, and `Within`
+  waits for what the courier actually does. Here the cancellation stops it:
+  its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
+  thrown. `TimedOut` means that the deadline's cancellation stopped the
+  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  finishes anyway because its last `await` had already finished when it was
+  cancelled (Section 20.5), and one that catches the `Cancelled` and returns
+  a fallback or throws keep their outcome: `Within` returns the value or
+  throws the courier's own failure (issue #1335). The limit is therefore a
+  request, not a hard bound on the clock: a value can arrive later than the
+  limit. A cancellation of the task that awaits `Within` stays a
+  cancellation, and so does a cancellation of the courier that somebody else
+  requested before `Within` asked it to stop: another wrapper's limit over the
+  same courier, or a second pending `outcome()`, counts as somebody else. One
+  case cannot be told apart: a courier that ends `Cancelled` because a future
+  it awaited was cancelled by somebody else gives `TimedOut` once the limit
+  has passed. Each `outcome()` is its own race with its own limit; to share
+  one outcome, keep the future it returned. `Before` is the same with a
+  deadline computed once and shared by several operations.
+
+One case gives `TimedOut` although a value was made. A courier that is itself
+still awaiting a frame of its own, Okkama code two frames or more above the
+wait, is stopped at that `await` by the rule of Section 20.5, even when the
+inner frame makes its value in the same turn. The value stays in the inner
+future. To keep such values, put only the waiting call under `Within` and
+process its result outside, or keep the inner future and `await` it after
+`TimedOut`.
+
+A deadline on an action that returns nothing, such as `flush()`, `commit()` or
+`close()`, is written the same way. `Within<T>` uses `T` only as a result, so a
+void action makes it a `Within<void>` (Section 17.3), and its `outcome()` is a
+void action too:
+
+```okkama
+module bible/deadline_void v1.0.0;
+
+import "async/timeout" take Within, TimedOut;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Journal {
+    Journal() {}
+    async flush() is void {
+        Stdout().writeln("journal: flushed");
+    }
+    async stall() is void {
+        defer Stdout().writeln("journal: flush withdrawn");
+        await SystemClock().wait(Duration(seconds: 30.rat()));
+    }
+}
+
+async main() is int {
+    let clock = SystemClock();
+    let limit = Duration(seconds: rat(20, 1000));
+    let journal = Journal();
+    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    let second = try {
+        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        "flushed";
+    }
+    catch error is TimedOut {
+        "timed out";
+    };
+    Stdout().writeln("second flush: " + second);
+    0;
+}
+```
+
+Output:
+
+```text
+journal: flushed
+journal: flush withdrawn
+second flush: timed out
+```
+
+The first flush finishes within the limit. The second one is cancelled when
+the limit passes, its cleanup runs (`journal: flush withdrawn`), and
+`TimedOut` reaches the caller. A failure of the action itself arrives as it
+is, as with any other `Within`. By the same inference `Raced`,
+`FirstSuccessful` and `FutureCompletions` take void futures (`winner()` and
+`outcome()` are then void actions, and a completion is a `Future<void>`), and a
+`FutureScope` may have a body that returns nothing. The children of a
+`FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
+whose `results()` is a sequence of values.
 
 The other collectors and the two owners of a changing set of children
 follow.
@@ -17867,6 +18143,22 @@ no futures
   and the later ones travel with it as secondary failures (Section 20.13).
 - With no origins at all, both throw `NoFutures`. `AllFutures` of nothing is
   an empty result instead, since all of nothing has succeeded.
+- A race returns one outcome and destroys none. Every origin is still its
+  own future: a loser settles with `Cancelled` when the cancellation reaches
+  it first, and with its own outcome when it had already finished. A channel
+  receive that had already taken its message is finished (Section 20.6), so
+  a losing receive holds that message. Keep the origins and `await` the
+  losers after the race to get what they hold; a loser that nobody awaits
+  takes its message with it. A race of receives takes a message from every
+  channel that has one. To take exactly one and leave the others in their
+  channels, use `SelectedReceiving` (Section 20.6).
+- Each call of `winner()`, `outcome()` or `results()` is a new Future over
+  the same origins. The origins are never restarted, and one that has already
+  settled answers at once, earlier origins first, so a second call can end
+  differently from the first: after this race, the cancelled waiter 1 comes
+  first, and a second `winner()` throws `Cancelled` (issue #1339). To share
+  one outcome, keep the Future the call returned and `await` it wherever it
+  is needed.
 
 ### In the order they finish: `FutureCompletions`
 
@@ -18065,7 +18357,9 @@ result once every child has finished (`a done`, `b done`, then `outcome
 batch`). When the body fails, the scope cancels the children it started,
 waits for their cleanup (`c done`), and then throws the body's failure. A
 scope owns children of one result type; children of another type get a
-nested scope. The Trio and Kotlin nurseries of Section 20.5 have the same
+nested scope. The children's type is a value type: a void future cannot be
+started in a group or a scope (#1295), while a body that returns nothing
+makes a scope whose `outcome()` is void. The Trio and Kotlin nurseries of Section 20.5 have the same
 shape. Okkama's version names the capability the body gets (`Supervising`),
 so the body cannot finish the scope it runs in.
 
@@ -18516,7 +18810,12 @@ The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
-(`await group.wait()`, a `FutureScope`) when that matters.
+(`await group.wait()`, a `FutureScope`) when that matters. The standard
+library's HTTP server and client look after their own work: a server's
+connection, an HTTP/2 stream and a client's connections are let go when they
+end, with what they held, instead of waiting for the end of the program.
+Closing a client, or letting it leave its scope, ends its connections; their
+work stops on the scheduler's next turns.
 
 The rule does not depend on where the child is bound or whose value it reads
 (issue #882). A child created in the same expression that starts it,
@@ -18699,11 +18998,12 @@ PASS
 ```
 
 The second test spawns two greeters and awaits both. `spawn` needs a call of
-the form `Receiver(…).action(…)` (or a typed bound action value): the
-receiver is built in the `spawn` itself, so what the task runs on is never a
-local that the spawning code still uses. An async test runs on the same
-scheduler as `async main`; when it ends, its spawned tasks are cancelled and
-drained, and a failure nobody awaited fails the test.
+the form `Receiver(…).action(…)` or of a typed bound action value: in the
+first form the receiver is built in the `spawn` itself, and an object made
+earlier is spawned through its bound action (Section 20.4). An async test runs
+on the same scheduler as `async main`; when it ends, its spawned tasks are
+cancelled and drained; a task that only stops on that cancellation is fine,
+and a failure that reached no one fails the test.
 
 ### Async actions as values
 
@@ -19112,7 +19412,7 @@ order, deterministically.
 
 A failure inside a task belongs to the task's future. It is kept there, like
 a value, and thrown at every `await` of that future, where an ordinary
-`try`/`catch` takes it. A failure that nobody awaits is not dropped:
+`try`/`catch` takes it. A failure that reaches no one is not dropped:
 
 ```okkama
 module bible/lost v1.0.0;
@@ -19146,10 +19446,15 @@ exit 1
 `main` finishes normally, but the run exits with status 1 and prints the
 payment's failure on stderr: `Refused: Refused.because("card expired")`. When
 `async main` returns, the scheduler cancels the spawned tasks still running,
-waits for their cleanup, and then looks for a spawned task that failed and
-was never awaited. The first one found in spawn order fails the run. A
+waits for their cleanup, and then looks for a spawned task whose failure
+reached no one. A failure reaches a task when its `await` returns it, or a
+collector such as a group's `wait()` throws it or attaches it; starting to
+wait is not enough, so a task whose waiters were all cancelled before it
+failed is still reported. The first one found in spawn order fails the run. A
 failure cancelled away is not one of them: `Cancelled` is what the scheduler
-asked for.
+asked for, unless a cleanup failed on the way. When `main` has failed as well, its failure is not lost: the
+task's failure comes first, and `main`'s own failure, with the failures of
+its cleanup, follows it as a secondary (Section 11.14).
 
 The rule is the asynchronous form of the one in Chapter 10: a failure is
 either handled or reported, never lost on the way. A program that really does
@@ -22910,11 +23215,14 @@ section: the store refuses in its own terms, and an exception scope turns
 the refusal into a status.
 
 **Bugs** are not caught. Any other error reaches the server, which answers
-500 without a body. The client learns that the request failed and nothing
-about why, which is both the safe answer and the honest one. A failure of
-the database itself, a lost connection or a timeout, takes the same path: it
-is not the client's mistake, and nothing the client could change would fix
-it.
+500 without a body (over HTTP/1.1 with `Connection: close`, closing the
+connection; HTTP/2 has no such field). The client learns that the
+request failed and nothing about why, which is both the safe answer and the
+honest one. A failure of the database itself or a lost connection takes the
+same path: it is not the client's mistake, and nothing the client could
+change would fix it. A timeout is answered alike, with another status: a
+`TimedOut` that leaves the endpoint gets 503 Service Unavailable, the answer
+the server also gives when its own deadline for the handler runs out.
 
 ## 24.6 Exception scopes
 
@@ -22980,12 +23288,25 @@ to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
 
+An endpoint's `Exception` reaches the arounds as its problem reply already.
+Any other error passes through them on its way out: `await inner(request)`
+throws it, and an around may catch it, record it and throw it on. The
+server's 500 is made after the whole chain, so no around sees that reply;
+an around that counts failed requests counts the errors.
+
 For request logging, pass the application's `Logger` as
 `WebApplication(routes: routes, logger: log)`. It logs every completed request,
 including 404s and fallbacks, at info: `GET /notes?limit=5 200 0.412 ms`.
 The client address is the `address` field; elapsed time uses the application's
-`clock`. An `Exception` keeps its status at info; another error is logged as
-500 at error with its cause attached, then propagates. Without `logger:`, the
+`clock`. An `Exception` the routes answer keeps its status at info. An error
+that leaves the routes, an `Exception` that escapes them included, is logged
+at error with its cause attached and the status the server answers it with,
+then propagates: 500, or 503 for a `TimedOut`, and over HTTP/1.1 the
+server's own statuses for a broken or too large request (400, 408, 413,
+431). Two outcomes only the server knows are logged as 500: a handler that
+was cancelled, which the server answers 503 when its own deadline cancelled
+it and not at all when the client went away, and over HTTP/2 a stream
+fault, for which the server resets the stream without any status. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.
@@ -23125,6 +23446,14 @@ around sees every request and every reply, including the problem reply of an
 `Exception` thrown further in; an exception scope sees only the errors that
 an endpoint throws, and only the ones it names. Logging and authentication
 are arounds; translating a layer's errors is a scope.
+
+An around at the top of the table also learns which route matched:
+`request.route()` is a `WebRoute`, `template("/notes/:id")` with every
+`Scope` and `Resource` prefix, or `fallback` for a request no route matched.
+Metrics and traces label by it rather than by the path, so `/notes/7` and
+`/notes/8` count as one series. Requests the table answers before any chain
+(405, a malformed path, the redirect to a declared final slash) pass no
+around at all.
 
 An around is where cross-cutting code goes, and only there. An endpoint that
 checks a token itself, or writes its own log line, is the "same `defer` around
@@ -23291,7 +23620,7 @@ Building the pool opens nothing; the first connection is made when the
 first request needs one. `PoolOptions` bounds the pool, at most eight
 connections here, replaced after five idle minutes or thirty in service, and
 a request that cannot get a connection within five seconds fails with
-`TimedOut`, which reaches the client as a 500, not as a hang.
+`TimedOut`, which reaches the client as a 503, not as a hang.
 
 The tests of this chapter run over `MemoryStore`, in the book's sandbox, with
 no database. They check the HTTP contract, which is the same for both
@@ -23451,6 +23780,12 @@ PASS
 - Tests are `async test`, because endpoints are `async` actions.
 - Nothing here listens on a port, so the tests run in parallel with others,
   in the book's sandbox, and in CI without a network.
+- A failure comes back as a real client sees it. An error that is not an
+  `Exception` is the server's HTTP/1.1 500 with `Connection: close` and no
+  body, the very value the server writes, after the arounds have seen the error pass.
+  Five errors that the server answers from the state of its connection reach
+  the test instead: `Cancelled`, `TimedOut`, `HttpServerBodyTimedOut`,
+  `InvalidHttpMessage` and `Http1LimitExceeded`.
 
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run
@@ -26357,7 +26692,8 @@ error name."); there is no catch-all form, and `finally` is not supported.
 ## A.4 Expressions
 
 ```text
-expression = binary [ "else" ( "throw" expression | expression ) ] ;   (* fallback, loosest *)
+expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
+fallback   = "throw" expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
@@ -26365,7 +26701,7 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" expression ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression ;
 ```
@@ -26888,7 +27224,7 @@ documented.
 | `http/http1_body_check` | Checks a body against its framing plan before the head is written: a fixed length must match, a body must be within the limits. |
 | `http/http1_body_writing` | Writing an HTTP/1.1 body by its plan: as is for a fixed length, in chunks with trailers for chunked. |
 | `http/http1_chunk` | The pieces of chunked transfer coding (RFC 9112 §7.1): chunk size lines and trailer fields. |
-| `http/http1_continue` | `Expect: 100-continue` on the client side: the head goes first, the body after a 100 or after a short wait. |
+| `http/http1_continue` | `Expect: 100-continue` on the client side: the head goes first, the body after a 100; with no response within the wait, TimedOut and no body. |
 | `http/http1_framing` | How long an HTTP/1.1 body is (RFC 9112 §6): none, Content-Length, chunked, until the connection closes, or a tunnel or upgrade after the head. |
 | `http/http1_head` | HTTP/1.1 message heads (RFC 9112): the start line and the fields, read from text and checked. |
 | `http/http1_message_writing` | Writing whole HTTP/1.1 messages: head and body, in one write when the body is in memory. |

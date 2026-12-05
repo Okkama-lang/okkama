@@ -38,8 +38,8 @@ module mail/smtp_session v1.0.0;
 // SCRAM, LOGIN, CRAM-MD5 and OAuth are not spoken. A refusal is
 // SmtpFailure.rejected(SmtpStep.authentication, …) and the connection is
 // closed. The password lives in a SecretBytes and appears in no error.
-// EHLO is required: a server that refuses it is SmtpFailure.rejected(hello),
-// and there is no fallback to HELO.
+// EHLO is required: a server that refuses it is
+// SmtpFailure.rejected(SmtpStep.hello, …), and there is no fallback to HELO.
 //
 // One submission is one transaction, and a session sends any number of them,
 // one after another. Submissions started together wait for each other, so

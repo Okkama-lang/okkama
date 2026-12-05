@@ -1,0 +1,21 @@
+module greet/native;
+
+native object Text;
+
+native add(a is int, b is int) is int;
+
+native greeting(name is string) is string;
+
+native square(value is int) is int;
+
+native reversed(bytes is @byte) is @byte;
+
+native counts(words is @string) is %string:int;
+
+native initial(text is string) is Maybe<char>;
+
+native text(value is string) is Text;
+
+native async shout(text is Text) is string;
+
+native release(text is Text) is void;

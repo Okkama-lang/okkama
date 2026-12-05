@@ -1,4 +1,9 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
+//!
+//! The C ABI between an Okkama host and a native extension, and nothing else: no dependencies, no compiler or VM
+//! types (#1238). Rust extensions use it through `okkama-ext`; C extensions include the header. `tests/header.rs`
+//! compiles the header against these definitions (sizes, offsets, constants, callback prototypes).
 #![allow(non_camel_case_types, unsafe_code)]
 
 use core::ffi::{c_char, c_void};
@@ -43,7 +48,7 @@ pub struct okk_call { pub host: *const okk_host }
 
 #[repr(C)]
 #[derive(Debug)]
-/// Valid only during execute; sticky task cancellation or run interruption.
+/// Valid until execute returns, from any thread; sticky task cancellation or run interruption.
 pub struct okk_cancel { pub cancelled: unsafe extern "C" fn(*const okk_cancel) -> u32 }
 
 pub type okk_sync = unsafe extern "C" fn(*mut okk_call, *const okk_slot, *mut okk_slot) -> u32;
@@ -145,3 +150,44 @@ pub struct okk_host {
     pub fail: unsafe extern "C" fn(*mut okk_call, *const u8, usize, *const u8, usize) -> u32,
     pub interrupted: unsafe extern "C" fn(*mut okk_call, *mut u32) -> u32,
 }
+
+// ABI 1 is frozen (#1238): these layouts are what released hosts and extensions were built with, and every build
+// of this crate, on every target, checks them. Changing one is a new wire ABI: a new OKKAMA_EXT_ABI, never ABI 1.
+// `P` is the pointer size (8 on 64-bit, 4 on 32-bit targets); u64's alignment is the target's own.
+const _: () = {
+    use core::mem::{align_of, offset_of, size_of};
+    const P: usize = size_of::<usize>();
+    assert!(OKKAMA_EXT_ABI == 1);
+    assert!(size_of::<okk_slot>() == 16 && align_of::<okk_slot>() == align_of::<u64>());
+    assert!(offset_of!(okk_slot, bits) == 0 && offset_of!(okk_slot, kind) == 8);
+    assert!(size_of::<okk_call>() == P && offset_of!(okk_call, host) == 0);
+    assert!(size_of::<okk_cancel>() == P && offset_of!(okk_cancel, cancelled) == 0);
+    assert!(size_of::<okk_async>() == 4 * P);
+    assert!(offset_of!(okk_async, prepare) == 0 && offset_of!(okk_async, execute) == P);
+    assert!(offset_of!(okk_async, complete) == 2 * P && offset_of!(okk_async, drop) == 3 * P);
+    assert!(size_of::<okk_export>() == 5 * P);
+    assert!(offset_of!(okk_export, symbol) == 0 && offset_of!(okk_export, signature) == P);
+    assert!(offset_of!(okk_export, params) == 2 * P && offset_of!(okk_export, sync) == 3 * P);
+    assert!(offset_of!(okk_export, r#async) == 4 * P);
+    assert!(size_of::<okk_state_type>() == 2 * P);
+    assert!(offset_of!(okk_state_type, name) == 0 && offset_of!(okk_state_type, drop) == P);
+    // abi and size share the first 8 bytes; each u32 count is followed by padding up to the next pointer.
+    assert!(offset_of!(okk_extension, abi) == 0 && offset_of!(okk_extension, size) == 4);
+    assert!(offset_of!(okk_extension, name) == 8 && offset_of!(okk_extension, exports) == 8 + P);
+    assert!(offset_of!(okk_extension, export_count) == 8 + 2 * P);
+    assert!(offset_of!(okk_extension, states) == 8 + 3 * P && offset_of!(okk_extension, state_count) == 8 + 4 * P);
+    assert!(size_of::<okk_extension>() == 8 + 5 * P);
+    // The host table: 21 callbacks in this order.
+    assert!(size_of::<okk_host>() == 21 * P);
+    assert!(offset_of!(okk_host, text) == 0 && offset_of!(okk_host, bytes) == P);
+    assert!(offset_of!(okk_host, text_new) == 2 * P && offset_of!(okk_host, bytes_new) == 3 * P);
+    assert!(offset_of!(okk_host, bytes_reserve) == 4 * P && offset_of!(okk_host, bigint_read) == 5 * P);
+    assert!(offset_of!(okk_host, bigint_new) == 6 * P && offset_of!(okk_host, rat_parts) == 7 * P);
+    assert!(offset_of!(okk_host, rat_new) == 8 * P && offset_of!(okk_host, array_len) == 9 * P);
+    assert!(offset_of!(okk_host, array_get) == 10 * P && offset_of!(okk_host, array_read) == 11 * P);
+    assert!(offset_of!(okk_host, array_new) == 12 * P && offset_of!(okk_host, map_len) == 13 * P);
+    assert!(offset_of!(okk_host, map_entries) == 14 * P && offset_of!(okk_host, map_new) == 15 * P);
+    assert!(offset_of!(okk_host, state_new) == 16 * P && offset_of!(okk_host, state_get) == 17 * P);
+    assert!(offset_of!(okk_host, state_release) == 18 * P && offset_of!(okk_host, fail) == 19 * P);
+    assert!(offset_of!(okk_host, interrupted) == 20 * P);
+};

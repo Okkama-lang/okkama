@@ -273,8 +273,10 @@ main.ok:3:15: syntax error at "2": Expect ";" after let declaration.
 
 `okkama lint` — то же, что `okkama check`, плюс правила линтера
 (`ide::lint`): `unused-import`, `unused-let` (кроме имён с `_` и объектов с
-`destroy`), `unused-private`, `unreachable`, `snake-case`; код 1, если есть
-находки.
+`destroy`), `unused-hidden`, `unreachable`, `snake-case`, `hidden-error`,
+`non-exhaustive-match`, `doc-note`, `missing-docs`, `unresolved-doc-link` и
+заметка `accessor`; код 1, если есть ошибка или предупреждение (заметка код
+не меняет).
 
 `okkama lsp` — сервер языка (`syntax::format`, `ide`, `lowering::inspect`):
 диагностики и линтер, наведение, переход к определению, ссылки и подсветка

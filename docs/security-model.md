@@ -180,7 +180,7 @@ bytes; `Counted` is available for an embedder's allocator (`sparrow-core/src/bud
 `sparrow-core/tests/budget.rs`, `runaway_programs_stop_within_their_budgets`.
 
 `MemoryScope::Runtime` instead reads `Heap::held_bytes`: heap pages, large objects and accounted Rust memory
-owned by heap objects, without a process probe (`sparrow-core/src/runtime.rs`; `sparrow-core/src/heap.rs`).
+owned by heap objects, and the size live extension states declare ([#1324]), without a process probe (`sparrow-core/src/runtime.rs`; `sparrow-core/src/heap.rs`).
 Regression: `okkama-cli/tests/runtime_budgets.rs`, `runtimes_in_one_process_keep_their_own_memory_budgets`
 ([#269]). It excludes memory outside that accounting, including native-library allocations and other threads;
 it is not a total per-tenant or process quota. Polling and selected allocation preflights do not bound every
@@ -261,3 +261,4 @@ its build scripts; loading runs the OS loader's constructors. For code you do no
 [#375]: https://github.com/Okkama-lang/okkama/issues/375
 [#405]: https://github.com/Okkama-lang/okkama/issues/405
 [#960]: https://github.com/Okkama-lang/okkama/issues/960
+[#1324]: https://github.com/Okkama-lang/okkama/issues/1324

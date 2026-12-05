@@ -381,12 +381,77 @@ struct Marker<'a> {
 #[derive(Debug)]
 struct Page {
     class: usize,
-    memory: Box<[u64]>,
+    /// #1328: a raw block, not a `Box`: its cells are addressed by integer `Word`s.
+    memory: Block,
     /// Stable identity (indices shift when empty pages are freed).
     id: u32,
     /// #538: the page held no live cell at the last sweep, which left these free cells. While no allocation
     /// takes them, the next sweep keeps them without looking at the page.
     idle: Option<Reserved>,
+}
+
+/// #1328: heap memory addressed by integer `Word`s (the collector, the allocator and machine code): a raw
+/// allocation of `words` u64s with `Layout::array::<u64>(words)`, freed by its drop. A `Box<[u64]>` is retagged as
+/// unique whenever it moves or is reborrowed, and that invalidates the integer addresses taken from it under Rust's
+/// aliasing models (Miri's Stacked and Tree Borrows); a raw allocation has no owner but its exposed address. The
+/// interpreter's register chunks are blocks too (#1329).
+#[derive(Debug)]
+pub(crate) struct Block {
+    base: Word,
+    words: usize,
+}
+
+impl Block {
+    fn layout(words: usize) -> std::alloc::Layout {
+        std::alloc::Layout::array::<u64>(words).expect("heap block size")
+    }
+
+    /// `words` (at least one) words, zeroed or uninitialised.
+    pub(crate) fn new(words: usize, zeroed: bool) -> Self {
+        assert!(words > 0, "an empty heap block");
+        let layout = Self::layout(words);
+        // SAFETY: a non-zero layout.
+        let pointer = unsafe { if zeroed { std::alloc::alloc_zeroed(layout) } else { std::alloc::alloc(layout) } };
+        if pointer.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        // The cast exposes the allocation's provenance: every access goes through this integer address.
+        Self { base: pointer as Word, words }
+    }
+
+    /// Take over a raw allocation of `words` words.
+    /// # Safety
+    /// `base` came from the global allocator with `Layout::array::<u64>(words)`, and nothing else frees it.
+    unsafe fn from_raw(base: Word, words: usize) -> Self {
+        debug_assert!(words > 0 && base != 0 && base.is_multiple_of(8));
+        Self { base, words }
+    }
+
+    fn as_ptr(&self) -> *const u64 {
+        self.base as *const u64
+    }
+
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut u64 {
+        self.base as *mut u64
+    }
+
+    /// Its length in words.
+    pub(crate) fn len(&self) -> usize {
+        self.words
+    }
+
+    /// The header of the cell it holds (a large object).
+    fn header(&self) -> u64 {
+        // SAFETY: a live block whose first word is written before the block is kept.
+        unsafe { *self.as_ptr() }
+    }
+}
+
+impl Drop for Block {
+    fn drop(&mut self) {
+        // SAFETY: allocated with this layout (`new`, `from_raw`); dropped once.
+        unsafe { std::alloc::dealloc(self.base as *mut u8, Self::layout(self.words)) };
+    }
 }
 
 /// #1149: copy `source` to `to`; a short piece by two overlapping word or half-word moves instead of a call to
@@ -437,8 +502,9 @@ pub struct HeapStats {
     pub pages: usize,
     pub large: usize,
     /// Rust memory owned by heap objects (payloads, big integer digits;
-    /// estimated, #331): charged since the start, and owned by the objects
-    /// alive after the last collection.
+    /// estimated, #331) and the native memory extension states declare
+    /// (#1324): charged since the start, and owned by the objects alive
+    /// after the last collection.
     pub external_allocated_bytes: usize,
     pub external_live_bytes: usize,
     /// Collections triggered mostly by that memory rather than by heap cells.
@@ -474,7 +540,7 @@ pub struct Heap {
     pub(crate) idle_pages_kept: u64,
     /// #1114: general pages the sweeps took back whole by the liveness map, without reading a cell.
     pub(crate) dead_pages_unread: u64,
-    large: Vec<Box<[u64]>>,
+    large: Vec<Block>,
     /// Bytes of the large objects, live or not yet swept.
     large_bytes: usize,
     /// Allocation pressure since the last collection, in two parts (#331):
@@ -708,6 +774,43 @@ impl Heap {
         self.pages.len() * PAGE_BYTES + self.large_bytes + self.external_live + self.external + self.node_growth()
     }
 
+    // #1324: native memory that live host resources declare (extension states' `bytes`). No heap object owns it,
+    // so no sweep finds it; the host keeps the total of what is alive, out of the runtime's hot part (the heap
+    // has no field for it), and the heap counts it as the Rust memory of its objects: pressure in `external`
+    // until a collection, then in `external_live` (what it holds and the next threshold) until freed.
+
+    /// #1324: `bytes` of native memory a host resource declares and holds until [`Heap::free_native`]: pressure
+    /// now, as a payload's owned memory is when it is made. Returns the epoch to give back to `free_native`.
+    pub fn hold_native(&mut self, bytes: usize) -> usize {
+        self.external += bytes;
+        self.collections
+    }
+
+    /// #1324: a host resource declared in `epoch` ([`Heap::hold_native`]) freed its `bytes`. Made since the last
+    /// collection, they leave the pressure as freed memory does ([`Heap::discharge_external`]); otherwise what the
+    /// last collection found alive ([`Heap::settle_native`]), and the threshold with it.
+    pub fn free_native(&mut self, bytes: usize, epoch: usize) {
+        if epoch == self.collections {
+            self.external = self.external.saturating_sub(bytes);
+        } else {
+            self.external_live -= bytes;
+            self.reset_threshold();
+        }
+    }
+
+    /// #1324: after a collection, once the host has dropped what died in it, `bytes` of native memory are alive:
+    /// held from now on, not pressure, and part of the next threshold. Exact as a sweep is: `external_live` was
+    /// recomputed without them.
+    pub fn settle_native(&mut self, bytes: usize) {
+        self.external_live += bytes;
+        self.reset_threshold();
+    }
+
+    /// The threshold a collection sets from what it found alive; zero under stress.
+    fn reset_threshold(&mut self) {
+        self.threshold = if self.stress { 0 } else { (self.live + self.external_live).max(COLLECTION_FLOOR) };
+    }
+
     /// Bytes of persistent map nodes allocated since the last collection.
     #[inline]
     fn node_growth(&self) -> usize {
@@ -781,7 +884,7 @@ impl Heap {
             }
         }
         for memory in &self.large {
-            visit(memory.as_ptr() as Word, memory[0], memory.len() * 8, &mut next);
+            visit(memory.as_ptr() as Word, memory.header(), memory.len() * 8, &mut next);
         }
         let [ol, yl, od, yd, ml] = counts;
         eprintln!(
@@ -794,7 +897,7 @@ impl Heap {
 
     pub fn set_stress(&mut self, on: bool) {
         self.stress = on;
-        self.threshold = if on { 0 } else { (self.live + self.external_live).max(COLLECTION_FLOOR) };
+        self.reset_threshold();
     }
 
     /// Report the death of `object` through [`Heap::take_released`].
@@ -824,18 +927,24 @@ impl Heap {
     pub fn allocate(&mut self, words: usize) -> Word {
         okkama_devtrace::count!("runtime", "heap words allocated", words);
         let Some(class) = Self::class_of(words) else {
-            self.allocated += words * 8;
-            self.large_bytes += words * 8;
-            let held = self.held_bytes();
-            if let Some(watch) = &mut self.watch {
-                watch.grow(words * 8, held);
-            }
-            let mut memory = vec![0u64; words].into_boxed_slice();
-            let address = memory.as_mut_ptr() as Word;
-            self.large.push(memory);
-            return address;
+            return self.adopt_large(Block::new(words, true));
         };
         self.allocate_class(class)
+    }
+
+    /// Count and keep a large object. Its words are initialised (in Rust's sense; `allocate`'s caller still writes
+    /// the header and its words): from here on the collector can see it.
+    fn adopt_large(&mut self, mut memory: Block) -> Word {
+        let bytes = memory.len() * 8;
+        self.allocated += bytes;
+        self.large_bytes += bytes;
+        let held = self.held_bytes();
+        if let Some(watch) = &mut self.watch {
+            watch.grow(bytes, held);
+        }
+        let address = memory.as_mut_ptr() as Word;
+        self.large.push(memory);
+        address
     }
 
     /// Size class of an object of `words` words, if it is not large.
@@ -883,7 +992,7 @@ impl Heap {
             watch.grow(PAGE_BYTES, held);
         }
         let size = CELL_WORDS[class];
-        let mut memory = vec![0u64; PAGE_WORDS - PAGE_WORDS % size].into_boxed_slice();
+        let mut memory = Block::new(PAGE_WORDS - PAGE_WORDS % size, true);
         let base = memory.as_mut_ptr() as Word;
         debug_assert_eq!(self.free[class], 0, "a page is added when the list is empty");
         self.free[class] = thread(base, memory.len(), size);
@@ -1623,10 +1732,9 @@ impl Heap {
         let array = self.resize_large_buffer(buffer, old, words);
         let position = self.builder_large.iter().position(|&(address, _)| address == array).expect("a large builder buffer");
         self.builder_large.swap_remove(position);
-        // SAFETY: a global allocation of exactly `words` u64s with `Layout::array::<u64>(words)`, the layout a boxed
-        // slice of that length frees with; the header and the array's elements are written.
-        let memory = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(array as *mut u64, words)) };
-        self.large.push(memory);
+        // SAFETY: a global allocation of exactly `words` u64s with `Layout::array::<u64>(words)`, no longer a builder
+        // buffer; the header and the array's elements are written.
+        self.large.push(unsafe { Block::from_raw(array, words) });
         array
     }
 
@@ -1975,12 +2083,61 @@ impl Heap {
 
     /// A byte array (`@byte`): one byte per element after the header.
     pub fn allocate_bytes(&mut self, bytes: &[u8]) -> Word {
-        self.counted("bytes", 0, 1 + bytes.len().div_ceil(8));
-        let array = self.allocate(1 + bytes.len().div_ceil(8));
+        let words = 1 + bytes.len().div_ceil(8);
+        self.counted("bytes", 0, words);
+        let Some(class) = Self::class_of(words) else {
+            return self.allocate_large_bytes(bytes, words);
+        };
+        // As `allocate`, with the size class already known: the small path does the work it did before #1326.
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        let array = self.allocate_class(class);
         // SAFETY: room for the header and the bytes.
         unsafe {
             *(array as *mut u64) = header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED;
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), (array + 8) as *mut u8, bytes.len());
+        }
+        array
+    }
+
+    /// `allocate_bytes` for a large array, out of line: the small path stays as short as before #1328.
+    #[inline(never)]
+    fn allocate_large_bytes(&mut self, bytes: &[u8], words: usize) -> Word {
+        // #1326: the copy writes every byte but the last word's padding, so a large array is not zero-filled
+        // first (calloc wrote each byte once more). It is complete before `adopt_large` shows it to the collector.
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        let mut memory = Block::new(words, false);
+        let base = memory.as_mut_ptr();
+        // SAFETY: a fresh block of `words` words (more than one: a large array), which `bytes` cannot alias.
+        // Every word is written before the block is kept: word 0 is the header; the last word, the padding after
+        // the last byte, is zeroed first; the copy then writes bytes 8..8 + len, which cover words 1..words - 1
+        // (8 * (words - 1) <= 8 + len) and the start of the last word.
+        unsafe {
+            base.write(header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED);
+            base.add(words - 1).write(0);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), base.cast::<u8>().add(8), bytes.len());
+        }
+        self.adopt_large(memory)
+    }
+
+    /// A byte array of `len` zero bytes, made in place (#1326: `bytes_reserve` no longer copies in a temporary
+    /// zeroed vector).
+    pub fn allocate_zeroed_bytes(&mut self, len: usize) -> Word {
+        let words = 1 + len.div_ceil(8);
+        self.counted("bytes", 0, words);
+        let header = header(ARRAY, Repr::Raw, length(len)) | PACKED;
+        if Self::class_of(words).is_none() {
+            okkama_devtrace::count!("runtime", "heap words allocated", words);
+            // Zeroed by the allocator, in one pass (fresh pages cost nothing until written).
+            let mut memory = Block::new(words, true);
+            // SAFETY: the block's first word.
+            unsafe { memory.as_mut_ptr().write(header) };
+            return self.adopt_large(memory);
+        }
+        let array = self.allocate(words);
+        // SAFETY: a cell of `words` words; a reused small cell holds stale bytes, so they are zeroed.
+        unsafe {
+            *(array as *mut u64) = header;
+            std::ptr::write_bytes((array + 8) as *mut u64, 0, words - 1);
         }
         array
     }
@@ -2319,6 +2476,30 @@ impl Heap {
         seen
     }
 
+    /// Devtrace (#1291): the bytes of the packed byte arrays (`@byte`) that `starts` reach, through every object,
+    /// frames included (what a root keeps alive). Diagnostic, linear in what is reached.
+    pub fn reached_bytes(&self, starts: &[Word]) -> u64 {
+        let mut seen = std::collections::HashSet::new();
+        let mut worklist: Vec<Word> = starts.to_vec();
+        let mut bytes = 0u64;
+        while let Some(object) = worklist.pop() {
+            if object == 0 || object & 7 != 0 || !seen.insert(object) {
+                continue;
+            }
+            // SAFETY: a queued word is a live object pointer; the mark bit is masked out.
+            let header = unsafe { *(object as *const u64) } & !MARK;
+            if kind(header) == ARRAY && header & PACKED != 0 && header & SHARED == 0 {
+                bytes += u64::from(payload(header));
+            }
+            self.trace_object(object, &mut |word: Word, repr: Repr| {
+                if let Some(pointer) = repr.pointer(word) {
+                    worklist.push(pointer);
+                }
+            });
+        }
+        bytes
+    }
+
     /// #881: the traced fields of a live frame below the byte offset `limit` (its language slots, below the tail),
     /// with their representations.
     pub fn frame_fields_below(&self, frame: Word, limit: u64) -> Vec<(Word, Repr)> {
@@ -2587,9 +2768,10 @@ impl Heap {
         });
         self.large.retain_mut(|memory| {
             let address = memory.as_mut_ptr() as Word;
-            let header = memory[0];
+            let header = memory.header();
             if header & MARK != 0 {
-                memory[0] = header & !MARK;
+                // SAFETY: the block's header word.
+                unsafe { memory.as_mut_ptr().write(header & !MARK) };
                 live += memory.len() * 8;
                 if let Some(allocations) = &mut self.allocations {
                     census(&mut allocations.live_dense, header, memory.len() * 8);
@@ -2622,6 +2804,7 @@ impl Heap {
         self.nodes_at_collection = nodes_allocated;
         let external_live = external_live + nodes_live;
         self.external_live = external_live;
+        // #1324: live native memory joins `external_live` when the host settles it (`Heap::settle_native`).
         self.threshold = if self.stress { 0 } else { (live + external_live).max(COLLECTION_FLOOR) };
         self.release_empty_pages(empty);
         // After the empty pages join the reserve (#1114: before, their cells escaped the poison).
@@ -2836,6 +3019,214 @@ mod tests {
         assert!(heap.allocated >= COLLECTION_FLOOR);
     }
 
+    /// #1326: test bytes never 0 or 0xFF, so a byte the copy missed shows up whether it reads as fresh (zero) or
+    /// as the dirty buffer freed just before (0xFF).
+    fn pattern(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i % 250 + 1) as u8).collect()
+    }
+    /// Large arrays at every padding (0–7 bytes past a word) and a few MiB, after freeing a 0xFF buffer of the
+    /// same size so the allocator is likely to hand dirty memory back.
+    fn large_lengths() -> Vec<usize> {
+        let mut lengths: Vec<usize> = (0..8).map(|tail| SMALL_CLASS_LIMIT * 8 + tail).collect();
+        // Miri interprets about a thousand times slower: there, a large array just past the limit is enough. The
+        // large objects break its aliasing models (#1328), so run it without them: `MIRIFLAGS="-Zmiri-permissive-
+        // provenance -Zmiri-disable-stacked-borrows" cargo +nightly miri test -p sparrow-core --lib heap_bytes_1326`.
+        lengths.push(if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (3 << 20) + 5 });
+        lengths
+    }
+    /// Probabilistic for large lengths: whether the allocator hands this block back is its choice. A missed byte is
+    /// caught either way (the pattern has no 0 and no 0xFF); a padding left uninitialised is caught for sure only
+    /// under Miri. Small cells are reused deterministically (see `heap_bytes_1326_zeroed_bytes_are_zero`).
+    fn dirty(len: usize) {
+        drop(std::hint::black_box(vec![0xFFu8; (1 + len.div_ceil(8)) * 8]));
+    }
+    fn padding_is_zero(heap: &Heap, array: Word) -> bool {
+        let len = heap.array_length(array);
+        let words = 1 + len.div_ceil(8);
+        // SAFETY: the array's last word.
+        let last = unsafe { *((array as *const u64).add(words - 1)) };
+        len.is_multiple_of(8) || last >> (len % 8 * 8) == 0
+    }
+
+    /// #1326: a large `@byte` made without zero-filling holds exactly the copied bytes and zero padding.
+    #[test]
+    fn heap_bytes_1326_large_copy_covers_every_byte() {
+        let mut heap = Heap::new(layouts());
+        for len in large_lengths() {
+            assert!(Heap::class_of(1 + len.div_ceil(8)).is_none(), "{len} is a large object");
+            let source = pattern(len);
+            dirty(len);
+            let before = heap.stats().large;
+            let array = heap.allocate_bytes(&source);
+            assert_eq!(heap.stats().large, before + 1);
+            assert!(heap.is_bytes(array));
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.bytes(array) == &source[..], "the bytes of a {len}-byte array");
+            assert!(padding_is_zero(&heap, array), "the padding of a {len}-byte array");
+        }
+    }
+
+    /// #1326: `allocate_zeroed_bytes` (bytes_reserve) gives zeroes, small cells reused from a dirty array included.
+    #[test]
+    fn heap_bytes_1326_zeroed_bytes_are_zero() {
+        for len in [0, 1, 7, 8, 9, 100, 1000] {
+            let mut heap = Heap::new(layouts());
+            let dirty: Vec<Word> = (0..64).map(|_| heap.allocate_bytes(&vec![0xFF; len])).collect();
+            heap.collect(|_| {});
+            let array = heap.allocate_zeroed_bytes(len);
+            assert!(dirty.contains(&array), "the {len}-byte array reuses a dirty cell");
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.is_bytes(array));
+            assert!(heap.bytes(array).iter().all(|&b| b == 0), "{len} zero bytes");
+            assert!(padding_is_zero(&heap, array));
+        }
+        let mut heap = Heap::new(layouts());
+        for len in large_lengths() {
+            dirty(len);
+            let array = heap.allocate_zeroed_bytes(len);
+            assert_eq!(heap.array_length(array), len);
+            assert!(heap.bytes(array).iter().all(|&b| b == 0), "{len} zero bytes");
+            assert!(padding_is_zero(&heap, array));
+        }
+    }
+
+    /// #1328: every kind of heap block (pages of several classes; large objects from `allocate`, from
+    /// `allocate_bytes` uninitialised, from `allocate_zeroed_bytes` and from a finished builder's buffer, taken as is
+    /// or shrunk) is written, marked, unmarked, swept and freed through integer addresses only, pages also while the
+    /// heap lives on. Small enough for Miri, which this test is for:
+    /// `MIRIFLAGS="-Zmiri-permissive-provenance" cargo +nightly miri test -p sparrow-core --lib heap_blocks_1328` (Stacked
+    /// Borrows; add `-Zmiri-tree-borrows` for Tree Borrows). Natively it checks the same contents and counts.
+    #[test]
+    fn heap_blocks_1328_are_addressed_only_by_words() {
+        for stress in [false, true] {
+            let mut heap = Heap::new(layouts());
+            heap.set_stress(stress);
+            // Pages: objects, texts and small arrays of several size classes.
+            let seven = heap.int(7);
+            let mut kept = Vec::new();
+            for n in 0..40 {
+                let node = heap.object_new(0, &[UNBOUND, seven]);
+                let text = heap.allocate_text(&format!("t{n}"));
+                let small = heap.allocate_array(Repr::Int, &vec![word::small(n).unwrap(); 1 + n as usize % 9]);
+                if n % 4 == 0 {
+                    kept.extend([node, text, small]);
+                }
+            }
+            // Large objects, one of each origin.
+            let count = SMALL_CLASS_LIMIT + 3;
+            let ints: Vec<Word> = (0..count as i64).map(|n| word::small(n).unwrap()).collect();
+            let array = heap.allocate_array(Repr::Int, &ints);
+            let bytes: Vec<u8> = (0..count * 8 + 5).map(|i| (i % 250 + 1) as u8).collect();
+            let copied = heap.allocate_bytes(&bytes);
+            let zeroed = heap.allocate_zeroed_bytes(count * 8 + 3);
+            // A builder's buffer taken as it is, and one shrunk to its length first (`Block::from_raw` must get the
+            // layout the realloc left, or the block's drop frees with the wrong one).
+            let builder = heap.allocate_builder(Repr::Int, count);
+            heap.builder_fill(builder, count, |n| word::small(n as i64).unwrap());
+            let finished = heap.builder_finish(builder, false);
+            let roomy = heap.allocate_builder(Repr::Int, count + 40);
+            heap.builder_fill(roomy, count, |n| word::small(n as i64).unwrap());
+            let shrunk = heap.builder_finish(roomy, false);
+            heap.allocate_bytes(&bytes); // dead at once
+            assert_eq!(heap.stats().large, 6);
+            kept.extend([array, copied, zeroed, finished, shrunk]);
+            for _ in 0..2 {
+                heap.collect(|visit| kept.iter().for_each(|&word| visit(word, Repr::Ref)));
+                assert_eq!(heap.stats().large, 5);
+                assert!(heap.elements(array) == ints && heap.elements(finished) == ints && heap.elements(shrunk) == ints);
+                assert!(heap.bytes(copied) == &bytes[..]);
+                assert!(heap.bytes(zeroed).iter().all(|&byte| byte == 0));
+                assert_eq!(heap.text(kept[1]), "t0");
+                assert_eq!(heap.integer(heap.field(kept[0], 1)), Integer::Small(7));
+                assert!(kept.iter().all(|&word| heap.header_of(word) & MARK == 0), "marks cleared");
+            }
+            if !stress {
+                // Pages freed while the heap lives on (#435): more empty pages than a sweep keeps.
+                let keep = COLLECTION_FLOOR / PAGE_BYTES + EMPTY_PAGES_SLACK;
+                let cell = vec![word::small(1).unwrap(); SMALL_CLASS_LIMIT - 1];
+                let burst: Vec<Word> =
+                    (0..(keep + 8) * (PAGE_WORDS / SMALL_CLASS_LIMIT)).map(|_| heap.allocate_array(Repr::Int, &cell)).collect();
+                heap.collect(|visit| burst.iter().chain(&kept).for_each(|&word| visit(word, Repr::Ref)));
+                let peak = heap.stats().pages;
+                assert!(peak > keep + 8, "{peak} pages at the peak");
+                heap.collect(|visit| kept.iter().for_each(|&word| visit(word, Repr::Ref)));
+                assert!(heap.stats().pages <= peak - 8, "{} pages after {peak}", heap.stats().pages);
+                let again = heap.allocate_array(Repr::Int, &cell);
+                heap.collect(|visit| visit(again, Repr::Ref));
+                assert!(heap.elements(again) == cell);
+            }
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 0);
+            assert_eq!(heap.stats().live_bytes, 0);
+        }
+    }
+
+    /// #1326: the collector only ever sees whole arrays: kept ones intact, dead ones freed, with stress on or off.
+    #[test]
+    fn heap_bytes_1326_collector_sees_whole_arrays() {
+        for stress in [false, true] {
+            let mut heap = Heap::new(layouts());
+            heap.set_stress(stress);
+            let len = if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (3 << 20) + 5 };
+            let source = pattern(len);
+            let kept = heap.allocate_bytes(&source);
+            heap.allocate_bytes(&pattern(len - 1));
+            let zeroed = heap.allocate_zeroed_bytes(len);
+            heap.allocate_zeroed_bytes(len + 1);
+            assert!(heap.needs_collection() || !stress);
+            heap.collect(|visit| { visit(kept, Repr::Ref); visit(zeroed, Repr::Ref); });
+            assert_eq!(heap.stats().large, 2);
+            assert!(heap.bytes(kept) == &source[..]);
+            assert!(heap.bytes(zeroed).iter().all(|&b| b == 0));
+            assert!(padding_is_zero(&heap, kept) && padding_is_zero(&heap, zeroed));
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 0);
+            assert_eq!(heap.stats().live_bytes, 0);
+        }
+    }
+
+    /// #1326 measurement, not a check: VM-thread time of a large `@byte` result (`bytes_new`) and of `bytes_reserve`,
+    /// the paths before the fix (zero-filled cell, then the copy; a temporary zeroed vector copied in) against the
+    /// fix, alternating, five times per size. `cargo test --release -p sparrow-core --lib heap_bytes_1326_measure
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn heap_bytes_1326_measure() {
+        use std::time::Instant;
+        fn before_new(heap: &mut Heap, bytes: &[u8]) -> Word {
+            let array = heap.allocate(1 + bytes.len().div_ceil(8));
+            // SAFETY: as allocate_bytes before #1326.
+            unsafe {
+                *(array as *mut u64) = header(ARRAY, Repr::Raw, length(bytes.len())) | PACKED;
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), (array + 8) as *mut u8, bytes.len());
+            }
+            array
+        }
+        for mib in [1usize, 16, 64] {
+            let len = mib << 20;
+            let source = pattern(len);
+            let mut heap = Heap::new(layouts());
+            let mut times: [Vec<f64>; 4] = Default::default();
+            for _ in 0..5 {
+                let mut time = |slot: usize, heap: &mut Heap, f: &dyn Fn(&mut Heap) -> Word| {
+                    let start = Instant::now();
+                    std::hint::black_box(f(heap));
+                    times[slot].push(start.elapsed().as_secs_f64() * 1e3);
+                    heap.collect(|_| {});
+                };
+                time(0, &mut heap, &|h| before_new(h, &source));
+                time(1, &mut heap, &|h| h.allocate_bytes(&source));
+                time(2, &mut heap, &|h| before_new(h, &vec![0; len]));
+                time(3, &mut heap, &|h| h.allocate_zeroed_bytes(len));
+            }
+            for (name, mut t) in ["bytes_new before", "bytes_new after", "reserve before", "reserve after"].into_iter().zip(times) {
+                let first = t[0];
+                t.sort_by(f64::total_cmp);
+                println!("{mib:>3} MiB {name:<17} median {:>7.3} ms  min {:>7.3}  max {:>7.3}  first {:>7.3}", t[2], t[0], t[4], first);
+            }
+        }
+    }
+
     fn layouts() -> Layouts {
         Layouts {
             // 0: Node { next: ref, value: int }   1: Pair { left, right: ref }
@@ -2847,6 +3238,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn gc_layout_descriptors_preserve_every_non_raw_index_and_repr() {
         // Exhaust every short layout, including empty, all-Raw and dense ones.
         for length in 0..=6 {
@@ -3100,6 +3492,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn marking_a_million_node_chain_does_not_recurse() {
         let mut heap = Heap::new(layouts());
         let mut head = UNBOUND;
@@ -3119,6 +3512,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn repeated_garbage_reuses_free_cells_and_memory_stays_bounded() {
         let mut heap = Heap::new(layouts());
         let kept = heap.allocate_text("kept across every collection 🙂");
@@ -3139,6 +3533,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn reused_cells_bring_a_collection_and_the_heap_stops_growing() {
         // #522: garbage of heap cells alone, nothing charged as Rust memory.
         // Before, only new pages counted, so every cycle first reused all
@@ -3165,6 +3560,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn empty_pages_after_a_burst_are_released() {
         // #435: a burst keeps many objects alive, then they all die. The heap
         // keeps only the pages the next cycle can fill, not its high water.
@@ -3386,6 +3782,7 @@ mod tests {
     /// #538: a page found empty by a sweep is kept without a walk by the next one, as long as no allocation
     /// took its chain; a page whose chain was taken is walked again, and its survivors stay intact.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn an_idle_empty_page_is_not_walked_until_an_allocation_takes_its_chain() {
         let mut heap = Heap::new(layouts());
         for i in 0..20_000 {
@@ -3460,6 +3857,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn payload_436_cell_layout_census_and_reinitialization() {
         assert_eq!(std::mem::offset_of!(PayloadCell, header), 0);
         assert!(align_of::<PayloadCell>() <= align_of::<u64>());
@@ -3491,6 +3889,7 @@ mod tests {
     /// #1114: a page whose one live cell is its first, a middle or its last keeps it, unmarked and intact, cycle
     /// after cycle, while the allocator hands out every other cell of the page exactly once.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn a_survivor_anywhere_in_a_page_keeps_it_1114() {
         let cells = PAGE_WORDS / 2;
         for keep in [0, cells / 2, cells - 1] {
@@ -3611,6 +4010,7 @@ mod tests {
     /// digit-by-digit reference gives: every length up to 41 digits (whole steps of four and remainders), carries
     /// that run through all-ones digits, and both signs.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn bigint_addition_matches_a_reference_1148() {
         use num_bigint::{BigInt, BigUint, Sign};
         fn reference(a: &[u64], b: &[u64]) -> Vec<u64> {
@@ -3808,6 +4208,91 @@ mod tests {
         assert!(total >= 9 * COLLECTION_FLOOR + live / 2 + live, "{total}");
     }
 
+    /// #1324: declared native memory is pressure while fresh, then, settled by the host after a collection, held
+    /// and part of the threshold until freed; freeing it takes it out exactly, never lifting a stress threshold.
+    /// The test plays the host: it settles the live total after each collection, as `Runtime::collect` does.
+    #[test]
+    fn declared_native_memory_is_held_until_freed() {
+        const MIB: usize = 1 << 20;
+        let mut heap = Heap::new(layouts());
+        let empty = heap.held_bytes();
+        let fresh = heap.hold_native(2 * MIB);
+        heap.free_native(2 * MIB, fresh);
+        assert_eq!((heap.held_bytes(), heap.external), (empty, 0), "freed while fresh");
+        let epoch = heap.hold_native(64 * MIB);
+        assert_eq!(heap.held_bytes(), empty + 64 * MIB, "fresh: held once, as pressure");
+        assert!(heap.needs_collection(), "fresh: pressure");
+        heap.collect(|_| {});
+        heap.settle_native(64 * MIB);
+        assert_eq!(heap.held_bytes(), heap.stats().pages * PAGE_BYTES + 64 * MIB, "held, once");
+        assert_eq!(heap.threshold, 64 * MIB);
+        // Made and freed between two collections: out of the pressure, the threshold untouched.
+        let between = heap.hold_native(8 * MIB);
+        heap.free_native(8 * MIB, between);
+        assert_eq!((heap.external, heap.threshold, heap.external_live), (0, 64 * MIB, 64 * MIB));
+        heap.collect(|_| {});
+        heap.settle_native(64 * MIB);
+        assert_eq!(heap.threshold, 64 * MIB, "stable across collections");
+        heap.free_native(64 * MIB, epoch);
+        assert_eq!((heap.held_bytes(), heap.threshold), (heap.stats().pages * PAGE_BYTES, COLLECTION_FLOOR));
+
+        heap.set_stress(true);
+        let stressed = heap.hold_native(MIB);
+        heap.collect(|_| {});
+        heap.settle_native(MIB);
+        heap.free_native(MIB, stressed);
+        assert_eq!(heap.threshold, 0, "stress keeps collecting at every safepoint");
+        // Stress off sets the threshold a collection would: live native memory in, fresh out.
+        let settled = heap.hold_native(16 * MIB);
+        heap.collect(|_| {});
+        heap.settle_native(16 * MIB);
+        let fresh = heap.hold_native(16 * MIB);
+        heap.set_stress(false);
+        assert_eq!(heap.threshold, 16 * MIB);
+        heap.free_native(16 * MIB, fresh);
+        heap.free_native(16 * MIB, settled);
+        assert_eq!((heap.external, heap.external_live, heap.threshold), (0, 0, COLLECTION_FLOOR));
+    }
+
+    /// #1324: settled native bytes join the Rust memory live objects own without replacing it, leave exactly
+    /// their own share, and the threshold is the whole live heap: cells, owned memory and native bytes.
+    #[test]
+    fn declared_native_memory_sits_beside_owned_memory() {
+        const MIB: usize = 1 << 20;
+        let mut heap = Heap::new(layouts());
+        let kept = heap.allocate_payload(Box::new(Owning(8 * COLLECTION_FLOOR)));
+        let epoch = heap.hold_native(64 * MIB);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        let owned = heap.stats().external_live_bytes;
+        assert!((8 * COLLECTION_FLOOR..9 * COLLECTION_FLOOR).contains(&owned), "{owned}");
+        let pages = heap.stats().pages * PAGE_BYTES;
+        heap.settle_native(64 * MIB);
+        assert!(heap.live > 0);
+        assert_eq!(heap.stats().external_live_bytes, owned + 64 * MIB);
+        assert_eq!(heap.held_bytes(), pages + owned + 64 * MIB);
+        assert_eq!(heap.threshold, heap.live + owned + 64 * MIB);
+        // Another state made and freed fresh; the next collection settles the same total again.
+        let fresh = heap.hold_native(16 * MIB);
+        heap.free_native(16 * MIB, fresh);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        heap.settle_native(64 * MIB);
+        assert_eq!(heap.stats().external_live_bytes, owned + 64 * MIB);
+        heap.free_native(64 * MIB, epoch);
+        assert_eq!(heap.stats().external_live_bytes, owned);
+        assert_eq!(heap.threshold, heap.live + owned);
+        assert_eq!(heap.held_bytes(), heap.stats().pages * PAGE_BYTES + owned);
+        // Under stress: the same shares, the threshold stays 0.
+        heap.set_stress(true);
+        let stressed = heap.hold_native(MIB);
+        heap.collect(|visit| visit(kept, Repr::Ref));
+        heap.settle_native(MIB);
+        assert_eq!((heap.stats().external_live_bytes, heap.threshold), (owned + MIB, 0));
+        heap.free_native(MIB, stressed);
+        assert_eq!((heap.stats().external_live_bytes, heap.threshold), (owned, 0));
+        heap.set_stress(false);
+        assert_eq!(heap.threshold, heap.live + owned);
+    }
+
     /// #332: a payload is charged once — its contents, its struct and its
     /// box — as `payload_bytes` estimates it alive; one that takes over a
     /// builder's contents is charged only for the struct and box.
@@ -3856,6 +4341,7 @@ mod tests {
     /// a replacement copies one path and leaves every older version as it
     /// was, and a version survives a collection through its nodes alone.
     #[test]
+    #[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
     fn tries_replace_one_path_and_keep_old_versions() {
         let mut heap = Heap::new(layouts());
         for n in [64usize, 65, 1056, 1057, 33_000] {

@@ -3,7 +3,7 @@
 //!
 //! | код | правило |
 //! | --- | --- |
-//! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле |
+//! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле, и ни одна встроенная форма файла на него не опирается (`ordering` на `Comparing`, #1336) |
 //! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале и объектов с `destroy`: их держат ради области жизни) |
 //! | `unused-hidden` | `hidden`-действие объекта нигде не вызывается |
 //! | `unreachable` | оператор после `return`, `throw`, `next`, `last` или другого ухода управления |
@@ -12,6 +12,7 @@
 //! | `non-exhaustive-match` | `match` по enum без payload без `else` пропускает варианты (для payload-enum это ошибка анализа) |
 //! | `doc-note` | комментарий, который не документирует ни одно объявление, или обзор модуля по обе стороны импортов |
 //! | `missing-docs` | отсутствует документация публичного объявления; ошибка только в завершённых волнах std |
+//! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195); note: код выхода не меняет |
 //!
 //! Правила намеренно консервативны: ложное предупреждение хуже пропущенного.
 
@@ -43,8 +44,9 @@ pub fn lint(
     for body in bodies.iter().filter(|body| body.module == root) {
         linter.body(body);
         linter.local_names(body);
+        linter.accessor(body);
     }
-    linter.imports(registry.modules[root].program);
+    linter.imports(root);
     linter.hidden_actions(root);
     linter.declarations(registry.modules[root].program);
     linter
@@ -67,10 +69,26 @@ struct Linter<'r, 'a> {
 
 impl Linter<'_, '_> {
     fn warn(&mut self, span: Span, code: &str, message: String, unnecessary: bool) {
+        self.push(Severity::Warning, span, code, message, unnecessary);
+    }
+
+    /// A review aid (`Severity::Note`): shown, never a failure.
+    fn note(&mut self, span: Span, code: &str, message: String) {
+        self.push(Severity::Note, span, code, message, false);
+    }
+
+    fn push(
+        &mut self,
+        severity: Severity,
+        span: Span,
+        code: &str,
+        message: String,
+        unnecessary: bool,
+    ) {
         self.out.push(Diagnostic {
             path: self.source.name().to_string(),
             range: self.lines.range(span),
-            severity: Severity::Warning,
+            severity,
             message,
             code: Some(code.to_string()),
             unnecessary,
@@ -218,6 +236,67 @@ impl Linter<'_, '_> {
         }
     }
 
+    /// `accessor` (style guide 1.2, #1195): a public action of a public object whose body is only its field,
+    /// returned as it is. Read from THIR, where `cents` and `self.cents` are both `Field` and a parameter or
+    /// local of the same name is not. Not an accessor: a hidden action or one of a hidden object (not the
+    /// object's surface), an action with parameters, an async or successor action, a role's fake (test code),
+    /// constructors, `destroy`, defaults, caps (a grant, 1.5), `main` and tests (not actions of an object), and an
+    /// action that answers a role the object does: the role asks the question (a composite's leaf, a decorator
+    /// chain's base, a fixed clock), so whether it should be asked is the role's review, not this object's. Nor is
+    /// `string() is string`, the conversion the language itself calls for a `...string` parameter
+    /// (`check::call::textual`): an object whose text is a field it keeps answers in the form callers use (1.3).
+    fn accessor(&mut self, body: &Body) {
+        let thir::BodyOwner::Method { object, method } = body.owner else {
+            return;
+        };
+        let registry = self.registry;
+        let info = &registry.objects[object.0];
+        let action = &info.methods[method];
+        let Some(decl) = action.decl else {
+            return;
+        };
+        if action.hidden
+            || action.is_async
+            || !action.params.is_empty()
+            // False for a successor, a constructor and a `void` action.
+            || !body.returns_value
+            || crate::syntax::prune::is_fake_object_name(&info.name)
+            || registry.modules[info.module].hidden.contains(&info.name)
+            || action.converts_to_text()
+            || info.does.iter().any(|(role, _)| {
+                registry.roles[role.0].methods.iter().any(|asked| asked.name == action.name && asked.params.is_empty())
+            })
+        {
+            return;
+        }
+        let [stmt] = body.block.stmts.as_slice() else {
+            return;
+        };
+        let mut value = match &stmt.kind {
+            StmtKind::Expr(value) | StmtKind::Return(Some(value)) => value,
+            _ => return,
+        };
+        // A coercion changes the static type only (a role, `any`): the caller still gets the field.
+        while let ExprKind::Coerce { value: inner, .. } = &value.kind {
+            value = inner;
+        }
+        let ExprKind::Field(field) = &value.kind else {
+            return;
+        };
+        let Some(field) = info.fields.get(*field) else {
+            return;
+        };
+        self.note(
+            decl.name.span,
+            "accessor",
+            format!(
+                "action `{}` of `{}` only returns its field `{}`; give `{}` the action its callers need \
+                 instead (tell, don't ask: style guide 1.2)",
+                action.name, info.name, field.name, info.name
+            ),
+        );
+    }
+
     /// `match` по enum без payload: полнота не проверяется анализом (старое
     /// правило), поэтому пропущенные варианты — предупреждение. Только когда
     /// все образцы — варианты самого enum: иначе покрытие неизвестно.
@@ -265,7 +344,8 @@ impl Linter<'_, '_> {
 
     // ---- исходник ----
 
-    fn imports(&mut self, program: &ast::Program) {
+    fn imports(&mut self, root: usize) {
+        let program = self.registry.modules[root].program;
         let text = self.source.text();
         let lexed = lexer::lex(text);
         let inside_imports = |span: Span| {
@@ -299,8 +379,26 @@ impl Linter<'_, '_> {
                         true,
                     );
                 }
+            // #1336: a standard declaration a builtin form of this file rested on (`ordering` on `Comparing`)
+            // is used without being named, when this import is what loads its module: no name of the import
+            // is used otherwise, and no other import of the file reaches the module.
+            let imported = self.registry.modules[root]
+                .imports
+                .iter()
+                .find(|(_, decl)| std::ptr::eq(*decl, import))
+                .map(|(module, _)| *module);
+            let loads_it = imported.is_some_and(|module| {
+                !import.take.iter().any(|name| used.contains(name.text.as_str()))
+                    && !self.loaded_without(root, import).contains(&module)
+            });
+            let relied = |name: &str| {
+                loads_it
+                    && imported
+                        .and_then(|module| self.registry.modules[module].own.types.get(name))
+                        .is_some_and(|decl| self.registry.relied.contains(&(root, *decl)))
+            };
             for name in &import.take {
-                if !used.contains(name.text.as_str()) {
+                if !used.contains(name.text.as_str()) && !relied(&name.text) {
                     self.warn(
                         name.span,
                         "unused-import",
@@ -310,6 +408,23 @@ impl Linter<'_, '_> {
                 }
             }
         }
+    }
+
+    /// The modules the file loads through its imports other than `skip`, transitively (#1336).
+    fn loaded_without(&self, root: usize, skip: &ast::ImportDecl) -> HashSet<usize> {
+        let mut loaded = HashSet::new();
+        let mut pending: Vec<usize> = self.registry.modules[root]
+            .imports
+            .iter()
+            .filter(|(_, decl)| !std::ptr::eq(*decl, skip))
+            .map(|(module, _)| *module)
+            .collect();
+        while let Some(module) = pending.pop() {
+            if loaded.insert(module) {
+                pending.extend(self.registry.modules[module].imports.iter().map(|(next, _)| *next));
+            }
+        }
+        loaded
     }
 
     fn declarations(&mut self, program: &ast::Program) {
@@ -426,7 +541,7 @@ fn snake(text: &str) -> String {
 // ---- обход THIR ----
 
 /// Каждое выражение блока (включая вложенные блоки, но не тела closures).
-fn walk_block(block: &thir::Block, visit: &mut dyn FnMut(&thir::Expr)) {
+pub(crate) fn walk_block(block: &thir::Block, visit: &mut dyn FnMut(&thir::Expr)) {
     for stmt in &block.stmts {
         walk_stmt(stmt, visit);
     }
@@ -479,7 +594,7 @@ fn walk_source(source: &thir::Source, visit: &mut dyn FnMut(&thir::Expr)) {
     }
 }
 
-fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
+pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
     visit(expr);
     match &expr.kind {
         ExprKind::VariantNew { values, .. } => {

@@ -5,6 +5,8 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive};
 // One input preparation and one limit for both engines (#961).
 use okkama_runtime_core::native::regex::{MAX_INPUT, input_scalars};
+// The dialect's parser, NFA compiler and limits, shared with `okkama check` (#1221).
+use okkama_runtime_core::regex_dialect::{CompileFailure, Compiled, Instruction, Matcher, Op, identifier};
 use okkama_runtime_abi::{Native, NativeFailure};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 fn failure(domain: &str, code: &str, native: Native, message: &str) -> ProviderError {
@@ -16,579 +18,6 @@ fn failure(domain: &str, code: &str, native: Native, message: &str) -> ProviderE
     })
 }
 const DOMAIN: &str = "core.regex";
-const MAX_PATTERN: usize = 4096;
-const MAX_STATES: usize = 16384;
-const MAX_REPETITION: i64 = 4096;
-const MAX_NESTING: usize = 256;
-const MAX_GROUPS: usize = 1024;
-
-enum CompileFailure {
-    Syntax(i64),
-    /// #1197: a construct of other dialects that Dialect 1 leaves out, at its offset: 0 is a Unicode property class
-    /// (`\p{…}`, `\P{…}`). Reported as a syntax error whose `kind` names the construct.
-    Unsupported(i64, i64),
-    /// Limit kind (0: pattern, 1: nesting, 2: groups, 3: states) and its bound.
-    Limit(i64, i64),
-}
-
-type Compiled<T> = Result<T, CompileFailure>;
-
-#[derive(Clone, Debug)]
-enum Matcher {
-    Ranges(Vec<(u32, u32)>),
-    Class { negate: bool, members: Vec<Matcher> },
-    Dot,
-    Shorthand { code: char, negate: bool },
-}
-
-fn literal(value: u32) -> Matcher {
-    Matcher::Ranges(vec![(value, value)])
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Op {
-    Jump,
-    Save,
-    Split,
-    AssertStart,
-    AssertEnd,
-    Consume,
-    Match,
-}
-
-#[derive(Clone, Debug)]
-struct Instruction {
-    op: Op,
-    out: i64,
-    out1: i64,
-    slot: usize,
-    matcher: Option<Matcher>,
-}
-
-fn instruction(op: Op) -> Instruction {
-    Instruction {
-        op,
-        out: -1,
-        out1: -1,
-        slot: 0,
-        matcher: None,
-    }
-}
-
-enum Node {
-    Empty,
-    Consume(Matcher),
-    Anchor(Op),
-    Capture(usize, Box<Node>),
-    Concat(Vec<Node>),
-    Alternate(Box<Node>, Box<Node>),
-    Repeat(Box<Node>, i64, i64),
-}
-
-const META: &str = "\\.^$|()[]{}?*+";
-
-fn meta(point: u32) -> bool {
-    point < 128 && META.contains(char::from_u32(point).expect("ascii"))
-}
-
-fn identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-struct Parser {
-    source: Vec<u32>,
-    index: usize,
-    capture_count: usize,
-    group_names: BTreeMap<String, usize>,
-    nesting: usize,
-    verbose: bool,
-}
-
-impl Parser {
-    fn invalid(&self) -> CompileFailure {
-        CompileFailure::Syntax(self.index as i64)
-    }
-
-    fn at_end(&self) -> bool {
-        self.index >= self.source.len()
-    }
-
-    fn peek(&self) -> Option<u32> {
-        self.source.get(self.index).copied()
-    }
-
-    fn advance(&mut self) -> Compiled<u32> {
-        let point = self.peek().ok_or_else(|| self.invalid())?;
-        self.index += 1;
-        Ok(point)
-    }
-
-    fn eat(&mut self, expected: char) -> bool {
-        if self.peek() == Some(expected as u32) {
-            self.index += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn skip_ignored(&mut self) {
-        if !self.verbose {
-            return;
-        }
-        while let Some(next) = self.peek() {
-            if matches!(next, 0x20 | 0x09 | 0x0a | 0x0d | 0x0c | 0x0b) {
-                self.index += 1;
-                continue;
-            }
-            if next == '#' as u32 {
-                self.index += 1;
-                while !self.at_end() && self.peek() != Some('\n' as u32) {
-                    self.index += 1;
-                }
-                continue;
-            }
-            break;
-        }
-    }
-
-    fn hex(point: u32) -> Option<u32> {
-        char::from_u32(point).and_then(|c| c.to_digit(16))
-    }
-
-    fn shorthand(point: u32) -> Option<Matcher> {
-        let (lower, negate) = match char::from_u32(point)? {
-            'D' => ('d', true),
-            'W' => ('w', true),
-            'S' => ('s', true),
-            c @ ('d' | 'w' | 's') => (c, false),
-            _ => return None,
-        };
-        Some(Matcher::Shorthand {
-            code: lower,
-            negate,
-        })
-    }
-
-    /// An escape: its matcher and whether it is a shorthand character class.
-    fn escaped(&mut self, allow_shorthand: bool) -> Compiled<(Matcher, bool)> {
-        if !self.eat('\\') {
-            return Err(self.invalid());
-        }
-        let escaped = self.advance()?;
-        match char::from_u32(escaped) {
-            Some('n') => return Ok((literal('\n' as u32), false)),
-            Some('r') => return Ok((literal('\r' as u32), false)),
-            Some('t') => return Ok((literal('\t' as u32), false)),
-            Some('p' | 'P') => return Err(CompileFailure::Unsupported(self.index as i64 - 1, 0)),
-            Some('x') => {
-                if !self.eat('{') {
-                    return Err(self.invalid());
-                }
-                let value_offset = self.index;
-                let mut value: u32 = 0;
-                let mut digits = 0;
-                while !self.at_end() && self.peek() != Some('}' as u32) {
-                    let digit_offset = self.index;
-                    let digit = Self::hex(self.advance()?)
-                        .ok_or(CompileFailure::Syntax(digit_offset as i64))?;
-                    value = value * 16 + digit;
-                    digits += 1;
-                    if value > 0x10ffff {
-                        return Err(CompileFailure::Syntax(digit_offset as i64));
-                    }
-                }
-                if digits == 0 || !self.eat('}') {
-                    return Err(self.invalid());
-                }
-                if (0xd800..=0xdfff).contains(&value) {
-                    return Err(CompileFailure::Syntax(value_offset as i64));
-                }
-                return Ok((literal(value), false));
-            }
-            _ => {}
-        }
-        if allow_shorthand
-            && let Some(matcher) = Self::shorthand(escaped) {
-                return Ok((matcher, true));
-            }
-        if !(meta(escaped)
-            || escaped == '-' as u32
-            || escaped == ' ' as u32
-            || escaped == '#' as u32)
-        {
-            return Err(CompileFailure::Syntax(self.index as i64 - 1));
-        }
-        Ok((literal(escaped), false))
-    }
-
-    fn number(&mut self) -> Compiled<i64> {
-        let mut value: i64 = 0;
-        let mut digits = 0;
-        while let Some(point) = self.peek() {
-            if !(('0' as u32)..=('9' as u32)).contains(&point) {
-                break;
-            }
-            self.index += 1;
-            value = value * 10 + i64::from(point - '0' as u32);
-            digits += 1;
-            if value > MAX_REPETITION {
-                return Err(CompileFailure::Syntax(self.index as i64 - 1));
-            }
-        }
-        if digits == 0 {
-            return Err(self.invalid());
-        }
-        Ok(value)
-    }
-
-    fn class_item(&mut self) -> Compiled<(Matcher, bool)> {
-        if self.peek() == Some('\\' as u32) {
-            return self.escaped(true);
-        }
-        let value = self.advance()?;
-        if value == ']' as u32 {
-            return Err(self.invalid());
-        }
-        Ok((literal(value), false))
-    }
-
-    fn first_point(matcher: &Matcher) -> u32 {
-        match matcher {
-            Matcher::Ranges(ranges) => ranges[0].0,
-            _ => unreachable!("class range endpoints are literals"),
-        }
-    }
-
-    fn character_class(&mut self) -> Compiled<Matcher> {
-        if !self.eat('[') {
-            return Err(self.invalid());
-        }
-        let negate = self.eat('^');
-        let mut members = Vec::new();
-        let mut items = 0;
-        while !self.at_end() && self.peek() != Some(']' as u32) {
-            let (first, short) = self.class_item()?;
-            items += 1;
-            if !short
-                && self.peek() == Some('-' as u32)
-                && self.index + 1 < self.source.len()
-                && self.source[self.index + 1] != ']' as u32
-            {
-                self.advance()?;
-                let (last, short) = self.class_item()?;
-                if short {
-                    return Err(self.invalid());
-                }
-                let (from, to) = (Self::first_point(&first), Self::first_point(&last));
-                if from > to {
-                    return Err(CompileFailure::Syntax(self.index as i64 - 1));
-                }
-                members.push(Matcher::Ranges(vec![(from, to)]));
-                continue;
-            }
-            members.push(first);
-        }
-        if items == 0 || !self.eat(']') {
-            return Err(self.invalid());
-        }
-        Ok(Matcher::Class { negate, members })
-    }
-
-    fn primary(&mut self) -> Compiled<Node> {
-        self.skip_ignored();
-        let next = self.peek().ok_or_else(|| self.invalid())?;
-        if next == '(' as u32 {
-            self.advance()?;
-            let mut capturing = true;
-            let mut name = None;
-            if self.eat('?') {
-                if self.eat(':') {
-                    capturing = false;
-                } else if self.eat('<') {
-                    let start = self.index;
-                    let mut text = String::new();
-                    while !self.at_end() && self.peek() != Some('>' as u32) {
-                        text.push(char::from_u32(self.advance()?).expect("scalar"));
-                    }
-                    if text.is_empty() || !self.eat('>') {
-                        return Err(CompileFailure::Syntax(start as i64));
-                    }
-                    if !identifier(&text) || self.group_names.contains_key(&text) {
-                        return Err(CompileFailure::Syntax(start as i64));
-                    }
-                    name = Some(text);
-                } else {
-                    return Err(self.invalid());
-                }
-            }
-            if capturing && self.capture_count >= MAX_GROUPS {
-                return Err(CompileFailure::Limit(2, MAX_GROUPS as i64));
-            }
-            let capture_index = if capturing {
-                self.capture_count += 1;
-                self.capture_count
-            } else {
-                0
-            };
-            if let Some(name) = name {
-                self.group_names.insert(name, capture_index);
-            }
-            self.nesting += 1;
-            if self.nesting > MAX_NESTING {
-                return Err(CompileFailure::Limit(1, MAX_NESTING as i64));
-            }
-            let inner = self.alternation()?;
-            self.nesting -= 1;
-            if !self.eat(')') {
-                return Err(self.invalid());
-            }
-            if !capturing {
-                return Ok(inner);
-            }
-            return Ok(Node::Capture(capture_index, Box::new(inner)));
-        }
-        if next == '[' as u32 {
-            return Ok(Node::Consume(self.character_class()?));
-        }
-        if next == '\\' as u32 {
-            return Ok(Node::Consume(self.escaped(true)?.0));
-        }
-        if next == '.' as u32 {
-            self.advance()?;
-            return Ok(Node::Consume(Matcher::Dot));
-        }
-        if next == '^' as u32 || next == '$' as u32 {
-            self.advance()?;
-            return Ok(Node::Anchor(if next == '^' as u32 {
-                Op::AssertStart
-            } else {
-                Op::AssertEnd
-            }));
-        }
-        if meta(next) {
-            return Err(self.invalid());
-        }
-        self.advance()?;
-        Ok(Node::Consume(literal(next)))
-    }
-
-    fn repetition(&mut self) -> Compiled<Node> {
-        let inner = self.primary()?;
-        self.skip_ignored();
-        if self.at_end() {
-            return Ok(inner);
-        }
-        let (minimum, maximum) = if self.eat('?') {
-            (0, 1)
-        } else if self.eat('*') {
-            (0, -1)
-        } else if self.eat('+') {
-            (1, -1)
-        } else if self.eat('{') {
-            let minimum = self.number()?;
-            if self.eat('}') {
-                (minimum, minimum)
-            } else {
-                if !self.eat(',') {
-                    return Err(self.invalid());
-                }
-                let mut maximum_offset = -1;
-                let maximum = if self.peek() == Some('}' as u32) {
-                    -1
-                } else {
-                    maximum_offset = self.index as i64;
-                    self.number()?
-                };
-                if !self.eat('}') {
-                    return Err(self.invalid());
-                }
-                if maximum >= 0 && maximum < minimum {
-                    return Err(CompileFailure::Syntax(maximum_offset));
-                }
-                (minimum, maximum)
-            }
-        } else {
-            return Ok(inner);
-        };
-        if let Some(next) = self.peek()
-            && ['?', '*', '+', '{'].iter().any(|c| *c as u32 == next) {
-                return Err(self.invalid());
-            }
-        Ok(Node::Repeat(Box::new(inner), minimum, maximum))
-    }
-
-    fn concatenation(&mut self) -> Compiled<Node> {
-        let mut children = Vec::new();
-        while !self.at_end() {
-            self.skip_ignored();
-            let Some(next) = self.peek() else {
-                break;
-            };
-            if next == '|' as u32 || next == ')' as u32 {
-                break;
-            }
-            children.push(self.repetition()?);
-        }
-        Ok(match children.len() {
-            0 => Node::Empty,
-            1 => children.pop().expect("one child"),
-            _ => Node::Concat(children),
-        })
-    }
-
-    fn alternation(&mut self) -> Compiled<Node> {
-        let mut result = self.concatenation()?;
-        self.skip_ignored();
-        while self.eat('|') {
-            let right = self.concatenation()?;
-            result = Node::Alternate(Box::new(result), Box::new(right));
-            self.skip_ignored();
-        }
-        Ok(result)
-    }
-
-    fn parse(&mut self) -> Compiled<Node> {
-        self.skip_ignored();
-        let result = self.alternation()?;
-        self.skip_ignored();
-        if !self.at_end() {
-            return Err(self.invalid());
-        }
-        Ok(result)
-    }
-}
-
-/// NFA fragment: start and unpatched outputs (index * 2 + field).
-struct Fragment {
-    start: usize,
-    outs: Vec<usize>,
-}
-
-fn emit(instructions: &mut Vec<Instruction>, instruction: Instruction) -> Compiled<usize> {
-    if instructions.len() >= MAX_STATES {
-        return Err(CompileFailure::Limit(3, MAX_STATES as i64));
-    }
-    instructions.push(instruction);
-    Ok(instructions.len() - 1)
-}
-
-fn patch(instructions: &mut [Instruction], outs: &[usize], target: usize) {
-    for out in outs {
-        let instruction = &mut instructions[out >> 1];
-        if out & 1 == 0 {
-            instruction.out = target as i64;
-        } else {
-            instruction.out1 = target as i64;
-        }
-    }
-}
-
-fn single(instructions: &mut Vec<Instruction>, instruction: Instruction) -> Compiled<Fragment> {
-    let index = emit(instructions, instruction)?;
-    Ok(Fragment {
-        start: index,
-        outs: vec![index * 2],
-    })
-}
-
-fn concat(instructions: &mut [Instruction], left: Fragment, right: Fragment) -> Fragment {
-    patch(instructions, &left.outs, right.start);
-    Fragment {
-        start: left.start,
-        outs: right.outs,
-    }
-}
-
-fn compile(node: &Node, instructions: &mut Vec<Instruction>) -> Compiled<Fragment> {
-    match node {
-        Node::Empty => single(instructions, instruction(Op::Jump)),
-        Node::Consume(matcher) => {
-            let mut consume = instruction(Op::Consume);
-            consume.matcher = Some(matcher.clone());
-            single(instructions, consume)
-        }
-        Node::Anchor(op) => single(instructions, instruction(*op)),
-        Node::Capture(index, child) => {
-            let fragment = compile(child, instructions)?;
-            let mut open = instruction(Op::Save);
-            open.slot = (index - 1) * 2;
-            open.out = fragment.start as i64;
-            let start = emit(instructions, open)?;
-            let mut close = instruction(Op::Save);
-            close.slot = (index - 1) * 2 + 1;
-            let end = emit(instructions, close)?;
-            patch(instructions, &fragment.outs, end);
-            Ok(Fragment {
-                start,
-                outs: vec![end * 2],
-            })
-        }
-        Node::Concat(children) => {
-            let mut fragment = compile(&children[0], instructions)?;
-            for child in &children[1..] {
-                let next = compile(child, instructions)?;
-                fragment = concat(instructions, fragment, next);
-            }
-            Ok(fragment)
-        }
-        Node::Alternate(left, right) => {
-            let left = compile(left, instructions)?;
-            let right = compile(right, instructions)?;
-            let mut split = instruction(Op::Split);
-            split.out = left.start as i64;
-            split.out1 = right.start as i64;
-            let index = emit(instructions, split)?;
-            let mut outs = left.outs;
-            outs.extend(right.outs);
-            Ok(Fragment { start: index, outs })
-        }
-        Node::Repeat(child, minimum, maximum) => {
-            let mut fragment: Option<Fragment> = None;
-            for _ in 0..*minimum {
-                let copy = compile(child, instructions)?;
-                fragment = Some(match fragment {
-                    None => copy,
-                    Some(fragment) => concat(instructions, fragment, copy),
-                });
-            }
-            if *maximum < 0 {
-                let body = compile(child, instructions)?;
-                let mut split = instruction(Op::Split);
-                split.out = body.start as i64;
-                let index = emit(instructions, split)?;
-                patch(instructions, &body.outs, index);
-                let star = Fragment {
-                    start: index,
-                    outs: vec![index * 2 + 1],
-                };
-                return Ok(match fragment {
-                    None => star,
-                    Some(fragment) => concat(instructions, fragment, star),
-                });
-            }
-            for _ in 0..(maximum - minimum) {
-                let body = compile(child, instructions)?;
-                let mut split = instruction(Op::Split);
-                split.out = body.start as i64;
-                let index = emit(instructions, split)?;
-                let mut outs = body.outs;
-                outs.push(index * 2 + 1);
-                let optional = Fragment { start: index, outs };
-                fragment = Some(match fragment {
-                    None => optional,
-                    Some(fragment) => concat(instructions, fragment, optional),
-                });
-            }
-            match fragment {
-                Some(fragment) => Ok(fragment),
-                None => single(instructions, instruction(Op::Jump)),
-            }
-        }
-    }
-}
 
 #[derive(Debug)]
 struct Program {
@@ -1036,27 +465,12 @@ impl Program {
 }
 
 fn compile_pattern(pattern: &str, flags: &[bool; 5]) -> Compiled<Program> {
-    if pattern.chars().count() > MAX_PATTERN {
-        return Err(CompileFailure::Limit(0, MAX_PATTERN as i64));
-    }
-    let mut parser = Parser {
-        source: pattern.chars().map(u32::from).collect(),
-        index: 0,
-        capture_count: 0,
-        group_names: BTreeMap::new(),
-        nesting: 0,
-        verbose: flags[4],
-    };
-    let tree = parser.parse()?;
-    let mut instructions = Vec::new();
-    let fragment = compile(&tree, &mut instructions)?;
-    let matched = emit(&mut instructions, instruction(Op::Match))?;
-    patch(&mut instructions, &fragment.outs, matched);
+    let nfa = okkama_runtime_core::regex_dialect::compile_pattern(pattern, flags[4])?;
     Ok(Program {
-        instructions,
-        start: fragment.start,
-        capture_count: parser.capture_count,
-        group_names: parser.group_names,
+        instructions: nfa.instructions,
+        start: nfa.start,
+        capture_count: nfa.capture_count,
+        group_names: nfa.group_names,
         ascii: flags[0],
         ignore_case: flags[1],
         multiline: flags[2],
@@ -1594,6 +1008,7 @@ mod tests {
     }
 
     use super::*;
+    use okkama_runtime_core::regex_dialect::literal;
 
     /// #1197: `\p{…}` and `\P{…}`, outside and inside a class, are an unsupported construct at the `p`; another
     /// unknown escape stays a plain syntax error.
@@ -1938,5 +1353,64 @@ mod tests {
             program.selected_spans(input, &BigInt::from(0), &BigInt::from(7), 0),
             Err("Invalid regex search range\n")
         );
+    }
+
+    /// What `prepare` records for `pattern` with and without `verbose`: status, offset, kind, limit and a digest of
+    /// the compiled program (FNV-1a of its `Debug`).
+    fn dialect_record(pattern: &str) -> String {
+        let one = |verbose: bool| {
+            let state = State {
+                expression: pattern.to_string(),
+                flags: [false, false, false, false, verbose],
+                prepared: RefCell::new(None),
+            };
+            let prepared = state.prepare();
+            let digest = prepared.program.as_ref().map_or(0u64, |program| {
+                format!("{program:?}").bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+                })
+            });
+            format!("{} {} {} {} {digest:016x}", prepared.status, prepared.offset, prepared.kind, prepared.limit)
+        };
+        format!("{} ; {}", one(false), one(true))
+    }
+
+    /// A pattern of the record: `\n`, `\r`, `\t` and `\\` escaped, everything else as it is.
+    fn recorded_pattern(line: &str) -> String {
+        let mut out = String::new();
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            out.push(match chars.next() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some('\\') => '\\',
+                other => panic!("bad escape {other:?} in {line:?}"),
+            });
+        }
+        out
+    }
+
+    /// #1221: the dialect's front half moved to okkama-runtime-core unchanged. `native_regex_dialect.txt` was
+    /// recorded by the code before the move over every literal pattern of the regex tests (std/regex, t/, the
+    /// examples and the Bible, this module's tests) and the bounds of each limit: status, offset, kind, limit and
+    /// the compiled program are the same, with and without `verbose`.
+    #[test]
+    fn regex_dialect_matches_the_record_made_before_the_move() {
+        let record = include_str!("native_regex_dialect.txt");
+        let mut statuses = std::collections::BTreeSet::new();
+        for line in record.lines() {
+            let (expected, pattern) = line.split_once('\t').expect("record\tpattern");
+            assert_eq!(dialect_record(&recorded_pattern(pattern)), expected, "{pattern:?}");
+            statuses.insert(expected.split(' ').take(4).collect::<Vec<_>>().join(" "));
+        }
+        assert!(record.lines().count() > 100);
+        for limit in ["2 -1 0 4096", "2 -1 1 256", "2 -1 2 1024", "2 -1 3 16384"] {
+            assert!(statuses.contains(limit), "the record reaches limit {limit}");
+        }
     }
 }

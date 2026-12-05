@@ -157,6 +157,18 @@ impl FnBuilder {
         true
     }
 
+    /// Turn the `region.track region, value` the current block ends with into an adopt (#1249): a track followed
+    /// by an adopt of the same value in the same region is the adopt alone. False when the block does not end so.
+    pub(super) fn adopt_just_tracked(&mut self, region: ValueId, value: ValueId) -> bool {
+        let Some(block) = self.current else { return false };
+        let Some(track) = self.blocks[block.0].insts.last_mut() else { return false };
+        if !matches!(track.kind, InstKind::RegionTrack { region: r, value: v } if r == region && v == value) {
+            return false;
+        }
+        track.kind = InstKind::RegionAdopt { region, value };
+        true
+    }
+
     /// Завершить текущий блок; после этого позиция закрыта.
     pub(super) fn terminate(&mut self, kind: TermKind, span: Span) {
         let block = self.open_block();

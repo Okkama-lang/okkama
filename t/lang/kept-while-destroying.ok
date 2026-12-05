@@ -1,0 +1,356 @@
+module t v1.0.0;
+
+// t/lang: a scope that ends keeping a value runs the destroys of the
+// resources it drops first; the value it keeps stays kept until they have all
+// run (#1253). A destroy that reaches the kept value (through an Atomic it
+// holds) and passes it to an action, a constructor or a block does not let
+// that callee take and destroy it: the kept value dies once, after its last
+// use, newest first. Shapes: a chain's tail and its head, a single resource,
+// a holder object, an array, a block's value, a chain long enough to travel
+// as one kept unit (#1250), a call's result the scope only tracks. Before
+// #1253 the callee destroyed what it was given while the scope was returning
+// it.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Res {
+    has n is int;
+    has log is Atomic<string>;
+
+    Res(n is int, log is Atomic<string>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    number() is int {
+        n;
+    }
+
+    destroy {
+        log.replace(log.value() + "c" + n.string() + " ");
+    }
+}
+
+enum Held = (none_left, held(r is Res, rest is Held));
+
+object Holder {
+    has r is Res;
+    has label is string;
+
+    Holder(r is Res, label is string) {
+        self.r = r;
+        self.label = label;
+    }
+
+    res() is Res {
+        r;
+    }
+
+    name() is string {
+        label;
+    }
+}
+
+// Looks at what it is given; a value given fresh would be its own to destroy.
+object Peek {
+    has log is Atomic<string>;
+
+    Peek(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    held(h is Held) is int {
+        match h {
+            case Held.held(r, _rest) {
+                r.number();
+            }
+            case Held.none_left {
+                0;
+            }
+        };
+    }
+
+    one(r is Res) is int {
+        r.number();
+    }
+
+    holder(h is Holder) is int {
+        h.res().number();
+    }
+
+    all(rs is @Res) is int {
+        rs.size();
+    }
+}
+
+// Made before the kept value, so it dies first; its destroy looks at the cell.
+object HeldWatcher {
+    has cell is Atomic<Held>;
+    has log is Atomic<string>;
+
+    HeldWatcher(cell is Atomic<Held>, log is Atomic<string>) {
+        self.cell = cell;
+        self.log = log;
+    }
+
+    destroy {
+        let seen = Peek(log).held(cell.value());
+        log.replace(log.value() + "w" + seen.string() + " ");
+    }
+}
+
+object ResWatcher {
+    has cell is Atomic<Maybe<Res>>;
+    has log is Atomic<string>;
+    has wrap is bool;
+
+    ResWatcher(cell is Atomic<Maybe<Res>>, log is Atomic<string>, wrap is bool) {
+        self.cell = cell;
+        self.log = log;
+        self.wrap = wrap;
+    }
+
+    destroy {
+        let seen = match cell.value() {
+            case Maybe.some(r) {
+                if wrap {
+                    Peek(log).holder(Holder(r, "again"));
+                }
+                else {
+                    Peek(log).one(r);
+                };
+            }
+            case Maybe.none {
+                0;
+            }
+        };
+        log.replace(log.value() + "w" + seen.string() + " ");
+    }
+}
+
+object ArrayWatcher {
+    has cell is Atomic<@Res>;
+    has log is Atomic<string>;
+
+    ArrayWatcher(cell is Atomic<@Res>, log is Atomic<string>) {
+        self.cell = cell;
+        self.log = log;
+    }
+
+    destroy {
+        let seen = Peek(log).all(cell.value());
+        log.replace(log.value() + "w" + seen.string() + " ");
+    }
+}
+
+object Maker {
+    has log is Atomic<string>;
+
+    Maker(log is Atomic<string>) {
+        self.log = log;
+    }
+
+    chain(i is int) is Held {
+        if i == 0 {
+            return Held.none_left;
+        }
+        Held.held(Res(i, log), self.chain(i - 1));
+    }
+
+    tail(h is Held) is Held {
+        match h {
+            case Held.held(_r, rest) {
+                rest;
+            }
+            case Held.none_left {
+                h;
+            }
+        };
+    }
+
+    head(h is Held) is int {
+        match h {
+            case Held.held(r, _rest) {
+                r.number();
+            }
+            case Held.none_left {
+                0;
+            }
+        };
+    }
+
+    // The watcher dies when this returns the chain; it passes the chain's tail (or the chain) to an action.
+    built(links is int, whole is bool) is Held {
+        let cell = Atomic(Held.none_left);
+        let watcher = HeldWatcher(cell, log);
+        let chain = self.chain(links);
+        if whole {
+            cell.replace(chain);
+        }
+        else {
+            cell.replace(self.tail(chain));
+        };
+        chain;
+    }
+
+    // Stores the chain's tail in the cell and hands the chain back.
+    remember(cell is Atomic<Held>, chain is Held) is Held {
+        cell.replace(self.tail(chain));
+        chain;
+    }
+
+    // The kept value is a call's result the scope never bound: the scope only tracks it.
+    unbound(links is int) is Held {
+        let cell = Atomic(Held.none_left);
+        let watcher = HeldWatcher(cell, log);
+        self.remember(cell, self.chain(links));
+    }
+
+    runUnbound(links is int) is string {
+        {
+            let chain = self.unbound(links);
+            self.mark("back h" + self.head(chain).string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    single(wrap is bool) is Res {
+        let cell is Atomic<Maybe<Res>> = Atomic(Maybe<Res>.none);
+        let watcher = ResWatcher(cell, log, wrap);
+        let r = Res(7, log);
+        cell.replace(Maybe.some(r));
+        r;
+    }
+
+    holder() is Holder {
+        let cell is Atomic<Maybe<Res>> = Atomic(Maybe<Res>.none);
+        let watcher = ResWatcher(cell, log, false);
+        let h = Holder(Res(8, log), "kept");
+        cell.replace(Maybe.some(h.res()));
+        h;
+    }
+
+    array() is @Res {
+        let cell is Atomic<@Res> = Atomic([]);
+        let watcher = ArrayWatcher(cell, log);
+        let rs = [Res(1, log), Res(2, log), Res(3, log)];
+        cell.replace(rs);
+        rs;
+    }
+
+    run(links is int, whole is bool) is string {
+        {
+            let chain = self.built(links, whole);
+            self.mark("back h" + self.head(chain).string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    runSingle(wrap is bool) is string {
+        {
+            let r = self.single(wrap);
+            self.mark("back " + r.number().string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    runHolder() is string {
+        {
+            let h = self.holder();
+            self.mark("back " + h.name());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    runArray() is string {
+        {
+            let rs = self.array();
+            self.mark("back " + rs.size().string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    // The kept value is a block's: the watcher dies when the block ends.
+    runBlock(links is int) is string {
+        {
+            let chain = if links > 0 {
+                let cell = Atomic(Held.none_left);
+                let watcher = HeldWatcher(cell, log);
+                let made = self.chain(links);
+                cell.replace(self.tail(made));
+                made;
+            }
+            else {
+                Held.none_left;
+            };
+            self.mark("back h" + self.head(chain).string());
+        }
+        self.mark("end");
+        log.value();
+    }
+
+    mark(text is string) is void {
+        log.replace(log.value() + text + " ");
+    }
+}
+
+main() is int {
+    let t = Tap(11);
+    t = t.is(
+        Maker(Atomic("")).run(4, false),
+        "w3 back h4 c1 c2 c3 c4 end ",
+        "a chain's tail passed on by a destroy"
+    );
+    t = t.is(
+        Maker(Atomic("")).run(4, true),
+        "w4 back h4 c1 c2 c3 c4 end ",
+        "the chain itself passed on"
+    );
+    t = t.is(
+        Maker(Atomic("")).run(12, false),
+        "w11 back h12 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 end ",
+        "a chain kept as one unit (#1250)"
+    );
+    t = t.is(
+        Maker(Atomic("")).run(12, true),
+        "w12 back h12 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 end ",
+        "a unit's root passed on"
+    );
+    t = t.is(
+        Maker(Atomic("")).runSingle(false),
+        "w7 back 7 c7 end ",
+        "a single resource passed on"
+    );
+    t = t.is(
+        Maker(Atomic("")).runSingle(true),
+        "w7 back 7 c7 end ",
+        "a single resource put in a constructor"
+    );
+    t = t.is(
+        Maker(Atomic("")).runHolder(),
+        "w8 back kept c8 end ",
+        "a holder's resource passed on"
+    );
+    t = t.is(Maker(Atomic("")).runArray(), "w3 back 3 c3 c2 c1 end ", "an array passed on");
+    t = t.is(
+        Maker(Atomic("")).runBlock(3),
+        "w2 back h3 c1 c2 c3 end ",
+        "a block's value passed on"
+    );
+    t = t.is(
+        Maker(Atomic("")).runUnbound(4),
+        "w3 back h4 c1 c2 c3 c4 end ",
+        "an unbound call result kept"
+    );
+    t = t.is(
+        Maker(Atomic("")).runUnbound(12),
+        "w11 back h12 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 end ",
+        "an unbound result kept as one unit"
+    );
+    t.done();
+}

@@ -24,7 +24,8 @@ fn compile(body: &str) -> okkama_sparrow::Program {
         import "async/event" take Event;
         import "async/channel" take Channel;
         import "async/collect" take AllFutures, FutureCompletions;
-        import "async/scope" take FutureGroup, FutureScope, Supervising;
+        import "async/scope" take FutureGroup, FutureScope, Supervising, FinishedFutureGroup;
+        import "async/internal/discarding" take DiscardingFutureGroup;
         import "db/sqlite" take SqliteMemory;
         import "db/pool" take DbPreparedPool, PoolOptions;
         import "db/acquisition" take DbAcquiring, DbAcquisition;
@@ -102,6 +103,47 @@ fn compile(body: &str) -> okkama_sparrow::Program {
                 group.start(Work().bad("A", log));
                 7;
             }}
+        }}
+        // #1291: a DiscardingFutureGroup's children, started from a scope that ends while they run.
+        enum Halt is Error = (first, second);
+        object Lender {{
+            Lender();
+            start(group is DiscardingFutureGroup<Res>, name is string, log is Atomic<string>, gate is Event) is void {{
+                group.start(Work().waiting(name, log, gate));
+            }}
+            halting(group is DiscardingFutureGroup<Res>, halt is Halt, gate is Event) is void {{
+                group.start(self.halt(halt, gate));
+            }}
+            reading(group is DiscardingFutureGroup<Res>, lamp is Res, log is Atomic<string>, gate is Event) is void {{
+                group.start(self.read(lamp, log, gate));
+            }}
+            async halt(halt is Halt, gate is Event) is Res {{ await gate.wait(); throw halt; }}
+            async read(lamp is Res, log is Atomic<string>, gate is Event) is Res {{
+                await gate.wait(); lamp.label(); Res(name: "C", log: log);
+            }}
+            async step(gate is Event, done is Event, log is Atomic<string>) is Res {{
+                await gate.wait(); done.set(); Res(name: "", log: log);
+            }}
+            async pause() is void {{ await SystemClock().wait(Duration(seconds: rat(1, 1000))); }}
+            async quick(lamp is Res, log is Atomic<string>) is Res {{ lamp.label(); Res(name: "C", log: log); }}
+            async waits(group is DiscardingFutureGroup<Res>, done is Event) is void {{ await group.wait(); done.set(); }}
+        }}
+        // HttpServerPeer's shape (#1291): its work in a group of its own and in its server's discarding group.
+        object Shared {{
+            has group is FutureGroup<bool>;
+            has gate is Event;
+            Shared(:gate) {{ group = FutureGroup(); }}
+            start(all is DiscardingFutureGroup<bool>) is void {{ let work = self.run(); group.start(work); all.start(work); }}
+            async run() is bool {{ await gate.wait(); true; }}
+            async settled() is bool {{ await group.wait(); true; }}
+        }}
+        object Orphaned {{
+            has group is FutureGroup<Res>;
+            has gate is Event;
+            has log is Atomic<string>;
+            Orphaned(:gate, :log) {{ group = FutureGroup(); }}
+            start(all is DiscardingFutureGroup<Res>) is void {{ let work = self.run(); all.start(work); group.start(work); }}
+            async run() is Res {{ await gate.wait(); Res(name: "W", log: log); }}
         }}
         object Work {{
             Work();
@@ -962,4 +1004,227 @@ fn a_bound_await_result_is_adopted_once() {
             }
         }
     }
+}
+
+/// #1291: a DiscardingFutureGroup closes a child that finishes with no waiter between turns: its result is destroyed
+/// then, while the group is still open, not when the group closes (a FutureGroup keeps it to its close).
+#[test]
+fn discarding_group_destroys_a_result_when_the_child_finishes() {
+    check(r#"
+        {
+            let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+            let gate = Event();
+            Lender().start(group, "A", log, gate);
+            confirm log.value() == "";
+            gate.set();
+            await Lender().pause();
+            confirm log.value() == "A";
+            confirm group.active() == 0;
+            await group.wait();
+        }
+        confirm log.value() == "A";
+    "#);
+}
+
+/// #1291: failures stay listed and `wait()` throws the first in registration order, as a FutureGroup's; a failing
+/// child does not cancel its siblings, and the successful ones are let go meanwhile.
+#[test]
+fn discarding_group_reports_failures_in_registration_order_without_cancelling_siblings() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let one = Event();
+        let two = Event();
+        let three = Event();
+        Lender().halting(group, Halt.first, one);
+        Lender().start(group, "B", log, three);
+        Lender().halting(group, Halt.second, two);
+        two.set();
+        await Lender().pause();
+        one.set();
+        await Lender().pause();
+        confirm group.active() == 1;
+        three.set();
+        await Lender().pause();
+        confirm log.value() == "B";
+        let caught = try { await group.wait(); "none"; } catch e is Halt { if e == Halt.first { "first"; } else { "second"; } };
+        confirm caught == "first";
+    "#);
+}
+
+/// #1291: `cancel()` then `wait()`: the children the group cancelled are let go like finished ones, nothing is
+/// thrown, and a start after it throws FinishedFutureGroup.
+#[test]
+fn discarding_group_cancel_then_wait() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let never = Event();
+        Lender().start(group, "A", log, never);
+        Lender().start(group, "B", log, never);
+        confirm group.active() == 2;
+        group.cancel();
+        await group.wait();
+        confirm group.active() == 0;
+        let late = try { group.start(Work().make("C", log)); "started"; } catch e is FinishedFutureGroup { "finished"; };
+        confirm late == "finished";
+    "#);
+}
+
+/// #1291: after `wait()` the group is sealed: a start throws FinishedFutureGroup, also for a child it let go.
+#[test]
+fn discarding_group_start_after_wait_throws() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let gate = Event();
+        let child = Work().waiting("A", log, gate);
+        group.start(child);
+        gate.set();
+        await Lender().pause();
+        await group.wait();
+        let again = try { group.start(child); "started"; } catch e is FinishedFutureGroup { "finished"; };
+        confirm again == "finished";
+    "#);
+}
+
+/// #1291: a child someone awaits when it finishes is delivered to that awaiter, its result intact; a child its
+/// lexical owner still holds is only unlisted, and that owner destroys its result once, at its close.
+#[test]
+fn discarding_group_delivers_an_awaited_child() {
+    check(r#"
+        {
+            let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+            let gate = Event();
+            let child = Work().waiting("A", log, gate);
+            group.start(child);
+            gate.set();
+            let value = await child;
+            confirm value.label() == "A";
+            await Lender().pause();
+            confirm log.value() == "";
+            confirm (await child).label() == "A";
+            await group.wait();
+            confirm log.value() == "";
+        }
+        confirm log.value() == "A";
+    "#);
+}
+
+/// #1291 with #1252: a value a running child borrows from an outer block is pinned while the child runs; once the
+/// child has finished, the block destroys it at its own close. The child's result goes first (let go when the child
+/// finishes), the lamp at its block's close, both before the group closes ("CL"; a FutureGroup gives "LC").
+#[test]
+fn discarding_group_child_leaves_a_lent_value_to_its_owner() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let gate = Event();
+        {
+            let lamp = Res(name: "L", log: log);
+            Lender().reading(group, lamp, log, gate);
+            gate.set();
+            await Lender().pause();
+            confirm log.value() == "C";
+        }
+        confirm log.value() == "CL";
+        await group.wait();
+        confirm log.value() == "CL";
+    "#);
+}
+
+/// #1291: a child the group lets go while `wait()` is waiting for an earlier one is settled for that wait (it no
+/// longer waits for a closed child).
+#[test]
+fn discarding_group_wait_treats_a_child_let_go_as_settled() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let first = Event();
+        let second = Event();
+        let done = Event();
+        Lender().start(group, "A", log, first);
+        Lender().start(group, "B", log, second);
+        spawn Lender().waits(group, done);
+        second.set();
+        await Lender().pause();
+        confirm log.value() == "B";
+        first.set();
+        await done.wait();
+        confirm group.active() == 0;
+    "#);
+}
+
+/// #1291: a child that finished with no waiter while the scope that made it holds it is closed by that scope when it
+/// ends, with what it reaches of the scope: it is not handed to the group, which would keep that until it closes.
+#[test]
+fn discarding_group_child_finished_in_its_scope_closes_with_it() {
+    check(r#"
+        let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        {
+            let lamp = Res(name: "L", log: log);
+            group.start(Lender().quick(lamp, log));
+            confirm log.value() == "";
+        }
+        confirm log.value() == "CL";
+        await group.wait();
+        confirm log.value() == "CL";
+    "#);
+}
+
+/// #1291: a finished child its lexical owner still holds is only unlisted: the owner can still await it, and destroys
+/// its result once, when it closes.
+#[test]
+fn discarding_group_leaves_a_held_child_to_its_owner() {
+    check(r#"
+        {
+            let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+            let gate = Event();
+            let child = Work().waiting("A", log, gate);
+            group.start(child);
+            gate.set();
+            await Lender().pause();
+            confirm log.value() == "";
+            confirm (await child).label() == "A";
+            await group.wait();
+        }
+        confirm log.value() == "A";
+    "#);
+}
+
+/// #1291: a child also listed in a FutureGroup whose owner has closed (the server's peer, kept on a list) is let go
+/// and closed by its discarding group; that FutureGroup's wait still finishes, counting it as settled.
+#[test]
+fn discarding_group_child_also_in_a_closed_future_group() {
+    check(r#"
+        let all is DiscardingFutureGroup<bool> = DiscardingFutureGroup();
+        let gate = Event();
+        let nothing is @Shared = [];
+        let kept = Atomic(nothing);
+        {
+            let shared = Shared(gate: gate);
+            shared.start(all);
+            kept.replace([shared]);
+        }
+        gate.set();
+        await Lender().pause();
+        confirm await kept.value()[0].settled();
+        await all.wait();
+    "#);
+}
+
+/// #1291: a child a live discarding group holds is not detached to the root when it is also started in a group whose
+/// owner has closed (#817's orphan start): the discarding group keeps it and lets it go when it finishes.
+#[test]
+fn discarding_group_keeps_a_child_a_closed_group_would_orphan() {
+    check(r#"
+        let all is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
+        let gate = Event();
+        let nothing is @Orphaned = [];
+        let kept = Atomic(nothing);
+        {
+            let orphaned = Orphaned(gate: gate, log: log);
+            kept.replace([orphaned]);
+        }
+        kept.value()[0].start(all);
+        gate.set();
+        await Lender().pause();
+        confirm log.value() == "W";
+        await all.wait();
+    "#);
 }

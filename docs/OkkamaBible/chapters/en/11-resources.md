@@ -175,8 +175,12 @@ identities, not names.
   with a new identity and its own lifetime (Chapter 13).
 - **Loop iterations are scopes.** What an iteration owns is destroyed when
   the iteration ends. A value the loop produces, through `last value` or the
-  result of `map`, `reduce` and the other functional operations, moves to
-  the enclosing scope.
+  result of `map`, `reduce` and the other functional operations, leaves it
+  fresh, like any other fresh value: whoever takes it owns it. Bound by a
+  `let`, it belongs to the `let`'s block; passed straight to an action, the
+  action owns it and destroys it when it returns, unless it returns it. What a
+  temporary source held that did not go into the result is destroyed when the
+  operation ends.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:

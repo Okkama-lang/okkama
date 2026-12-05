@@ -236,6 +236,44 @@ fn postfix_chains_left_to_right() {
     assert_eq!(expr_sexpr("x.endl"), "(. x endl)");
 }
 
+/// #1267: the fallback after an index or a key takes what every fallback takes on its right: a value,
+/// `panic "…"` or `throw error`.
+#[test]
+fn an_index_fallback_may_throw_or_panic() {
+    let thrown = "(ThrowExpression value=(call (. E missing) k))";
+    assert_eq!(expr_sexpr("m[k] else throw E.missing(k)"), format!("(index m k else {thrown})"));
+    assert_eq!(
+        expr_sexpr("maybe else throw E.missing(k)"),
+        format!("(OptionalFallback value=maybe fallback={thrown})"),
+        "the same right side as the general fallback's"
+    );
+    assert_eq!(
+        expr_sexpr("xs[5] else throw E.missing(\"x\")"),
+        "(index xs 5 else (ThrowExpression value=(call (. E missing) \"x\")))"
+    );
+    assert_eq!(expr_sexpr("xs[0] else panic \"gone\""), "(index xs 0 else (panic \"gone\"))");
+    assert_eq!(expr_sexpr("(m[k] else throw E.missing(k)) + 1"), format!("(+ (group (index m k else {thrown})) 1)"));
+    assert_eq!(
+        expr_sexpr("f(m[k] else throw E.missing(k), 2)"),
+        format!("(call f (index m k else {thrown}) 2)"),
+        "the thrown value ends at the argument's comma"
+    );
+    assert_eq!(
+        expr_sexpr("m[n[i] else throw E.missing(k)] else throw E.missing(k)"),
+        format!("(index m (index n i else {thrown}) else {thrown})")
+    );
+    assert_eq!(
+        expr_sexpr("m[a] else m[k] else throw E.missing(k)"),
+        format!("(index m a else (index m k else {thrown}))")
+    );
+    assert_eq!(
+        body_sexpr("let c = m[k] else throw E.missing(k);"),
+        format!("(LetStatement name=c type=_ value=(index m k else {thrown}))")
+    );
+    // Control flow is still not a fallback.
+    assert_rejects("module app v1.0.0; main() is int { let c = m[k] else return 1; 0; }", "Expect \";\" after let declaration.");
+}
+
 #[test]
 fn unpack_applies_to_any_postfix_operand() {
     assert_eq!(

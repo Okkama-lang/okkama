@@ -132,11 +132,13 @@ BUILD OPTIONS:
     -o, --output FILE      Output artifact path (required)
 
 RUN OPTIONS:
-    -t, --tests        Run inline tests and documentation examples. Fenced
+    -t, --tests           Run inline tests and documentation examples. Fenced
                           `okkama` examples compile by default; `okkama,ignore`
                           illustrates; `okkama,run` opts into isolated execution
                           and requires an adjacent `output` fence (exact stdout).
                           Indented and other-language examples illustrate.
+                          Options go before FILE; after it come only the
+                          module's other files (tests take no arguments).
     --filter TEXT         With -t: run only the tests whose name contains
                           TEXT (literally, case-sensitive); repeated, the
                           tests that contain any of the texts. TEST/CASE
@@ -893,13 +895,20 @@ USAGE:
     okkama lint <FILE>...
 
 Checks each FILE like `okkama check` (imports included; files with tests in
-test mode) and adds the lint rules: unused-import, unused-let,
-unused-hidden, unreachable, snake-case, hidden-error, non-exhaustive-match,
-missing-docs and unresolved-doc-link.
+test mode) and reports everything check reports, then adds the lint rules:
+unused-import, unused-let, unused-hidden, unreachable, snake-case,
+hidden-error, non-exhaustive-match, doc-note (a comment that documents no
+declaration, or a module overview on both sides of the imports),
+missing-docs and unresolved-doc-link, and the note accessor (a public
+action without parameters whose body only returns one of its object's
+fields; not one that answers a role the object does, nor `string()`).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
-`file:line:column: severity[rule]: message`; exit status 1 if anything was
-reported. A `let` whose name starts with `_` is never reported as unused.
+`file:line:column: severity[rule]: message` (check's findings without a
+rule), severity `error`, `warning` or `note`; exit status 1 if an error or a
+warning was reported (a note is a review aid and never fails the run). A
+`let` whose name starts with `_` is never reported as unused, nor an import
+a builtin needs (`ordering()` compares through `Comparing`).
 ";
 
 fn lint_command(args: &[String]) -> Outcome {
@@ -937,17 +946,16 @@ fn lint_command(args: &[String]) -> Outcome {
                 continue;
             }
         };
-        let inspection = inspect_file(&source, loader);
+        // #1337: the inspection with check's later stages (lowering, the literal Regex patterns), so lint
+        // reports what check reports, from the same analysis.
+        let inspection = commands::lint_inspect(&source, &mut loader);
         for found in &inspection.diagnostics {
             let shown = if found.path == source.name() {
                 file.clone()
             } else {
                 found.path.clone()
             };
-            let severity = match found.severity {
-                okkama_compiler::ide::Severity::Error => "error",
-                okkama_compiler::ide::Severity::Warning => "warning",
-            };
+            let severity = found.severity.as_str();
             let rule = found
                 .code
                 .as_ref()
@@ -958,7 +966,8 @@ fn lint_command(args: &[String]) -> Outcome {
                 found.range.start.character + 1,
                 found.message
             ));
-            if code == 0 {
+            // A note is a review aid (#1195): shown, never a failure.
+            if code == 0 && found.severity != okkama_compiler::ide::Severity::Note {
                 code = 1;
             }
         }
@@ -969,6 +978,7 @@ fn lint_command(args: &[String]) -> Outcome {
         code,
     }
 }
+
 
 /// Диагностики файла для `okkama lint` и `okkama lsp` (`commands::inspect`).
 fn inspect_file(source: &SourceFile, loader_for: impl Fn(bool) -> FileLoader) -> Inspection {
@@ -1512,6 +1522,11 @@ fn run_command(args: &[String]) -> Outcome {
     if program_args.first().map(String::as_str) == Some("--") {
         program_args = &program_args[1..];
     }
+    // A test run has no `main` to receive arguments (#1280): what followed the
+    // files was dropped, so `run -t app.ok --filter X` ran every test.
+    if let (true, Some(extra)) = (tests, program_args.first()) {
+        return Outcome::usage(&after_test_files(extra));
+    }
     // A test run that reaches no verdict exits 4, failed tests 1 (#339).
     let unrun = |outcome: Outcome| if tests && outcome.code == EXIT_DIAGNOSTICS {
         Outcome { code: EXIT_TEST_RUN, ..outcome }
@@ -1671,6 +1686,20 @@ fn run_command(args: &[String]) -> Outcome {
     // Номера функций и инструкций ядра совпадают с OIR: место — по исходнику.
     let (outcome, trace) = core_described(sparrow_core::run_described(bytes, arguments, false, command, limits));
     with_trace(outcome, trace, |sites| okkama_compiler::commands::trace::render_trace(&module, sites, current_dir().as_deref()))
+}
+
+/// The usage error of an argument after the files of `run -t` (#1280). Its
+/// options are read before the first file only, and its tests take no
+/// program arguments, so the argument would be ignored.
+fn after_test_files(extra: &str) -> String {
+    if extra.starts_with('-') && extra != "-" {
+        format!("`{extra}` after the file is not read: with -t, options go before the file \
+                 (okkama run -t {extra} ... FILE)")
+    } else if extra.ends_with(".ok") {
+        format!("`{extra}` is not a file: with -t, every argument after the first file is a module file")
+    } else {
+        format!("`{extra}` after the file: a test run takes no program arguments")
+    }
 }
 
 /// The system import directories, in search order: `OKKAMA_IMPORT_DIRS`

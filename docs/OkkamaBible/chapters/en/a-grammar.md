@@ -355,7 +355,8 @@ error name."); there is no catch-all form, and `finally` is not supported.
 ## A.4 Expressions
 
 ```text
-expression = binary [ "else" ( "throw" expression | expression ) ] ;   (* fallback, loosest *)
+expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
+fallback   = "throw" expression | expression ;
 binary     = unary { binary_op unary } ;                               (* by the table below *)
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
@@ -363,7 +364,7 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" expression ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression ;
 ```
