@@ -9,6 +9,7 @@
   - the Bible's HTML and PDF (EN, RU) and its std index, rebuilt with okkama 0.7.4 from that Packages run; `build.py --check` passes.
 - Micro A/B against v0.7.3: no regression. 27 of the 66 pairs are reliable and all are noise (geomean −0.13%); the recheck and the std/HTTP pairs are noise as well. Report: okkama-docs/benchmarks/reports/2026-12-05-v0.7.4/micro.html.
 - main is merged in: #1237, the official CLI image 0.7.3 (PR #1327). Its CHANGELOG entry moved to [0.7.4], and state and decisions keep both sides. Release PR #1344 had a conflict on these three documents.
+- The Image workflow failed on the merged RC: image.yml compiled sample.c with `-I okkama-runtime-abi/include`, but #1238 moved okkama_ext.h to okkama-ext-abi/include. The path is fixed in image.yml.
 - The SDK's first publication waits for the owner's own crates.io token. The handoff is okkama-work/sdk-publish-074/publish-sdk.sh; its `--check` mode passed.
 
 ## #1238: Linux x86_64 row of the SDK's tested combinations (2026-12-05)
