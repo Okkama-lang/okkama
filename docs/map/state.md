@@ -20,6 +20,23 @@ macos-aarch64, 0.7.4-nightly 54f9821): every check passed; .crate sha256 equal t
 - okkama-ext-macros-0.1.0.crate b1371e19eeb31fb8c5aaf4041851a30177547e755dd6796b9afdad059e141f2b
 - okkama-ext-0.1.0.crate 033bca715b17d61834896c485557afe2df77c81c0700fd43a541d7c9f2c2c4ff
 
+## #1341 third-party notices and symbols archives — fix/1341-third-party-notices, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1341 from 42f83bd55 (release/074, #1340 merged); target t-0740-1341. New
+tools/third-party/ (notices.py, inventory.json, texts/MPL-2.0.txt, texts/rust-std-COPYRIGHT-library.html, generated
+THIRD-PARTY-NOTICES 560 KB: 182 crates, 155 distinct texts); package-licenses.txt lists THIRD-PARTY-NOTICES and
+RUST-STD-COPYRIGHT.html; package.sh copies the list into the symbols staging; check-installed-license.sh `symbols`
+(and `dist` now checks the symbols archives); guard `notices.py --check` in packages.yml and audit.yml; .gitattributes
+keeps the texts byte-exact. Local: guard green on macOS and in rust:1.97.1-slim (arm64 Linux, same output and std
+notice); its mutations (licence outside the list, crate without text, missing inventory file, stale file) fail.
+package.sh --no-build --installer on the candidate binaries of Packages 47511766886: macOS tar.gz/pkg/symbols and
+Linux tar.gz/deb/rpm/symbols green; rpm -i --excludedocs on fedora 41, rocky 8/9, amazonlinux 2/2023 and dpkg -i on
+debian 11/12, ubuntu 20.04/24.04 green. CLI test man_publishing_package_archive: symbols check, missing and
+substituted THIRD-PARTY-NOTICES fail; mutation (no texts in symbols staging) fails it. Not local: packages.yml and
+audit.yml themselves (after the merge). Open questions for the owner are in the file and decisions.md.
+Second commit: aws-lc's s2n-bignum and jitterentropy LICENSE from aws/aws-lc fa9bc8d6 (upstream_texts, sha256
+guarded; THIRD-PARTY-NOTICES 575 KB); the reference scan of all texts found nothing else missing.
+
 ## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-1340 from 54f9821b4 (release/074); target t-0740-1340. Audit of Packages run 47511766886

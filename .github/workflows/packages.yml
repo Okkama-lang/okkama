@@ -81,6 +81,10 @@ jobs:
           else
             echo "version=$base-nightly.$(date -u +%Y%m%d).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           fi
+      # The third-party inventory covers every crate linked into the release binaries and the committed
+      # THIRD-PARTY-NOTICES is current; a new dependency without a known licence or text fails here (#1341).
+      - name: Third-party notices
+        run: python3 tools/third-party/notices.py --check
       # The .rpm is built next to the .deb (#313).
       - name: RPM tools
         if: runner.os == 'Linux'
@@ -108,7 +112,7 @@ jobs:
           --installer --version ${{ steps.version.outputs.version }} --out dist
       # Every package installs the licence texts of tools/package-licenses.txt byte for byte (#1340): the tar.gz
       # in the archive and after install.sh --prefix into a clean prefix, the .pkg payload, the .deb's copyright,
-      # the .rpm's %license files.
+      # the .rpm's %license files, the symbols archive beside its binaries (#1341).
       - name: Licence texts
         run: tools/check-installed-license.sh dist dist
       - name: Rosetta

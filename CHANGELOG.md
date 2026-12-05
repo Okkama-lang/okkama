@@ -39,6 +39,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- **Third-party notices ship with the binaries, also in the symbols archives (#1341).** okkama, sparrow and blade
+  statically link 182 Rust crates (MIT, Apache-2.0, BSD, ISC, Zlib and others; C from AWS-LC, ring/BoringSSL,
+  zstd, mimalloc and SQLite) and the Rust standard library, and embed the Public Suffix List (MPL-2.0), tzdb and
+  Unicode data; none of their notices were shipped, and the `-symbols.tar.gz` archives with the unstripped binaries
+  carried no licence at all. tools/third-party/notices.py generates THIRD-PARTY-NOTICES from `cargo tree` of the
+  three release targets and tools/third-party/inventory.json: every linked crate with its licence and every distinct
+  licence text once, unchanged, (also AWS-LC's s2n-bignum and jitterentropy licences, which aws-lc-sys refers to but does not ship, fetched from the
+  upstream commit), plus the embedded data with provenance (the PSL's Source Code Form included) and the
+  open questions. It is installed with the Rust standard library's COPYRIGHT-library.html (RUST-STD-COPYRIGHT.html)
+  through tools/package-licenses.txt in every format, and beside the binaries in the symbols archive;
+  tools/check-installed-license.sh gains `symbols`. `notices.py --check` (packages.yml, audit.yml) fails when a
+  linked crate has a licence outside the allowed list or no licence text, or when the committed file is stale.
+
 - **Every package installs the licence text (#1340).** The macOS `.pkg` carried no licence at all, and
   `install.sh --prefix` from the tar.gz left LICENSE in the unpacked archive; the `.rpm` marked it `%doc`, so
   `dnf` in container images (`tsflags=nodocs`) dropped it. The texts listed in tools/package-licenses.txt (the
