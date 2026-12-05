@@ -112,35 +112,52 @@ fn sdk_crates_are_released_together() {
     }
 }
 
-/// Each SDK crate ships the project's licence. Cargo packages nothing from outside a crate's directory, so every
-/// crate holds a copy of the root LICENSE (and of any NOTICE*, COPYRIGHT* or AUTHORS* there), byte for byte, and
-/// lists it where the manifest has an `include`. The licence stays the workspace's (`license.workspace = true`,
-/// GPL-3.0-only); a copy that drifts from the root fails here, before tools/sdk/check.py finds it in the packages.
+/// The SDK's licence texts, kept once in tools/sdk/licenses (owner, 2026-12-05: the SDK is `MIT OR Apache-2.0`,
+/// the rest of Okkama GPL-3.0-only). tools/sdk/check.py pins them to the official texts.
+const SDK_LICENSES: [&str; 2] = ["LICENSE-APACHE", "LICENSE-MIT"];
+/// What a crate's directory may hold besides its sources: a licence or notice file other than SDK_LICENSES (the
+/// repository's GPL LICENSE copied back, say) would ship in the package next to them.
+const LEGAL_PREFIXES: [&str; 5] = ["LICENSE", "COPYING", "NOTICE", "COPYRIGHT", "AUTHORS"];
+
+/// Each SDK crate is `MIT OR Apache-2.0` and ships both texts. Cargo packages nothing from outside a crate's
+/// directory, so every crate holds byte copies of tools/sdk/licenses/LICENSE-MIT and LICENSE-APACHE, lists them
+/// where the manifest has an `include`, and holds no other licence or notice file. The workspace (the compiler,
+/// Sparrow, std) stays GPL-3.0-only. A copy that drifts fails here, before tools/sdk/check.py finds it in the
+/// packages.
 #[test]
-fn sdk_crates_carry_the_project_license() {
+fn sdk_crates_carry_their_license() {
     let repo = format!("{CRATES}/../..");
-    let notice = |n: &str| ["NOTICE", "COPYRIGHT", "AUTHORS"].iter().any(|p| n.to_uppercase().starts_with(p));
-    let mut legal: Vec<String> = std::fs::read_dir(&repo).unwrap()
+    let reference = format!("{repo}/tools/sdk/licenses");
+    let mut held: Vec<String> = std::fs::read_dir(&reference).unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n == "LICENSE" || notice(n))
         .collect();
-    legal.sort();
-    assert!(legal.iter().any(|n| n == "LICENSE"), "the repository has a LICENSE");
+    held.sort();
+    assert_eq!(held, SDK_LICENSES, "tools/sdk/licenses holds exactly the SDK's two texts");
+    let text = |name: &str| std::fs::read(format!("{reference}/{name}")).unwrap();
+    assert!(text("LICENSE-APACHE").starts_with(b"\n                                 Apache License\n                           Version 2.0, January 2004\n"),
+        "tools/sdk/licenses/LICENSE-APACHE is the Apache License 2.0");
+    assert!(text("LICENSE-MIT").starts_with(b"MIT License\n\nCopyright (c) "), "tools/sdk/licenses/LICENSE-MIT is the MIT License");
     let workspace = std::fs::read_to_string(format!("{CRATES}/../Cargo.toml")).unwrap();
-    assert!(workspace.contains("license = \"GPL-3.0-only\""), "the workspace licence is GPL-3.0-only");
+    assert!(workspace.contains("license = \"GPL-3.0-only\""), "the workspace licence stays GPL-3.0-only");
     for name in SDK {
-        let text = std::fs::read_to_string(format!("{CRATES}/{name}/Cargo.toml")).unwrap();
-        assert!(text.contains("license.workspace = true"), "{name} takes the workspace licence");
-        assert_eq!(package_key(&text, "license-file"), None, "{name} names its licence by SPDX, not by file");
-        let include = text.lines().find(|line| line.starts_with("include = "));
-        for file in &legal {
-            let root = std::fs::read(format!("{repo}/{file}")).unwrap();
+        let manifest = std::fs::read_to_string(format!("{CRATES}/{name}/Cargo.toml")).unwrap();
+        assert_eq!(package_key(&manifest, "license").as_deref(), Some("MIT OR Apache-2.0"), "{name}'s licence");
+        assert!(!manifest.contains("license.workspace"), "{name} does not take the workspace's GPL-3.0-only");
+        assert_eq!(package_key(&manifest, "license-file"), None, "{name} names its licence by SPDX, not by file");
+        let include = manifest.lines().find(|line| line.starts_with("include = "));
+        for file in SDK_LICENSES {
             let copy = std::fs::read(format!("{CRATES}/{name}/{file}")).unwrap_or_else(|e| panic!("{name}/{file}: {e}"));
-            assert!(copy == root, "{name}/{file} differs from the repository's {file}; copy it again");
+            assert!(copy == text(file), "{name}/{file} differs from tools/sdk/licenses/{file}; copy it again");
             if let Some(include) = include {
                 assert!(include.contains(&format!("\"{file}\"")), "{name}'s include lists {file}: {include}");
             }
         }
+        let mut legal: Vec<String> = std::fs::read_dir(format!("{CRATES}/{name}")).unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| LEGAL_PREFIXES.iter().any(|p| n.to_uppercase().starts_with(p)))
+            .collect();
+        legal.sort();
+        assert_eq!(legal, SDK_LICENSES, "{name} holds no other licence or notice file");
     }
 }
 

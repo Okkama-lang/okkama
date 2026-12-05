@@ -6,13 +6,14 @@ version = "0.1.0"
 edition = "2024"
 # The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
 rust-version = "1.97"
-license.workspace = true
+# The SDK only; the rest of Okkama is GPL-3.0-only (owner, 2026-12-05). Texts: LICENSE-MIT, LICENSE-APACHE.
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/Okkama-lang/okkama"
 documentation = "https://docs.rs/okkama-ext-abi"
 readme = "README.md"
 keywords = ["okkama", "ffi", "extension", "abi"]
 categories = ["external-ffi-bindings"]
-include = ["src/**", "include/**", "tests/**", "README.md", "LICENSE"]
+include = ["src/**", "include/**", "tests/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
 publish = false
 
 # The wire ABI this version speaks (OKKAMA_EXT_ABI), readable with `cargo metadata` before a build.

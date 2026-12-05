@@ -5,4 +5,5 @@ extensions. This crate is an implementation detail: depend on `okkama-ext`, whic
 `#[state]` and `extension!` and pins this crate's exact version. Its output names only `::okkama_ext` paths and is
 not usable without it.
 
-**License:** GPL-3.0-only (the `license` field); the full text is in this package's `LICENSE`, a copy of the repository's.
+**License:** MIT OR Apache-2.0, at your option; the texts are in this package's `LICENSE-MIT` and `LICENSE-APACHE`.
+This covers the SDK crates only: the Okkama compiler, runtime and standard library are GPL-3.0-only.

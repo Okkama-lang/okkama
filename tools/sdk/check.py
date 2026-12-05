@@ -4,8 +4,9 @@
 1. Export a commit (git archive), lift `publish = false` of okkama-ext-abi, okkama-ext-macros and okkama-ext in
    that throwaway copy only, check each package's file list against tools/sdk/package-files.txt and `cargo package`
    the three (leaves first; Cargo verifies okkama-ext against the two packaged leaves). Prints each .crate's sha256
-   and checks that each holds the repository's LICENSE (and NOTICE*, COPYRIGHT*, AUTHORS* if the root has any)
-   byte for byte.
+   and checks the licence of each: `license = "MIT OR Apache-2.0"` in its normalized Cargo.toml, LICENSE-MIT and
+   LICENSE-APACHE byte for byte as tools/sdk/licenses (themselves pinned to the official texts), and no other
+   licence or notice file (the SDK only; the rest of Okkama is GPL-3.0-only).
 2. Build a Cargo local registry with the three packages and the crates.io releases their Cargo.lock files name
    (index lines and .crate files from crates.io, checked against the index checksum).
 3. In an empty CARGO_HOME whose only configuration replaces crates.io with that registry, outside the repository:
@@ -36,7 +37,13 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SDK = ["okkama-ext-abi", "okkama-ext-macros", "okkama-ext"]
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
-LEGAL_PREFIXES = ("NOTICE", "COPYRIGHT", "AUTHORS")
+SDK_LICENSE = "MIT OR Apache-2.0"
+LEGAL_PREFIXES = ("LICENSE", "COPYING", "NOTICE", "COPYRIGHT", "AUTHORS")
+# The official texts: Apache-2.0 as https://www.apache.org/licenses/LICENSE-2.0.txt, unchanged; MIT as the SPDX/OSI
+# text with its copyright line (line 3) put back to the template's placeholder.
+APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+MIT_TEMPLATE_SHA256 = "24f09d6d1dc1534b8efcaca939ddec1969cac255471aae25d299ab8e81ada29f"
+MIT_COPYRIGHT_LINE = 2
 DYLIB = "dylib" if platform.system() == "Darwin" else "so"
 
 
@@ -118,39 +125,82 @@ def package(commit, out):
         shutil.copy(built, crates / built.name)
         log(f"sha256 {hashlib.sha256(built.read_bytes()).hexdigest()}  {built.name}")
     packaged = sorted(crates.glob("*.crate"))
-    check_legal(packaged, legal_files(commit))
+    check_legal(packaged, sdk_licenses(commit))
     return packaged
 
 
-def legal_files(commit):
-    """The repository's licence and notices at the commit: LICENSE and any NOTICE*, COPYRIGHT* or AUTHORS* file
-    at its root, name -> bytes."""
-    names = subprocess.run(["git", "-C", REPO, "ls-tree", "--name-only", commit], check=True, capture_output=True,
-                           text=True).stdout.split()
-    legal = [n for n in names if n == "LICENSE" or n.upper().startswith(LEGAL_PREFIXES)]
-    if "LICENSE" not in legal:
-        sys.exit(f"{commit} has no LICENSE at the repository root")
-    return {n: subprocess.run(["git", "-C", REPO, "show", f"{commit}:{n}"], check=True, capture_output=True).stdout
-            for n in sorted(legal)}
+def sdk_licenses(commit):
+    """The SDK's licence texts at the commit, tools/sdk/licenses/{LICENSE-APACHE,LICENSE-MIT}, name -> bytes, each
+    checked against the official text."""
+    names = subprocess.run(["git", "-C", REPO, "ls-tree", "--name-only", f"{commit}:tools/sdk/licenses"], check=True,
+                           capture_output=True, text=True).stdout.split()
+    if names != ["LICENSE-APACHE", "LICENSE-MIT"]:
+        sys.exit(f"tools/sdk/licenses at {commit} holds {names}, not LICENSE-APACHE and LICENSE-MIT")
+    texts = {n: subprocess.run(["git", "-C", REPO, "show", f"{commit}:tools/sdk/licenses/{n}"], check=True,
+                               capture_output=True).stdout for n in names}
+    problem = license_text_problem(texts)
+    if problem:
+        sys.exit(f"tools/sdk/licenses at {commit}: {problem}")
+    return texts
 
 
-def check_legal(crates, legal):
-    """Each .crate carries the repository's licence and notices, byte for byte (cargo packages nothing from
-    outside a crate's directory, so each crate holds copies; the workspace test sdk_crates_carry_the_project_license
-    keeps them equal in the tree)."""
+def license_text_problem(texts):
+    """Why the two texts are not the official Apache-2.0 and MIT ones, or None."""
+    if hashlib.sha256(texts["LICENSE-APACHE"]).hexdigest() != APACHE_SHA256:
+        return "LICENSE-APACHE is not the official Apache License 2.0 text"
+    lines = texts["LICENSE-MIT"].split(b"\n")
+    if len(lines) <= MIT_COPYRIGHT_LINE or not lines[MIT_COPYRIGHT_LINE].startswith(b"Copyright (c) "):
+        return "LICENSE-MIT has no copyright line where the MIT text has it"
+    lines[MIT_COPYRIGHT_LINE] = b"Copyright (c) <year> <copyright holders>"
+    if hashlib.sha256(b"\n".join(lines)).hexdigest() != MIT_TEMPLATE_SHA256:
+        return "LICENSE-MIT is not the MIT License text (copyright line aside)"
+    return None
+
+
+def package_license(manifest):
+    """`license` and `license-file` of a Cargo.toml's [package], as written (cargo's normalized manifest quotes
+    them on one line each)."""
+    section, found = None, {}
+    for line in manifest.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        elif section == "[package]" and "=" in line:
+            key, value = (part.strip() for part in line.split("=", 1))
+            if key in ("license", "license-file", "license.workspace"):
+                found[key] = value.strip('"')
+    return found
+
+
+def legal_problem(stem, members, read, texts):
+    """Why a packaged crate does not carry the SDK's licence, or None: `members` are the archive's paths and
+    `read(path)` gives a member's bytes."""
+    manifest = package_license(read(f"{stem}/Cargo.toml").decode())
+    if manifest != {"license": SDK_LICENSE}:
+        return f"Cargo.toml's licence fields are {manifest}, not license = \"{SDK_LICENSE}\" alone"
+    legal = sorted(m.split("/", 1)[1] for m in members
+                   if m.count("/") == 1 and m.split("/", 1)[1].upper().startswith(LEGAL_PREFIXES))
+    if legal != sorted(texts):
+        return f"holds {legal} as licence and notice files, not {sorted(texts)}"
+    for name, text in texts.items():
+        if read(f"{stem}/{name}") != text:
+            return f"{name} differs from tools/sdk/licenses/{name}"
+    return None
+
+
+def check_legal(crates, texts):
+    """Each .crate is `MIT OR Apache-2.0` and carries both texts byte for byte (cargo packages nothing from outside a
+    crate's directory, so each crate holds copies; the workspace test sdk_crates_carry_their_license keeps them equal
+    to tools/sdk/licenses in the tree)."""
     for crate in crates:
         stem = crate.name[: -len(".crate")]
         with tarfile.open(crate) as archive:
-            for name, text in legal.items():
-                try:
-                    member = archive.extractfile(f"{stem}/{name}")
-                except KeyError:
-                    member = None
-                if member is None:
-                    sys.exit(f"{crate.name} has no {name}")
-                if member.read() != text:
-                    sys.exit(f"{crate.name}: {name} differs from the repository's {name}")
-    log(f"legal: {', '.join(legal)} in every package, byte for byte as the repository's")
+            members = [m.name for m in archive.getmembers() if m.isfile()]
+            problem = legal_problem(stem, members, lambda path: archive.extractfile(path).read(), texts)
+        if problem:
+            sys.exit(f"{crate.name}: {problem}")
+    log(f"legal: license = \"{SDK_LICENSE}\", {', '.join(texts)} as tools/sdk/licenses (official texts) in every "
+        f"package, no other licence file")
 
 
 def registry(crates, out):

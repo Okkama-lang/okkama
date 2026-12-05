@@ -13,4 +13,5 @@ gets a new `OKKAMA_EXT_ABI` number; `okkama-ext-abi` 0.1.x is ABI 1. The contrac
 is described in the header and in
 [docs/extensions.md](https://github.com/Okkama-lang/okkama/blob/main/docs/extensions.md).
 
-**License:** GPL-3.0-only (the `license` field); the full text is in this package's `LICENSE`, a copy of the repository's.
+**License:** MIT OR Apache-2.0, at your option; the texts are in this package's `LICENSE-MIT` and `LICENSE-APACHE`.
+This covers the SDK crates only: the Okkama compiler, runtime and standard library are GPL-3.0-only.
