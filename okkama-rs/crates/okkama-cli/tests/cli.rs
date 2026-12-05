@@ -2266,6 +2266,34 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert!(!stdout(&output).contains("error:"));
 }
 
+/// #1337: `okkama lint` reports what `okkama check` reports at every stage, at the same place: the generic
+/// specialization limit, which only lowering finds (examples/bible/17-grow-rejected, documented so that nothing
+/// else is reported), is an error that fails the run, and a literal Regex pattern outside Dialect 1 (#1221) is the
+/// same warning on the same scalar. Before, lint printed neither and the first program passed it.
+#[test]
+fn lint_reports_what_check_reports_after_the_analysis() {
+    let grow = "module grow;\n\n// A value in a box.\nobject Box<T> {\n    has value is T;\n\n    // Boxes value.\n    Box(:value);\n}\n\n// Grows its value box by box.\nobject Grow<T> {\n    has value is T;\n\n    // Starts from value.\n    Grow(:value);\n\n    // Depth of the boxes made.\n    deeper(depth is int) is int {\n        if depth == 0 { return 0; }\n        Grow(value: Box(value: value)).deeper(depth - 1) + 1;\n    }\n}\n\nmain() is int {\n    Grow(value: 1).deeper(3);\n}\n";
+    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    for (name, text, check_code, place) in [
+        ("grow.ok", grow, 1, ":19:5: error: The program requests a chain of more than 256 generic specializations"),
+        ("regex.ok", regex, 0, ":6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes"),
+    ] {
+        let file = TempFile::new(name, text.as_bytes());
+        let checked = run(&["check", file.path()]);
+        assert_eq!(checked.status.code(), Some(check_code), "{name}: {}", stderr(&checked));
+        let reported = stderr(&checked);
+        // check's `file:line:column: kind: message` with lint's `severity: message`.
+        let expected: String = reported.lines().map(|line| {
+            line.replacen(": semantic error: ", ": error: ", 1) + "\n"
+        }).collect();
+        assert!(!expected.is_empty(), "{name}: check reports something");
+        let output = run(&["lint", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {}", stdout(&output));
+        assert_eq!(stdout(&output), expected, "{name}");
+        assert!(stdout(&output).starts_with(&format!("{}{place}", file.path())), "{name}: {}", stdout(&output));
+    }
+}
+
 /// #1336: an import of a standard declaration a builtin form needs is used, though the file never names it:
 /// `ordering` compares through `Comparing`, the scalars' `order` gives an `Order`, an array's `cursor` a `Cursor`.
 /// Without the import each program is refused, so the import is not unused; with nothing that needs it, the same
