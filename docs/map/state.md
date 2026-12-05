@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1334 @byte copy costs per platform in docs/extensions.md — fix/1334-linux-copy-figures, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1334 from c1675985a (release/074); targets t-0740-1334 (okkama release, devtrace on),
+t-0740-1334-copy; logs and tables okkama-work/ext-1334 (local-1..3, local-23.txt, ci-*.log, ci2-*.log). 7d023f47f
+tools/sdk/copy-cost: an extension with `take` (argument copied in prepare) and `give` (result copied in complete),
+run.py runs one program per size with OKKAMA_DEV=runtime and reads the host's "slow extension callback" events (only
+callbacks over 1 ms are reported; "<1" otherwise), plus the program's wall time per await. 1de9e0a57: the docs
+section is a table per platform (local M2 Max; GitHub macos-15, Apple M1 virtual; GitHub ubuntu-24.04, glibc 2.39,
+Intel Xeon 6975P-C and AMD EPYC 7763 in two runs), CHANGELOG Documentation (#1334) and the #1300 entry no longer
+quotes the old figures. Runs 47498472856 (EPYC; micro + Linux probe) and 47499272596 (Xeon; micro, Linux and
+macOS probes) on the temporary perf/1334-x86 (perf-x86.yml cancelled both times; branch and worktree deleted).
+Linux argument ≥32 MiB on every call 0.42 (Xeon) / 1.05 (EPYC) ms/MiB; the bare to_vec of the #1300 bench on the
+same runners 0.37 / 0.53 (the EPYC gap of 2x through the host is not explained). Result side cheaper than the
+#1300 bench/heap_bytes_1326_measure suggest (63 ms at 64 MiB there, 10–18 ms through the host): the CLI's heap
+allocates with mimalloc, the tests with glibc. On Linux parallel copies are 3–5.5x faster than one thread at
+64 MiB fresh (macOS ≤1.5x, why #1300 did not take them): a note for #1321, nothing changed.
+
 ## #1238 the licence inside each SDK .crate — fix/1238-crate-license, merged into release/074 (2026-12-05)
 
 Worktree okkama-work/p-0740-1238l from 9b0bcf240 (release/074 with #1333); target target-p-0740-1238l; check output

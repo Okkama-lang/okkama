@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `@byte` copy costs are stated per platform, as measured (#1334, 2026-12-05; coordinator's brief, figures by me)
+
+- docs/extensions.md gives the VM thread's time per call by platform and condition (local machine or shared GitHub
+  runner; first or later call of a size; under or over 32 MiB on Linux) from `tools/sdk/copy-cost`, which times
+  only `prepare`/`complete` of an extension that does nothing else (the host's devtrace callback timing). No single
+  figure for "other machines"; the tool repeats the measurement on any machine with a development build.
+- The section does not promise more than measured: a runner's CPU varies between runs (two Linux CPUs differ 2.5x),
+  so both are named, and the thresholds are approximate sizes from those runs.
+
 ## The SDK packages carry the licence text (#1238, 2026-12-05; owner's acceptance item, method by me)
 
 - Each of okkama-ext, okkama-ext-macros and okkama-ext-abi holds a byte copy of the repository's LICENSE (and
