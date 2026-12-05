@@ -85,8 +85,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   is whole. Measured at the heap level on an M2 Max, release, median of 5: `bytes_new` 64 MiB 1.80–1.88 →
   1.30–1.31 ms (16 MiB 0.50–0.56 → 0.30–0.32), `bytes_reserve` 64 MiB 2.41–2.45 → 0.54 ms (16 MiB 0.80–0.84 → 0.13).
   ABI 1 is unchanged. docs/extensions.md now states what remains (#1300): ABI 1 copies `@byte` arguments and
-  results of async exports on the VM thread, about 0.025 ms per MiB warm and up to 0.09 ms per MiB on fresh pages,
-  with the alternatives for large data.
+  results of async exports on the VM thread (per platform, as measured, since #1334), with the alternatives for
+  large data.
 - **Sparrow: a live extension state's size stays counted (#1324).** The `bytes` an extension declares in
   `state_new` were charged once, as pressure, and dropped out at the first collection: a live state declaring 64 MiB
   left the runtime's held memory (`MemoryScope::Runtime`, the embedders' and the playground's memory budget) and the
@@ -126,6 +126,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   asked for any 1.x (#1325). Checked with the released Okkama
   0.7.3 on macOS arm64; docs/extensions.md walks from an empty project to a Blade package and keeps the table of
   tested combinations. Nothing is published to crates.io yet.
+
+### Documentation
+
+- **`@byte` copy costs per platform (#1334).** docs/extensions.md gave about 0.025–0.09 ms per MiB (an M2 Max) for
+  the copies an async export's `@byte` makes on the VM thread; okkama-image measured about 7 times that on GitHub's
+  Linux runner. It now gives the figures per platform and condition, measured with the new `tools/sdk/copy-cost`
+  (an extension that only copies, timed by the host's own callback timing, so decoding and other work stay out):
+  the local M2 Max (0.022 ms/MiB, up to 0.09 on fresh pages), GitHub's macOS runner (0.05–0.35 ms/MiB) and GitHub's
+  Linux x86_64 runner with glibc (an argument of 32 MiB or more 0.42–1.05 ms/MiB on every call, because glibc maps
+  such a block anew each time; smaller ones 0.4–0.6 ms/MiB the first time and 0.07–0.1 later; a result 0.08–0.29
+  ms/MiB). On that Linux runner 1 ms is reached from about 2–4 MiB on the first call, not from 12 MiB. The tool
+  repeats the measurement on any machine with a development build.
 
 ## [0.7.3] — 2026-12-04
 

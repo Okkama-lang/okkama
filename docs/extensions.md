@@ -103,25 +103,49 @@ the cancelled Future until it returns.
 byte view that outlives a callback and no constructor that adopts an extension's
 buffer. An async export therefore copies each `@byte` argument into its job in
 `prepare` and each `@byte` result into an Okkama array in `complete`, while no
-other task runs. On an Apple M2 Max that costs about 0.025 ms per MiB in either
-direction when the memory has been used before, and up to 0.09 ms per MiB when
-the pages are fresh (the first large call of a run; an extension's own copies on
-Linux, where glibc maps every block above 32 MiB anew). Other machines differ;
-the figures are for orientation. The 1 ms guideline is therefore exceeded from about
-12 MiB per call in the worst case and from about 40 MiB when warm; a 64 MiB
-argument or result holds the VM thread 1.5–6 ms, and timers and other tasks wait
-that long. An `@byte` that is not a flat byte array (built element by element)
-and `OKKAMA_EXT_CHECK=1` add one copy more. A sync export's `&[u8]` parameter is
-a borrowed view, without a copy, but the whole sync call runs on the VM thread.
-Inputs under a MiB cost tens of microseconds. For large data:
+other task runs: timers and other tasks wait that long.
+
+What it costs depends on the machine and above all on whether the memory is
+fresh: every page touched for the first time faults, and on a virtual machine a
+fault is expensive. The argument is copied into memory the extension allocates
+(for a Rust extension, the system `malloc`). On Linux, glibc maps a block of
+32 MiB or more anew for every call and unmaps it afterwards, so such an argument
+pays the faults on every call; smaller blocks are reused after the first call
+of a size. The result's array comes from the host's allocator (mimalloc), which
+keeps freed memory; `complete` also frees the extension's vector, which on Linux
+unmaps a block of 32 MiB or more.
+
+Measured on 2026-12-05 (#1334) with `tools/sdk/copy-cost`: an extension that
+does nothing but the two copies, and the host's own timing of the two callbacks,
+10 calls per size, three runs; the 0.7.4 candidate. "First" is the first call of
+a size in a process, "later" the calls after it. The GitHub runners are shared
+virtual machines: a run gets whatever CPU it is given (the Linux runner's two
+CPUs below differ by a factor of 2.5) and single calls spike.
+
+| VM thread per call | macOS arm64, Apple M2 Max, local machine | macOS arm64, GitHub `macos-15` runner (Apple M1, virtual) | Linux x86_64, glibc 2.39, GitHub `ubuntu-24.04` runner (Intel Xeon 6975P-C / AMD EPYC 7763) |
+|---|---|---|---|
+| argument, under 32 MiB | 0.022 ms/MiB | 0.07–0.1 ms/MiB (16 MiB 1.1–1.4 ms) | first 0.4 / 0.6 ms/MiB (16 MiB 6.6–6.9 / 9.3–10.5 ms), later 0.07–0.1 ms/MiB (16 MiB 1.2–1.6 ms) |
+| argument, 32 MiB and more | 0.022 ms/MiB (64 MiB 1.3–1.6 ms) | 0.07–0.1 ms/MiB (64 MiB 4–6.5 ms, single calls to 10 ms) | every call 0.42 / 1.05 ms/MiB (48 MiB 20 / 51 ms, 64 MiB 27 / 68 ms) |
+| result | first 0.07–0.09 ms/MiB (64 MiB 4.5–6 ms), later 0.022 ms/MiB (64 MiB 1.4–1.5 ms) | first 0.2–0.35 ms/MiB (16 MiB 4.7–7.8 ms, 64 MiB 14–23 ms), later about 0.05 ms/MiB (64 MiB 2.7–3.4 ms) | first 0.22–0.29 ms/MiB (16 MiB 3.6–4.7 ms, 64 MiB 14–18 ms), later 0.08–0.1 ms/MiB under 32 MiB, 0.16 ms/MiB from 32 MiB (64 MiB 10–11 ms) |
+| 1 ms reached at | argument about 45 MiB; result about 12 MiB first, 45 MiB later | argument about 10–16 MiB; result about 4 MiB first, about 20 MiB later | argument about 2–3 MiB first, 10–14 MiB later, every call from 32 MiB; result about 4 MiB first, about 12 MiB later |
+
+A 1 MiB `@byte` stayed under 1 ms in every run on the local Mac and the Linux
+runner; the macOS runner had single 1 MiB calls of 1.0–1.1 ms. Other machines
+differ; the figures are for orientation, and `python3 tools/sdk/copy-cost/run.py
+--okkama PATH` (a development or CI build, which reports every callback over
+1 ms) repeats them on yours. An `@byte` that is not a flat byte array (built
+element by element) and `OKKAMA_EXT_CHECK=1` add one copy more. A sync export's
+`&[u8]` parameter is a borrowed view, without a copy, but the whole sync call
+runs on the VM thread. For large data:
 
 - keep it native: a `native object` owns the buffer and the program passes the
   object, not the bytes (an image package's decoded picture);
 - pass a path and let `execute` read the file;
 - do the steps in one call (decode, resize and encode in one job) so that only
   the input and the small result cross;
-- exchange it in chunks of a few MiB (an `append` or `read_range` on a native
-  object), so that other tasks run between the calls.
+- exchange it in chunks of a MiB or two (an `append` or `read_range` on a native
+  object), so that other tasks run between the calls; on Linux keep chunks well
+  under 32 MiB, where each call maps fresh memory.
 
 The ABI 1 host table has no such entry and stays as it is. Whether an optional
 addition brings a byte view kept for a job is an open design question (#1321).
