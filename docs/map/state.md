@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## Release 0.7.4 candidate (2026-12-05)
+
+- Code: release/074 1816c63b0. CI, Audit, Wave, Miri and Packages (47538047174) are green on it.
+- The release commit adds documentation only:
+  - CHANGELOG [0.7.4];
+  - the SDK's tested combinations;
+  - the Bible's HTML and PDF (EN, RU) and its std index, rebuilt with okkama 0.7.4 from that Packages run; `build.py --check` passes.
+- Micro A/B against v0.7.3: no regression. 27 of the 66 pairs are reliable and all are noise (geomean −0.13%); the recheck and the std/HTTP pairs are noise as well. Report: okkama-docs/benchmarks/reports/2026-12-05-v0.7.4/micro.html.
+- The SDK's first publication waits for the owner's own crates.io token. The handoff is okkama-work/sdk-publish-074/publish-sdk.sh; its `--check` mode passed.
+
 ## #1238: Linux x86_64 row of the SDK's tested combinations (2026-12-05)
 
 `docs/extensions.md` said "being checked" for SDK 0.1.0 on Linux x86_64. That check has been done: okkama-mysql CI run 47525561719, SDK candidate 31325422a, whose crate and `tools/sdk` files equal release/074's. The row now lists what that run verified. Docs only.

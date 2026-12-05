@@ -6,6 +6,31 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.4] — 2026-12-05
+
+Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
+
+**Rust extension SDK.** It now stands on its own (#1238). `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi`
+(C ABI 1, unchanged) build outside this repository as packaged crates that a project names as `okkama-ext = "0.1.0"`.
+They are licensed MIT OR Apache-2.0; the rest of Okkama stays GPL-3.0-only. They have been checked on macOS arm64 and
+Linux x86_64 with this release's binaries, and the external packages were built on them. New in the SDK:
+- blocking functions see cancellation as a flag, a callback, a descriptor or a future (#1257, #1289);
+- a taken value goes back when the host discards it (#1290);
+- a state declares the native memory it owns (#1301);
+- any function name can be exported (#1256).
+
+**Runtime.** Sparrow's interpreter, JIT entries and heap reach their memory through raw blocks and loans, not
+re-derived references (#1328–#1333). A live extension state stays counted (#1324), and a large `@byte` is written once
+(#1326).
+
+**Language and std.** `Within` and `Before` return what the origin actually ended with, a value or its own failure, and
+end with `TimedOut` only when the deadline stopped it (#1335).
+
+**Tooling.** `okkama lint` reports what `okkama check` reports and no longer calls a builtin's import unused
+(#1336–#1338).
+
+**Packaging.** Every package installs the licence text and the third-party notices (#1340, #1341).
+
 ### Added
 
 - **Rust SDK: a state can declare the native memory it owns (#1301).** `#[state(bytes = method)]` (with or without
@@ -10390,7 +10415,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/Okkama-lang/okkama/compare/v0.7.0...v0.7.1

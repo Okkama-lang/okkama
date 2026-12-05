@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.7.4 and the SDK's first crates.io publication (2026-12-05; owner)
+
+- The owner authorised the standard release of 0.7.4: a PR into main, a merge commit, a new tag v0.7.4 (no retag) and
+  the GitHub Release from the tagged Packages run.
+- He also authorised the first crates.io publication of okkama-ext-abi, okkama-ext-macros and okkama-ext 0.1.0
+  (MIT OR Apache-2.0), after the release and only with the verified bytes:
+  - a `git archive` staging with no VCS, where `publish = true` is set in the copy only;
+  - the leaves first, then okkama-ext;
+  - the sha256 checked before and after the upload.
+  `publish = false` stays in the repository.
+- ABI 1 is unchanged. #1321 stays out of the first SDK. #1343's exceptions are not in effect.
+- #1238 is Done only after a smoke test against the registry alone.
+
 ## The SDK is MIT OR Apache-2.0, the core GPL-3.0-only (#1238, 2026-12-05; owner)
 
 - Owner: okkama-ext, okkama-ext-macros and okkama-ext-abi are `MIT OR Apache-2.0`; everything else stays
