@@ -680,6 +680,30 @@ pub fn inspect_parsed(
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
 ) -> crate::ide::Inspection {
+    inspect_stages(source, parsed, loader, test_mode, None)
+}
+
+/// [`inspect_parsed`] for `okkama lint` (#1337): when the analysis has no error, the stages `okkama check` runs
+/// after it run on the same analysis, as in [`check_linked_inspected`]: lowering (the specialization limit,
+/// infinite recursion, what lowering does not support) and `late` (check's literal Regex patterns). Their error
+/// or the root's warnings join the diagnostics; no second parse or analysis.
+pub fn inspect_checked(
+    source: &SourceFile,
+    parsed: Option<crate::syntax::ast::Program>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    late: &mut Inspect<'_>,
+) -> crate::ide::Inspection {
+    inspect_stages(source, parsed, loader, test_mode, Some(late))
+}
+
+fn inspect_stages(
+    source: &SourceFile,
+    parsed: Option<crate::syntax::ast::Program>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+    late: Option<&mut Inspect<'_>>,
+) -> crate::ide::Inspection {
     use crate::ide::{Diagnostic, Inspection, LineIndex, Severity};
     use crate::syntax::{self, ParseMode, ParseOptions, prune};
 
@@ -819,6 +843,23 @@ pub fn inspect_parsed(
     {
         report(warning, Severity::Warning);
     }
+    // #1337: check's later stages on this analysis, only without an error, as check runs them.
+    let (registry, bodies) = match late {
+        Some(late) if registry.errors.is_empty() => {
+            let analysis = crate::analysis::Analysis { registry, bodies, warnings: Vec::new() };
+            match lower_analyzed(&analysis, &program, Vec::new(), test_mode, false) {
+                Err((module, error)) => report(&checked_lowering_error(module, &error), Severity::Error),
+                Ok(_) => {
+                    let found = late(&analysis, root, &|module| files.get(module).cloned(), loader);
+                    for warning in found.iter().filter(|warning| warning.module == root) {
+                        report(warning, Severity::Warning);
+                    }
+                }
+            }
+            (analysis.registry, analysis.bodies)
+        }
+        _ => (registry, bodies),
+    };
     inspection
         .diagnostics
         .extend(crate::ide::lint(&registry, &bodies, source, root));

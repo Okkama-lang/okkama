@@ -6,8 +6,12 @@ Worktree okkama-work/p-0740-lint from 183536218; target t-0740-lint; logs okkama
 ex-*; after: after-*; joint-*: the removal probe; lint-tree.sh, unused_import_joint.py). Commits: 4078c91d6 and
 27db217ce #1336 (Registry::relied per module, Checker::rely at builtin signatures, `ordering`, operators,
 negation, `for`, `<-`; lint keeps a relied name only where its import loads the module, `loaded_without`),
-c1dcd0b26 #1337 (lint_command merges commands::check's findings the inspection did not report: same file, line,
-message; exit 1 on an error or a warning; a placeless finding only without an inspection error), f82c7426b #1338
+c1dcd0b26 #1337 (first version: lint ran commands::check after the inspection and merged its findings; std 43.7 s),
+replaced by the single-analysis commit after f82c7426b (`lowering::inspect_checked` runs lower_analyzed and check's
+Regex scan on the inspection's own analysis when it has no error; `commands::lint_inspect` = inspect's two passes
+with it; CLI lint uses it, LSP keeps inspect; std 24.5 s at 183536218 → 27.1 s, twice measured, check alone 22.1 s;
+output on std and examples identical as sets to the double run, rejected 69/69, Regex 61 lines = check's;
+mutations: lint_inspect without the stages, an empty Regex scan, both fail the #1337 test), f82c7426b #1338
 (help, Book §28.3 EN/RU, VS Code README, okkama-rs/README.md). Tests (cli.rs): lint_counts_an_import_a_builtin_
 needs_as_used, lint_reports_what_check_reports_after_the_analysis, help_pages_are_complete_and_check_refuses_format
 (doc-note); mutations (no relied check, no loads_it restriction, empty check merge) fail them. Narrow runs green:

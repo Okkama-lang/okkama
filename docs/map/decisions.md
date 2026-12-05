@@ -6,10 +6,12 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## lint = the inspection plus check; a builtin's import is needed where it loads the module (#1336, #1337, 2026-12-05; coordinator's brief, design by me)
 
-- `okkama lint` runs `commands::check` after the inspection and prints check's findings the inspection did not
-  report (same file, line and message), as `severity: message`; an error or a warning fails it. So no stage of
-  check (lowering limits, #1221 Regex literals, the test profile) can be missing from lint. The editor (LSP) still
-  shows the inspection only.
+- `okkama lint` = the inspection plus check's later stages on the same analysis (`lowering::inspect_checked`,
+  `commands::lint_inspect`): when an inspection pass has no error, lowering (`lower_analyzed`) and check's Regex
+  scan run on its analysis, in both passes (test mode, production), which are check's two profiles; an error or a
+  warning fails lint. Not a second `commands::check` (that doubled lint: std 24.5 → 43.7 s; now 27.1 s). The
+  analysis without errors is the one check builds (`analyze_lenient` = `analyze_mode` then), and the stages are
+  check's own functions under check's condition. The editor (LSP) keeps the inspection only.
 - unused-import for a name the file never writes: used when a builtin form of the file rested on that standard
   declaration (`Registry::relied`, recorded by the checker at the forms that need it) and the import is what loads
   its module (no other name of it used, no other import reaching the module). Exactly "the file would not compile

@@ -946,11 +946,10 @@ fn lint_command(args: &[String]) -> Outcome {
                 continue;
             }
         };
-        let inspection = inspect_file(&source, loader);
-        // Printed places, to leave out what `okkama check` reports again below: (file, line, message).
-        let mut printed: Vec<(String, u32, String)> = Vec::new();
+        // #1337: the inspection with check's later stages (lowering, the literal Regex patterns), so lint
+        // reports what check reports, from the same analysis.
+        let inspection = commands::lint_inspect(&source, &mut loader);
         for found in &inspection.diagnostics {
-            printed.push((found.path.clone(), found.range.start.line + 1, found.message.clone()));
             let shown = if found.path == source.name() {
                 file.clone()
             } else {
@@ -972,34 +971,6 @@ fn lint_command(args: &[String]) -> Outcome {
                 code = 1;
             }
         }
-        // #1337: everything `okkama check` reports, also from the stages the inspection does not reach (a
-        // lowering error such as the generic specialization limit, the literal Regex patterns of #1221), with
-        // lint's exit status: an error or a warning fails the run.
-        let analysed_error = inspection
-            .diagnostics
-            .iter()
-            .any(|found| found.severity == okkama_compiler::ide::Severity::Error);
-        for found in &commands::check(std::slice::from_ref(&source), false, &mut loader).findings {
-            match found.span {
-                Some(span) => {
-                    let (line, column) = finding_place(found, &source, span);
-                    if printed.iter().any(|(path, at, message)| {
-                        *path == found.file && *at == line && *message == found.message
-                    }) {
-                        continue;
-                    }
-                    let shown = if found.file == source.name() { file.as_str() } else { found.file.as_str() };
-                    stdout.push_str(&format!("{shown}:{line}:{column}: {}: {}\n", found.severity.as_str(), found.message));
-                }
-                // A message without a place (an import that is missing or does not parse) is the inspection's
-                // error too.
-                None if analysed_error => continue,
-                None => stdout.push_str(&found.text),
-            }
-            if code == 0 && found.severity != okkama_compiler::ide::Severity::Note {
-                code = 1;
-            }
-        }
     }
     Outcome {
         stdout,
@@ -1008,22 +979,6 @@ fn lint_command(args: &[String]) -> Outcome {
     }
 }
 
-/// The 1-based line and column of a finding of `okkama check` (#1337): computed in the linted file, read from
-/// the printed `file:line:column:` of a finding in an imported one.
-fn finding_place(found: &commands::Finding, source: &SourceFile, span: Span) -> (u32, u32) {
-    if found.file == source.name() {
-        let location = source.location(span.start);
-        return (location.line, location.column);
-    }
-    let mut numbers = found
-        .text
-        .strip_prefix(found.file.as_str())
-        .and_then(|rest| rest.strip_prefix(':'))
-        .unwrap_or_default()
-        .splitn(3, ':')
-        .map(|part| part.parse::<u32>().unwrap_or(0));
-    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0))
-}
 
 /// Диагностики файла для `okkama lint` и `okkama lsp` (`commands::inspect`).
 fn inspect_file(source: &SourceFile, loader_for: impl Fn(bool) -> FileLoader) -> Inspection {

@@ -49,10 +49,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   import lint reports leaves each of the 57 files compiling (before: 3 did not).
 - **`okkama lint` reports what `okkama check` reports (#1337).** lint stopped after the analysis, so it missed the
   errors and warnings of later stages: the generic specialization limit of lowering (a documented
-  17-grow-rejected passed lint with exit 0) and the literal Regex patterns outside Dialect 1 (#1221). It now prints
-  every finding of check the inspection did not, at check's place and as `severity: message`; an error or a warning
-  fails the run as lint's own do. The 69 compile-time rejected Bible examples get check's diagnostic, without
-  duplicates; std/regex/pattern.ok and examples/bible/06-patterns.ok show the Regex warning check shows.
+  17-grow-rejected passed lint with exit 0) and the literal Regex patterns outside Dialect 1 (#1221). Each of lint's
+  passes (test mode and production, as check's profiles) now runs those stages on its own analysis when it has no
+  error, as check does, so nothing is analysed twice: lint over std takes 27.1 s instead of 24.5 s. An error or a
+  warning fails the run as lint's own do. The 69 compile-time rejected Bible examples get check's diagnostic,
+  without duplicates; std/regex/pattern.ok and examples/bible/06-patterns.ok show the Regex warning check shows.
+  The editor keeps the inspection without them.
 - **`okkama lint --help` names doc-note (#1338).** The help, the Book's §28.3 tables (EN, RU), the VS Code README and
   okkama-rs/README.md now list every lint rule (doc-note; unresolved-doc-link in the Book; the README had the old name
   unused-private) and say that lint prints check's findings too.
