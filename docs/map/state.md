@@ -4,6 +4,12 @@
 
 `docs/extensions.md` said "being checked" for SDK 0.1.0 on Linux x86_64. That check has been done: okkama-mysql CI run 47525561719, SDK candidate 31325422a, whose crate and `tools/sdk` files equal release/074's. The row now lists what that run verified. Docs only.
 
+The final preflight added two 0.7.4-candidate rows. Both ran `tools/sdk/check.py --okkama --blade` on 1816c63b0, with the archives from Packages run 47538047174:
+- macOS arm64, local, Rust 1.97.0 and 1.97.1;
+- Linux x86_64, run 47543892973 on branch preflight/074-sdk, which is merged nowhere, Rust 1.97.0 and 1.100.1.
+
+Every check passed. The `.crate` sha256 values equal the final ones.
+
 ## #1341 follow-up: IANA Language Subtag Registry licence (2026-12-05)
 
 The joint IANA/IETF statement (https://www.iana.org/help/licensing-terms) dedicates the applicable IANA/IETF rights

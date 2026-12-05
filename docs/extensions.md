@@ -205,13 +205,17 @@ project gets the SDK
 either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
 at a release tag) or from a registry that holds the packaged crates (below).
 
-Tested combinations (`tools/sdk/check.py` with the released host's archive; the
-SDK's contents as packaged from this repository's 0.7.4 work):
+Tested combinations: the SDK's contents as packaged from this repository's 0.7.4
+work, with the named host's archive. The 0.7.4 rows and the Linux 0.7.3 row used the
+final archives (`.crate` sha256: okkama-ext-abi `c533945a…38da04`, okkama-ext-macros
+`b1371e19…e141f2b`, okkama-ext `033bca71…c2c4ff`):
 
 | SDK | Wire ABI | Okkama host | Platform | Rust (consumer) | Checked |
 |---|---|---|---|---|---|
 | 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | macOS arm64 | 1.97.0, 1.97.1 | consumers on edition 2021 and 2024, the packages' own tests, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1` (also `Cancel`, the watcher's `on_cancel` and `wait`, `Taken` delivered and given back), the Blade walkthrough below |
 | 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.1 | okkama-mysql's CI ([run](https://github.com/Okkama-lang/okkama-mysql/actions/runs/47525561719)): the three crates packed with `cargo package` and found through source replacement, the native library built, the Okkama end-to-end tests against MySQL 8.4 plain and with `OKKAMA_EXT_CHECK=1`, `ext declare`, an independent Blade project's `blade sync`, `build` and `run` |
+| 0.1.0 | 1 | 0.7.4 candidate (release/074 `1816c63b0`, archives of [Packages run 47538047174](https://github.com/Okkama-lang/okkama/actions/runs/47538047174)) | macOS arm64 | 1.97.0, 1.97.1 | `tools/sdk/check.py --okkama --blade` with that archive's `okkama` and `blade`: the packages' own tests, the three consumers, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1`, the eight faults, the Blade walkthrough below |
+| 0.1.0 | 1 | 0.7.4 candidate (the same commit and Packages run) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.0, 1.100.1 | the same checks ([run 47543892973](https://github.com/Okkama-lang/okkama/actions/runs/47543892973)) |
 
 Other hosts and platforms are untested; extensions load on Unix only.
 
