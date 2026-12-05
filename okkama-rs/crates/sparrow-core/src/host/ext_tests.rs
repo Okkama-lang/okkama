@@ -452,7 +452,7 @@ fn ext_c_header_matches_rust_layout() {
         OKK_STOPPED, OKK_BAD_TOKEN, OKK_BAD_KIND, OKK_BAD_SHAPE, OKK_BAD_TEXT, OKK_RANGE, OKK_UNSUPPORTED);
     // A syntax-only translation unit needs no temporary files or linker.
     let mut cc = Command::new("cc").args(["-std=c11", "-Wall", "-Werror", "-fsyntax-only", "-x", "c", "-"])
-        .arg("-I").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../okkama-runtime-abi/include"))
+        .arg("-I").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../okkama-ext-abi/include"))
         .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("C compiler for ABI layout check");
     cc.stdin.take().unwrap().write_all(source.as_bytes()).unwrap();
     let output = cc.wait_with_output().unwrap();

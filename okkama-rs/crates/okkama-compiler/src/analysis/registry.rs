@@ -23,7 +23,7 @@ pub struct SourceModule<'a> {
 }
 
 /// Имя типа в области модуля.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TypeRef {
     Object(ObjectId),
     Role(RoleId),
@@ -318,6 +318,24 @@ pub struct Standard {
     pub operators: Operators,
 }
 
+impl Standard {
+    /// The declarations the builtin forms rest on (#1336): an import of one is used where such a form needs it,
+    /// though the file never names it (`ordering` compares through `Comparing`).
+    pub fn declarations(&self) -> Vec<TypeRef> {
+        let roles = [
+            self.comparing, self.iterating, self.cursor, self.batching, self.sequencing, self.sizing,
+            self.byte_source, self.writing, self.operators.adding, self.operators.subtracting,
+            self.operators.multiplying, self.operators.dividing, self.operators.remaindering,
+            self.operators.negating,
+        ];
+        let enums = [self.order, self.iteration_ended, self.empty_sequence, self.out_of_range];
+        roles.into_iter().flatten().map(TypeRef::Role)
+            .chain(enums.into_iter().flatten().map(TypeRef::Enum))
+            .chain(self.cell.map(TypeRef::Object))
+            .collect()
+    }
+}
+
 /// The roles that give `+ - * / %` and unary `-` a meaning for objects.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Operators {
@@ -346,6 +364,10 @@ pub struct Registry<'a> {
     pub params: Vec<ParamInfo>,
     pub system: System,
     pub standard: Standard,
+    /// The standard declarations a module's builtin forms rested on (#1336), by module: `ordering` on
+    /// `Comparing`, a builtin's `Order` or `Cursor` result, an operator on its role, `for` on `Iterating`. The
+    /// linter counts an import of one as used.
+    pub relied: HashSet<(usize, TypeRef)>,
     pub adapters: Adapters,
     /// `main` корневого модуля.
     pub entry: Option<&'a ast::ActionDecl>,
@@ -436,6 +458,7 @@ impl<'a> Registry<'a> {
                 cancelled: ObjectId(1),
             },
             standard: Standard::default(),
+            relied: HashSet::new(),
             adapters: Adapters::default(),
             entry: None,
             worker_actions: false,

@@ -335,8 +335,9 @@ macro_rules! host_fn {
 
 host_fn!(bytes_reserve(c: *mut okk_call, len: usize, data: *mut *mut u8, out: *mut okk_slot) {
     output(data)?; output(out)?;
-    c.preflight(len, 2)?;
-    let word = c.host.core_mut().allocate_bytes(&vec![0; len]);
+    // #1326: the array alone, made zeroed in place (a temporary zeroed vector used to double the peak).
+    c.preflight(len, 1)?;
+    let word = c.host.core_mut().allocate_zeroed_bytes(len);
     *out = c.token(Slot { bits: word, tag: c.binding.bytes_tag }, OKK_ARRAY)?;
     // A fresh packed array cannot alias any other value until publication.
     *data = (word + 8) as *mut u8;

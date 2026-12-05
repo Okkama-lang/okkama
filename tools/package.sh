@@ -19,7 +19,13 @@
 #     okkama-<версия>-<платформа>/
 #         bin/okkama bin/sparrow bin/blade
 #         lib/okkama/std/
+#         share/doc/okkama/                 тексты лицензий (tools/package-licenses.txt, #1340)
 #         install.sh README.md LICENSE
+#
+# Лицензии ставит каждый формат: install.sh — в <префикс>/share/doc/okkama, .pkg — в
+# /usr/local/share/doc/okkama, .deb — в /usr/share/doc/okkama/copyright (все тексты подряд),
+# .rpm — в /usr/share/licenses/okkama (%license), -symbols.tar.gz — рядом с бинарниками (#1341).
+# Проверка — tools/check-installed-license.sh.
 
 set -euo pipefail
 # macOS: без AppleDouble-файлов `._*` и расширенных атрибутов в tar и pkg.
@@ -41,7 +47,7 @@ while [[ $# -gt 0 ]]; do
         --installer) INSTALLER=1; shift ;;
         --man-pages) MAN_PAGES=1; shift ;;
         --version) VERSION="$2"; shift 2 ;;
-        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "package.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -102,6 +108,18 @@ printf '%s\n' "$VERSION" > "$DEST/lib/okkama/VERSION"
 # The compiler the binaries were built with (#41).
 (cd "$ROOT/okkama-rs" && rustc -Vv) > "$DEST/lib/okkama/TOOLCHAIN"
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$DEST/"
+# The licence texts the installed tree carries (#1340): the archive's share/doc/okkama is what install.sh and the
+# .pkg install; the .deb and .rpm take it under their own conventions below.
+LICENSE_DIR="$DEST/share/doc/okkama"
+mkdir -p "$LICENSE_DIR"
+LICENSE_NAMES=()
+while read -r source name; do
+    [[ -z "$source" || "$source" == \#* ]] && continue
+    install -m 644 "$ROOT/$source" "$LICENSE_DIR/$name"
+    # The symbols archive carries the same binaries, unstripped: the same texts at its top (#1341).
+    install -m 644 "$ROOT/$source" "$SYMBOLS/$name"
+    LICENSE_NAMES+=("$name")
+done < "$ROOT/tools/package-licenses.txt"
 
 cat > "$DEST/install.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -122,8 +140,11 @@ mkdir -p "$PREFIX/bin" "$PREFIX/lib"
 if [[ -f "$PREFIX/lib/okkama/man-pages.txt" ]]; then
     while IFS= read -r page; do rm -f "$PREFIX/share/man/man3/$page"; done < "$PREFIX/lib/okkama/man-pages.txt"
 fi
-rm -rf "$PREFIX/lib/okkama"
+rm -rf "$PREFIX/lib/okkama" "$PREFIX/share/doc/okkama"
 cp -R "$HERE/lib/okkama" "$PREFIX/lib/okkama"
+# The licence texts (#1340).
+mkdir -p "$PREFIX/share/doc"
+cp -R "$HERE/share/doc/okkama" "$PREFIX/share/doc/okkama"
 for tool in okkama sparrow blade; do
     # Через временный файл: замена работающего бинарника ломает подпись на macOS.
     cp "$HERE/bin/$tool" "$PREFIX/bin/.$tool.tmp"
@@ -141,7 +162,7 @@ rm -f "$PREFIX/bin/okkama" "$PREFIX/bin/sparrow" "$PREFIX/bin/blade"
 if [[ -f "$PREFIX/lib/okkama/man-pages.txt" ]]; then
     while IFS= read -r page; do rm -f "$PREFIX/share/man/man3/\$page"; done < "$PREFIX/lib/okkama/man-pages.txt"
 fi
-rm -rf "$PREFIX/lib/okkama"
+rm -rf "$PREFIX/lib/okkama" "$PREFIX/share/doc/okkama"
 echo "Okkama removed from $PREFIX"
 UNINSTALL
 chmod 755 "$PREFIX/lib/okkama/uninstall.sh"
@@ -172,7 +193,7 @@ if [[ $INSTALLER -eq 1 ]]; then
             ROOTFS="$STAGE/pkgroot"
             mkdir -p "$ROOTFS/usr/local"
             cp -R "$DEST/bin" "$DEST/lib" "$ROOTFS/usr/local/"
-            if [[ -d "$DEST/share" ]]; then cp -R "$DEST/share" "$ROOTFS/usr/local/"; fi
+            cp -R "$DEST/share" "$ROOTFS/usr/local/"
             # Версия pkg — только цифры и точки.
             PKG_VERSION="$(printf '%s' "$VERSION" | sed 's/[^0-9.].*//')"
             pkgbuild --quiet --root "$ROOTFS" --identifier dev.okkama.okkama \
@@ -187,9 +208,10 @@ if [[ $INSTALLER -eq 1 ]]; then
             ROOTFS="$STAGE/debroot"
             mkdir -p "$ROOTFS/usr" "$ROOTFS/DEBIAN"
             cp -R "$DEST/bin" "$DEST/lib" "$ROOTFS/usr/"
-            if [[ -d "$DEST/share" ]]; then cp -R "$DEST/share" "$ROOTFS/usr/"; fi
-            mkdir -p "$ROOTFS/usr/share/doc/okkama"
-            cp "$ROOT/LICENSE" "$ROOTFS/usr/share/doc/okkama/copyright"
+            cp -R "$DEST/share" "$ROOTFS/usr/"
+            # Debian Policy 12.5: every licence text goes into /usr/share/doc/<package>/copyright, the one file
+            # minimised images (Ubuntu's path-exclude=/usr/share/doc/*) keep. The texts in manifest order, unchanged.
+            (cd "$ROOTFS/usr/share/doc/okkama" && cat "${LICENSE_NAMES[@]}" > copyright && rm -f "${LICENSE_NAMES[@]}")
             # Debian: `-` в версии — разделитель ревизии, пре-релиз — через `~`.
             DEB_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
             cat > "$ROOTFS/DEBIAN/control" <<CONTROL
@@ -222,6 +244,12 @@ CONTROL
                 RPM_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
                 MAN_RPM_FILES=""
                 if [[ $MAN_PAGES -eq 1 ]]; then MAN_RPM_FILES='/usr/share/man/man3/*.3ok'; fi
+                # %license, not %doc (#1340): `dnf` in containers installs with tsflags=nodocs and drops
+                # documentation, never licence files. They go to the RPM licence directory.
+                LICENSE_RPM_FILES="%dir /usr/share/licenses/okkama"
+                for name in "${LICENSE_NAMES[@]}"; do
+                    LICENSE_RPM_FILES+=$'\n'"%license /usr/share/licenses/okkama/$name"
+                done
                 TOPDIR="$STAGE/rpmbuild"
                 mkdir -p "$TOPDIR/SPECS"
                 cat > "$TOPDIR/SPECS/okkama.spec" <<SPEC
@@ -244,8 +272,10 @@ Compiler and runner for Okkama (Sparrow VM with JIT), the standard library, the 
 and the blade project tool.
 
 %install
-mkdir -p %{buildroot}
+mkdir -p %{buildroot}/usr/share/licenses
 cp -a $ROOTFS/usr %{buildroot}/
+rm -rf %{buildroot}/usr/share/doc
+cp -a $DEST/share/doc/okkama %{buildroot}/usr/share/licenses/okkama
 
 %files
 /usr/bin/okkama
@@ -253,7 +283,7 @@ cp -a $ROOTFS/usr %{buildroot}/
 /usr/bin/blade
 /usr/lib/okkama
 $MAN_RPM_FILES
-%doc /usr/share/doc/okkama/copyright
+$LICENSE_RPM_FILES
 SPEC
                 rpmbuild --quiet --define "_topdir $TOPDIR" -bb "$TOPDIR/SPECS/okkama.spec"
                 cp "$TOPDIR/RPMS/$RPM_ARCH/okkama-$RPM_VERSION-1.$RPM_ARCH.rpm" "$OUT/$NAME.rpm"

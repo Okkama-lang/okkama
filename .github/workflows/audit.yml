@@ -27,3 +27,18 @@ jobs:
       - name: cargo audit
         working-directory: okkama-rs
         run: cargo audit --deny warnings --file "${{ matrix.lockfile }}"
+
+  # Third-party notices (#1341): every crate linked into the release binaries has an allowed licence and a licence
+  # text, and tools/third-party/THIRD-PARTY-NOTICES is current, so a new dependency cannot ship without its notice.
+  # On the pinned release toolchain, which also compares the Rust standard library's notice.
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: |
+          toolchain="$(cat tools/release-toolchain.txt)"
+          rustup toolchain install "$toolchain" --profile minimal && rustup default "$toolchain"
+      - name: Check
+        run: python3 tools/third-party/notices.py --check

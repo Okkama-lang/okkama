@@ -430,6 +430,25 @@ impl Runtime {
             self.running.pop();
             return !pending;
         }
+        // #1332: `resume` leaves its loan open (`Runtime::lend_open`): what `ctx` held before it goes back here, on
+        // every way out of the step, not right after the body returns. (A driver's frame, above, may come without a
+        // context in the tests; a frame with a body always has one.)
+        // SAFETY: `ctx` is the live context of this run.
+        let lent = unsafe { (*ctx).runtime };
+        let over = self.body_step(ctx, function, frame);
+        // The store below stays after the step's last one (`running.pop`): right before it, it is the store that
+        // cost 2-3 ns per resumption (#1332; swapping the two in the binary moves the cost both ways). The fence is
+        // no instruction; it only keeps the optimiser from reordering the stores.
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: as above.
+        unsafe { (*ctx).runtime = lent };
+        over
+    }
+
+    /// One step of the body of `frame`, which is not a driver's (see `run_body`). `resume` leaves `ctx.runtime`
+    /// lent: `run_body` puts back what it held.
+    #[inline(always)]
+    fn body_step(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> bool {
         self.running.push(frame);
         if get(frame, FLAGS) & COMPLETING == 0 {
             // A compiled body's address is in the invocation table: `compile`'s frame is not worth a call (#932);
@@ -487,7 +506,7 @@ impl Runtime {
         let inputs = self.held(frame, Held::Inputs);
         if inputs != UNBOUND {
             let failure = get(frame, FAILURE);
-            if rt_region_settle(ctx, frame, inputs, UNBOUND, failure) == AWAIT_PENDING {
+            if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, inputs, UNBOUND, failure)) == AWAIT_PENDING {
                 return;
             }
             match status(ctx) {
@@ -515,7 +534,7 @@ impl Runtime {
             // A reserved result that a destroy failure aborted: its resources go first.
             let owned = self.held(frame, Held::Owned);
             if owned != UNBOUND {
-                if rt_region_settle(ctx, frame, owned, UNBOUND, failure) == AWAIT_PENDING {
+                if self.lend_to_ctx(ctx, |ctx| rt_region_settle(ctx, frame, owned, UNBOUND, failure)) == AWAIT_PENDING {
                     return;
                 }
                 if status(ctx) != OK {
@@ -709,6 +728,8 @@ impl Runtime {
         } else if !Self::parked(frame) {
             // Not waiting (or its wait already completed): the cancellation
             // stays requested for the next `await`.
+            okkama_devtrace::event!("async", "cancel waits for the next await", task = format!("{task:#x}"),
+                frame = format!("{frame:#x}"));
             return;
         }
         set(frame, FLAGS, get(frame, FLAGS) & !PARKED);
@@ -1020,10 +1041,10 @@ impl Runtime {
 
 // ---- helpers called from machine code ----
 
-unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
-    let ctx = unsafe { &mut *ctx };
-    let runtime = unsafe { &mut *ctx.runtime };
-    (ctx, runtime)
+unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime, crate::runtime::Held) {
+    // #1333: through `derive`, which checks and holds the loan in debug builds.
+    let (runtime, held) = unsafe { crate::runtime::derive(ctx) };
+    (unsafe { &mut *ctx }, runtime, held)
 }
 
 /// A cold Future of async `function` with `count` argument words.
@@ -1031,7 +1052,7 @@ unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Ctx, &'a mut Runtime) {
 pub extern "C" fn rt_future_new(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
     okkama_devtrace::count!("runtime", "rt_future_new");
     let frame_pointer = crate::runtime::frame_pointer!();
-    let (ctx, runtime) = unsafe { parts(ctx) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx) };
     let arguments = unsafe { std::slice::from_raw_parts(arguments, count as usize) };
     let future = runtime.future_new(function as usize, arguments);
     runtime.safepoint(frame_pointer, ctx, &[(future, Repr::Ref)]);
@@ -1052,7 +1073,7 @@ pub extern "C" fn rt_await(ctx_ptr: *mut Ctx, this: Word, future: Word) -> u64 {
 /// The await protocol; `take` consumes a delivered result (`rt_await_take`) in the same call (#932).
 #[inline(never)]
 fn await_future(ctx_ptr: *mut Ctx, this: Word, future: Word, take: bool) -> u64 {
-    let (ctx, runtime) = unsafe { parts(ctx_ptr) };
+    let (ctx, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.count(|_| "await".into());
     // Re-entry after the awaited Future settled first (#663): only a
     // delivered cancellation raises. A cancellation requested after the
@@ -1132,7 +1153,7 @@ pub extern "C" fn rt_region_settle(ctx_ptr: *mut Ctx, this: Word, region: Word, 
     let _cost = okkama_devtrace::span!("cleanup-time", "rt_region_settle");
     okkama_devtrace::count!("cleanup-count", "rt_region_settle");
     okkama_devtrace::count!("runtime", "rt_region_settle");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let unwind = failure != UNBOUND;
     // #530: a region machine code never made holds nothing to settle.
     if region == UNBOUND {
@@ -1221,7 +1242,7 @@ pub extern "C" fn rt_region_settle(ctx_ptr: *mut Ctx, this: Word, region: Word, 
 #[inline(never)]
 pub extern "C" fn rt_resource_settle(ctx_ptr: *mut Ctx, this: Word, object: Word, failure: Word) -> u64 {
     okkama_devtrace::count!("runtime", "rt_resource_settle");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let unwind = failure != UNBOUND;
     let link = |runtime: &mut Runtime, primary: Option<Word>, cleanup: Word| match primary {
         Some(primary) => runtime.failure_link(primary, cleanup, true),
@@ -1280,7 +1301,7 @@ pub extern "C" fn rt_resource_settle(ctx_ptr: *mut Ctx, this: Word, object: Word
 #[inline(never)]
 pub extern "C" fn rt_complete(ctx: *mut Ctx, frame: Word, value: Word) {
     okkama_devtrace::count!("runtime", "rt_complete");
-    let (_, runtime) = unsafe { parts(ctx) };
+    let (_, runtime, _held) = unsafe { parts(ctx) };
     runtime.complete_action(frame, DONE, value);
 }
 
@@ -1288,7 +1309,7 @@ pub extern "C" fn rt_complete(ctx: *mut Ctx, frame: Word, value: Word) {
 #[inline(never)]
 pub extern "C" fn rt_spawn(ctx_ptr: *mut Ctx, future: Word) -> Word {
     okkama_devtrace::count!("runtime", "rt_spawn");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     runtime.spawn(ctx_ptr, future);
     future
 }
@@ -1297,7 +1318,7 @@ pub extern "C" fn rt_spawn(ctx_ptr: *mut Ctx, future: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_fut(ctx_ptr: *mut Ctx, op: u64, future: Word) -> Word {
     okkama_devtrace::count!("runtime", "rt_fut");
-    let (_, runtime) = unsafe { parts(ctx_ptr) };
+    let (_, runtime, _held) = unsafe { parts(ctx_ptr) };
     let state = get(future, STATE);
     match op {
         0 => {

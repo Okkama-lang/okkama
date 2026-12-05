@@ -165,6 +165,8 @@ impl Checker<'_, '_> {
                 let item = self.batching_item(other).expect("checked above");
                 let batching = self.reg.standard.batching.expect("found an item");
                 let target = Ty::Role(batching, vec![item.clone()]);
+                // #1336: `for` walks it through `Batching`.
+                self.rely(&target);
                 let value = self.coerce(value, &target, expr.span, "Iteration source");
                 Some(Checked {
                     items: vec![item],
@@ -178,6 +180,8 @@ impl Checker<'_, '_> {
                 Some(item) => {
                     let iterating = self.reg.standard.iterating.expect("found an item");
                     let target = Ty::Role(iterating, vec![item.clone()]);
+                    // #1336: `for` walks it through `Iterating`.
+                    self.rely(&target);
                     let value = self.coerce(value, &target, expr.span, "Iteration source");
                     Some(Checked {
                         items: vec![item],

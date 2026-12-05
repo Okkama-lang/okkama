@@ -1,0 +1,42 @@
+async main() is int {
+    Stdout().writeln(add(a: 17, b: 29));
+    confirm negate(value: false);
+    confirm floating(value: 1.25) == 2.5;
+    confirm byte_copy(value: byte(255)) == byte(255);
+    confirm character(value: '🐦') == '🐦';
+    Stdout().writeln(text_copy(value: "hello 🐦"));
+    confirm bytes_copy(value: [byte(0), byte(128), byte(255)]) == [byte(0), byte(128), byte(255)];
+    confirm bytes_owned(value: [byte(255)]) == [byte(255)];
+    confirm integers(value: [1, -2, 9223372036854775807]) == [1, -2, 9223372036854775807];
+    confirm integers(value: []) == [];
+    confirm dictionary(value: ["b": 2, "a": 1]) == ["a": 1, "b": 2];
+    confirm maybe(value: Maybe.some("bird")) == Maybe.some("bird");
+    confirm maybe(value: Maybe<string>.none) == Maybe<string>.none;
+    confirm big(value: 9223372036854775808) == 9223372036854775809;
+    confirm big(value: -18446744073709551616) == -18446744073709551615;
+    confirm big(value: -1) == 0;
+    confirm text_copy(value: "") == "";
+    confirm bytes_copy(value: []) == [];
+    confirm dictionary(value: [:]) == [:];
+    confirm nested(value: [["k": Maybe.some(42)], ["n": Maybe<int>.none]]) == [["k": Maybe.some(42)], ["n": Maybe<int>.none]];
+    let caught = try { failure(); 0; } catch e is NativeFailure {
+        confirm e.code() == "sample_failure";
+        confirm e.domain() == "rust_sample";
+        confirm e.operation() == "rust_sample@0::failure/0";
+        confirm e.message() == "Rust failure";
+        1;
+    };
+    confirm caught == 1;
+    let counter = create(value: 41);
+    confirm read(counter: counter) == 41;
+    confirm increment(counter: counter) == 42;
+    release(counter: counter);
+    Stdout().writeln(drops());
+    let reserved = buffer(size: 1048576);
+    confirm buffer_size(buffer: reserved) >= 1048576;
+    free_buffer(buffer: reserved);
+    confirm await borrowed(value: "borrowed text") == "borrowed text";
+    Stdout().writeln(await uppercase(value: "async bird"));
+    Stdout().writeln(await shared(image: image(value: "shared bird"), suffix: [byte(0), byte(255)]));
+    0;
+}

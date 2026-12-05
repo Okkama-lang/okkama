@@ -2266,6 +2266,79 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert!(!stdout(&output).contains("error:"));
 }
 
+/// #1337: `okkama lint` reports what `okkama check` reports at every stage, at the same place: the generic
+/// specialization limit, which only lowering finds (examples/bible/17-grow-rejected, documented so that nothing
+/// else is reported), is an error that fails the run, and a literal Regex pattern outside Dialect 1 (#1221) is the
+/// same warning on the same scalar. Before, lint printed neither and the first program passed it.
+#[test]
+fn lint_reports_what_check_reports_after_the_analysis() {
+    let grow = "module grow;\n\n// A value in a box.\nobject Box<T> {\n    has value is T;\n\n    // Boxes value.\n    Box(:value);\n}\n\n// Grows its value box by box.\nobject Grow<T> {\n    has value is T;\n\n    // Starts from value.\n    Grow(:value);\n\n    // Depth of the boxes made.\n    deeper(depth is int) is int {\n        if depth == 0 { return 0; }\n        Grow(value: Box(value: value)).deeper(depth - 1) + 1;\n    }\n}\n\nmain() is int {\n    Grow(value: 1).deeper(3);\n}\n";
+    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    for (name, text, check_code, place) in [
+        ("grow.ok", grow, 1, ":19:5: error: The program requests a chain of more than 256 generic specializations"),
+        ("regex.ok", regex, 0, ":6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes"),
+    ] {
+        let file = TempFile::new(name, text.as_bytes());
+        let checked = run(&["check", file.path()]);
+        assert_eq!(checked.status.code(), Some(check_code), "{name}: {}", stderr(&checked));
+        let reported = stderr(&checked);
+        // check's `file:line:column: kind: message` with lint's `severity: message`.
+        let expected: String = reported.lines().map(|line| {
+            line.replacen(": semantic error: ", ": error: ", 1) + "\n"
+        }).collect();
+        assert!(!expected.is_empty(), "{name}: check reports something");
+        let output = run(&["lint", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {}", stdout(&output));
+        assert_eq!(stdout(&output), expected, "{name}");
+        assert!(stdout(&output).starts_with(&format!("{}{place}", file.path())), "{name}: {}", stdout(&output));
+    }
+}
+
+/// #1336: an import of a standard declaration a builtin form needs is used, though the file never names it:
+/// `ordering` compares through `Comparing`, the scalars' `order` gives an `Order`, an array's `cursor` a `Cursor`.
+/// Without the import each program is refused, so the import is not unused; with nothing that needs it, or with the
+/// module loaded anyway (another name of the import is used, another import reaches it), the import is reported.
+#[test]
+fn lint_counts_an_import_a_builtin_needs_as_used() {
+    for (name, import, body) in [
+        ("ordering.ok", "import \"compare\" take Comparing;", "[3, 1, 2].ordering().size();"),
+        ("order.ok", "import \"compare\" take Order;", "let order = 1.order(2);\n    [order].size();"),
+        ("cursor.ok", "import \"collections/iteration\" take Cursor;", "let cursor = [1, 2].cursor();\n    cursor.item();"),
+    ] {
+        let source = format!("module app;\n\n{import}\n\nmain() is int {{\n    {body}\n}}\n");
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{name}: {}", stderr(&output));
+        let without = TempFile::new(&format!("without-{name}"), source.replace(import, "").as_bytes());
+        assert_eq!(run(&["check", without.path()]).status.code(), Some(1), "{name} needs its import");
+    }
+    let unused = TempFile::new("unused-role.ok", b"module app;\n\nimport \"compare\" take Comparing;\n\nmain() is int {\n    [3, 1, 2].size();\n}\n");
+    let output = run(&["lint", unused.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert_eq!(
+        stdout(&output),
+        format!("{}:3:23: warning[unused-import]: `Comparing` is imported but never used\n", unused.path())
+    );
+    // Needed only where the import loads the module: not when the same import's `Order` is used, nor when
+    // another import reaches `compare` (collections/heap imports it).
+    for (name, imports, body, place) in [
+        ("same-import.ok", "import \"compare\" take Comparing, Order;", "let order is Order = 1.order(2);\n    [order].size() + [3, 1, 2].ordering().size();", "3:23"),
+        ("other-import.ok", "import \"collections/heap\" take Heap;\nimport \"compare\" take Comparing;", "let heaps is @Heap<int> = [];\n    heaps.size() + [3, 1, 2].ordering().size();", "4:23"),
+    ] {
+        let source = format!("module app;\n\n{imports}\n\nmain() is int {{\n    {body}\n}}\n");
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!(
+            (output.status.code(), stdout(&output)),
+            (Some(1), format!("{}:{place}: warning[unused-import]: `Comparing` is imported but never used\n", file.path())),
+            "{name}: {}", stderr(&output)
+        );
+        let without = source.replace("Comparing, ", "").replace("\nimport \"compare\" take Comparing;", "");
+        let without = TempFile::new(&format!("without-{name}"), without.as_bytes());
+        assert_eq!(run(&["check", without.path()]).status.code(), Some(0), "{name} compiles without `Comparing`");
+    }
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.
@@ -3629,12 +3702,47 @@ fn man_publishing_package_archive_installs_and_uninstalls_its_own_pages() {
     let installed = Command::new("bash").arg(payload.join("install.sh")).arg("--prefix").arg(&prefix).output().unwrap();
     assert!(installed.status.success(), "{}", stderr(&installed));
     assert!(prefix.join("share/man/man3/io-stdout.3ok").is_file());
+    // #1340: the installed prefix carries the licence texts, byte for byte as the repository's.
+    let licence = prefix.join("share/doc/okkama/LICENSE");
+    assert_eq!(std::fs::read(&licence).unwrap(), std::fs::read(repo.join("LICENSE")).unwrap());
+    let checked = Command::new("bash").arg(repo.join("tools/check-installed-license.sh")).arg("prefix").arg(&prefix)
+        .output().unwrap();
+    assert!(checked.status.success(), "{}{}", stdout(&checked), stderr(&checked));
     let unrelated = prefix.join("share/man/man3/unrelated.3ok");
     std::fs::write(&unrelated, "Unrelated package").unwrap();
     let removed = Command::new("bash").arg(prefix.join("lib/okkama/uninstall.sh")).output().unwrap();
     assert!(removed.status.success(), "{}", stderr(&removed));
     assert!(!prefix.join("share/man/man3/io-stdout.3ok").exists());
+    assert!(!licence.exists());
     assert!(unrelated.exists());
+    // #1341: the symbols archive carries the licence and third-party texts beside the unstripped binaries; the
+    // check fails when a notice is missing or substituted.
+    let symbols = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().ends_with("-symbols.tar.gz")).unwrap();
+    let check = |archive: &std::path::Path| Command::new("bash").arg(repo.join("tools/check-installed-license.sh"))
+        .arg("symbols").arg(archive).output().unwrap();
+    let checked = check(&symbols);
+    assert!(checked.status.success(), "{}{}", stdout(&checked), stderr(&checked));
+    let unpacked = root.join("symbols");
+    std::fs::create_dir_all(&unpacked).unwrap();
+    assert!(Command::new("tar").arg("-xzf").arg(&symbols).arg("-C").arg(&unpacked).status().unwrap().success());
+    let top = std::fs::read_dir(&unpacked).unwrap().next().unwrap().unwrap().path();
+    let notices = top.join("THIRD-PARTY-NOTICES");
+    let original = std::fs::read(&notices).unwrap();
+    assert_eq!(original, std::fs::read(repo.join("tools/third-party/THIRD-PARTY-NOTICES")).unwrap());
+    for (case, broken) in [("missing", None), ("substituted", Some(b"not the notices\n".to_vec()))] {
+        match &broken {
+            None => std::fs::remove_file(&notices).unwrap(),
+            Some(bytes) => std::fs::write(&notices, bytes).unwrap(),
+        }
+        let archive = root.join(format!("{case}-symbols.tar.gz"));
+        assert!(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(&unpacked)
+            .arg(top.file_name().unwrap()).status().unwrap().success());
+        let failed = check(&archive);
+        assert_eq!(failed.status.code(), Some(1), "{case}: {}{}", stdout(&failed), stderr(&failed));
+        assert!(stderr(&failed).contains("THIRD-PARTY-NOTICES"), "{case}: {}", stderr(&failed));
+        std::fs::write(&notices, &original).unwrap();
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -3690,7 +3798,7 @@ fn help_pages_are_complete_and_check_refuses_format() {
         assert!(ir.contains(pass), "{pass}: {ir}");
     }
     let lint = stdout(&run(&["help", "lint"]));
-    for rule in ["hidden-error", "non-exhaustive-match", "unresolved-doc-link", "accessor"] {
+    for rule in ["hidden-error", "non-exhaustive-match", "doc-note", "unresolved-doc-link", "accessor"] {
         assert!(lint.contains(rule), "{rule}: {lint}");
     }
     let source = TempFile::new("check-format.ok", HELLO.as_bytes());

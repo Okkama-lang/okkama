@@ -132,10 +132,12 @@ struct Mark {
 }
 
 /// Chunks of registers; a chunk is never reallocated, so a frame's registers stay where they are while the
-/// runtime re-enters the interpreter above it.
+/// runtime re-enters the interpreter above it. #1329: a chunk is a raw heap block, not a `Box`: a frame's pointer
+/// comes from the block's address, never from a `&mut` to the whole chunk, which would invalidate the pointers of
+/// the frames below it under Rust's aliasing models.
 #[derive(Debug, Default)]
 struct Stack {
-    chunks: Vec<Box<[Word]>>,
+    chunks: Vec<heap::Block>,
     chunk: usize,
     top: usize,
     /// Words of the live frames, and the most bytes they may take (the machine stack's size, #1120).
@@ -153,7 +155,7 @@ impl Stack {
         if let Some(chunk) = self.chunks.get_mut(self.chunk)
             && chunk.len() - self.top >= words
         {
-            // SAFETY: `top + words` is within the chunk.
+            // SAFETY: `top + words` is within the chunk. `as_mut_ptr` borrows the block (its address), not its words.
             let regs = unsafe { chunk.as_mut_ptr().add(self.top) };
             self.top += words;
             self.live += words as u64;
@@ -163,7 +165,7 @@ impl Stack {
         let next = if self.chunks.is_empty() { 0 } else { self.chunk + 1 };
         if self.chunks.get(next).is_none_or(|chunk| chunk.len() < words) {
             self.chunks.truncate(next);
-            self.chunks.push(vec![0; words.max(CHUNK)].into_boxed_slice());
+            self.chunks.push(heap::Block::new(words.max(CHUNK), true));
         }
         self.chunk = next;
         self.top = words;
@@ -229,13 +231,42 @@ impl Interp {
     }
 }
 
+/// #1331 (#1330 step 1): the runtime's interpreter behind a raw owner. Its activations and register stack are reached
+/// through `*mut Interp` across entries (a runtime re-enters the interpreter above its own frames); a `Box` would be
+/// retagged as unique at every deref, which kills (Stacked Borrows) or freezes (Tree Borrows) the pointers taken
+/// before. The same size as the box it replaces (`Runtime.interp` keeps its layout).
+#[repr(transparent)]
+pub(crate) struct Owned(std::ptr::NonNull<Interp>);
+impl Owned {
+    pub(crate) fn new(interp: Interp) -> Self {
+        Self(std::ptr::NonNull::from(Box::leak(Box::new(interp))))
+    }
+    /// The interpreter; every access goes through this pointer, never through a reference kept across a call.
+    pub(crate) fn ptr(&self) -> *mut Interp {
+        self.0.as_ptr()
+    }
+}
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // SAFETY: made by `Box::leak` in `new`, dropped once.
+        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+    }
+}
+impl std::fmt::Debug for Owned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // SAFETY: a live interpreter, read only for the duration of the call.
+        unsafe { (*self.0.as_ptr()).fmt(f) }
+    }
+}
+
 /// The runtime of `ctx` and its interpreter.
 ///
 /// SAFETY: `ctx` is a live context whose runtime has an interpreter; the references are used only between calls
 /// that reach the runtime through `ctx` themselves (helpers, natives), as machine code uses it.
 unsafe fn parts<'a>(ctx: *mut Ctx) -> (&'a mut Runtime, *mut Interp) {
-    let runtime = unsafe { &mut *(*ctx).runtime };
-    let interp: *mut Interp = &mut **runtime.interp.as_mut().expect("the interpreter");
+    // #1333: checked for a loan in debug builds (the interpreter derives it per instruction, so nothing is taken).
+    let runtime = unsafe { crate::runtime::peek(ctx) };
+    let interp: *mut Interp = runtime.interp.as_ref().expect("the interpreter").ptr();
     (runtime, interp)
 }
 
@@ -307,20 +338,19 @@ pub(crate) fn resume(ctx: *mut Ctx, function: usize, frame: Word) -> bool {
         runtime::fatal(unsafe { &mut *ctx }, runtime, message);
         return false;
     }
-    let interp_ref = unsafe { &mut *interp };
-    let base = interp_ref.activations.len();
-    let mark = Mark { chunk: interp_ref.stack.chunk, top: interp_ref.stack.top };
+    let base = unsafe { (*interp).activations.len() };
+    let mark = unsafe { Mark { chunk: (*interp).stack.chunk, top: (*interp).stack.top } };
     let regs = (frame + crate::tasks::REGISTERS) as *mut Word;
-    interp_ref.activations.push(Activation { function: function as u32, pc: 0, regs, count: 0, mark, frame });
-    if step(ctx, runtime) {
-        interp_ref.pop_to(base);
+    unsafe { (*interp).activations.push(Activation { function: function as u32, pc: 0, regs, count: 0, mark, frame }) };
+    if step(ctx) {
+        unsafe { (*interp).pop_to(base) };
         return false;
     }
     let start = match crate::tasks::get(frame, crate::tasks::RESUME) {
         0 => 0,
         resume => resume as usize - 1,
     };
-    interp_ref.depth += 1;
+    unsafe { (*interp).depth += 1 };
     let pending = run(ctx, interp, base, start) != 0;
     unsafe { (*interp).depth -= 1 };
     pending
@@ -361,7 +391,7 @@ fn enter(ctx: *mut Ctx, interp: *mut Interp, function: usize, words: &[Word]) ->
         }
     }
     interp.activations.push(Activation { function: function as u32, pc: 0, regs, count: count as u32, mark, frame: 0 });
-    if step(ctx, runtime) {
+    if step(ctx) {
         return Entered::Stopped;
     }
     Entered::Frame
@@ -369,9 +399,12 @@ fn enter(ctx: *mut Ctx, interp: *mut Interp, function: usize, words: &[Word]) ->
 
 /// One budget step, when a budget is set: true when the run must stop.
 #[inline(always)]
-fn step(ctx: *mut Ctx, runtime: &Runtime) -> bool {
-    if !runtime.polled() || !runtime.budget.fuel.step() {
-        return false;
+fn step(ctx: *mut Ctx) -> bool {
+    {
+        let runtime = unsafe { &*(*ctx).runtime };
+        if !runtime.polled() || !runtime.budget.fuel.step() {
+            return false;
+        }
     }
     runtime::rt_poll(ctx);
     unsafe { (*ctx).status != OK }
@@ -572,9 +605,9 @@ fn element(ctx: *mut Ctx, array: Word, header: u64, position: u64, bytes: bool) 
 /// A new cell of `words` words: from its class's free list, else through `rt_allocate` (a collection when due,
 /// the memory budget's refusal as 0), as the JIT's inline allocation.
 #[inline(always)]
-fn allocate(ctx: *mut Ctx, runtime: &mut Runtime, words: usize) -> Word {
+fn allocate(ctx: *mut Ctx, words: usize) -> Word {
     if let Some(class) = Heap::class_of(words) {
-        let head = runtime.heap.free_head(class);
+        let head = unsafe { (*(*ctx).runtime).heap.free_head(class) };
         // SAFETY: the free list's head and its cells' second words are the heap's (see `Heap::allocate_class`).
         unsafe {
             let cell = *head;
@@ -589,8 +622,12 @@ fn allocate(ctx: *mut Ctx, runtime: &mut Runtime, words: usize) -> Word {
 
 /// A new object's resource identity, when its type can reach a destroy (the JIT's plain path).
 #[inline(always)]
-fn created(ctx: *mut Ctx, runtime: &Runtime, descriptor: u32, object: Word) {
-    if runtime.resources.enabled && runtime.resources.flags[descriptor as usize] {
+fn created(ctx: *mut Ctx, descriptor: u32, object: Word) {
+    let due = {
+        let runtime = unsafe { &*(*ctx).runtime };
+        runtime.resources.enabled && runtime.resources.flags[descriptor as usize]
+    };
+    if due {
         crate::failures::rt_created(ctx, u64::from(descriptor), object);
     }
 }
@@ -616,23 +653,29 @@ fn trap(ctx: *mut Ctx, message: &str) {
 #[cold]
 #[inline(never)]
 fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
-    let (runtime, _) = unsafe { parts(ctx) };
-    let interp = unsafe { &mut *interp };
+    // #1331: no reference to the runtime or the interpreter lives across a helper (`rt_trace` derives its own from
+    // `ctx`): each use takes a fresh one.
+    let runtime: *mut Runtime = unsafe { (*ctx).runtime };
+    macro_rules! it {
+        () => {
+            unsafe { &mut *interp }
+        };
+    }
     if unsafe { (*ctx).status } == FAILED {
-        let top = interp.activations.len() - 1;
-        interp.activations[top].pc = pc as u32;
+        let top = it!().activations.len() - 1;
+        it!().activations[top].pc = pc as u32;
         for index in (base..=top).rev() {
-            let Activation { function, pc, regs, .. } = interp.activations[index];
+            let Activation { function, pc, regs, .. } = it!().activations[index];
             runtime::rt_trace(ctx, u64::from(function), u64::from(pc), regs as u64);
-            let source: *const okkama_sparrow::Function = &runtime.loaded.program.functions[function as usize];
+            let source: *const okkama_sparrow::Function = unsafe { &(&(*runtime).loaded.program.functions)[function as usize] };
             // SAFETY: the code and handlers are never mutated while they run (as for `rt_exec`).
             let source = unsafe { &*source };
             let Some(handler) = source.handlers.iter().find(|h| (h.start..h.end).contains(&pc)) else { continue };
             okkama_devtrace::count!("interp", "failures caught");
-            interp.pop_to(index + 1);
+            it!().pop_to(index + 1);
             unsafe { (*ctx).status = OK };
             let target = &handler.target;
-            if target.pc <= pc && step(ctx, runtime) {
+            if target.pc <= pc && step(ctx) {
                 break;
             }
             // The edge's moves read the old registers; the failure is written last.
@@ -642,11 +685,11 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
                 unsafe { *regs.add(register.0 as usize) = value };
             }
             unsafe { *regs.add(handler.failure.0 as usize) = (*ctx).failure };
-            interp.activations[index].pc = target.pc;
+            it!().activations[index].pc = target.pc;
             return true;
         }
     }
-    interp.pop_to(base);
+    it!().pop_to(base);
     false
 }
 
@@ -740,7 +783,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
         ($target:expr, $register:expr, $word:expr) => {{
             let target: &Target = $target;
             let word: Word = $word;
-            if (target.pc as usize) <= pc && step(ctx, rt!()) {
+            if (target.pc as usize) <= pc && step(ctx) {
                 fail!();
             }
             moved.clear();
@@ -757,7 +800,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
     macro_rules! jump {
         ($target:expr) => {{
             let target: &Target = $target;
-            if (target.pc as usize) <= pc && step(ctx, rt!()) {
+            if (target.pc as usize) <= pc && step(ctx) {
                 fail!();
             }
             match target.moves.as_slice() {
@@ -949,7 +992,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             }
             I::ObjNew { dst, object, fields } => {
                 let words = rt!().heap.object_words(object.0, fields.len());
-                let pointer = allocate(ctx, rt!(), words);
+                let pointer = allocate(ctx, words);
                 if pointer == 0 {
                     fail!();
                 }
@@ -959,7 +1002,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     store(pointer + 8 + i as u64 * 8, get!(field));
                 }
                 set!(dst.0, pointer);
-                created(ctx, rt!(), object.0, pointer);
+                created(ctx, object.0, pointer);
             }
             I::VariantNew { dst, fields, .. } => {
                 let Prep::Object(object) = prep[pc] else { unreachable!("variant.new has its case") };
@@ -971,7 +1014,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     continue;
                 }
                 let words = rt!().heap.object_words(object, fields.len());
-                let pointer = allocate(ctx, rt!(), words);
+                let pointer = allocate(ctx, words);
                 if pointer == 0 {
                     fail!();
                 }
@@ -980,7 +1023,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     store(pointer + 8 + i as u64 * 8, get!(field));
                 }
                 set!(dst.0, pointer);
-                created(ctx, rt!(), object, pointer);
+                created(ctx, object, pointer);
             }
             I::ObjGet { dst, object, field } => {
                 let value = load(get!(object) + 8 + u64::from(*field) * 8);
@@ -1003,7 +1046,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                 let Prep::Object(declared) = prep[pc] else { unreachable!("obj.next has its object") };
                 let count = rt!().loaded.program.objects[declared as usize].fields.len();
                 let words = rt!().heap.object_words(declared, count);
-                let pointer = allocate(ctx, rt!(), words);
+                let pointer = allocate(ctx, words);
                 if pointer == 0 {
                     fail!();
                 }
@@ -1017,7 +1060,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     store(pointer + word_index as u64 * 8, value);
                 }
                 set!(dst.0, pointer);
-                created(ctx, rt!(), declared, pointer);
+                created(ctx, declared, pointer);
             }
             I::RoleWrap { dst, source, .. } | I::VariantOf { dst, source, .. } => set!(dst.0, get!(source)),
             I::VariantTag { dst, value } => {

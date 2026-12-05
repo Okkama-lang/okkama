@@ -60,7 +60,7 @@ jobs:
       - name: Smoke
         run: |
           cc -shared -fPIC -std=c11 -Wall -Wextra -Werror -DSAMPLE_ABI=1 \
-            -I okkama-rs/crates/okkama-runtime-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
+            -I okkama-rs/crates/okkama-ext-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
             -o "$RUNNER_TEMP/sample.so"
           tools/docker/runtime/smoke.sh "okkama:${{ steps.pin.outputs.version }}" "${{ steps.pin.outputs.version }}" \
             "$RUNNER_TEMP/sample.so"
@@ -90,7 +90,7 @@ jobs:
       - name: Extension sample for the smoke
         run: |
           cc -shared -fPIC -std=c11 -Wall -Wextra -Werror -DSAMPLE_ABI=1 \
-            -I okkama-rs/crates/okkama-runtime-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
+            -I okkama-rs/crates/okkama-ext-abi/include okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c \
             -o "$RUNNER_TEMP/sample.so"
       - name: Is the tag already published?
         id: existing

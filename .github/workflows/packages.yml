@@ -81,10 +81,14 @@ jobs:
           else
             echo "version=$base-nightly.$(date -u +%Y%m%d).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           fi
+      # The third-party inventory covers every crate linked into the release binaries and the committed
+      # THIRD-PARTY-NOTICES is current; a new dependency without a known licence or text fails here (#1341).
+      - name: Third-party notices
+        run: python3 tools/third-party/notices.py --check
       # The .rpm is built next to the .deb (#313).
       - name: RPM tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm cpio
       # Linux binaries are compiled in manylinux2014 (glibc 2.17, #485) and
       # packaged on the runner, which has dpkg-deb and rpmbuild.
       - name: Build against glibc 2.17
@@ -106,6 +110,11 @@ jobs:
           tools/package.sh
           ${{ matrix.manylinux && '--no-build' || format('--target {0}', matrix.target) }}
           --installer --version ${{ steps.version.outputs.version }} --out dist
+      # Every package installs the licence texts of tools/package-licenses.txt byte for byte (#1340): the tar.gz
+      # in the archive and after install.sh --prefix into a clean prefix, the .pkg payload, the .deb's copyright,
+      # the .rpm's %license files, the symbols archive beside its binaries (#1341).
+      - name: Licence texts
+        run: tools/check-installed-license.sh dist dist
       - name: Rosetta
         if: matrix.smoke && matrix.emulate
         run: softwareupdate --install-rosetta --agree-to-license
@@ -135,11 +144,13 @@ jobs:
             okkama run okkama-rs/tools/pgo/workloads/02-calls/main.ok
             sparrow --version
             blade --version'
+          # --excludedocs as dnf's tsflags=nodocs in container images: the %license files stay (#1340).
           for image in rockylinux:8 rockylinux:9 amazonlinux:2 amazonlinux:2023 fedora:41; do
             echo "== $image"
             docker run --rm -v "$PWD:/w" -w /w "$image" bash -euc "
-              rpm -i dist/okkama-*-${{ matrix.platform }}.rpm
+              rpm -i --excludedocs dist/okkama-*-${{ matrix.platform }}.rpm
               rpm -q okkama
+              tools/check-installed-license.sh rpm-root /
               $check"
           done
           for image in debian:11 debian:12 ubuntu:20.04 ubuntu:24.04; do
@@ -147,6 +158,7 @@ jobs:
             docker run --rm -v "$PWD:/w" -w /w "$image" bash -euc "
               dpkg -i dist/okkama-*-${{ matrix.platform }}.deb
               dpkg -s okkama | grep -m1 Version
+              tools/check-installed-license.sh deb-root /
               $check"
           done
       - uses: actions/upload-artifact@v5

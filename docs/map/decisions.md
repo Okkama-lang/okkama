@@ -4,6 +4,410 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.7.4 and the SDK's first crates.io publication (2026-12-05; owner)
+
+- The owner authorised the standard release of 0.7.4: a PR into main, a merge commit, a new tag v0.7.4 (no retag) and
+  the GitHub Release from the tagged Packages run.
+- He also authorised the first crates.io publication of okkama-ext-abi, okkama-ext-macros and okkama-ext 0.1.0
+  (MIT OR Apache-2.0), after the release and only with the verified bytes:
+  - a `git archive` staging with no VCS, where `publish = true` is set in the copy only;
+  - the leaves first, then okkama-ext;
+  - the sha256 checked before and after the upload.
+  `publish = false` stays in the repository.
+- ABI 1 is unchanged. #1321 stays out of the first SDK. #1343's exceptions are not in effect.
+- #1238 is Done only after a smoke test against the registry alone.
+
+## The SDK is MIT OR Apache-2.0, the core GPL-3.0-only (#1238, 2026-12-05; owner)
+
+- Owner: okkama-ext, okkama-ext-macros and okkama-ext-abi are `MIT OR Apache-2.0`; everything else stays
+  GPL-3.0-only. The rights to the relicensed SDK code, including the files moved out of the core (ext.rs →
+  okkama-ext-abi/src/lib.rs, okkama_ext.h), are his; `Copyright (c) 2026 Alexander Ponomarev` is right. Not covered by
+  that confirmation: hidden third-party rights, relicensing the examples, the runtime or std. Supersedes the licence
+  part of "The SDK packages carry the licence text" below (the copies are LICENSE-MIT and LICENSE-APACHE now).
+- Texts kept once in tools/sdk/licenses: Apache-2.0 byte for byte as apache.org's LICENSE-2.0.txt, MIT as the
+  standard text with the copyright line. Each crate holds byte copies; `license` is written literally. Checks: the
+  workspace tests `sdk_crates_carry_their_license` and `sdk_sources_state_their_license`; tools/sdk/check.py pins
+  tools/sdk/licenses to the official texts (MIT with its copyright line put back to the template) and checks each
+  packaged .crate's normalized `license`, both texts, and that no other licence or notice file is packaged.
+- SPDX lines in the SDK's sources and okkama_ext.h only; the rest of the repository has none and gets none. NOTICE:
+  none (Apache-2.0 §4(d) applies only when the work has one).
+- The descriptor's string formats (symbol, signature grammar, params, state names) are part of the documented C ABI
+  and live as comments in okkama_ext.h; no ABI or API change.
+- Licence exceptions under GPL v3 §7 are drafts on their own branch (license/exceptions-draft-074), not in effect.
+
+## Third-party notices: one generated file, a guard, symbols archives too (#1341, 2026-12-05; coordinator's brief, method by me)
+
+- Inventory = what links: `cargo tree --locked -e normal,no-proc-macro -p okkama-cli -p sparrow-cli -p blade-cli
+  --target T` for aarch64-apple-darwin, x86_64-apple-darwin and x86_64-unknown-linux-gnu (one build of the three
+  packages, as package.sh and packages.yml; no cfg-gated deps on okkama_release). 182 third-party crates (mach2 only
+  on macOS, linux-raw-sys only on Linux), num-bigint and cranelift-frontend vendored. Cross-checked against the
+  candidate's unstripped binaries: every crate named in their symbols is in the tree except the Rust standard
+  library's (std, core, alloc, addr2line, object, rustc_demangle, std_detect …), covered by the toolchain's
+  COPYRIGHT-library.html. C linked: AWS-LC (aws-lc-sys), ring's BoringSSL parts, zstd, mimalloc 2, SQLite (public
+  domain); blade links none of them.
+- Texts are copied, never written: each crate's root LICENSE*/COPYING*/NOTICE*/COPYRIGHT*/UNLICENSE*, plus the
+  bundled C libraries' files named in inventory.json; five crates that ship none take the texts of a crate from the
+  same upstream release (alloc-stdlib from alloc-no-stdlib; cranelift-assembler-x64, cranelift-bitset,
+  wasmtime-internal-core, wasmtime-internal-jit-icache-coherence from cranelift-codegen). Byte-identical texts are
+  printed once with every package they come from. zstd is used under BSD (its GPL-2.0 COPYING not reproduced).
+- MPL-2.0 (canonical text from mozilla.org/media/MPL/2.0/index.txt, sha256 3f3d9e00…) is reproduced for the PSL; its
+  Source Code Form is named: tools/data/public_suffix_list.dat at the release tag and upstream commit 3929462.
+- Shipping: THIRD-PARTY-NOTICES and RUST-STD-COPYRIGHT.html join tools/package-licenses.txt, so every format of
+  #1340 carries them (the .deb's copyright grows to ~0.9 MB, concatenated); the symbols archive gets the same texts
+  at its top, checked by `check-installed-license.sh symbols` without install.sh.
+- Guard: `notices.py --check` fails on a licence id outside allowed_licenses, a crate without a text, an inventory
+  entry no longer linked, a stale THIRD-PARTY-NOTICES, or (on the pinned toolchain) a changed Rust std notice. Runs
+  in packages.yml (every platform, before packaging) and in audit.yml (push, PR, weekly).
+- Open questions, not decided (listed in the file): WHATWG entities (CC BY 4.0?), IANA subtag registry and ISO 4217
+  (no licence stated), RFC 7541's HPACK table (IETF Trust), whether the comment-free psl.dat meets MPL §3.2/§3.4.
+- References to licence files a package does not ship are closed from upstream (coordinator, 2026-12-05):
+  aws-lc-sys 0.46.0 = aws/aws-lc-rs 9df49750 (.cargo_vcs_info.json), whose aws-lc submodule is aws/aws-lc fa9bc8d6
+  (AWS-LC 5.11.0; its LICENSE equals the crate's). s2n-bignum's and jitterentropy's LICENSE are fetched verbatim
+  from that commit into tools/third-party/texts/, recorded as `upstream_texts` (URL, sha256) and printed with
+  aws-lc-sys; the guard fails when one is missing or its sha256 differs. A scan of every shipped text for file
+  references found no other gap: googletest and wycheproof (aws-lc: testing only, not compiled) and rustls-webpki's
+  third-party/chromium (not in the package, nothing linked) need no text.
+
+## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
+
+- One list, tools/package-licenses.txt: the repository's LICENSE (GPL-3.0-only) and tools/data/cldr-46.1/LICENSE
+  (Unicode License V3, installed as LICENSE.unicode: the runtime embeds CLDR 46.1 tables and the Unicode/IDNA tables
+  of okkama-runtime-core/data, and that licence asks for its notice in every copy). Not listed: tzdb (public domain,
+  its BSD part names files we do not ship), ICU (loaded from the host, not shipped), the SDK crates' copies (#1238).
+  Texts are installed unchanged; no new text.
+- tar.gz and `install.sh --prefix P`: `P/share/doc/okkama/` (GNU docdir, `$datarootdir/doc/$package`; the prefix
+  already has share/man). The archive lays out the installation, so it holds share/doc/okkama/ too; LICENSE at the
+  archive's top stays (the unpacked archive's own notice, and the runtime image #1237 copies it from there).
+  uninstall.sh removes share/doc/okkama.
+- .pkg: `/usr/local/share/doc/okkama/` in the payload (the same tree under /usr/local).
+- .deb: `/usr/share/doc/okkama/copyright` only, the texts concatenated in list order (Debian Policy 12.5: all
+  licences in copyright; minimised Ubuntu images path-exclude /usr/share/doc/* except copyright, checked on
+  ubuntu:20.04).
+- .rpm: `/usr/share/licenses/okkama/<name>` as `%license`, replacing `%doc /usr/share/doc/okkama/copyright`:
+  `--excludedocs` and dnf's tsflags=nodocs in container images drop %doc but keep %license.
+- tools/check-installed-license.sh is the one check (kinds dist, archive, pkg, deb, rpm, prefix, deb-root, rpm-root);
+  packages.yml runs `dist` after packaging on every platform and `deb-root`/`rpm-root` in each install-test image;
+  the CLI test of the package archive asserts the installed LICENSE and runs `prefix`.
+- Open (not in #1340): third-party notices of the statically linked Rust crates (MIT/Apache, vendored num-bigint),
+  the Public Suffix List (MPL-2.0) and WHATWG entities embedded in the runtime have no text in the repository; the
+  list is where they would go.
+
+## async/collect: documentation follows the behaviour of repeated calls (#1339, 2026-12-05; coordinator's brief)
+
+- Each `results()`, `winner()`, `outcome()` call is a new Future over inputs that never restart; settled inputs
+  answer at once in input order, so a second call may end `Cancelled`. The comment and Bible 20.7 say this and
+  recommend keeping the returned Future to share an outcome (as #1335 did for `Within`). Tests in
+  std/async/collect.ok fix it for `Raced` and `AllFutures`. Returning "the same future" would be a contract change:
+  the owner's decision, open in #1339.
+
+## Within/Before: the origin's actual outcome decides; TimedOut only when the deadline stopped it (#1335, 2026-12-05; owner, option A; Fable's review)
+
+- The deadline requests cooperative cancellation and the wrapper waits for the origin's actual outcome (as before).
+  A value → the waiter gets it. An ordinary failure → it is the PRIMARY failure thrown (TimedOut neither replaces nor
+  wraps it); an origin that catches `Cancelled` and returns a fallback or throws decides the same way. `TimedOut` only
+  when the deadline's cancellation really stopped the origin (it ended `Cancelled`; a cleanup failure while
+  unwinding stays attached to `TimedOut`). No hard deadline by the clock: a value can arrive after the limit.
+- Independent cancellations are not masked (Fable П3): a cancellation of the origin requested by somebody else
+  before the timer won (`CANCEL_REQUESTED` on the origin at the decision, `Collection::independent`) leaves the
+  origin's `Cancelled` as the outcome. Limit: an origin that ends `Cancelled` because a future it awaited was
+  cancelled by somebody else (no request on the origin itself) is indistinguishable and gives `TimedOut` (Bible 20.7,
+  timeout.ok name it). Consequence (Fable's delta Д1, accepted): two pending `outcome()` calls of one wrapper, like
+  two wrappers over one origin, are each other's "somebody else": the first whose limit passes throws `TimedOut`,
+  the other `Cancelled` (0.7.3: `TimedOut` twice). Sharing one outcome = keeping the Future `outcome()` returned.
+  `TimedOut` for both would need a "requested by a deadline" mark on the origin: not in #1335.
+- A cancellation of the wrapper itself (`external`) stays `Cancelled`, whatever the origin ends with, and its own
+  synthetic `TimedOut` is not attached to it (Fable П2; `collect_finish` drops `Collection::timed_out` when
+  `external` is set): a run ending while a timed-out wrapper waits for its origin's cleanup exits 0. A failure of the
+  origin's own after that is still attached.
+- Owner (2026-12-05): the plain-await rule (`tasks.rs::wake_waiter`) is NOT in scope and does not change. Its
+  consequence is documented (Bible 20.5/20.7, timeout.ok, CHANGELOG): an origin two Okkama frames or more above its
+  wait can make a value inside and still end `Cancelled` at its own `await`, so the wrapper throws `TimedOut`; the
+  value stays in the inner future. Recommended: put only the waiting call under `Within` (process the result
+  outside), or keep the inner future and `await` it after `TimedOut`. Test: std/testing/time.ok "an origin two frames
+  above its wait is stopped, its inner value kept" (intended behaviour of this contract).
+- Repeated `outcome()` (Fable П4): the text follows the code. Each call is a new race over the same origin: an
+  immutable wrapper has nowhere to keep an outcome (std objects hold no hidden mutable state), and the origin's
+  future already keeps it; once the origin has settled, a later call returns that outcome at once (`timeout_start`),
+  so after a `TimedOut` the next call throws the origin's `Cancelled`, the truth about the origin. "Returns the same
+  future" was removed.
+- Why: investigation of the #1283 finding (state.md): the old boundary ("settled before the wrapper looked") depended
+  on the depth of the origin's await chain; a one-frame wrapper over a wait lost 989/1000 values in the repro.
+  Rejected: B (decide at the end of the scheduler turn: a new scheduler phase, plain await not covered), C (keep and
+  document the `await origin` pattern; the pattern stays valid).
+
+## lint = the inspection plus check; a builtin's import is needed where it loads the module (#1336, #1337, 2026-12-05; coordinator's brief, design by me)
+
+- `okkama lint` = the inspection plus check's later stages on the same analysis (`lowering::inspect_checked`,
+  `commands::lint_inspect`): when an inspection pass has no error, lowering (`lower_analyzed`) and check's Regex
+  scan run on its analysis, in both passes (test mode, production), which are check's two profiles; an error or a
+  warning fails lint. Not a second `commands::check` (that doubled lint: std 24.5 → 43.7 s; now 27.1 s). The
+  analysis without errors is the one check builds (`analyze_lenient` = `analyze_mode` then), and the stages are
+  check's own functions under check's condition. The editor (LSP) keeps the inspection only.
+- unused-import for a name the file never writes: used when a builtin form of the file rested on that standard
+  declaration (`Registry::relied`, recorded by the checker at the forms that need it) and the import is what loads
+  its module (no other name of it used, no other import reaching the module). Exactly "the file would not compile
+  without the import"; a name the module gets anyway is still reported. Not a per-builtin table in the linter.
+
+## `@byte` copy costs are stated per platform, as measured (#1334, 2026-12-05; coordinator's brief, figures by me)
+
+- docs/extensions.md gives the VM thread's time per call by platform and condition (local machine or shared GitHub
+  runner; first or later call of a size; under or over 32 MiB on Linux) from `tools/sdk/copy-cost`, which times
+  only `prepare`/`complete` of an extension that does nothing else (the host's devtrace callback timing). No single
+  figure for "other machines"; the tool repeats the measurement on any machine with a development build.
+- The section does not promise more than measured: a runner's CPU varies between runs (two Linux CPUs differ 2.5x),
+  so both are named, and the thresholds are approximate sizes from those runs.
+
+## The SDK packages carry the licence text (#1238, 2026-12-05; owner's acceptance item, method by me)
+
+- Each of okkama-ext, okkama-ext-macros and okkama-ext-abi holds a byte copy of the repository's LICENSE (and
+  would hold any root NOTICE*, COPYRIGHT*, AUTHORS*). The licence is not changed: `license.workspace = true`
+  (GPL-3.0-only) stays, no `license-file`. This closes "no LICENSE file in the packages" from Fable's review
+  below; the licence for publication stays the owner's decision.
+- Copies, not symlinks or `license-file`: cargo packages nothing from outside the crate's directory, and
+  check.py's git archive holds okkama-rs only, so a symlink to the root would dangle there. Drift is caught twice:
+  the workspace test `sdk_crates_carry_the_project_license` (copies equal to the root, in `include`) and
+  tools/sdk/check.py (each packaged .crate's LICENSE equal to `git show <commit>:LICENSE`).
+- Notices: none apply today. The SDK packages contain only their own sources; num-bigint comes from crates.io in a
+  consumer (the workspace patch to vendor/num-bigint does not travel), and CLDR, tzdb and cranelift-frontend are not
+  in them.
+
+## Debug builds check the loans dynamically (#1333, #1330 step 3, 2026-12-05; coordinator's brief, my design)
+
+- Design: "take while held". Helpers derive the runtime only through `runtime::derive` (via `runtime()` in
+  runtime.rs, `parts` in tasks.rs and failures.rs, and directly in ops.rs and `rt_intrinsic`); under
+  `debug_assertions` it checks that `ctx.runtime` holds a loan, puts null there and returns a `Held` that puts the
+  pointer back when the helper's scope ends. So inside a helper (and below it) `ctx` holds no loan until someone
+  lends again: a nested entry or direct helper call that skips `lend_to_ctx`/`lend_open` derives null and panics
+  with "internal error (#1333 loan check)" (an abort inside `extern "C"`). The interpreter and `jit::invoke`'s
+  spread adapter, which derive per instruction and keep no reference across a call, use `runtime::peek`: the same
+  check, nothing taken.
+- Chosen over a loan generation (it needs the same exit hook to know when a derivation's borrow ends) and over a
+  depth counter (siblings and nesting are indistinguishable by depth alone); the null root (#1331) and `lend_open`'s
+  debug null already make "no loan" a null pointer, so taking reuses that one signal.
+- What it catches: a missing loan anywhere a frame holding the runtime hands `ctx` to deriving code, on both
+  engines, including the JIT path Miri cannot run. Mutations: removing the loan at tasks.rs 518 (future_inputs),
+  drivers.rs 693 (scope_reentry), in the hot `invoke` (jit::) or `resume` (future_inputs, JIT) or in the
+  interpreter's `resume_cold` branch fails with the message. What it does not: a reference derived from `ctx`
+  kept across a call (rule 3) inside the interpreter (Miri's), and anything in release builds.
+- In the required CI (2026-12-05, owner's acceptance of 0.7.4): job `Tests (debug)` (dev profile) runs the two loan
+  check tests by exact name — the unit test and `loan_check_jit_tests::loan_check_on_the_jit_through_nested_entries`
+  (a scope inside a scope's body, destroys through the hot `invoke`, async bodies through `resume`; each case asserts
+  no interpreter and published machine code, and prints the count) — and fails unless both passed and the JIT line
+  is in the log; then `--test future_inputs --test scope_reentry --test all_futures`. Removing the loan at drivers.rs
+  693 or 874, in the hot `invoke` or the hot `resume` fails that test with the check's message. Chosen over a
+  okkama-cli integration test: the sparrow-core test can assert the engine and the published code directly.
+- Release: `Held` is empty and `derive`/`peek` are plain dereferences; the release binary's functions are the same
+  as before (all 14 434 compared, masked relocations).
+
+## The JIT's seam is under the loan too (#1332, #1330 step 2, 2026-12-05; Fable's design and `resume` form, coordinator)
+
+- `Runtime::invoke` (hot, `#[inline]`) and the JIT branch of `invoke_cold` call `jit::invoke` inside `lend_to_ctx`
+  (+3 instructions per entry from Rust: load the old pointer, store this frame's, store the old one back; no
+  measurable cost).
+- `resume` (both engines, both branches of `resume_cold`) uses `Runtime::lend_open`: it stores this frame's pointer
+  and does not put the old one back; `run_body`, `resume`'s only caller, reads `ctx.runtime` before the step
+  (`body_step`, inlined) and writes it back on every way out, after `running.pop`, a `compiler_fence` keeping that
+  order. In the gap nothing derives the runtime from `ctx` (the tail of `run_body` takes `self`; its direct helper
+  calls are loaned); debug builds leave null there. Nesting holds: an inner `invoke`/`run_body` saves and restores
+  whatever `ctx` holds.
+- Who derives the runtime from `ctx` (all under a loan now): the `extern "C"` helpers (`runtime(ctx)` in
+  runtime.rs, `ops.rs`, `parts` in tasks.rs and failures.rs, `rt_intrinsic`), `tasks::await_future` (from helpers),
+  `jit::invoke` past eight words (`jit.rs`, the spread adapter), `interp.rs`. Machine code runs only from the
+  `jit::invoke` calls of the seam (invoke: closed loan; resume: open loan); the interpreter only from its loaned
+  entries (#1331); Rust calls helpers directly in four places, each loaned (#1331). Only tests build a context from
+  a reference (`bridge_context`).
+- The loans expose the lent reference's provenance (`expose_provenance`, no instruction): machine code writes runtime
+  fields (`Heap.free` heads) at addresses fixed at compile time, which by the model need an exposed tag.
+- `ctx_root` is null under `debug_assertions` on both engines.
+- Next: #1333, the dynamic check of the rule under `debug_assertions`.
+
+## No store between an async body's return and `running.pop` in `run_body` (#1332, 2026-12-05; Fable's measurement)
+
+- On the Linux release build (M2 Max, Docker), any store placed between the return of an async body (`blr` in
+  `run_body`) and the store of `running.pop` costs 2–3 ns per resumption (7–11 cycles): async-await +4.5…+6.8%,
+  spawn +4.1…+6.1%, event-many-waiters +3.2…+3.9% on three layouts. It does not matter what is stored or where (the
+  loan's restore into `ctx.runtime`, a zero into a free stack slot, `ctx.scratch`); the same store before the body
+  or right after the pop is free, and swapping the restore and the pop in a finished binary moves the cost both
+  ways. Not layout, not forwarding on `ctx.runtime`; natively on macOS the store is free. The cause inside the
+  processor is not established (no PMU in the VM).
+- So `run_body` keeps its restore after `running.pop` (`compiler_fence`), and any new store in that stretch needs a
+  micro A/B on async-await, spawn and event-many-waiters.
+
+## `ctx.runtime` is a loan from the entering frame (#1331, #1330 step 1, 2026-12-05; Fable's design, variant B)
+
+- `Runtime.interp` is `interp::Owned` (`repr(transparent)` over `NonNull<Interp>` from `Box::leak`, `Drop` boxes
+  it back): no deref of a `Box` on every entry. `parts`, `extend`, `limit` and the collector take its pointer.
+- Rule: code that has only `ctx` (helpers, `interp.rs` without a reference argument) derives the runtime from it;
+  a frame holding `&mut Runtime` hands `ctx` on either with its reference or through `Runtime::lend_to_ctx`, which
+  puts its own reference in `ctx.runtime` for the call and restores the old value. A reference derived from `ctx`
+  is not used after a call that took `ctx` without it (`unwind`, `step`, `allocate`, `created`).
+- Loans now: the interpreter branches of `invoke_cold`/`resume_cold` and the no-JIT `invoke`/`resume`; the direct
+  helper calls in `tasks.rs` (finish inputs, scope cleanup) and `drivers.rs` (group wait: body call and settle).
+- Root: `Runtime::ctx_root` is null with the interpreter under `debug_assertions` (a missing loan on the outer level
+  crashes at once), otherwise the runtime as before (release unchanged). Two limits: it works only on the dev
+  profile (Miri, Conformance/t on the debug `sparrow-interp` adapter; the `gate` profile of CI's tests is release),
+  and it sees only the outer level: inside a loaned entry `ctx.runtime` is no longer null, so a missing nested loan
+  is Miri's (scope_reentry, future_inputs) or step 3's dynamic check.
+- `lend_to_ctx` has no guard that restores `ctx.runtime` on a panic, on purpose: an unwind out of a loan either hits
+  an `extern "C"` frame (abort) or leaves the frame that owns `ctx`; the `catch_unwind`s of `rt_native` and `rt_exec`
+  get no `ctx`, so no loan is open under them (Fable's review).
+- Not in this step: the JIT's hot `invoke`/`resume` (#1332, needs a full A/B); a dynamic check of the rule (step 3).
+- Miri job `sparrow-interp` (a matrix: SB and TB in parallel), `--no-default-features`: the nine program-running
+  interpreter tests matched exactly and counted, then `--test future_inputs --test all_futures --test
+  scope_reentry`, which reach the four direct loans (tasks.rs's on the outer and nested levels, drivers.rs's scope
+  body call and settle, nested too); removing any of the three loans they reach (518, 693, 874) is UB there under
+  both models. Under `cfg!(miri)` `engines` runs no GC stress, `frames_root…` runs one explicitly (the collector's
+  walk through `interp::Owned`), `deep_recursion…` uses 64-register frames on 2 MiB, the async test two budgets.
+
+## The interpreter's register chunks are heap blocks too (#1329, 2026-12-05; coordinator's brief, found by me in #1328)
+
+- `Stack::chunks: Vec<heap::Block>` (zeroed), `Block::new`, `as_mut_ptr`, `len` pub(crate). A frame pointer comes
+  from the block's address (`as_mut_ptr` borrows the `Block`, not its words), never from a `&mut` to a chunk.
+- Not this ticket (Miri, interpreter-only build, both models, after the fix): every test that runs a program still
+  stops in `interp::parts` (`&mut *(*ctx).runtime`, `&mut **runtime.interp`) or in the heap reached through the
+  runtime while an outer `&mut Runtime` is protected (`Runtime::run_function_with` builds
+  `Ctx { runtime: &mut **self }` and then calls `self.invoke(&mut ctx, …)`). Now #1330. That is the runtime's re-entry aliasing (runtime, interpreter, heap
+  structs), a design question of its own: reported to the coordinator as a ticket candidate.
+
+## Heap memory addressed by words is a raw block, never a Box (#1328, 2026-12-05; coordinator's brief, Fable's finding in the #1326 review)
+
+- Pages and large objects are `Block`s: `(base, words)` from `alloc`/`alloc_zeroed` with `Layout::array::<u64>`,
+  the address exposed once (`as Word`), every access through integer addresses, freed by `Drop`. Builder buffers
+  were already raw (`builder_large`); `take_large_buffer` hands one over with `Block::from_raw`. A `Box` must not
+  own heap memory that integer words point into: its retag on a move or reborrow invalidates them (Miri SB/TB).
+- Pages were not named in the ticket but are the same defect, and nearly every heap test hit them first; fixed in
+  the same branch (own commit).
+- Miri runs the heap with `-Zmiri-permissive-provenance` (the heap, the collector and JIT code are integer-address
+  by design) and the aliasing models on: `heap::` under Stacked and under Tree Borrows, CI job `sparrow-heap` in
+  miri.yml (paths: sparrow-core/src/**). Tests that take minutes under Miri (14) or build a Runtime (JIT, 1) carry
+  `cfg_attr(miri, ignore)`; `heap_blocks_1328` covers what they would (shrunk builder buffers, pages freed while
+  the heap lives on). A green Miri here means no owner reference conflicts with the integer addresses, not a full
+  proof: wildcard (exposed) accesses are checked more weakly (Fable's review).
+
+## `@byte` across ABI 1: copies stay, cheaper; the limit is documented (#1300/#1326, 2026-12-05; coordinator and owner on the #1300 design note)
+
+- ABI 1 has no zero-copy path: its contract ends views at callback return and copies constructor inputs, and an
+  extension cannot detect a host that keeps a view longer. A retained view or an adopting constructor goes to
+  #1321's design: it needs argument roots until `drop(job)`, teardown that waits for blocking jobs before
+  `Heap::drop` (the heap is dropped before `Io` today), unpinning from a pool thread, large packed cells only, and
+  for adoption a second `@byte` representation.
+- Taken (#1326): `Heap::allocate_bytes` builds a large array in an uninitialised box (header, zeroed last word, then
+  the copy) and shows it to the collector only once whole (`adopt_large`); that is every large `@byte` the runtime
+  builds from a slice (about 30 callers: files, `+`, codecs, worker wire), not only an extension's. `bytes_reserve`
+  uses `Heap::allocate_zeroed_bytes` (calloc for a large cell, `write_bytes` for a small one) and preflights one
+  allocation, not two (tested). Small arrays are unchanged. `Heap::allocate`'s large path now counts (`allocated`,
+  `large_bytes`) and calls `watch.grow` after the allocation instead of before (`adopt_large`): under
+  `MemoryScope::Process` the allocator probe sees the block already taken, so the stop can come one large allocation
+  earlier; under `Runtime` nothing changes (Fable's review, harmless and more exact).
+- The large heap objects break Miri's aliasing models (address taken before the Box moves into `large`), before and
+  after #1326: #1328, not this change.
+- Speed evidence (2026-12-05): ladder 01–11 and micro ext-bytes/ext-async/async-await/array-literal A/B against
+  release/074, seeds 1/2: no cell moved beyond noise on both seeds after `allocate_bytes` stopped checking the size
+  class twice (state.md). No `#[inline(never)]` on `adopt_large` (not needed).
+- Not taken: parallel copies (host or SDK) and SDK buffer pools (≤ 1.5×, threads and RSS for it).
+- docs/extensions.md states the cost per MiB, the sizes past 1 ms and the alternatives; #1300 stays open until it
+  is merged. Prototype with all variants: design/1300-byte-copies 0e5573c3f, not merged, kept.
+
+## A live extension state's declared bytes are held memory until its payload drops (#1324, 2026-12-05; coordinator's brief for #1301, host fix by me)
+
+- `state_new`'s `bytes` go through `Heap::hold_native`: pressure (`external`) until the next collection, then, settled
+  by `Runtime::collect` (`Heap::settle_native` with the host's live total), part of `external_live`, so of
+  `held_bytes()` and the threshold, while the payload lives. `free_native` takes them out: still fresh, from the
+  pressure (as `discharge_external`); otherwise from `external_live`, resetting the threshold as a sweep would (never
+  under stress). `host::Heap::released` closes dead states and subtracts them from the host's total first.
+- The counters live in the cold, boxed host (`host::Heap::native`), not in the core heap: the heap is in `Runtime`'s
+  hot part, whose size is pinned (layout_runtime_hot_part_and_size_are_pinned, 0.7.3 micro regression); two
+  fields there moved `capacities` 5920 → 5936 and failed CI on 67408a8ce (fix/1324-hot-layout, 2026-12-05).
+- The process scope (CLIs' `--max-memory`) keeps the 0.7.3 contract (extension memory outside it); counting
+  `native` there is a separate commit for the owner to take or drop (coordinator, 2026-12-05).
+- `needs_collection` is unchanged (no new term on the allocation path); no allocation per call.
+- The value is fixed at creation; growth needs a host call that ABI 1 lacks (#1321, owner).
+
+## SDK lower bounds are tested, not guessed (#1325, 2026-12-05; by me under #1238)
+
+- A dependency's lower bound in the SDK's manifests must resolve and build with `-Z direct-minimal-versions`
+  (`tools/sdk/check.py --minimal-versions`); a bound below what another direct dependency needs (syn 2.0.119 →
+  quote 1.0.35, proc-macro2 1.0.91) is a defect. Nightly-only, so it is not a Wave gate.
+
+## Waitable cancellation: SDK watcher now, host push is the owner's call (#1289, 2026-12-04; Fable)
+
+- Now (ABI 1, released hosts): one shared watcher per extension inside the SDK, polling only registered calls, tick
+  2 ms; `on_cancel` guard, unix `fd()`, runtime-agnostic `wait()`; deregistration before execute returns is enforced
+  by `Cancel`'s Drop in the shim. A waitable cancel cannot be negotiated inside ABI 1 from the extension side
+  (`okk_host`/`okk_cancel` carry no size/version).
+- **Owner decision pending, no host change now.** A) optional exports the host looks up (a wake function and a
+  capabilities call): layouts and the ABI number stay, old hosts ignore them, the SDK falls back to its watcher; cost:
+  a host-thread callback into the extension, and pushing on run timeout/interrupt needs host work. B) ABI 2 with a
+  subscribe call or an fd on `okk_cancel`: cleaner, the host serves both ABIs. Fable recommends the helper now and A
+  later if measurements ask (the helper API stays the same). Nothing is blocked (watcher latency ≤ 2.4 ms).
+
+## Pull results the host discards: `Taken<T>` (#1290, 2026-12-04; contract by Fable, compatible SDK change)
+
+- The signal is ABI 1's: the job's `drop` runs once, after `complete` or instead of it, so a value still in the job
+  at drop did not reach the program. "Delivered" = `complete` returned OK; the shim keeps the value until the host's
+  write succeeds. `cancel.requested()` before returning is NOT the contract (racy, and misses discards after return).
+- Give-back on either thread, no host access; also on any undelivered drop (panic after taking). `Taken` only as a
+  whole result (`Taken<T>`, `Result<Taken<T>, Failure>`), payload an ABI value or one state, no state collections.
+- Documented limits: reorder with concurrent pulls; process exit may skip the give-back (durable position).
+  "Processed" stays a protocol matter (`seen` sequence, AMQP settle). Shims without `Taken` stay byte-identical.
+
+## Rust SDK before its first publication: Fable's review applied (#1238, 2026-12-05; coordinator, Fable's verdict "accept with changes")
+
+- **Kept:** three crates (abi, macros, ext), SDK semver apart from Okkama and OKKAMA_EXT_ABI, the exact macros pin.
+- **Surface:** okkama-ext does not re-export ABI 1's C names; the macros use `::okkama_ext::__private::abi`.
+  After publication narrowing would be 0.2.0.
+- **ABI 1 frozen:** compile-time size/offset asserts in okkama-ext-abi (pointer-size relative), and the header's
+  declarations (comments aside) compared with ABI 1 as released; a change is a new OKKAMA_EXT_ABI. The header is
+  normative: cancelled() from any thread until execute returns (#1257's `Sync` relies on it).
+- **Packages:** README each, MSRV 1.97 and edition written out (the toolchain's MSRV must not move the SDK's), no
+  build scripts/links/features, `[package.metadata.okkama] ext-abi`. Tests that need the workspace live in
+  okkama-runtime-abi (unpublished), never in a package. `publish = false` stays in the repository until the owner
+  approves publication; tools/sdk/check.py lifts it only in a throwaway export.
+- **Checked, not promised:** docs/extensions.md lists only combinations a run checked (SDK × ABI × host × platform ×
+  Rust); Linux x86_64 is "being checked" until okkama-mysql's native CI reports.
+- **Open for the owner:** the SDK's license (manifests still inherit GPL-3.0-only; no LICENSE file in the packages),
+  crate names and publisher on crates.io, a 0.1.0-rc.1 rehearsal, the first publication.
+
+## Cancellation for blocking Rust natives (#1257, 2026-12-04; owner: compatible change only; contract by Fable)
+
+- SDK-only: an optional trailing `cancel: &Cancel` on `#[native(blocking)]`, `requested()` reads `okk_cancel`; not in
+  the Okkama signature; plain blocking functions, `okk_async`, export names and arity unchanged; works on released
+  hosts. Contract text (docs/extensions.md): cancellation is a request, outcome indeterminate, host discards the
+  result, helper threads joined before execute returns, make remote state definite.
+- Refused for ABI 1 (Fable): resolving the Future without waiting for execute (breaks drop-not-concurrent), a
+  waitable cancel (callback/fd) — that needs ABI 2.
+
+## SDK macros: hygiene by full paths and reserved prefixes (#1256, 2026-12-04; owner's ticket, fix by me)
+
+- Generated code never glob-imports the SDK: it names every helper by its full path and keeps `use super::*` only
+  so that the user's types in a signature resolve. Its own locals, parameters and items start with `__okk_`/
+  `__OKK_`/`__Okk` (documented as reserved). Mixed-site spans were tried and do not help: a user's constant named
+  like a local still turns the `let` into a pattern, since item lookup stays call-site.
+
+## Rust extension SDK: a public ABI crate of its own (#1238, 2026-12-03; Fable's recommendation, checked against the code by me)
+
+- **What external code needs.** An extension uses only `okkama-runtime-abi/src/ext.rs` (the C ABI 1 structs,
+  status and kind constants, `OKKAMA_EXT_ABI`, `OKKAMA_EXT_STACK`) and `include/okkama_ext.h`; nothing in ABI 1
+  changed since v0.6.8. The rest of okkama-runtime-abi (the std native table with wire IDs, regenerated from
+  `std/runtime` by gen-abi.py; the catalogue; the `Type`/`Signature` parser) belongs to the compiler and Sparrow and
+  changes with std: publishing it would leak it and force an SDK release for every std change.
+- **Choice:** a new crate `okkama-ext-abi` with no dependencies holds ext.rs and the header, moved verbatim (layout,
+  symbol names, semantics unchanged). okkama-runtime-abi re-exports it as `ext`, so the host and the SDK share one
+  definition and internal paths stay. `okkama-ext` depends on it; `okkama-ext-macros` does not need it (its output
+  names only `::okkama_ext::…`), a refinement of Fable's "both depend on it". The native table stays internal.
+- **Refused:** publishing all three crates as they are (leaks the table, ties the SDK to std); folding ext.rs into
+  okkama-ext (the host would depend on the SDK with num-bigint and the macros, or keep a second copy of the layout).
+- **Wire text outside the crate:** the signature grammar (`async (@@int, %string:?int) -> void`) is part of ABI 1
+  but has no shared code: the macros write it, the host parses it (`Signature::try_parse`); the macros' unit test
+  pins the Rust-type table.
+- **Versions:** the SDK crates have their own semver (0.1.0), apart from the toolchain (`version` of the workspace)
+  and the wire ABI (`OKKAMA_EXT_ABI` = 1, matched exactly by the host). okkama-ext pins okkama-ext-macros exactly,
+  since the macro output uses okkama-ext's hidden `__private`. Before 1.0 a new wire ABI or a breaking Rust API is
+  a minor bump. docs/extensions.md keeps the table of SDK ↔ ABI ↔ tested Okkama releases.
+- **License and publication:** unchanged. GPL-3.0-only (the workspace's; okkama-ext and the macros had no field and
+  fall under the repository's LICENSE, now stated). What GPL means for extension authors who link the SDK is the
+  owner's call before any publication; `publish = false` stays.
+
 ## Official CLI image (#1237; owner through Alex 2026-12-02 and 2026-12-05)
 
 - The image repackages a published release archive and nothing else: `ADD --checksum` with the SHA-256 pinned in the
@@ -18,6 +422,7 @@ the session's memory; older rulings live in the commits and tickets named.
   the repository's GITHUB_TOKEN (no PAT, no organisation settings changed). A published tag is never overwritten:
   an existing one is only checked (labels, smoke) and its digest reported. Package visibility is a package-admin
   step in the UI when the token cannot change it.
+
 
 ## Never a `Runtime` by value on a hot function's stack; `Runtime` is `repr(C)`, hot fields first (0.7.3 micro regression, coordinator 2026-12-04; reviewed by Fable)
 
@@ -2457,3 +2862,11 @@ every declaration is open (#1005, owner decision).
   arguments of candidate block parameters; a parameter an edge fills itself, or of an unwind target, is never
   split. No in-place reuse (a missed alias would corrupt silently; Fable: no gain after scalar replacement).
 
+## 0.7.3 micro residue accepted (owner, 2026-12-04)
+
+The comparable full A/B of the final candidate (main run and a rerun with the same binaries, seeds 1 and 2) has no slower
+cell. Direct three-run checks still show cancel about +8 ns (+3%; #1320's own cost, the stub without it equals 0.7.2)
+and ±5% shifts of cancel-async-cleanup and map-plus that move with unrelated edits inside `ops::execute` (codegen
+placement, same runtime counters). The owner took option 1: these are the price of a correct #1320 and of codegen
+placement; #1320 and the HTTP/2 speedups stay; no further optimisation cycle for these numbers. Outlining generic op
+bodies (so one op's edit cannot move another) is the structural option if it returns.

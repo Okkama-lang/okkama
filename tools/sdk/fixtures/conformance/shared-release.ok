@@ -1,0 +1,24 @@
+object ImageOwner {
+    has state is Image;
+    ImageOwner(:state);
+    destroy { close(image: state); }
+}
+async main() is int {
+    let state = image(value: "still alive");
+    let job = held_image(image: state);
+    let group is FutureGroup<string> = FutureGroup();
+    group.start(job);
+    { let owner = ImageOwner(state: state); }
+    confirm image_drops() == 0;
+    finish_job();
+    confirm await job == "still alive";
+    await group.wait();
+    confirm image_drops() == 1;
+    let closed = try { close(image: state); false; } catch e is NativeFailure {
+        confirm e.code() == "already_closed";
+        true;
+    };
+    confirm closed;
+    confirm image_drops() == 1;
+    0;
+}

@@ -558,7 +558,8 @@ pub(crate) unsafe fn invoke(code: u64, ctx: *mut Ctx, words: &[Word]) -> Word {
             8 => std::mem::transmute::<u64, extern "C" fn(*mut Ctx, W, W, W, W, W, W, W, W) -> W>(code)(c, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]),
             // #1074: wider calls through the adapter of their arity.
             arity => {
-                let runtime = &mut *(*c).runtime;
+                // #1333: checked for a loan in debug builds; nothing taken, the reference ends before the call.
+                let runtime = crate::runtime::peek(c);
                 match runtime.jit.spread(arity) {
                     Ok(spread) => std::mem::transmute::<u64, extern "C" fn(*mut Ctx, *const W, u64) -> W>(spread)(c, w.as_ptr(), code),
                     Err(error) => crate::runtime::fatal(&mut *c, runtime, error.0),

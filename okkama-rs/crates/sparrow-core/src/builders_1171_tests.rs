@@ -10,6 +10,7 @@ fn stressed() -> Heap {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
 fn pushed_references_survive_collections_while_the_builder_grows() {
     let mut heap = stressed();
     let builder = heap.allocate_builder(Repr::Ref, 0);
@@ -66,6 +67,7 @@ fn finish_takes_the_buffer_in_place_when_its_cell_fits() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
 fn large_buffers_grow_in_place_and_finish_shrunk_to_their_length() {
     let mut heap = stressed();
     // Exact room: finished at its length.
@@ -125,6 +127,7 @@ fn packed_builders_finish_as_bytes() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
 fn a_published_array_stays_as_it_was_while_new_builders_fill() {
     let mut heap = stressed();
     let first = heap.allocate_builder(Repr::Int, 0);
@@ -140,6 +143,7 @@ fn a_published_array_stays_as_it_was_while_new_builders_fill() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "builds a Runtime, whose JIT Miri cannot run")]
 fn a_sized_builder_takes_its_count_as_room_within_bounds() {
     let program = okkama_sparrow::assemble(
         "sparrow 19\nmodule \"sized\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
@@ -178,6 +182,7 @@ fn a_sized_builder_takes_its_count_as_room_within_bounds() {
 /// #1233: `builder_growth` is what `builder_reserve` then allocates — a fresh buffer of its room, the growth of a large
 /// buffer, nothing with room left or a spare buffer that fits — through small and large buffers and spare reuse.
 #[test]
+#[cfg_attr(miri, ignore = "minutes under Miri; the heap Miri job (#1328) runs the rest of heap::")]
 fn builder_growth_is_what_reserve_allocates() {
     let mut heap = Heap::new(Layouts::default());
     let check = |heap: &mut Heap, builder: Word, extra: usize| {

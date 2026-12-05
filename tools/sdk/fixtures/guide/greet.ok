@@ -1,0 +1,13 @@
+module greet/greet;
+
+import "native" take Text, text, shout, release;
+
+// Text kept in native memory; released when the owner goes out of scope.
+object Loud {
+    has state is Text;
+    // Copies the text into native storage.
+    Loud(value is string) { state = text(value); }
+    destroy { release(state); }
+    // The text in upper case, computed on the blocking pool.
+    async shouted() is string { await shout(state); }
+}

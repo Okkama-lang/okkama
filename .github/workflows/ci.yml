@@ -80,6 +80,19 @@ jobs:
       - name: Test
         working-directory: okkama-rs
         run: cargo test --locked --no-fail-fast -p okkama-compiler -p okkama-cli
+      # #1333: the runtime's loan check exists only with debug assertions (off in the gate profile) and checks the
+      # JIT's seam only on the JIT. Its tests run here by their exact names, the JIT case prints how much machine
+      # code ran, and the step fails unless both passed; then the suites that reach the nested direct helper calls.
+      - name: Loan check (#1333, debug, JIT)
+        working-directory: okkama-rs
+        run: |
+          set -o pipefail
+          cargo test --locked -p sparrow-core --lib -- --exact --nocapture \
+            runtime::embedding_tests::loan_check_takes_the_loan_and_wants_a_new_one_for_nested_code \
+            loan_check_jit_tests::loan_check_on_the_jit_through_nested_entries | tee loan-check.log
+          grep -q "test result: ok. 2 passed" loan-check.log
+          grep -q "#1333 loan check on the JIT: [1-9][0-9]* functions with machine code" loan-check.log
+          cargo test --locked -p sparrow-core --test future_inputs --test scope_reentry --test all_futures
 
   # The playground's compiler (#1078): okkama-compiler and okkama-wasm build for wasm32, pass clippy there (the
   # wasm-bindgen module is cfg(wasm32), so the host clippy of the Wave never sees it), and the bindgen output stays
