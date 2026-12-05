@@ -8,20 +8,63 @@ and the origin was asked to stop); when the origin then ends with a value or a n
 was not cancelled (`external` none), that outcome replaces `TimedOut` (value → winner, failure → the only, primary
 failure); an origin ending `Cancelled` keeps `TimedOut` (a cleanup failure attached as before). Plain await untouched
 (`wake_waiter`), the hot path too. Tests: sparrow-core `selection_tests` 4 new (value, own failure, stopped, cancelled
-wrapper; mutation `!stopped` → false fails the first two; dropping `external.is_none()` is equivalent for the outcome,
-`collect_finish` prefers `external`); std/testing/time.ok 4 new ManualClock tests (value before/at/past the limit, with
-and without a frame between; own failure; stopped origin, cleanup once; a cancelled Within/Before, also during the
-origin's slow cleanup; Within and Before; defer and destroy counters): JIT and interpreter PASS, the old runtime fails
-the value and failure tests. Repro within_settled.ok: lost 0 of 2993 (was 989/1000 timeouts). okkama-grpc
-tests/cancel-race.ok PASS; without the kept-origin pattern (scratch copy cancel-race-plain.ok) PASS on JIT and
-interpreter, FAIL on the old host. A deeper origin (two Okkama frames above its wait) still ends `Cancelled` by the
-plain-await rule and gives `TimedOut` (decisions.md). Bible 20.5/20.7 EN/RU, timeout.ok comments, CHANGELOG Changed,
-decisions. Micro ABBA vs 183536218 (toolchains tc-1335a/b-s1/s2, results p1335s1/s2 in okkama-docs, N 4M, A1 B1 B2 A2;
-seed 1 / seed 2 medians): async-await +0.8/+0.2, spawn +4.4/-2.9, cancel -1.9/-0.6, cancel-async-cleanup -1.4/+4.0,
-event-wake +0.8/-1.4, event-many-waiters -0.1/+0.3, baseline-async +4.6/-3.9, async-within +2.2/-1.3, async-cancellation
-+2.5/-5.8 (%): signs flip between seeds, no cell moves the same way on both; noise (the change is off every path these
-cells run but the timeout decision). investigate/within-race and its worktree p-0740-within: superseded, remove after
-the merge.
+wrapper; mutation `!stopped` → false fails the first two; dropping `external.is_none()` survived, but was NOT
+equivalent: the secondaries differed, Fable П2, fixed below); std/testing/time.ok 4 new ManualClock tests (value
+before/at/past the limit, with and without a frame between; own failure; stopped origin, cleanup once; a cancelled
+Within/Before, also during the origin's slow cleanup; Within and Before; defer and destroy counters): JIT and
+interpreter PASS, the old runtime fails the value and failure tests. Repro within_settled.ok: lost 0 of 2993 (was
+989/1000 timeouts). okkama-grpc tests/cancel-race.ok PASS; without the kept-origin pattern (scratch copy
+cancel-race-plain.ok) PASS on JIT and interpreter, FAIL on the old host. A deeper origin (two Okkama frames above its
+wait) still ends `Cancelled` by the plain-await rule and gives `TimedOut` (decisions.md). Bible 20.5/20.7 EN/RU,
+timeout.ok comments, CHANGELOG Changed, decisions. Micro ABBA vs 183536218 (toolchains tc-1335a/b-s1/s2, results
+p1335s1/s2 in okkama-docs, N 4M, A1 B1 B2 A2; seed 1 / seed 2 medians): async-await +0.8/+0.2, spawn +4.4/-2.9, cancel
+-1.9/-0.6, cancel-async-cleanup -1.4/+4.0, event-wake +0.8/-1.4, event-many-waiters -0.1/+0.3, baseline-async +4.6/-3.9,
+async-within +2.2/-1.3, async-cancellation +2.5/-5.8 (%): signs flip between seeds, no cell moves the same way on both;
+noise (the change is off every path these cells run but the timeout decision). investigate/within-race and its worktree
+p-0740-within: superseded, remove after the merge.
+
+Fable's review, accepted with changes (2026-12-05); same branch: 334088b93 (П3, П2): `Collection::independent` (the
+origin's CANCEL_REQUESTED read when the timer wins: a cancellation somebody else requested stays the origin's
+`Cancelled`); `Collection::timed_out` is now the TimedOut record (traced), and `collect_finish` drops it when `external`
+is set, so a cancelled wrapper carries no "Secondary cleanup failure: TimedOut" (Fable's ship2: exit 1 → 0); the timeout
+part of `consume` moved into `timeout_result()` (one strategy check per consumed input for every collector). Unit tests
+6 (selection_tests, 31 pass); mutations: no retain → the cancelled-wrapper unit test and the CLI test fail;
+`independent` forced false → fails; dropping `external.is_some()` from `timeout_result` is equivalent for every outcome
+now (collect_finish prefers `external` and drops the TimedOut), kept as the explicit rule. The earlier note here that it
+was "equivalent" before this commit was wrong: the secondaries differed (Fable П2). CLI test tweed_ownership
+`a_timed_out_wrapper_cancelled_at_the_end_of_the_run_is_not_reported` (three engines). 1f9346968 (Б1, П1, П4, П5,
+owner's answer that plain await is out of scope): Bible 20.5/20.7 EN/RU, timeout.ok, CHANGELOG, decisions describe the
+two-frame boundary (value stays in the inner future; put only the waiting call under Within or keep the inner future), a
+caught `Cancelled` deciding the outcome, independent cancellation; "repeated outcome() returns the same future" replaced
+(each call races anew; after TimedOut the next gives the origin's Cancelled). std/testing/time.ok now 15 tests, PASS on
+JIT, interpreter, GC stress, interpreter + GC stress, OKKAMA_VERIFY_OWNERSHIP=1, OKKAMA_CHECK_REGISTERS=1; the canceller
+test's path checked with devtrace (timer consumed, then external=true, outcome value). Repros on the final build:
+within_settled lost 0 (15 timeouts in 3000), settled300 lost 0; okkama-grpc cancel-race.ok PASS, cancel-race-plain.ok
+(no kept origin) PASS on JIT and interpreter. Micro ABBA after the review (toolchains tc-1335a and tc-1335c at
+1f9346968, seeds 1/2, A1 B1 B2 A2, N 4M; results p1335cs*, p1335ds* in okkama-docs): async-all-futures (consume on every
+input) +3.0/-0.3 and, repeated, +1.2/-0.8 (minima -2.2/-2.6); async-within +0.5/+4.5; cancel +2.3/+1.8; the control
+async-await, which runs no collection, +2.7/+2.3 and +2.2/+1.1: the B binaries sit about 2% higher across the board
+(layout), and all-futures is not above that; for All the path does the same single strategy check as the base. Open (not
+in scope, reported): an origin that ends `Cancelled` because a future it awaited was cancelled by somebody else (no
+request on the origin) still gives TimedOut; std/async/collect.ok says "Repeated calls return the same future"
+(unverified, like timeout.ok's).
+
+Audit of std under the new contract (Fable П7; 26 files name Within/Before/TimedOut, plus the non-rethrowing `Cancelled`
+handlers): no std code changed. (1) Origins that are one waiting call or a future (no Okkama frame over the wait):
+smtp_session 698 (connection future), 853 (write), io/decorators 391/396 (bytes), http2_server 295 (preface), 400
+(event), 440 (ticket.delivered), 1178/1315/1328 (reads), http1_continue 142, sqlite 805/818, pool 392, os/port
+373/419/570/687, websocket_session 276/323 (control delivered): only the window where the wait had finished changes, and
+there the result that used to be dropped is now returned; their TimedOut handlers are unchanged. (2) Origins of Okkama
+code: smtp_session 719 (TLS handshake), 871 (SmtpReplyReading.read), websocket_server 111 / websocket_client 228
+(opening), websocket_session 404 (closing handshake), http/server 1280 (waiting), 1446 (drained), client 1376
+(HttpDeadline's origin), http2_server 861 (the handler): a late completion is now returned instead of TimedOut; a
+handler that catches Cancelled now answers with its own response instead of 503 (the contract); deeper origins keep
+TimedOut as before. (3) Tests with real clocks: parallel/map 300 (never-ending origin), client 2727/2764 (10 s),
+http2_session 1694 (20 ms, head never comes: PASS locally), channel tests (PASS). (4) TimedOut mapping only:
+http/internal/failure_response, web/internal/request_log, web/around, net/failure, archive/tar, http/routing,
+http1_session, server.ok 913/1380: unaffected. (5) Cancelled handlers that do not rethrow (net/tcp dispose, net/stream
+guard collection, web/app signals, smtp_session 359 rethrows): not origins under a deadline. Run locally: async/timeout,
+async/channel, async/collect, testing/time (all configurations), the http2 test above; the rest of std in the Wave.
 
 ## Within/Before lose a value made after time won (#1283 finding) — investigate/within-race, local, not pushed (2026-12-05)
 
