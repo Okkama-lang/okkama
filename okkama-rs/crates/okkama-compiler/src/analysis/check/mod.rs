@@ -598,6 +598,20 @@ impl<'r, 'a> Checker<'r, 'a> {
         }
     }
 
+    // ----- опора на std (#1336) -----
+
+    /// A builtin form of this module rests on the standard declarations `ty` names (#1336): the role an
+    /// operator or `for` goes through, a builtin's `Order` or `Cursor`. An import of one is then used, though
+    /// the file never names it; declarations outside [`super::registry::Standard`] are not recorded.
+    pub fn rely(&mut self, ty: &Ty) {
+        let standard = self.reg.standard.declarations();
+        let mut found = Vec::new();
+        named_declarations(ty, &mut found);
+        for decl in found.into_iter().filter(|decl| standard.contains(decl)) {
+            self.reg.relied.insert((self.module, decl));
+        }
+    }
+
     // ----- ошибки -----
 
     pub fn error(&mut self, span: Span, message: impl Into<String>) {
@@ -1196,5 +1210,32 @@ impl<'r, 'a> Checker<'r, 'a> {
             diverges: diverged,
             span,
         }
+    }
+}
+
+/// Every object, role and enum `ty` names, its arguments included (#1336).
+fn named_declarations(ty: &Ty, found: &mut Vec<super::registry::TypeRef>) {
+    use super::registry::TypeRef;
+    match ty {
+        Ty::Object(id, args) | Ty::Cap(id, args, _) => {
+            found.push(TypeRef::Object(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Role(id, args) => {
+            found.push(TypeRef::Role(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Enum(id) => found.push(TypeRef::Enum(*id)),
+        Ty::Variant(id, args) => {
+            found.push(TypeRef::Enum(*id));
+            args.iter().for_each(|arg| named_declarations(arg, found));
+        }
+        Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => named_declarations(inner, found),
+        Ty::Map(key, value) => {
+            named_declarations(key, found);
+            named_declarations(value, found);
+        }
+        Ty::Future(Some(inner)) => named_declarations(inner, found),
+        _ => {}
     }
 }

@@ -2266,6 +2266,33 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
     assert!(!stdout(&output).contains("error:"));
 }
 
+/// #1336: an import of a standard declaration a builtin form needs is used, though the file never names it:
+/// `ordering` compares through `Comparing`, the scalars' `order` gives an `Order`, an array's `cursor` a `Cursor`.
+/// Without the import each program is refused, so the import is not unused; with nothing that needs it, the same
+/// import is reported.
+#[test]
+fn lint_counts_an_import_a_builtin_needs_as_used() {
+    for (name, import, body) in [
+        ("ordering.ok", "import \"compare\" take Comparing;", "[3, 1, 2].ordering().size();"),
+        ("order.ok", "import \"compare\" take Order;", "let order = 1.order(2);\n    [order].size();"),
+        ("cursor.ok", "import \"collections/iteration\" take Cursor;", "let cursor = [1, 2].cursor();\n    cursor.item();"),
+    ] {
+        let source = format!("module app;\n\n{import}\n\nmain() is int {{\n    {body}\n}}\n");
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!((output.status.code(), stdout(&output)), (Some(0), String::new()), "{name}: {}", stderr(&output));
+        let without = TempFile::new(&format!("without-{name}"), source.replace(import, "").as_bytes());
+        assert_eq!(run(&["check", without.path()]).status.code(), Some(1), "{name} needs its import");
+    }
+    let unused = TempFile::new("unused-role.ok", b"module app;\n\nimport \"compare\" take Comparing;\n\nmain() is int {\n    [3, 1, 2].size();\n}\n");
+    let output = run(&["lint", unused.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert_eq!(
+        stdout(&output),
+        format!("{}:3:23: warning[unused-import]: `Comparing` is imported but never used\n", unused.path())
+    );
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.
