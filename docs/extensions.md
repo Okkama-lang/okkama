@@ -601,7 +601,11 @@ A state that owns native memory (pixels, buffers, caches) says how much with
 `#[state(bytes = method)]` or `#[state(shared, bytes = method)]`, a method
 `fn(&self) -> usize` (#1301); another signature does not compile. The SDK adds
 it to the payload box's size in `state_new`, so the host counts it as the
-state's `bytes` (C ABI 1 above) while the state lives. A state cannot declare
+state's `bytes` (C ABI 1 above) while the state lives: in the collector's
+threshold and in a runtime's own memory budget (`MemoryScope::Runtime`:
+embedders, the playground). The CLIs' `--max-memory` reads the process
+allocator, which does not see an extension's memory, and checks `bytes` only
+when the state is created. A state cannot declare
 more than 4 GiB: the SDK cuts the sum to `u32::MAX`, the limit of every ABI 1
 host. It is read once, at creation: ABI 1 has no
 call to report growth (#1321), so report the size the state will keep. Hosts
@@ -613,7 +617,7 @@ before 0.7.4 count it only until the next collection (#1324).
   back to its source.
 - The host stops counting a `shared` state's bytes when the state is released,
   even if a blocking job still holds its `Arc` and so its memory.
-- Under a memory budget, a state left to the collector counts until a
+- Under a runtime's own memory budget, a state left to the collector counts until a
   collection finds it dead, and the budget does not collect before it stops
   the run. Release states explicitly (`destroy { release(state); }`).
 
