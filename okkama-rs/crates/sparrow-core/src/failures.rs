@@ -115,7 +115,7 @@ pub struct Resources {
     /// Future completes or closes); per such region, the Future's keeper (its group's packet, or the root): a pinned
     /// identity whose owner closes goes to the keeper.
     pub(crate) lent_holders: HashMap<Word, Word>,
-    lent_keepers: HashMap<Word, (Word, Word)>,
+    lent_keepers: HashMap<Word, lent::Lent>,
     /// Pins a taking await or a returning scope left for the next region that takes this exact value.
     pending_pins: Option<(Word, Vec<Word>)>,
     /// #329: a static resource's async destroy still running, per awaiting frame (a frame suspends at one
@@ -1009,21 +1009,30 @@ impl Runtime {
     /// of the very task that runs this region close (the innermost frame on the machine stack: its body's
     /// `region.leave` or `region.settle`, a sync callee's, its inputs' release) is dropped, not honoured: a task
     /// closing a scope of its own keeps nothing alive for itself there (peer `waiting`, closed with its own group).
-    fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>) -> Option<Word> {
+    ///
+    /// `closing` is what the close keeps: a lent handover leaves it with the close when it holds the keeper's owner
+    /// (#1311 G1, `lend`).
+    fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>, closing: Option<lent::Closing>) -> Option<Word> {
         if self.heap.header_of(identity) & heap::PINNED == 0 {
             return None;
         }
         let mut holder = *self.resources.pins.get(&identity)?.first()?;
         self.unpin(identity, holder);
         while from.is_some()
-            && let Some(&(_, future)) = self.resources.lent_keepers.get(&holder)
-            && self.running.last() == Some(&future)
+            && let Some(&lent) = self.resources.lent_keepers.get(&holder)
         {
-            okkama_devtrace::count!("runtime", "lent pin dropped: the task closes its own scope");
+            if self.running.last() == Some(&lent.future) {
+                okkama_devtrace::count!("runtime", "lent pin dropped: the task closes its own scope");
+            } else if from == Some(lent.keeper) {
+                // The child's group closed in this very close, which holds the child now (#1311).
+                okkama_devtrace::count!("runtime", "lent pin dropped: the keeper is the closing region");
+            } else {
+                break;
+            }
             holder = *self.resources.pins.get(&identity)?.first()?;
             self.unpin(identity, holder);
         }
-        if let Some(&(keeper, future)) = self.resources.lent_keepers.get(&holder) {
+        if let Some(&lent::Lent { keeper, future, .. }) = self.resources.lent_keepers.get(&holder) {
             okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
             match from {
                 // #1345: a free identity the closing region tracks (a result the caller dropped) takes what it
@@ -1031,7 +1040,7 @@ impl Runtime {
                 Some(region) if matches!(self.owner_of(identity), Some(Owner::Free))
                     || self.owner_of(identity) == Some(Owner::Region(region)) =>
                 {
-                    self.lend(&[identity], region, keeper, holder, future, false);
+                    self.lend(&[identity], region, keeper, holder, future, false, closing);
                 }
                 // A static resource (no closing region): it alone; its fields are plain.
                 _ => {
@@ -1055,7 +1064,7 @@ impl Runtime {
     pub(crate) fn pin_roots(&self) -> Vec<Word> {
         let mut roots: Vec<Word> = self.resources.pins.keys().copied().collect();
         roots.extend(self.resources.pinned_by.keys().copied());
-        roots.extend(self.resources.lent_keepers.iter().flat_map(|(&holder, &(keeper, future))| [holder, keeper, future]));
+        roots.extend(self.resources.lent_keepers.iter().flat_map(|(&holder, lent)| [holder, lent.keeper, lent.future]));
         roots.extend(self.resources.lent_holders.iter().flat_map(|(&future, &holder)| [future, holder]));
         if let Some((value, identities)) = &self.resources.pending_pins {
             roots.push(*value);
@@ -1694,11 +1703,11 @@ impl Runtime {
 
     /// Scan the region's entries from `index` down until work needs the whole runtime again. Every entry is
     /// read afresh: nested cleanup can mutate regions and collection can reclaim their payloads.
-    fn region_next_action(&mut self, region: Word, index: &mut usize, kept: &HashSet<Word>) -> Option<CloseAction> {
+    fn region_next_action(&mut self, region: Word, index: &mut usize, keep: &[Word], kept: &HashSet<Word>) -> Option<CloseAction> {
         while *index > 0 {
             *index -= 1;
             let object = self.region_get(region, *index);
-            if let Some(action) = self.region_action(region, object, kept) {
+            if let Some(action) = self.region_action(region, object, keep, kept) {
                 return Some(action);
             }
         }
@@ -1709,25 +1718,25 @@ impl Runtime {
     /// owns stays its own until the destroys have run (#1253: a destroy that passes a kept value to a call would
     /// let the callee adopt and destroy it while it is being returned); `release_kept` sets it free. A kept packet
     /// (#1250) is released whole at its token; its members listed one by one are kept with it.
-    fn region_action(&mut self, region: Word, object: Word, kept: &HashSet<Word>) -> Option<CloseAction> {
+    fn region_action(&mut self, region: Word, object: Word, keep: &[Word], kept: &HashSet<Word>) -> Option<CloseAction> {
         let Some(raw) = self.raw_owner(object) else {
             if kept.contains(&object) && self.packet(object).is_some_and(|packet| packet.owner == Owner::Region(region)) {
                 return Some(CloseAction::Kept(object));
             }
             return None;
         };
-        let (owner, kept) = match raw {
+        let (owner, is_kept) = match raw {
             Owner::Packet(token) if kept.contains(&token) => return None,
             Owner::Packet(token) => (self.packet_owner(token), kept.contains(&object)),
             owner => (owner, kept.contains(&object) || self.kept_by_dissolved(object, kept)),
         };
-        if kept {
+        if is_kept {
             return (owner == Owner::Region(region)).then_some(CloseAction::Kept(object));
         }
         if owner != Owner::Free && owner != Owner::Region(region) {
             return None;
         }
-        if self.hand_to_pin_holder(object, Some(region)).is_some() {
+        if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept })).is_some() {
             return None;
         }
         self.set_owner(object, Owner::Dead);
@@ -2192,7 +2201,7 @@ impl Runtime {
         if self.owner_of(object) != Some(Owner::Static) {
             return primary;
         }
-        if self.hand_to_pin_holder(object, None).is_some() {
+        if self.hand_to_pin_holder(object, None, None).is_some() {
             return primary;
         }
         self.set_owner(object, Owner::Dead);
@@ -2211,7 +2220,7 @@ impl Runtime {
     /// async destroy still to be awaited, with the failure so far, `None` that nothing is left to await.
     pub(crate) fn resource_settle_start(&mut self, ctx: *mut Ctx, object: Word, primary: Option<Word>)
         -> Result<(usize, Option<Word>), Option<Word>> {
-        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object, None).is_some() {
+        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object, None, None).is_some() {
             return Err(primary);
         }
         self.set_owner(object, Owner::Dead);
@@ -2318,7 +2327,7 @@ impl Runtime {
                     .is_some_and(|destroy| self.loaded.program.functions[destroy.0 as usize].is_async)
             {
                 okkama_devtrace::count!("cleanup-count", "single async close");
-                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, &HashSet::default()) {
+                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, &[], &HashSet::default()) {
                     self.dev_destroyed(object, region);
                     // An async destroy only selects the body here; rt_region_settle runs it,
                     // roots it, shields cancellation and links failures exactly as on the general path.
@@ -2373,14 +2382,25 @@ impl Runtime {
                 && let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first())
             {
                 // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
+                // #1311: what this close keeps is not handed to a keeper it owns (G1, `lend`).
+                let closing = lent::Closing { keep, kept: &kept };
                 if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
-                    self.lend_survivor(object, region, home, true);
+                    self.lend_survivor(object, region, home, true, Some(closing));
                     continue;
                 }
                 // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
                 if !(frame && self.let_go_at_close(object)) {
                     okkama_devtrace::count!("runtime", "walk from: region close child");
-                    for child in self.resource_graph(&[object], Some(region)) {
+                    let found = self.resource_graph(&[object], Some(region));
+                    // #1311: a finished child whose walk finds the keeper's owner among what this close keeps is
+                    // lent as a running one is (G1, G2): what is kept stays with the close, pinned by the child.
+                    if !kept.is_empty()
+                        && found.iter().any(|&child| self.kept_by_close(child, &kept) && self.owns_region(child, home))
+                    {
+                        self.lend_survivor(object, region, home, true, Some(closing));
+                        continue;
+                    }
+                    for child in found {
                         self.set_owner(child, Owner::Region(home));
                         self.region_push(home, child);
                         self.dev_owned(child, home);
@@ -2400,11 +2420,11 @@ impl Runtime {
                     self.dev_detached(object);
                 }
                 let root = self.root_region();
-                self.lend_survivor(object, region, root, false);
+                self.lend_survivor(object, region, root, false, None);
                 continue;
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.
-            if self.hand_to_pin_holder(object, Some(region)).is_some() {
+            if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })).is_some() {
                 continue;
             }
             self.set_owner(object, Owner::Dead);
@@ -2437,6 +2457,16 @@ impl Runtime {
                         self.region_push(region, child);
                         self.dev_owned(child, region);
                         self.queue_private(child, &mut groups, &mut futures);
+                        // #1311: a child lent to this packet is this region's now; until the loop reaches it (it is
+                        // detached to the root or closed then), what its pins hand over stays here, not in the
+                        // packet that is closing (nothing would close that one again).
+                        if group && !self.resources.lent_holders.is_empty()
+                            && let Some(holder) = self.resources.lent_holders.get(&child)
+                            && let Some(lent) = self.resources.lent_keepers.get_mut(holder)
+                            && lent.keeper == owned
+                        {
+                            lent.keeper = region;
+                        }
                     }
                 }
                 self.region_clear(owned);
@@ -2467,12 +2497,12 @@ impl Runtime {
         let mut protected = false;
         let mut index = self.region_len(region);
         loop {
-            let action = match self.region_next_action(region, &mut index, &kept) {
+            let action = match self.region_next_action(region, &mut index, keep, &kept) {
                 Some(action) => action,
                 None if !watched => break,
                 None => match self.take_late(region) {
                     // Members a dissolve pushed here while destroys ran (#1250).
-                    Some(member) => match self.region_action(region, member, &kept) {
+                    Some(member) => match self.region_action(region, member, keep, &kept) {
                         Some(action) => action,
                         None => continue,
                     },

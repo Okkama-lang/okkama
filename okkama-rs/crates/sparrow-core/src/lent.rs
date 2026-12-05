@@ -12,6 +12,13 @@
 //! the new stops are pinned in turn.
 //!
 //! A pinned identity is never a packet member (`pin` dissolves its packet first, #1250).
+//!
+//! #1311 (option B′, Fable's design G1–G4): an identity is never handed to a region it owns itself, directly or
+//! through its private regions (`owns_region`). A child whose walk finds, among what its close keeps, the owner of
+//! its keeper (its own group, or a value whose group or Future holds that group) leaves what the close keeps with
+//! the close (G1) and pins it instead (G2), until the child closes, not only until it ends; a lent pin whose keeper
+//! the identity owns is dropped, so the identity closes with its owner (G3, in `hand_to_pin_holder`); a free pinned
+//! identity goes to the keeper with what it reaches (G4, #1345). Without such an owner nothing changes.
 use super::*;
 
 /// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
@@ -19,10 +26,27 @@ pub const PINS_PEAK_STAT: &str = "pins, most held at once";
 /// The stops and container elements a surviving Future's pinning looked at (#1252: bounded per child).
 pub const LENT_STEPS_STAT: &str = "lent pin steps";
 
+/// What the close that runs a `lend` keeps (#1311): the values it returns (`keep`) and what they reach (`kept`).
+#[derive(Clone, Copy)]
+pub(super) struct Closing<'a> {
+    pub(super) keep: &'a [Word],
+    pub(super) kept: &'a HashSet<Word>,
+}
+
+/// The keeper of a lent holder's Future (its group's packet, or the root), the Future, and whether its pins last
+/// until the Future closes rather than until it ends (#1311 G2: a child that passed the gate).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lent {
+    pub(super) keeper: Word,
+    pub(super) future: Word,
+    pub(super) until_closed: bool,
+}
+
 impl Runtime {
     /// #1252: `future`, which `region`'s close leaves running (to the root) or held by a group (`keeper` is the group's
     /// packet), takes what it reaches of `region` to `keeper` and pins what other owners keep of what it reaches.
-    pub(super) fn lend_survivor(&mut self, future: Word, region: Word, keeper: Word, grouped: bool) {
+    /// `closing` is what that close keeps (#1311: never handed to a keeper it owns).
+    pub(super) fn lend_survivor(&mut self, future: Word, region: Word, keeper: Word, grouped: bool, closing: Option<Closing>) {
         let holder = match self.resources.lent_holders.get(&future) {
             Some(&holder) => holder,
             None => {
@@ -31,8 +55,9 @@ impl Runtime {
                 holder
             }
         };
-        self.resources.lent_keepers.insert(holder, (keeper, future));
-        self.lend(&[future], region, keeper, holder, future, grouped);
+        let until_closed = self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.until_closed);
+        self.resources.lent_keepers.insert(holder, Lent { keeper, future, until_closed });
+        self.lend(&[future], region, keeper, holder, future, grouped, closing);
     }
 
     /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
@@ -45,6 +70,55 @@ impl Runtime {
         }
     }
 
+    /// `future` completed: its pins go (`release_lent`) unless it passed the gate (#1311 G2), whose pins stay until
+    /// it closes: its cached result may reach, in its destroy, what the close that kept it returned.
+    pub(crate) fn release_lent_ended(&mut self, future: Word) {
+        let until_closed = self.resources.lent_holders.get(&future)
+            .and_then(|holder| self.resources.lent_keepers.get(holder))
+            .is_some_and(|lent| lent.until_closed);
+        if until_closed {
+            okkama_devtrace::count!("runtime", "lent pins kept past the end: until the child closes (#1311)");
+            return;
+        }
+        self.release_lent(future);
+    }
+
+    /// #1311: does `identity` own `target`, through its private regions (a group's packet, a Future's cache and
+    /// inputs) and, transitively, those of the identities they own? A plain object owns no region: its fields have
+    /// its own owner.
+    pub(super) fn owns_region(&mut self, identity: Word, target: Word) -> bool {
+        let mut pending: Vec<Word> = self.private_regions(identity).into_iter().flatten().collect();
+        let mut seen: Vec<Word> = Vec::new();
+        let mut steps = 0u64;
+        let mut owns = false;
+        while let Some(region) = pending.pop() {
+            if region == target {
+                owns = true;
+                break;
+            }
+            if seen.contains(&region) {
+                continue;
+            }
+            seen.push(region);
+            for index in 0..self.region_len(region) {
+                steps += 1;
+                let entry = self.region_get(region, index);
+                if self.owner_of(entry) == Some(Owner::Region(region)) {
+                    pending.extend(self.private_regions(entry).into_iter().flatten());
+                }
+            }
+        }
+        okkama_devtrace::count!("runtime", "owns_region steps", steps);
+        owns
+    }
+
+    /// #1311: does the close keep `object` (itself, its packet whole, or as a member of a kept packet dissolved since)?
+    pub(super) fn kept_by_close(&self, object: Word, kept: &HashSet<Word>) -> bool {
+        kept.contains(&object)
+            || matches!(self.raw_owner(object), Some(Owner::Packet(token)) if kept.contains(&token))
+            || self.kept_by_dissolved(object, kept)
+    }
+
     /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
     /// regions own where the walk stops; not what `future` owns itself (its inputs, its cache): that ends with it.
     /// Another Future the walk finds that a group holds stays with its group unless `futures` (a group child's survival,
@@ -54,15 +128,59 @@ impl Runtime {
     /// `future_outcomes`; its own close drops the pin), while a group another frame closes (an outer scope's) hands
     /// it to the keeper as any pinned value. A Future no group holds (a bound array of tasks lent to a child) goes
     /// with the child, as any lent value does.
-    pub(super) fn lend(&mut self, roots: &[Word], region: Word, keeper: Word, holder: Word, future: Word, futures: bool) {
+    ///
+    /// #1311 (G1, G2): when `closing` keeps, among what the walk finds, an identity that owns `keeper`, what it keeps
+    /// stays with the close and `holder` pins it (the keeper's owner excepted), so no identity goes into a region it
+    /// owns; the rest goes to `keeper` as before. Returns whether that gate opened.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lend(
+        &mut self,
+        roots: &[Word],
+        region: Word,
+        keeper: Word,
+        holder: Word,
+        future: Word,
+        futures: bool,
+        closing: Option<Closing>,
+    ) -> bool {
         okkama_devtrace::count!("runtime", "walk from: lent to a surviving Future");
         let mut info = packets::WalkInfo::measuring(Vec::new());
         info.lent = true;
-        let found = self.walk(roots, Some(region), None, Some(&mut info));
+        let mut found = self.walk(roots, Some(region), None, Some(&mut info));
+        // G1: the gate. What the close keeps of the walk, when that holds the keeper's owner (only a group or a Future
+        // owns a region, and neither is ever a packet member: `found` sees them).
+        let mut gate: Option<(Closing, HashSet<Word>)> = None;
+        if let Some(closing) = closing
+            && !closing.kept.is_empty()
+            && self.resources.root != Some(keeper)
+            && found.iter().any(|&object| self.kept_by_close(object, closing.kept) && self.owns_region(object, keeper))
+        {
+            okkama_devtrace::count!("runtime", "lent gate: the close keeps its keeper's owner (#1311)");
+            let mut also = HashSet::default();
+            // A kept packet taken whole dissolves (a pin would dissolve it anyway, P1): its members are what is kept
+            // and pinned one by one (Fable's rake 1, #1250).
+            if info.packets.iter().any(|token| closing.kept.contains(token)) {
+                okkama_devtrace::count!("runtime", "walk from: lent gate, kept packets");
+                also.extend(self.resource_graph(closing.keep, Some(region)));
+                info = packets::WalkInfo::measuring(std::mem::take(&mut info.stops));
+                info.lent = true;
+                found = self.walk(roots, Some(region), None, Some(&mut info));
+            }
+            gate = Some((closing, also));
+        }
         let discarding = self.discarding_packet(keeper);
+        let mut held = Vec::new();
         for child in found {
             if !futures && child != future && self.held_by_a_group(child) {
                 // It stays with its group, pinned below with the other Futures the walk passes.
+                continue;
+            }
+            if let Some((closing, also)) = &gate
+                && (also.contains(&child) || self.kept_by_close(child, closing.kept))
+            {
+                // G1: it stays with the close; G2: pinned below unless it owns the keeper (it closes with its owner).
+                okkama_devtrace::count!("runtime", "lent gate: kept value left with its close (#1311)");
+                held.push(child);
                 continue;
             }
             if discarding && child != future {
@@ -72,9 +190,16 @@ impl Runtime {
             self.set_owner(child, Owner::Region(keeper));
             self.region_push(keeper, child);
             self.dev_owned(child, keeper);
+            // The keeper owns it now: a pin of this child on it would hand it to the keeper again.
+            if self.resources.pins.get(&child).is_some_and(|holders| holders.contains(&holder)) {
+                self.unpin(child, holder);
+            }
         }
         for &token in &info.packets {
-            let packet = &self.resources.packets[&token];
+            let Some(packet) = self.packet(token) else { continue };
+            if gate.as_ref().is_some_and(|(closing, _)| closing.kept.contains(&token)) {
+                continue;
+            }
             if packet.owner == Owner::Free || packet.owner == Owner::Region(region) {
                 self.packet_owned(token, keeper);
                 self.list_packet(token, keeper);
@@ -98,6 +223,22 @@ impl Runtime {
             }
         }
         self.pin_stops(&stops, keeper, holder, &own);
+        // G2: what the close keeps of the walk is pinned by the child, until it closes: the close's caller takes it,
+        // and when that owner closes in turn the pin hands it to the keeper (or drops, G3, if it owns the keeper).
+        let opened = gate.is_some();
+        if opened {
+            for object in held {
+                if self.owns_region(object, keeper)
+                    || self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder))
+                {
+                    continue;
+                }
+                self.pin(object, holder);
+            }
+            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
+                lent.until_closed = true;
+            }
+        }
         // The Futures the walk passed through that another owner keeps (an outer scope, a group, or this region for
         // one its group holds): the walk goes through a Future rather than stopping at it, so they are pinned here.
         // When that owner closes, the pin hands the Future (with its outcome) to the keeper while the child can still
@@ -118,6 +259,7 @@ impl Runtime {
                 self.pin(frame, holder);
             }
         }
+        opened
     }
 
     /// A Future registered in a group (the group takes it when its lexical owner closes, #914).

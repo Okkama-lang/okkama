@@ -336,7 +336,7 @@ impl Runtime {
     fn publish(&mut self, frame: Word, state: u64, value: Word) {
         // #1252: a child that has ended reads nothing it borrowed any more.
         if !self.resources.lent_holders.is_empty() {
-            self.release_lent(frame);
+            self.release_lent_ended(frame);
         }
         set(frame, STATE, state);
         if state == DONE {
