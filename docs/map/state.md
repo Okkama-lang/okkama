@@ -1,5 +1,28 @@
 # State (update at the end of every task)
 
+## #1335 Within/Before: the origin's actual outcome decides — fix/1335-within-value-wins, local, not pushed (2026-12-05)
+
+Worktree okkama-work/p-0740-1335 from 183536218 (release/074); target t-0740-1335. 83d47c6f0: devtrace `async`
+(cherry-pick of 63aa7a063). 5f45bde76: owner's option A in `drivers.rs::consume`: `Collection::timed_out` (the timer won
+and the origin was asked to stop); when the origin then ends with a value or a non-cancellation failure and the wrapper
+was not cancelled (`external` none), that outcome replaces `TimedOut` (value → winner, failure → the only, primary
+failure); an origin ending `Cancelled` keeps `TimedOut` (a cleanup failure attached as before). Plain await untouched
+(`wake_waiter`), the hot path too. Tests: sparrow-core `selection_tests` 4 new (value, own failure, stopped, cancelled
+wrapper; mutation `!stopped` → false fails the first two; dropping `external.is_none()` is equivalent for the outcome,
+`collect_finish` prefers `external`); std/testing/time.ok 4 new ManualClock tests (value before/at/past the limit, with
+and without a frame between; own failure; stopped origin, cleanup once; a cancelled Within/Before, also during the
+origin's slow cleanup; Within and Before; defer and destroy counters): JIT and interpreter PASS, the old runtime fails
+the value and failure tests. Repro within_settled.ok: lost 0 of 2993 (was 989/1000 timeouts). okkama-grpc
+tests/cancel-race.ok PASS; without the kept-origin pattern (scratch copy cancel-race-plain.ok) PASS on JIT and
+interpreter, FAIL on the old host. A deeper origin (two Okkama frames above its wait) still ends `Cancelled` by the
+plain-await rule and gives `TimedOut` (decisions.md). Bible 20.5/20.7 EN/RU, timeout.ok comments, CHANGELOG Changed,
+decisions. Micro ABBA vs 183536218 (toolchains tc-1335a/b-s1/s2, results p1335s1/s2 in okkama-docs, N 4M, A1 B1 B2 A2;
+seed 1 / seed 2 medians): async-await +0.8/+0.2, spawn +4.4/-2.9, cancel -1.9/-0.6, cancel-async-cleanup -1.4/+4.0,
+event-wake +0.8/-1.4, event-many-waiters -0.1/+0.3, baseline-async +4.6/-3.9, async-within +2.2/-1.3, async-cancellation
++2.5/-5.8 (%): signs flip between seeds, no cell moves the same way on both; noise (the change is off every path these
+cells run but the timeout decision). investigate/within-race and its worktree p-0740-within: superseded, remove after
+the merge.
+
 ## Within/Before lose a value made after time won (#1283 finding) — investigate/within-race, local, not pushed (2026-12-05)
 
 Worktree okkama-work/p-0740-within from c1675985a (release/074); target t-0740-within. Classification: not a runtime
