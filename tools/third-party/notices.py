@@ -16,6 +16,7 @@ Needs cargo and the crate sources (cargo fetches them); --check also compares th
 with the pinned toolchain's when `rustc -V` is that toolchain.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -77,6 +78,17 @@ def crate_texts(package, override, by_name):
             texts.append((f"{package['name']} {package['version']}: {relative}", path.read_bytes()))
         else:
             problems.append(f"{package['name']}: {relative} named in the inventory is missing")
+    # Licence files the package refers to but does not ship, fetched unchanged from its upstream commit.
+    for item in override.get("upstream_texts", []):
+        path = ROOT / item["text"]
+        if not path.is_file():
+            problems.append(f"{package['name']}: {item['text']} ({item['url']}) is missing")
+            continue
+        text = path.read_bytes()
+        if hashlib.sha256(text).hexdigest() != item["sha256"]:
+            problems.append(f"{package['name']}: {item['text']} does not have the sha256 of {item['url']}")
+        texts.append((f"{package['name']} {package['version']}: {item['path']}, not in the package, from {item['url']}",
+                      text))
     if not texts:
         problems.append(f"{package['name']} {package['version']}: no licence text (add files or texts_from to "
                         "tools/third-party/inventory.json)")
@@ -130,9 +142,10 @@ def generate(inventory):
             vendored = " (vendored: okkama-rs/vendor)" if "vendor" in Path(package["manifest_path"]).parts \
                 else " (workspace)"
         rows.append(f"  {package['name']} {package['version']}: {package['license']}{vendored}{only}")
-        note = inventory["crates"].get(package["name"], {}).get("why")
-        if note:
-            rows.append(f"      {note}")
+        for field in ("why", "upstream"):
+            note = inventory["crates"].get(package["name"], {}).get(field)
+            if note:
+                rows.append(f"      {note}")
 
     data_rows = []
     for item in inventory["data"]:

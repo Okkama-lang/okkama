@@ -45,7 +45,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   Unicode data; none of their notices were shipped, and the `-symbols.tar.gz` archives with the unstripped binaries
   carried no licence at all. tools/third-party/notices.py generates THIRD-PARTY-NOTICES from `cargo tree` of the
   three release targets and tools/third-party/inventory.json: every linked crate with its licence and every distinct
-  licence text once, unchanged, plus the embedded data with provenance (the PSL's Source Code Form included) and the
+  licence text once, unchanged, (also AWS-LC's s2n-bignum and jitterentropy licences, which aws-lc-sys refers to but does not ship, fetched from the
+  upstream commit), plus the embedded data with provenance (the PSL's Source Code Form included) and the
   open questions. It is installed with the Rust standard library's COPYRIGHT-library.html (RUST-STD-COPYRIGHT.html)
   through tools/package-licenses.txt in every format, and beside the binaries in the symbols archive;
   tools/check-installed-license.sh gains `symbols`. `notices.py --check` (packages.yml, audit.yml) fails when a

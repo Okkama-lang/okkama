@@ -28,8 +28,14 @@ the session's memory; older rulings live in the commits and tickets named.
   entry no longer linked, a stale THIRD-PARTY-NOTICES, or (on the pinned toolchain) a changed Rust std notice. Runs
   in packages.yml (every platform, before packaging) and in audit.yml (push, PR, weekly).
 - Open questions, not decided (listed in the file): WHATWG entities (CC BY 4.0?), IANA subtag registry and ISO 4217
-  (no licence stated), RFC 7541's HPACK table (IETF Trust), whether the comment-free psl.dat meets MPL §3.2/§3.4,
-  AWS-LC's s2n-bignum and jitterentropy LICENSE files referenced but not in the crate.
+  (no licence stated), RFC 7541's HPACK table (IETF Trust), whether the comment-free psl.dat meets MPL §3.2/§3.4.
+- References to licence files a package does not ship are closed from upstream (coordinator, 2026-12-05):
+  aws-lc-sys 0.46.0 = aws/aws-lc-rs 9df49750 (.cargo_vcs_info.json), whose aws-lc submodule is aws/aws-lc fa9bc8d6
+  (AWS-LC 5.11.0; its LICENSE equals the crate's). s2n-bignum's and jitterentropy's LICENSE are fetched verbatim
+  from that commit into tools/third-party/texts/, recorded as `upstream_texts` (URL, sha256) and printed with
+  aws-lc-sys; the guard fails when one is missing or its sha256 differs. A scan of every shipped text for file
+  references found no other gap: googletest and wycheproof (aws-lc: testing only, not compiled) and rustls-webpki's
+  third-party/chromium (not in the package, nothing linked) need no text.
 
 ## Where each package puts the licence texts (#1340, 2026-12-05; coordinator's brief, placement by me)
 

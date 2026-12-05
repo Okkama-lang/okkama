@@ -14,6 +14,8 @@ Linux tar.gz/deb/rpm/symbols green; rpm -i --excludedocs on fedora 41, rocky 8/9
 debian 11/12, ubuntu 20.04/24.04 green. CLI test man_publishing_package_archive: symbols check, missing and
 substituted THIRD-PARTY-NOTICES fail; mutation (no texts in symbols staging) fails it. Not local: packages.yml and
 audit.yml themselves (after the merge). Open questions for the owner are in the file and decisions.md.
+Second commit: aws-lc's s2n-bignum and jitterentropy LICENSE from aws/aws-lc fa9bc8d6 (upstream_texts, sha256
+guarded; THIRD-PARTY-NOTICES 575 KB); the reference scan of all texts found nothing else missing.
 
 ## #1340 packages install the licence texts — fix/1340-installed-license, local, not pushed (2026-12-05)
 

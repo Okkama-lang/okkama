@@ -58,6 +58,23 @@ class CrateTexts(unittest.TestCase):
             _, problems = notices.crate_texts(crate, {"texts_from": "gone"}, {"base": source})
             self.assertIn("not a linked crate", problems[0])
 
+    def test_upstream_texts_are_checked_by_sha256_and_must_exist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            crate = package(directory, "sys", [("LICENSE", b"top")])
+            text = Path(directory) / "upstream-LICENSE"
+            text.write_bytes(b"bsd")
+            item = {"text": str(text), "path": "third_party/x/LICENSE", "url": "https://example.org/x",
+                    "sha256": notices.hashlib.sha256(b"bsd").hexdigest()}
+            texts, problems = notices.crate_texts(crate, {"upstream_texts": [item]}, {})
+            self.assertEqual(problems, [])
+            self.assertEqual(texts[-1][1], b"bsd")
+            text.write_bytes(b"substituted")
+            _, problems = notices.crate_texts(crate, {"upstream_texts": [item]}, {})
+            self.assertIn("sha256", problems[0])
+            text.unlink()
+            _, problems = notices.crate_texts(crate, {"upstream_texts": [item]}, {})
+            self.assertIn("is missing", problems[0])
+
 
 if __name__ == "__main__":
     unittest.main()

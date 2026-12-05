@@ -1,8 +1,28 @@
 {
-  "comment": "Inventory of the third-party code and data in the release binaries and std (#1341). tools/third-party/notices.py turns it, cargo metadata and cargo tree into THIRD-PARTY-NOTICES; --check is the CI guard.",
-  "packages": ["okkama-cli", "sparrow-cli", "blade-cli"],
-  "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"],
-  "allowed_licenses": ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "LLVM-exception", "MIT", "MIT-0", "Unicode-3.0", "Unlicense", "Zlib"],
+  "comment": "Inventory of the third-party code and data in the release binaries and std (#1341). tools/third-party/notices.py turns it, cargo metadata and cargo tree into THIRD-PARTY-NOTICES; --check is the CI guard. upstream_texts: licence files a package refers to but does not ship, fetched verbatim from the upstream commit; checked by sha256.",
+  "packages": [
+    "okkama-cli",
+    "sparrow-cli",
+    "blade-cli"
+  ],
+  "targets": [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu"
+  ],
+  "allowed_licenses": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib"
+  ],
   "own_license": "GPL-3.0-only",
   "crates": {
     "alloc-stdlib": {
@@ -26,23 +46,52 @@
       "why": "the package ships no licence file; same bytecodealliance/wasmtime release, same licence"
     },
     "aws-lc-sys": {
-      "files": ["aws-lc/LICENSE", "aws-lc/third_party/fiat/LICENSE"],
-      "why": "bundles and compiles the AWS-LC C library (OpenSSL/SSLeay-derived code, fiat-crypto, s2n-bignum, jitterentropy)"
+      "files": [
+        "aws-lc/LICENSE",
+        "aws-lc/third_party/fiat/LICENSE"
+      ],
+      "why": "bundles and compiles the AWS-LC C library (OpenSSL/SSLeay-derived code, fiat-crypto, s2n-bignum, jitterentropy)",
+      "upstream_texts": [
+        {
+          "text": "tools/third-party/texts/aws-lc-s2n-bignum-LICENSE",
+          "path": "third_party/s2n-bignum/s2n-bignum-imported/LICENSE",
+          "url": "https://raw.githubusercontent.com/aws/aws-lc/fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6/third_party/s2n-bignum/s2n-bignum-imported/LICENSE",
+          "sha256": "41c6380384dc6065456d01405ef0b43e5fe39ba1bccc4ec67801cc66142728e5"
+        },
+        {
+          "text": "tools/third-party/texts/aws-lc-jitterentropy-LICENSE",
+          "path": "third_party/jitterentropy/jitterentropy-library/LICENSE",
+          "url": "https://raw.githubusercontent.com/aws/aws-lc/fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6/third_party/jitterentropy/jitterentropy-library/LICENSE",
+          "sha256": "088d208b9d22530691f1e9406a85dd7f6f5a42e3cf23d3d6df6582408e3840f7"
+        }
+      ],
+      "upstream": "aws/aws-lc commit fa9bc8d6f7cfb2cf849b247fb06bbbfc41ecc9d6 (AWS-LC 5.11.0): the aws-lc-sys/aws-lc submodule of aws/aws-lc-rs at 9df497501436596d4da77109217806b3af7f56cb, the commit in the crate's .cargo_vcs_info.json; aws-lc/LICENSE and base.h's version 5.11.0 match the crate byte for byte. aws-lc/LICENSE also names third_party/googletest and third_party/wycheproof_testvectors, which it lists as testing only, not compiled into libcrypto/libssl."
     },
     "ring": {
-      "files": ["third_party/fiat/LICENSE", "src/polyfill/once_cell/LICENSE-MIT", "src/polyfill/once_cell/LICENSE-APACHE"],
+      "files": [
+        "third_party/fiat/LICENSE",
+        "src/polyfill/once_cell/LICENSE-MIT",
+        "src/polyfill/once_cell/LICENSE-APACHE"
+      ],
       "why": "compiles BoringSSL-derived C and assembly and fiat-crypto; carries a copy of once_cell"
     },
     "libmimalloc-sys": {
-      "files": ["c_src/mimalloc/v2/LICENSE"],
+      "files": [
+        "c_src/mimalloc/v2/LICENSE"
+      ],
       "why": "compiles mimalloc 2 (the default; the v3 feature is off)"
     },
     "zstd-sys": {
-      "files": ["zstd/LICENSE"],
+      "files": [
+        "zstd/LICENSE"
+      ],
       "why": "compiles the zstd C library, dual BSD-3-Clause or GPL-2.0; the BSD licence is used, so zstd/COPYING (GPL-2.0) is not reproduced"
     },
     "libsqlite3-sys": {
       "why": "compiles the bundled SQLite amalgamation, which is in the public domain and has no licence text"
+    },
+    "rustls-webpki": {
+      "why": "its LICENSE names third-party/chromium/LICENSE for files under third-party/chromium, which the package does not contain (test data in the upstream repository), so nothing of them is linked"
     }
   },
   "rust_std": {
@@ -131,7 +180,6 @@
     "IANA Language Subtag Registry and ISO 4217 (SIX): no licence is stated for the files; the notice records the source only.",
     "RFC 7541 Appendix A: whether the IETF Trust Legal Provisions apply to a table taken from an RFC is not settled here; the notice records the source only.",
     "Public Suffix List: psl.dat is a transformed copy without the file's comments, including its MPL-2.0 header; the notice names the licence and where the Source Code Form is. Whether this satisfies MPL-2.0 sections 3.2 and 3.4 for an embedded table is for the owner to judge.",
-    "AWS-LC: aws-lc/LICENSE refers to third_party/s2n-bignum/s2n-bignum-imported/LICENSE and third_party/jitterentropy/jitterentropy-library/LICENSE, which the aws-lc-sys package does not ship; aws-lc/LICENSE itself names their copyright and SPDX licences. The full texts would have to come from the aws-lc source at the matching commit.",
     "Rust standard library: its notice is the toolchain's COPYRIGHT-library.html, shipped unchanged as HTML."
   ]
 }
