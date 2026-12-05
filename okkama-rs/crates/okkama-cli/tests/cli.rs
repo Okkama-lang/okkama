@@ -2296,8 +2296,8 @@ fn lint_reports_what_check_reports_after_the_analysis() {
 
 /// #1336: an import of a standard declaration a builtin form needs is used, though the file never names it:
 /// `ordering` compares through `Comparing`, the scalars' `order` gives an `Order`, an array's `cursor` a `Cursor`.
-/// Without the import each program is refused, so the import is not unused; with nothing that needs it, the same
-/// import is reported.
+/// Without the import each program is refused, so the import is not unused; with nothing that needs it, or with the
+/// module loaded anyway (another name of the import is used, another import reaches it), the import is reported.
 #[test]
 fn lint_counts_an_import_a_builtin_needs_as_used() {
     for (name, import, body) in [
@@ -2319,6 +2319,24 @@ fn lint_counts_an_import_a_builtin_needs_as_used() {
         stdout(&output),
         format!("{}:3:23: warning[unused-import]: `Comparing` is imported but never used\n", unused.path())
     );
+    // Needed only where the import loads the module: not when the same import's `Order` is used, nor when
+    // another import reaches `compare` (collections/heap imports it).
+    for (name, imports, body, place) in [
+        ("same-import.ok", "import \"compare\" take Comparing, Order;", "let order is Order = 1.order(2);\n    [order].size() + [3, 1, 2].ordering().size();", "3:23"),
+        ("other-import.ok", "import \"collections/heap\" take Heap;\nimport \"compare\" take Comparing;", "let heaps is @Heap<int> = [];\n    heaps.size() + [3, 1, 2].ordering().size();", "4:23"),
+    ] {
+        let source = format!("module app;\n\n{imports}\n\nmain() is int {{\n    {body}\n}}\n");
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["lint", file.path()]);
+        assert_eq!(
+            (output.status.code(), stdout(&output)),
+            (Some(1), format!("{}:{place}: warning[unused-import]: `Comparing` is imported but never used\n", file.path())),
+            "{name}: {}", stderr(&output)
+        );
+        let without = source.replace("Comparing, ", "").replace("\nimport \"compare\" take Comparing;", "");
+        let without = TempFile::new(&format!("without-{name}"), without.as_bytes());
+        assert_eq!(run(&["check", without.path()]).status.code(), Some(0), "{name} compiles without `Comparing`");
+    }
 }
 
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
