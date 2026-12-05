@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A finished Future does not keep what it no longer needs (#1314, owner's decision 2026-12-06, via the coordinator)
+
+- Rule for 0.7.5 (also #1346's): a finished Future does not extend the life of values that are no longer needed; a
+  value its result borrows is kept as long as the result needs it, including the end of the result's own destroy.
+- #1314 takes variant B (Fable's full rule), not B+C: in a lent walk (`walk` with `WalkInfo.lent`, and lent's
+  `pin_stops`) a DONE Future reaches its result and the entries of its own regions (INPUTS, which a driver keeps,
+  and its cache; `finished_holdings`), never its retained arguments. A Future still cold or running at the close
+  keeps its arguments lent as before (Bible 20.9); no pins bound to a nested Future that finishes later.
+- Visible: a value only a finished Future's arguments named is destroyed when its own scope ends instead of when the
+  child's group closes or the program ends. Wave on the experiment (47570683786): no corpus, conformance case or test
+  output changed. The narrow rule (DONE reaches only its result) is refused: it destroys the lamp before a child reads
+  the winner of a finished `Raced` (test `a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp`).
+- Supersedes the #1313 entry's "not taken: a Future reaching only its result once finished (#1314)".
+
 ## Release 0.7.4 and the SDK's first crates.io publication (2026-12-05; owner)
 
 - The owner authorised the standard release of 0.7.4: a PR into main, a merge commit, a new tag v0.7.4 (no retag) and
