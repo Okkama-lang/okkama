@@ -1,13 +1,15 @@
 # DRAFT — Okkama Standard Library Compilation Exception (additional permission under GNU GPL v3 section 7)
 
-> **Status: draft 1, 2026-12-05. NOT IN EFFECT.** This text needs legal review by the owner before anything is
-> adopted. Nothing in this repository refers to it as a licence term: the root `LICENSE` and `README.md` do not link
+> **Status: draft 2, 2026-12-05, the text for legal review. NOT IN EFFECT.** This text needs legal review by the
+> owner before anything is adopted. Nothing in this repository refers to it as a licence term: the root `LICENSE` and `README.md` do not link
 > to it, the packages do not ship it, and until it is adopted the standard library is GPL-3.0-only with no
 > exception.
 >
 > **Git history is not consent of the copyright holders.** An additional permission can be granted only by the
 > holders of the copyright in the code it covers, here every file of `std/`. Who they are, and whether every one of
 > them agrees, is for the owner to establish; commit authorship and `Co-Authored-By` trailers do not settle it.
+> `SPB-STD-PROVENANCE.md` records what Git shows for `std/` and the third-party material in it. The owner's
+> confirmation of rights of 2026-12-05 names the SDK and ok-mail, not std.
 >
 > **Why it exists.** A compiled program carries the standard library's code. Fable's review of the extension draft
 > (2026-12-05, kept outside the repository, section 2) checked with `okkama build` and `sparrow --disassemble`
@@ -16,7 +18,8 @@
 > `intrinsic` functions stay names that the runtime provides. So shipping a compiled program ships std in object
 > form, and the extension permission (`LICENSE-EXCEPTION.draft.md`) does not touch it.
 >
-> **What it does not do.** It does not relicense std: std stays GPL-3.0-only. It is modelled on the GCC Runtime
+> **What it does not do.** It does not relicense std: std stays GPL-3.0-only (owner, 2026-12-05: a separate narrow
+> exception for `.spb`, all of std stays under the GPL). It is modelled on the GCC Runtime
 > Library Exception 3.1 (its "Eligible Compilation Process"), not copied from it.
 >
 > The operative text is between the two horizontal rules. The notes after it are for reviewers and are not part
@@ -115,22 +118,28 @@ remain under the GPL alone unless their copyright holders state otherwise.
   declarations (`role "io.stream::Writing"`, `enum "encoding.utf::ByteOrder"`), a scalar constant by value (`TAU`
   as `const r6, float …` in `main`); `native` and `intrinsic` as names only; no std source text or doc comments
   found (one weak search).
-- Not checked by Fable; probed here once (same binary, a program using
-  `locale/tag` with one test of its own):
-  - **Constant arrays and dictionaries.** The `hidden const` maps of `locale/internal/iana` are in the `.spb` as
-    global data (`global g0 … data map 51 str "art-lojban" str "jbo" …` to `g8 … map 1 str "heploc"`), nine whole
-    tables, not only the entries the program uses. They are generated from the IANA Language Subtag Registry, so
-    third-party data does reach Target Code (item 2.5). Constant arrays (as opposed to maps) were not seen in this
-    probe.
-  - **Test profile.** `okkama build -t` gave the program's own test (`test#0`) and the std functions it reaches
-    (a few more than the main profile); no std tests. One program only.
-  - **Inlining of std bodies.** In this probe `main` calls std through `call`; no std body was copied into a user
+- Not checked by Fable; two probes with the same binary (details in `SPB-STD-PROVENANCE.md`, section 1):
+  - **Constant maps** reach the `.spb` whole, as global data: the nine IANA tables of `locale/internal/iana`
+    (probe 1) and `HTML_ENTITIES` (2231 entries) and `HTML_C1` of `html/events` (probe 2), not only the entries the
+    program uses. Constant arrays (as opposed to maps) were not seen.
+  - **Literal tables inside std actions** go in as constants of their bytecode: the CLDR plural rules of
+    `locale/internal/plurals` (probe 2).
+  - **Test profile.** `okkama build -t` gave the program's own test and the std functions it reaches; no std tests.
+    One program only.
+  - **Inlining of std bodies.** In probe 1 `main` calls std through `call`; no std body was copied into a user
     function. The adopted inliner (#541, slice 1) works in the JIT on machine code at run time, not in the `.spb`;
     a general inliner is deferred. Not checked across programs.
+  So third-party data does reach Target Code (section 2.5).
   The text does not depend on these details: Target Code is defined by "whatever parts of the Standard Library the
   Compiler placed in it", inlined code and constant tables named.
 - The runtime is not in an `.spb`; the program runs on an installed `okkama`/`sparrow`, which stays GPL. There is no
   self-contained build today (`okkama build` writes `.spb` only; #1154 is postponed), and item 2.3 keeps it out.
+
+**What changed from draft 1.** Section 2.5 says the permission covers only what the Licensor holds and that a
+notice third-party terms ask for is owed with Target Code that contains the material; new section 3 (Notices): the
+Project publishes the list of known third-party material in std with each Release, for information only, and this
+permission asks for no notice of its own. The owner's decision of 2026-12-05 is in the status block. No change to
+the definitions, the permission or the other exclusions.
 
 **How it fits with the extension draft.** A typical distribution "official runtime + `app.spb` + `extension.so`":
 the runtime is GPL (with the extension permission), `extension.so` is covered by the extension permission, `app.spb`
@@ -145,8 +154,9 @@ under the GPL; GCC allows any GPL-compatible compiler, the draft is narrower ("t
 
 **Where it would live once adopted.** A plain-text file next to the extension permission (for example
 `LICENSE-STD-EXCEPTION`), or one file with two sections; the README's License section as the one canonical notice
-(the core has no per-file headers); every artifact that conveys std (archives, installed tree, `.pkg`, `.deb`,
-`.rpm`, image — installed licences are #1340's work).
+(the core has no per-file headers); every artifact that conveys std, through the list #1340 introduced
+(`tools/package-licenses.txt`, checked by `tools/check-installed-license.sh`). The list of third-party material that
+section 3 promises does not exist yet: `SPB-STD-PROVENANCE.md` section 3 is its draft for std, #1341 the binaries'.
 
 **SPDX.** For `std/` files with both permissions, SPDX 3.0 allows one addition per `WITH`:
 `(GPL-3.0-only WITH AdditionRef-Okkama-Extension-Exception) AND (GPL-3.0-only WITH AdditionRef-Okkama-Std-Compile-Exception)`
@@ -154,7 +164,8 @@ reads as two licences; one combined addition (`AdditionRef-Okkama-Exceptions`, o
 Machine fields without text (Cargo, rpm, image label) keep `GPL-3.0-only`. Syntax not checked against the spec text.
 
 **Open questions for the owner.**
-1. The copyright holders of `std/` who would grant it (all std files, generated ones included).
+1. The copyright holders of `std/` who would grant it (all std files, generated ones included, and the history
+   before 2026-10-24 in the laboratory repository); the owner's confirmation of 2026-12-05 does not name std.
 2. Modified std and modified compiler: eligible while conveyed under the GPL (the draft), or only unmodified std and
    compiler of a Release (stricter, simpler)?
 3. Should Target Code carry a notice (for example "contains the Okkama standard library, GPL-3.0-only with the

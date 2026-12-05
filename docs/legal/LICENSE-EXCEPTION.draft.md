@@ -1,14 +1,16 @@
 # DRAFT — Okkama Extension Exception (additional permission under GNU GPL v3 section 7)
 
-> **Status: draft 2, 2026-12-05 (draft 1 revised after Fable's review). NOT IN EFFECT.** This text needs legal
-> review by the owner before anything is adopted. Nothing in this repository refers to it as a licence term: the
+> **Status: draft 3, 2026-12-05, the text for legal review. NOT IN EFFECT.** This text needs legal review by the
+> owner before anything is adopted. Nothing in this repository refers to it as a licence term: the
 > root `LICENSE` and `README.md` do not link to it, the packages do not ship it, and until it is adopted the Okkama
 > core is GPL-3.0-only with no exception.
 >
 > **Git history is not consent of the copyright holders.** An additional permission can be granted only by the
 > holders of the copyright in the code it covers. Who they are, and whether every one of them agrees, is for the
 > owner to establish; commit authorship and `Co-Authored-By` trailers do not settle it (see the provenance notes
-> that came with #1238).
+> that came with #1238 and `SPB-STD-PROVENANCE.md`). The owner confirmed on 2026-12-05 that the rights to the SDK
+> code relicensed under MIT OR Apache-2.0, including the files moved out of the core, are his; that confirmation
+> does not cover hidden third-party rights, the examples, or relicensing the runtime or the standard library.
 >
 > Scope comes from the owner's decision of 2026-12-05 (#1238): the core stays GPL-3.0-only; the SDK crates are
 > MIT OR Apache-2.0; this narrow permission lets independent plugins that use only the documented public C ABI be
@@ -134,7 +136,7 @@ alone unless their copyright holders state otherwise.
 ## Notes for reviewers (not part of the permission)
 
 **What changed from draft 1** (Fable's architecture review of 2026-12-05, kept outside the repository; edits P1–P8):
-- P1, with the coordinator's narrowing: the interface is what the named Okkama Project publishes in a versioned
+- P1, with a narrower publisher rule: the interface is what the named Okkama Project publishes in a versioned
   Release, in `okkama_ext.h` of `okkama-ext-abi`; additions in that header join by publication there, another file or
   a new exported symbol only by an express statement; nothing anyone else adds is part of it (closes the fork hole:
   someone who extends the permission to a modified Runtime does not become a publisher of the interface). No
@@ -151,6 +153,11 @@ alone unless their copyright holders state otherwise.
 - P4: extending the permission does not extend the interface. P5: embedding reworded. P6: the silence clause.
   P7: the Runtime is an open list, with the native providers.
 
+**What changed from draft 2.** Section 2.5 says the permission covers only what the Licensor holds and that the
+notices and licence texts of third-party material are owed; the condition of section 1 names them; new section 3
+(Notices) says the Project publishes the lists with each Release, for information only. The owner's confirmation of
+2026-12-05 is in the status block. No change to the interface, the conditions or the exclusions.
+
 **Where it would live once adopted.**
 - A plain-text file `LICENSE-EXCEPTION` at the repository root (the draft is here, under `docs/legal/`, so that
   neither readers nor licence detectors take it as in effect; how GitHub's detector treats a second `LICENSE*` file
@@ -161,11 +168,13 @@ alone unless their copyright holders state otherwise.
 - The root `LICENSE` is the verbatim GPL text, which the GPL itself says may be copied but not changed. If the owner
   wants a pointer inside `LICENSE` as well, a short preface above an unchanged GPL text is the usual form (the Linux
   kernel's `COPYING` does this).
-- Every artifact that conveys the Runtime must carry the permission, since that is its condition: the `tar.gz`
-  archives (today `LICENSE` and `README.md`), the installed tree after `install.sh` (today no licence), the macOS
-  `.pkg` (today no licence file at all, per Fable's `pkgutil` check), `.deb` (`/usr/share/doc/okkama/copyright`),
-  `.rpm`, and the #1237 image (copies from the published archive, so old versions stay without it). Licences in
-  installed packages are #1340's work, not this draft's.
+- Every artifact that conveys the Runtime must carry the permission, since that is its condition. Since #1340 the
+  packages install the licence texts listed in `tools/package-licenses.txt` (the GPL and the Unicode License V3):
+  `share/doc/okkama/` in the `tar.gz` and after `install.sh --prefix`, `/usr/local/share/doc/okkama/` from the
+  `.pkg`, the `.deb`'s `/usr/share/doc/okkama/copyright` (the texts concatenated), `%license` in the `.rpm`;
+  `tools/check-installed-license.sh` checks each format byte for byte. Adopting the permission means one more line
+  in that list. The #1237 image copies from the published archive, so old versions stay without it. The third-party
+  notices of the binaries are #1341's.
 - The definition points at `okkama_ext.h` and `docs/extensions.md` of a Release, which the archives do not ship
   today; `okkama-ext-abi` is unpublished. Shipping the header (MIT OR Apache-2.0) and the guide is the owner's call.
 - Contribution terms: there is no root `CONTRIBUTING.md`. Once adopted, new contributions to the core need to come
@@ -203,8 +212,8 @@ Exception.
    only the published interface (the draft). Confirm.
 5. Materials for extension authors — the walkthrough's files in `docs/extensions.md`, `examples/extensions/**`,
    `okkama-cli/tests/extensions/c/sample.c`, the `blade new` skeleton: may they be marked MIT OR Apache-2.0 (a
-   question of rights in that material)? Until then an author who copies them takes GPL material, and section 2.2
-   applies.
+   question of rights in that material)? The owner's confirmation of 2026-12-05 does not cover them. Until then an
+   author who copies them takes GPL material, and section 2.2 applies.
 6. Text the tools write into other projects (`okkama ext declare` is covered as the declaration module; `blade new`,
    `okkama agents init` are not): does it need its own sentence?
 7. Shipping `okkama_ext.h` and `docs/extensions.md` in the archives, so that every recipient of a Release has the
