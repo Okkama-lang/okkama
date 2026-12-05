@@ -46,9 +46,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   behaviour on the very first entry; Miri stopped every interpreter test that runs a program. Now the interpreter
   has a raw owner, the interpreter's entries and the four places where Rust calls a helper directly lend the
   entering frame's own reference to the context (`Runtime::lend_to_ctx`), and with the interpreter in a debug build
-  the context starts with no runtime at all, so a missing loan fails at once. The nine interpreter tests that run
-  programs pass under Miri (Stacked and Tree Borrows) in a build without the JIT, in a new CI job. The JIT's hot
-  entry is unchanged (#1332).
+  the context starts with no runtime at all, so a missing loan on the outer level fails at once (nested ones are
+  Miri's). The nine interpreter tests that run programs, and three tests that reach the direct helper calls
+  (future inputs, all futures, a scope inside a scope's body), pass under Miri (Stacked and Tree Borrows) in a build
+  without the JIT, in a new CI job. The JIT's hot entry is unchanged (#1332).
 - **Sparrow interpreter: the register stack's chunks are raw blocks (#1329).** Its chunks were `Box<[Word]>`, and
   each new frame's pointer was taken through a `&mut` to the whole chunk, which under Rust's aliasing models
   invalidated the register pointers of the frames below it; the interpreter writes them again when the runtime

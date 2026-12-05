@@ -15,10 +15,20 @@ the session's memory; older rulings live in the commits and tickets named.
 - Loans now: the interpreter branches of `invoke_cold`/`resume_cold` and the no-JIT `invoke`/`resume`; the direct
   helper calls in `tasks.rs` (finish inputs, scope cleanup) and `drivers.rs` (group wait: body call and settle).
 - Root: `Runtime::ctx_root` is null with the interpreter under `debug_assertions` (a missing loan on the outer level
-  crashes at once), otherwise the runtime as before (release unchanged).
+  crashes at once), otherwise the runtime as before (release unchanged). Two limits: it works only on the dev
+  profile (Miri, Conformance/t on the debug `sparrow-interp` adapter; the `gate` profile of CI's tests is release),
+  and it sees only the outer level: inside a loaned entry `ctx.runtime` is no longer null, so a missing nested loan
+  is Miri's (scope_reentry, future_inputs) or step 3's dynamic check.
+- `lend_to_ctx` has no guard that restores `ctx.runtime` on a panic, on purpose: an unwind out of a loan either hits
+  an `extern "C"` frame (abort) or leaves the frame that owns `ctx`; the `catch_unwind`s of `rt_native` and `rt_exec`
+  get no `ctx`, so no loan is open under them (Fable's review).
 - Not in this step: the JIT's hot `invoke`/`resume` (#1332, needs a full A/B); a dynamic check of the rule (step 3).
-- Miri job `sparrow-interp`: the nine program-running interpreter tests, `--no-default-features`, SB and TB;
-  `deep_recursion…` runs on a 2 MiB stack and the async test on two budgets under `cfg!(miri)`.
+- Miri job `sparrow-interp` (a matrix: SB and TB in parallel), `--no-default-features`: the nine program-running
+  interpreter tests matched exactly and counted, then `--test future_inputs --test all_futures --test
+  scope_reentry`, which reach the four direct loans (tasks.rs's on the outer and nested levels, drivers.rs's scope
+  body call and settle, nested too); removing any of the three loans they reach (518, 693, 874) is UB there under
+  both models. Under `cfg!(miri)` `engines` runs no GC stress, `frames_root…` runs one explicitly (the collector's
+  walk through `interp::Owned`), `deep_recursion…` uses 64-register frames on 2 MiB, the async test two budgets.
 
 ## The interpreter's register chunks are heap blocks too (#1329, 2026-12-05; coordinator's brief, found by me in #1328)
 

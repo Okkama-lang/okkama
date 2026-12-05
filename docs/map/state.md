@@ -1,6 +1,6 @@
 # State (update at the end of every task)
 
-## #1331 interpreter entries lend the runtime (#1330 step 1) — fix/1331-reentry-interp, local, not pushed (2026-12-05)
+## #1331 interpreter entries lend the runtime (#1330 step 1) — fix/1331-reentry-interp, pushed, on review (2026-12-05)
 
 Worktree okkama-work/p-0740-1331 from f652722bc (release/074 with #1329); targets t-0740-1331, t-0740-1331-nodef,
 t-0740-1331-miri-nodef. Code 33dde69aa from Fable's probe (variant B): `interp::Owned`, `Runtime::lend_to_ctx` in the
@@ -9,14 +9,23 @@ interpreter branches of `invoke_cold`/`resume_cold`, the no-JIT `invoke`/`resume
 reference over a helper, `Runtime::ctx_root` (null with the interpreter under debug assertions). Miri, nine program-
 running interpreter tests, `--no-default-features`: on f652722bc (same tests) all 9 UB under SB and TB; now 9 pass
 under both, serially 158 s (SB) and 304 s (TB) wall on an M2 Max (logs okkama-work/ext-1331: base-sb, base-tb,
-fix-sb, fix-tb, ci-sb, ci-tb). Under Miri the tests skip GC stress (frames_root keeps it), deep_recursion uses 64-
-register frames on 2 MiB, the async test two budgets; without the JIT engines_with no longer runs the unstressed
-interpreter twice. New miri.yml job sparrow-interp (timeout 60). Native: interp:: 38, tasks 13, drivers 30,
+fix-sb, fix-tb, ci-sb, ci-tb). Under Miri `engines` runs no GC stress and frames_root runs one explicitly (after
+Fable's review: before it no test ran GC stress under Miri), deep_recursion uses 64-register frames on 2 MiB, the
+async test two budgets; without the JIT engines_with no longer runs the unstressed interpreter twice. New miri.yml
+job sparrow-interp; on a8fbb5f68 it ran green on Linux in 14 min 37 s (SB 5:17, TB 8:45; run 47471023749). After
+Fable's review: a matrix (SB and TB in parallel), the nine names in `env`, matched exactly and counted; a second
+step runs `--test future_inputs --test all_futures --test scope_reentry` (new: a FutureScope whose body awaits a
+scope, `tests/scope_reentry.spa`, lowered from an .ok program in its header), which reach the direct loans; removing
+the loan at tasks.rs 518 or drivers.rs 693 or 874 is UB there under both models (logs ext-1331/mut). Locally (M2 Max)
+the steps take 220 + 268 s (SB) and 331 + 327 s (TB). Native: interp:: 38, tasks 13, drivers 30,
 layout_ 7, session on the interpreter, okkama-cli playground_run 5. A/B vs f652722bc (A1 B1 B2 A2): ladder JIT
 instructions −0.24…+0.03%, wall −0.8…+1.3%; ladder on the interpreter instructions −0.19…+0.22%, wall −7.4…+0.3%
 (01-arith −7.4% undoes #1329's +7.1%: the address `run` lands at); micro, JIT, seeds 1/2, n 10^5: async-await
 +1.1/+0.7, baseline-async 0.0/+0.9, spawn −2.3/+1.2, channel +0.8/−1.3, cancel +2.1/−0.1, cancel-async-cleanup
-+6.0/+0.1, ext-async −0.1/−2.0, event-wake −2.3/−1.6% (ranges overlap; mostly INCONCLUSIVE). Builds, volumes and
++6.0/+0.1, ext-async −0.1/−2.0, event-wake −2.3/−1.6% (ranges overlap; mostly INCONCLUSIVE). Open:
+cancel-async-cleanup on seed 1 is +6.0% by median and +4.7% by minimum, both runs VALID (seed 2 +0.1%); one A and one
+B per seed, not ABBA within a seed. Three instructions per entry cannot give that, so probably layout, not proven:
+to close in #1332's A/B (this cell, both seeds, ABBA twice). Builds, volumes and
 the base worktree removed.
 
 ## #1329 interpreter register chunks as heap blocks — fix/1329-interp-stack, local, not pushed (2026-12-05)
