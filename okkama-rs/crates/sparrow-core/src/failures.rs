@@ -1026,9 +1026,14 @@ impl Runtime {
         if let Some(&(keeper, future)) = self.resources.lent_keepers.get(&holder) {
             okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
             match from {
-                Some(region) if self.owner_of(identity) == Some(Owner::Region(region)) => {
+                // #1345: a free identity the closing region tracks (a result the caller dropped) takes what it
+                // reaches with it, as an owned one does: its parts must not die under the child that reads them.
+                Some(region) if matches!(self.owner_of(identity), Some(Owner::Free))
+                    || self.owner_of(identity) == Some(Owner::Region(region)) =>
+                {
                     self.lend(&[identity], region, keeper, holder, future, false);
                 }
+                // A static resource (no closing region): it alone; its fields are plain.
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
