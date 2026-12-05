@@ -918,12 +918,15 @@ struct Collection {
     failed: FastSet<Word>,
     external: Option<Word>,
     finishing: bool,
-    /// Within/Before: the timer won and the origin was asked to stop (#1335).
-    timed_out: bool,
+    /// Within/Before: the timer won and the origin was asked to stop; the `TimedOut` it made (#1335).
+    timed_out: Option<Word>,
+    /// Within/Before: the origin's cancellation had been requested by somebody else before the timer won.
+    independent: bool,
 }
 impl Payload for Collection {
     fn trace(&self, visit: &mut dyn FnMut(Word, Repr)) {
-        self.entries.iter().chain(&self.failures).chain(&self.external).for_each(|&w| visit(w, Repr::Ref));
+        self.entries.iter().chain(&self.failures).chain(&self.external).chain(&self.timed_out)
+            .for_each(|&w| visit(w, Repr::Ref));
         if let Some(winner) = self.winner {
             visit(winner, self.winner_repr);
         }
@@ -987,7 +990,8 @@ fn collect(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
             failed: FastSet::default(),
             external: None,
             finishing: false,
-            timed_out: false,
+            timed_out: None,
+            independent: false,
         };
         set_state(runtime, frame, Box::new(payload));
         let step = if strategy == Strategy::Timeout {
@@ -1218,49 +1222,8 @@ fn consume(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, i
         _ => Err(tasks::get(entry, tasks::FAILURE)),
     };
     let c = collection(runtime, frame);
-    if c.strategy == Strategy::Timeout && index == 0 && c.finishing {
-        // The origin ends after the wrapper was cancelled or its timer won.
-        let external = c.external.is_some();
-        let outcome = match result {
-            Ok(_) => "value",
-            Err(failure) if runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)) => {
-                "cancelled"
-            }
-            Err(_) => "failure",
-        };
-        okkama_devtrace::event!("async", "timeout origin after the decision", outcome = outcome, external = external);
-    }
-    let c = collection(runtime, frame);
-    if c.strategy == Strategy::Timeout && index == 1 && !c.finishing && result.is_ok() {
-        c.timed_out = true;
-        result = Err(failure_of(runtime, function, 0));
-    }
-    // #1335 (owner, 2026-12-05): the deadline only asks the origin to stop. An origin that ends with a value or a
-    // failure of its own, not stopped by that request (its last `await` had finished, Bible 20.5), decides the
-    // outcome: its value is returned, its failure is thrown as the primary one, and `TimedOut` is dropped. An
-    // origin that ends cancelled keeps `TimedOut`; a cancellation of the wrapper itself (`external`) stays one.
-    let c = collection(runtime, frame);
-    if c.strategy == Strategy::Timeout && index == 0 && c.timed_out && c.external.is_none() {
-        let stopped = match result {
-            Ok(_) => false,
-            Err(failure) => runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)),
-        };
-        if !stopped {
-            let c = collection(runtime, frame);
-            debug_assert!(!c.consumed[0], "origin consumed twice");
-            c.consumed[0] = true;
-            c.remaining -= 1;
-            c.failures.clear();
-            c.failed.clear();
-            match result {
-                Ok(value) => c.winner = Some(value),
-                Err(failure) => {
-                    c.failed.insert(failure);
-                    c.failures.push(failure);
-                }
-            }
-            return;
-        }
+    if c.strategy == Strategy::Timeout && timeout_result(runtime, frame, function, index, &mut result) {
+        return;
     }
     let ignore = match result {
         Err(failure) => {
@@ -1349,6 +1312,54 @@ fn origin_progress(runtime: &Runtime, origin: Word) -> String {
     format!("{how} depth {depth} {symbol} {frame:#x}")
 }
 
+/// Within/Before: what an input's outcome means (#1335, owner, 2026-12-05). A timer that settles first wins: its
+/// value becomes `TimedOut` and the origin is asked to stop (a cancellation somebody else had requested of the origin
+/// before is recorded as its own). The origin's actual outcome then decides: `TimedOut` stands only when the
+/// deadline's request stopped it (it ended `Cancelled`, not cancelled independently); a value is returned, and a
+/// failure of its own (a `Cancelled` it was given by somebody else included) is the one thrown. A cancellation of
+/// the wrapper itself (`external`) stays the outcome. True when the origin was consumed here.
+fn timeout_result(runtime: &mut Runtime, frame: Word, function: usize, index: usize, result: &mut Result<Word, Word>)
+    -> bool {
+    let c = collection(runtime, frame);
+    if index == 1 {
+        if !c.finishing && result.is_ok() {
+            let origin = c.entries[0];
+            c.independent = tasks::get(origin, FLAGS) & tasks::CANCEL_REQUESTED != 0;
+            let failure = failure_of(runtime, function, 0);
+            collection(runtime, frame).timed_out = Some(failure);
+            *result = Err(failure);
+        }
+        return false;
+    }
+    if !c.finishing {
+        return false;
+    }
+    let cancelled = match *result {
+        Ok(_) => false,
+        Err(failure) => runtime.failure(failure).is_some_and(|f| matches!(f.kind, FailureKind::Cancelled)),
+    };
+    let c = collection(runtime, frame);
+    okkama_devtrace::event!("async", "timeout origin after the decision",
+        outcome = match (*result, cancelled) { (Ok(_), _) => "value", (_, true) => "cancelled", _ => "failure" },
+        external = c.external.is_some(), independent = c.independent);
+    if c.timed_out.is_none() || c.external.is_some() || (cancelled && !c.independent) {
+        return false;
+    }
+    debug_assert!(!c.consumed[0], "origin consumed twice");
+    c.consumed[0] = true;
+    c.remaining -= 1;
+    c.failures.clear();
+    c.failed.clear();
+    match *result {
+        Ok(value) => c.winner = Some(value),
+        Err(failure) => {
+            c.failed.insert(failure);
+            c.failures.push(failure);
+        }
+    }
+    true
+}
+
 /// Preserve a timeout's taking origin (a receive or a selection, #940, #1304) before attempting cancellation.
 /// This only publishes a hand-off the channel has already committed: it never starts or polls an uncommitted
 /// origin, nor changes races of origins that are not taking.
@@ -1391,6 +1402,10 @@ fn collect_finish(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
     let c = collection(runtime, frame);
     let (strategy, entries, winner, mut failures, external) =
         (c.strategy, c.entries.clone(), c.winner, c.failures.clone(), c.external);
+    if let (Some(_), Some(deadline)) = (external, c.timed_out) {
+        // #1335: a cancelled wrapper is cancelled; its own `TimedOut` is no failure of the cleanup.
+        failures.retain(|&failure| failure != deadline);
+    }
     if let Some(primary) = external.or_else(|| failures.first().copied()) {
         // AllFutures keeps the first observed failure as primary and attaches
         // the others in input order.
