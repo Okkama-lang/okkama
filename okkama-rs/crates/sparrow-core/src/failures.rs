@@ -1917,7 +1917,7 @@ impl Runtime {
         // The common add, a cursor or a constructor's result, is one free
         // identity whose fields reach no other: no walk.
         if let Some(object) = self.lone_free(value) {
-            if own || self.rehomed(object) {
+            if own || self.rehomed(object) || self.pinned_by_another(object, region) {
                 self.set_owner(object, Owner::Region(region));
                 self.dev_owned(object, region);
             }
@@ -1940,7 +1940,13 @@ impl Runtime {
         let known = if own { None } else { Some(region) };
         okkama_devtrace::count!("runtime", "walk from: region add");
         let mut info = packets::WalkInfo::default();
-        for object in self.walk(&[value], None, known, Some(&mut info)) {
+        let found = self.walk(&[value], None, known, Some(&mut info));
+        // #1353 (fix A of the joint review): a free value another holder still reads through a pin is no fresh
+        // temporary: the region that receives it owns it, with what it reaches, so no callee adopts it as a fresh
+        // argument and destroys it under its reader. The pin then hands it over when the region closes.
+        let own = own
+            || (!self.resources.pins.is_empty() && found.iter().any(|&object| self.pinned_by_another(object, region)));
+        for object in found {
             if own || self.rehomed(object) {
                 self.set_owner(object, Owner::Region(region));
                 self.dev_owned(object, region);
@@ -1970,6 +1976,19 @@ impl Runtime {
         {
             self.summarize(value);
         }
+    }
+
+    /// #1353: is `object` pinned by a holder other than `region` (a running child's lent pin, a channel's message
+    /// pin)? A region's own pins (`claim_pins`) go when it closes and do not count.
+    fn pinned_by_another(&self, object: Word, region: Word) -> bool {
+        if self.heap.header_of(object) & heap::PINNED == 0 {
+            return false;
+        }
+        let another = self.resources.pins.get(&object).is_some_and(|holders| holders.iter().any(|&holder| holder != region));
+        if another {
+            okkama_devtrace::count!("runtime", "region add owns a free value another holder pins (#1353)");
+        }
+        another
     }
 
     pub(crate) fn region_transfer(&mut self, from: Word, to: Word, value: Word) {
