@@ -4,6 +4,32 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
+
+- **Reading** (std/http/internal/http2_reading.ok): `Http2BufferedInput` reads the transport up to 65536 bytes at a
+  time and cuts later reads from what it holds; `Http2ConnectionInput` (new overloads with `frames`) takes a frame
+  whose bytes are all held without a read (`Http2BufferedFrames.frame`, the same rule checks and faults as a read),
+  and handles every frame but HEADERS without an async dispatch. The server's wire input sits on the buffer: bytes
+  already held are taken without a timer (`Within`/`Before`), and the headers deadline is fixed at the first wait for
+  the peer within a frame (`timed`), which a buffered HEADERS also arms for its CONTINUATIONs. A frame over 64 KiB
+  or the frame limit goes through the reader as before. The server's idle loop is woken by `busy` only when no stream
+  is active (it arms the keep-alive timer only then).
+- **Writing** (http2_output.ok): the writer takes every queued group per wake (`take_all`) and writes the started
+  ones in one write (`Http2WireFrames`): a group's frames, a WINDOW_UPDATE pair and groups queued meanwhile cost one
+  write. Starting order and "a started group is never cancelled" are unchanged; `take()` stays for its callers.
+- **Sending** (http2_sending.ok): a grant may cover up to four frames (when four fit the output's byte limit),
+  sent as one group; the body loops read 64 KiB chunks. A stream may thus reserve up to 64 KiB of connection window
+  at once (fairness between streams at grant, not frame, granularity).
+- **End of stream**: when a body reaches the length its source knows (`known`, e.g. a body in memory), the end is
+  read before the last chunk is sent, so the last DATA frame carries END_STREAM instead of an empty DATA after it.
+  A length only declared in the head (Content-Length) is not read ahead: a streaming source may end later.
+- **Sparrow** (`host/native_buffer.rs`): `buffer_state_read`/`buffer_state_bytes` copy the deque's two slices
+  instead of collecting its iterator byte by byte (a quarter of an h2c upload's VM time). No ABI change.
+- **Not taken**: a larger default SETTINGS_MAX_FRAME_SIZE or initial window (public `Http2Settings` defaults, owner's
+  call; stream windows bound per-stream memory); byte-array slices as views (Sparrow heap change); `writev`.
+- **Open**: copies of DATA payloads remain (byte slices always copy; body buffer append/read; frame joins); the per
+  write cost of `StreamConnection.write_bytes` (lock, group, cleanup objects) is shared with HTTP/1.1.
+
 ## A finished Future does not keep what it no longer needs (#1314, owner's decision 2026-12-06, via the coordinator)
 
 - Rule for 0.7.5 (also #1346's): a finished Future does not extend the life of values that are no longer needed; a

@@ -11,6 +11,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
   for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
   child's group closes or the program ends (#1314).
+- HTTP/2: a body whose length its source knows (a body in memory, for one) ends its stream with its last DATA frame
+  instead of an empty DATA frame after it, on the client and on the server (#1305).
+
+### Performance
+
+- HTTP/2 costs much less per frame (#1305). The reader takes frames from a 64 KiB buffer instead of two or three
+  reads of the transport per frame (the server's per-read timers only when it waits for the peer); the writer sends
+  every queued group in one write (a WINDOW_UPDATE pair, the frames of a group); a DATA grant carries up to four
+  frames; frames other than HEADERS are handled without an async step. Sparrow's byte buffers copy whole slices
+  instead of byte by byte (also io/buffer). Between an Okkama client and server over loopback (h2c, one process,
+  Linux in Docker, medians of three interleaved runs): a 4 MiB PUT 35–41 → 10.6–11.1 ms, a 4 MiB GET 34.5–35.6 →
+  10.8–11.0 ms, a 3-byte PUT 473–500 → 358–377 µs; HTTP/1.1 unchanged (4 MiB PUT 2.4–3.1 ms). With curl as the client
+  the server takes 21–23 → 10 ms per 4 MiB PUT and 7.4–8.1 → 4.0–4.1 ms per 4 MiB GET. Per DATA frame (both sides):
+  146 → 39 awaits, 89 → 25 futures, 143 → 23 native calls. Std micro-benchmarks: −25% by geometric mean over the
+  35 HTTP/2 cells and four buffer and body cells (frame bytes −86%, frame validation −91%, input run −45%, send data
+  −19%), none slower beyond the noise. The copies of a DATA payload are as many as before.
 
 ### Fixed
 

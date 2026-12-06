@@ -12,6 +12,7 @@ import "http/client_policy" take HttpLimits;
 import "http/http2_settings" take Http2Settings;
 import "http/internal/http2_settings" take Http2PeerSettings;
 import "http/internal/http2_input" take Http2ConnectionInput, Http2ReceivingEvents;
+import "http/internal/http2_reading" take Http2BufferedInput;
 import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputTicket,
     Http2OutputStarting, Http2OutputCancelled;
 import "http/internal/http2_sending" take Http2DataScheduler;
@@ -284,13 +285,15 @@ hidden object Http2SessionState does Http2ReceivingEvents, Http2BodyEvents {
     }
 
     async reading() is bool {
+        let buffered = Http2BufferedInput(input);
         let reader = Http2ConnectionInput(
-            origin: input,
+            origin: buffered,
             receiver: self,
             controls: output,
             local: local,
             peer: peer.value(),
-            budget: HpackBudget(limits.header_bytes(), limits.header_bytes(), 128)
+            budget: HpackBudget(limits.header_bytes(), limits.header_bytes(), 128),
+            frames: buffered
         );
         let pending = reader.run();
         try {
@@ -1195,45 +1198,65 @@ hidden object Http2RequestBodySending {
         defer source.close();
         let used = Atomic(0);
         loop {
-            let remaining = maximum - used.value();
-            let limit = if remaining >= 16384 {
-                16384;
-            }
-            else {
-                remaining + 1;
-            };
-            let pending = source.bytes(limit);
-            let bytes = await pending;
-            confirm bytes.size() <= limit
-                else throw InvalidReading.because("outgoing H2 body exceeded requested chunk");
+            let bytes = await self.chunk(source, used.value());
             let total = used.value() + bytes.size();
-            confirm total <= maximum
-                else throw InvalidHttpMessage.because("outgoing body byte limit");
-            for declared -> length {
-                confirm total.order(length) != Order.greater
-                    else throw InvalidHttpMessage.because("outgoing Content-Length overflow");
-            }
-            for known -> length {
-                confirm total.order(length) != Order.greater
+            // At the length the source knows the end comes next: it is read
+            // first, so the last DATA frame ends the stream instead of an
+            // empty one after it (#1305). A length only declared in the head
+            // waits for the source, which may end later.
+            let complete = bytes.size() > 0
+                && known.reduce(false) -> equal, length {
+                    equal || total.order(length) == Order.equal;
+                };
+            if complete {
+                let rest = await self.chunk(source, total);
+                confirm rest.size() == 0
                     else throw InvalidHttpMessage.because("outgoing body exceeds source length");
             }
-            if bytes.size() == 0 {
-                for declared -> length {
-                    confirm total.order(length) == Order.equal
-                        else throw InvalidHttpMessage.because("outgoing Content-Length underflow");
-                }
-                for known -> length {
-                    confirm total.order(length) == Order.equal
-                        else throw InvalidHttpMessage.because("outgoing source length underflow");
-                }
-            }
-            let offered = sender.data(entry.stream(), bytes, bytes.size() == 0);
+            let offered = sender.data(entry.stream(), bytes, bytes.size() == 0 || complete);
             await offered;
             used.replace(total);
-            if bytes.size() == 0 {
+            if bytes.size() == 0 || complete {
                 return true;
             }
         }
+    }
+
+    // The next chunk after used bytes, checked against the limits.
+    hidden async chunk(source is BodyReading, used is int) is @byte {
+        let remaining = maximum - used;
+        // Four frames' worth: the scheduler sends them as one group (#1305).
+        let limit = if remaining >= 65536 {
+            65536;
+        }
+        else {
+            remaining + 1;
+        };
+        let pending = source.bytes(limit);
+        let bytes = await pending;
+        confirm bytes.size() <= limit
+            else throw InvalidReading.because("outgoing H2 body exceeded requested chunk");
+        let total = used + bytes.size();
+        confirm total <= maximum else throw InvalidHttpMessage.because("outgoing body byte limit");
+        for declared -> length {
+            confirm total.order(length) != Order.greater
+                else throw InvalidHttpMessage.because("outgoing Content-Length overflow");
+        }
+        for known -> length {
+            confirm total.order(length) != Order.greater
+                else throw InvalidHttpMessage.because("outgoing body exceeds source length");
+        }
+        if bytes.size() == 0 {
+            for declared -> length {
+                confirm total.order(length) == Order.equal
+                    else throw InvalidHttpMessage.because("outgoing Content-Length underflow");
+            }
+            for known -> length {
+                confirm total.order(length) == Order.equal
+                    else throw InvalidHttpMessage.because("outgoing source length underflow");
+            }
+        }
+        bytes;
     }
 }
 
@@ -1386,6 +1409,7 @@ hidden object Http2AnsweringPeer does AsyncReading, AsyncWriting, Closing {
     has skipping is Atomic<int>;
     has ended, stopped is Event;
     has answer is Atomic<@@byte>;
+    has data is Atomic<@string>;
 
     Http2AnsweringPeer(answer is @byte) {
         seen = Atomic([]);
@@ -1393,6 +1417,13 @@ hidden object Http2AnsweringPeer does AsyncReading, AsyncWriting, Closing {
         ended = Event();
         stopped = Event();
         self.answer = Atomic([answer]);
+        let shapes is @string = [];
+        data = Atomic(shapes);
+    }
+
+    // The DATA frames written, "size/flags" each.
+    data() is @string {
+        data.value();
     }
 
     async bytes(limit is int) is @byte {
@@ -1434,6 +1465,9 @@ hidden object Http2AnsweringPeer does AsyncReading, AsyncWriting, Closing {
             let length = (all[at].int() << 16) | (all[at + 1].int() << 8) | all[at + 2].int();
             let kind = all[at + 3].int();
             let flags = all[at + 4].int();
+            if kind == 0 {
+                data.replace(data.value() + [length.string() + "/" + flags.string()]);
+            }
             if (kind == 0 || kind == 1) && (flags & 1) == 1 && all[at + 8].int() == 1 {
                 ended.set();
             }
@@ -1556,6 +1590,28 @@ async test "a stream read to its end leaves nothing behind (#1291)" {
         await Http2PeerRequest(session: session, body: [1.byte(), 2.byte(), 3.byte()]).text(),
         "200 2"
     );
+}
+
+// A body of a length its source knows ends the stream with its last DATA
+// frame, not with an empty one after it.
+async test "a request body of known length ends its stream with its last DATA frame (#1305)" {
+    let frames = Http2PeerFrames();
+    for [3, 40000] -> size {
+        let peer = Http2AnsweringPeer(frames.head(false) + frames.data());
+        let session = Http2PeerSession(peer).session();
+        defer await session.settled();
+        defer session.close();
+        let body is @byte = (0..size).map() -> i {
+            (i % 251).byte();
+        };
+        test.is(await Http2PeerRequest(session: session, body: body).text(), "200 2");
+        test.is(peer.data(), if size == 3 {
+            ["3/1"];
+        }
+        else {
+            ["16384/0", "16384/0", "7232/1"];
+        });
+    }
 }
 
 async test "a header-only stream leaves nothing behind (#1291)" {

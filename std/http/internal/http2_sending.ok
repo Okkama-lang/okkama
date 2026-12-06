@@ -13,6 +13,8 @@ import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2Fault
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "error" take InvalidState;
+import "io/stream" take AsyncWriting, ByteSource;
+import "async/scope" take FutureGroup;
 
 // Windows reflect physical starts; reservations are separate, so an unsent
 // frame cannot hide overflow or spend credit when its producer is cancelled.
@@ -167,11 +169,19 @@ object Http2DataScheduler {
             peer_frame;
         };
         let storage = output.maximum_bytes() - 9;
-        let limit = if frame < storage {
+        let piece = if frame < storage {
             frame;
         }
         else {
             storage;
+        };
+        // Up to four frames under one grant, written as one group (#1305),
+        // when the group fits the output's byte limit.
+        let limit = if 4 * (piece + 9) <= output.maximum_bytes() {
+            4 * piece;
+        }
+        else {
+            piece;
         };
         let amount = if remaining < limit {
             remaining;
@@ -187,7 +197,7 @@ object Http2DataScheduler {
         };
         reserved.replace(reserved.value() + size);
         slot.reserved().replace(slot.reserved().value() + size);
-        let grant = Http2DataGrant(owner: self, slot: slot, amount: size);
+        let grant = Http2DataGrant(owner: self, slot: slot, amount: size, piece: piece);
         slot.grant().replace([grant]);
         [grant];
     }
@@ -195,6 +205,11 @@ object Http2DataScheduler {
     // Queues frame under grant.
     enqueue(frame is Http2Frame, grant is Http2DataGrant) is Http2OutputTicket {
         output.submit([frame], grant);
+    }
+
+    // Queues the frames of grant, one group.
+    enqueue(frames is @Http2Frame, grant is Http2DataGrant) is Http2OutputTicket {
+        output.submit(frames, grant);
     }
 
     // Fires when the output has room.
@@ -360,15 +375,37 @@ object Http2SendingSlot {
 object Http2DataGrant does Http2OutputStarting {
     has owner is Http2DataScheduler;
     has slot is Http2SendingSlot;
-    has amount is int;
+    has amount, piece is int;
     has settled is Event;
     has ticket is Atomic<@Http2OutputTicket>;
 
-    // amount bytes of slot's credit from owner.
+    // amount bytes of slot's credit from owner, in one frame.
     Http2DataGrant(owner is Http2DataScheduler, slot is Http2SendingSlot, amount is int) {
         self.owner = owner;
         self.slot = slot;
         self.amount = amount;
+        piece = amount;
+        settled = Event();
+        let empty is @Http2OutputTicket = [];
+        ticket = Atomic(empty);
+    }
+
+    // The same, sent as frames of at most piece bytes.
+    Http2DataGrant(
+        owner is Http2DataScheduler,
+        slot is Http2SendingSlot,
+        amount is int,
+        piece is int
+    ) {
+        self.owner = owner;
+        self.slot = slot;
+        self.amount = amount;
+        self.piece = if piece > 0 {
+            piece;
+        }
+        else {
+            amount;
+        };
         settled = Event();
         let empty is @Http2OutputTicket = [];
         ticket = Atomic(empty);
@@ -377,6 +414,47 @@ object Http2DataGrant does Http2OutputStarting {
     // The bytes reserved.
     size() is int {
         amount;
+    }
+
+    // The DATA frames of stream carrying bytes from offset under this
+    // grant, the last one ending the stream when ending is true. A grant
+    // that takes all of bytes in one frame sends them as they are (#1305).
+    frames(stream is int, bytes is @byte, offset is int, ending is bool) is @Http2Frame {
+        let count = if amount == 0 {
+            1;
+        }
+        else {
+            ((amount + piece - 1) / piece).int();
+        };
+        (0..count).map() -> index {
+            let start = offset + index * piece;
+            let end = if index == count - 1 {
+                offset + amount;
+            }
+            else {
+                start + piece;
+            };
+            let payload = if start == 0 && end == bytes.size() {
+                bytes;
+            }
+            else {
+                bytes.slice(start, end);
+            };
+            Http2Frame(
+                header: Http2FrameHeader(
+                    0.byte(),
+                    (if ending && index == count - 1 {
+                        1.byte();
+                    }
+                    else {
+                        0.byte();
+                    }),
+                    stream,
+                    end - start
+                ),
+                payload: payload
+            );
+        };
     }
 
     // Ties it to value.
@@ -446,22 +524,9 @@ hidden object Http2DataSending {
             let storage = owner.space();
             let size = grant.size();
             let final = offset.value() + size == bytes.size();
-            let frame = Http2Frame(
-                header: Http2FrameHeader(
-                    0.byte(),
-                    (if final && end_stream {
-                        1.byte();
-                    }
-                    else {
-                        0.byte();
-                    }),
-                    slot.stream(),
-                    size
-                ),
-                payload: bytes.slice(offset.value(), offset.value() + size)
-            );
+            let frames = grant.frames(slot.stream(), bytes, offset.value(), final && end_stream);
             let accepted is @Http2OutputTicket = try {
-                [owner.enqueue(frame, grant)];
+                [owner.enqueue(frames, grant)];
             }
             catch e is Http2OutputLimit {
                 grant.cancel();
@@ -507,3 +572,78 @@ hidden object Http2ProducerRelease {
 
 // The stream was closed for sending.
 enum Http2SendingClosed is Error = (closed);
+
+// Keeps each write apart.
+hidden object Http2SendingTestSink does AsyncWriting {
+    has writes is Atomic<@@byte>;
+
+    Http2SendingTestSink() {
+        let empty is @@byte = [];
+        writes = Atomic(empty);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        writes.replace(writes.value() + [bytes]);
+        self;
+    }
+
+    writes() is @@byte {
+        writes.value();
+    }
+}
+
+// The DATA frames in bytes: their sizes and flags, "size/flags" each.
+hidden object Http2SendingTestFrames {
+    has bytes is @byte;
+
+    Http2SendingTestFrames(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    shapes() is @string {
+        let found = Atomic(0);
+        let shapes is @string = [];
+        let seen = Atomic(shapes);
+        loop {
+            let at = found.value();
+            last if at >= bytes.size();
+            let length = (bytes[at].int() << 16) | (bytes[at + 1].int() << 8) | bytes[at + 2].int();
+            seen.replace(
+                seen.value() + [length.string() + "/" + bytes[at + 4].int().string()]
+            );
+            found.replace(at + 9 + length);
+        }
+        seen.value();
+    }
+}
+
+async test "a grant sends up to four frames as one group in one write (#1305)" {
+    let sink = Http2SendingTestSink();
+    let output = Http2ConnectionOutput(origin: sink, maximum: 8, byte_limit: 1048576);
+    let scheduler = Http2DataScheduler(output: output, peer: Http2PeerSettings(), maximum: 8);
+    scheduler.open(1);
+    let group is FutureGroup<bool> = FutureGroup();
+    let writer = output.run();
+    group.start(writer);
+    let body is @byte = (0..40000).map() -> i {
+        (i % 251).byte();
+    };
+    test.is(await scheduler.data(1, body, true), true);
+    output.finish();
+    test.is(await writer, true);
+    await group.wait();
+    scheduler.stop();
+    test.is(sink.writes().size(), 1);
+    test.is(Http2SendingTestFrames(sink.writes()[0]).shapes(), ["16384/0", "16384/0", "7232/1"]);
+    let payloads = sink.writes()[0];
+    test.is(
+        payloads.slice(9, 9 + 16384) + payloads.slice(9 + 16384 + 9, 9 + 32768 + 9) +
+            payloads.slice(9 + 32768 + 18, payloads.size()),
+        body
+    );
+    test.is(scheduler.connection_remaining(), 65535 - 40000);
+}

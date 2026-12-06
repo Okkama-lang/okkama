@@ -1,5 +1,27 @@
 # State (update at the end of every task)
 
+## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
+
+Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and
+tc-0750-1305b (with the Sparrow commit), Docker volume okkama-gate-target-p-0750-1305 (remove with the worktree).
+Design and what was not taken: decisions.md, #1305 entry. Commits: Sparrow byte buffers copy slices (2047c8ad2);
+HTTP/2 buffered reading, grouped writes, four-frame grants, end of stream on the last DATA frame (std internals only,
+`inventory_std.py --write` changes one internal module's title).
+- Measured (one process, client and server, h2c loopback, Docker, interleaved A/B, the bench program in the session
+  scratchpad): 4 MiB PUT 35–41 → 10.6–11.1 ms, GET 34.5–35.6 → 10.8–11.0 ms, 3-byte PUT 473–500 → 358–377 µs, HTTP/1.1
+  unchanged; curl → Okkama server PUT 21–23 → 10 ms, GET 7.4–8.1 → 4.0 ms. Std alone took the PUT to ~20 ms; the
+  native buffer fix the rest. Per DATA frame: 146 → 39 awaits, 89 → 25 futures, 577 → 227 region adds; bytes
+  allocated unchanged (~6.5 copies of a payload byte over both sides).
+- Micro A1 B1 B2 A2 (n 20 000, 5 runs; 35 http2-* cells plus io-buffer-writing, http-body-stream, http1-body-bytes,
+  websocket-reading-frame): −25% geomean; the two slower cells (+2.4%, +4.5%) are noise on a BAAB recheck.
+- Tests: http2_reading (buffered frames, rule faults, frame limit), http2_output (one write per wake, cancelled group
+  left out), http2_sending (four-frame group), http2_session/http2_server (END_STREAM on the last DATA frame; a
+  buffered HEADERS keeps its CONTINUATION under the headers deadline); each mutant fails its test. HTTP/2 std modules
+  also under `OKKAMA_VERIFY_OWNERSHIP=1` and `SPARROW_CORE_GC_STRESS=1`; curl (nghttp2 1.64) interop PUT/GET correct.
+- Left: copies of DATA payloads (byte slices always copy, body buffer append/read, joins), the per-write cost of
+  `StreamConnection.write_bytes`, a larger default SETTINGS_MAX_FRAME_SIZE/window (owner), small-request cost (stream
+  setup, not frames).
+
 ## Second joint review (Fable) on b380a2e98: fix A for Futures, the keeper of a child in two groups (2026-12-06)
 
 On fix/1346-result-borrow-pin (worktree okkama-work/p-0750-1314, target t-0750-1311), PR #1355:

@@ -12,10 +12,12 @@ import "http/internal/hpack" take HpackBudget;
 import "http/internal/hpack_tables" take HpackField;
 import "http/internal/http2_headers" take Http2EncodedHeaderFrames;
 import "collections/sequence" take Sequencing;
-import "io/stream" take AsyncWriting;
+import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "error" take InvalidState;
+import "runtime/buffer" take buffer_state_create, buffer_state_append, buffer_state_bytes,
+    buffer_state_close;
 
 // Told when a queued group starts to be written.
 role Http2OutputStarting {
@@ -183,9 +185,20 @@ object Http2ConnectionOutput does Http2ControlQueuing {
         await pending;
     }
 
+    // Takes every queued group: the writer sends them in one write (#1305).
+    hidden take_all() is @Http2OutputTicket {
+        let queue = jobs.value();
+        if queue.size() > 0 {
+            let empty is @Http2OutputTicket = [];
+            jobs.replace(empty);
+            current.replace(queue);
+        }
+        queue;
+    }
+
     hidden async write_loop() is bool {
         loop {
-            let available = self.take();
+            let available = self.take_all();
             if available.size() == 0 {
                 if stopping.ready() {
                     return true;
@@ -195,17 +208,54 @@ object Http2ConnectionOutput does Http2ControlQueuing {
                 await signal.wait();
                 next;
             }
-            let ticket = available[0];
-            if !ticket.cancelled() {
-                ticket.begin();
-                for ticket.frames() -> frame {
-                    let pending = origin.write(frame.bytes());
-                    await pending;
+            // Each group starts as before, in order; a group cancelled before
+            // its start is left out. The started groups go out in one write,
+            // so the frames of a group, a pair of WINDOW_UPDATEs and the
+            // groups queued meanwhile cost one write, not one each.
+            let begun is @Http2OutputTicket = available.filter() -> ticket {
+                let starting = !ticket.cancelled();
+                if starting {
+                    ticket.begin();
                 }
+                starting;
+            };
+            if begun.size() > 0 {
+                let pending = origin.write(Http2WireFrames(begun).bytes());
+                await pending;
+            }
+            for begun -> ticket {
                 ticket.completed();
             }
-            self.released(ticket);
+            for available -> ticket {
+                self.released(ticket);
+            }
         }
+    }
+}
+
+// The bytes of started groups, in order: one buffer for all their frames.
+hidden object Http2WireFrames {
+    has tickets is @Http2OutputTicket;
+
+    Http2WireFrames(tickets is @Http2OutputTicket) {
+        self.tickets = tickets;
+    }
+
+    bytes() is @byte {
+        if tickets.size() == 1 && tickets[0].frames().size() == 1 {
+            return tickets[0].frames()[0].bytes();
+        }
+        let buffer = buffer_state_create([]);
+        defer buffer_state_close(buffer);
+        for tickets -> ticket {
+            for ticket.frames() -> frame {
+                buffer_state_append(buffer, frame.header().bytes());
+                if frame.payload().size() > 0 {
+                    buffer_state_append(buffer, frame.payload());
+                }
+            }
+        }
+        buffer_state_bytes(buffer);
     }
 }
 
@@ -294,3 +344,69 @@ enum Http2OutputStopped is Error = (stopped);
 
 // The frames were cancelled before they were written.
 enum Http2OutputCancelled is Error = (cancelled);
+
+// Keeps each write apart.
+hidden object Http2OutputTestSink does AsyncWriting {
+    has writes is Atomic<@@byte>;
+
+    Http2OutputTestSink() {
+        let empty is @@byte = [];
+        writes = Atomic(empty);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        writes.replace(writes.value() + [bytes]);
+        self;
+    }
+
+    writes() is @@byte {
+        writes.value();
+    }
+}
+
+hidden object Http2OutputTestFrames {
+    Http2OutputTestFrames();
+
+    // A WINDOW_UPDATE of increment for stream.
+    window(stream is int, increment is int) is Http2Frame {
+        Http2Frame(
+            header: Http2FrameHeader(8.byte(), 0.byte(), stream, 4),
+            payload: [0.byte(), 0.byte(), 0.byte(), increment.byte()]
+        );
+    }
+
+    // DATA of size bytes on stream 1.
+    data(size is int) is Http2Frame {
+        Http2Frame(
+            header: Http2FrameHeader(0.byte(), 0.byte(), 1, size),
+            payload: (0..size).map() -> i {
+                7.byte();
+            }
+        );
+    }
+}
+
+async test "the groups queued while the writer waits go out in one write, in order (#1305)" {
+    let sink = Http2OutputTestSink();
+    let output = Http2ConnectionOutput(origin: sink, maximum: 8, byte_limit: 4096);
+    let frames = Http2OutputTestFrames();
+    let first = output.submit([frames.window(0, 10)]);
+    let pair = output.submit([frames.window(1, 20), frames.data(3)]);
+    let dropped = output.submit([frames.data(5)]);
+    let fourth = output.submit([frames.window(3, 40)]);
+    dropped.cancel();
+    output.finish();
+    test.is(await output.run(), true);
+    let expected = frames.window(0, 10).bytes() + frames.window(1, 20).bytes() +
+        frames.data(3).bytes() + frames.window(3, 40).bytes();
+    test.is(sink.writes().size(), 1);
+    test.is(sink.writes()[0], expected);
+    test.is(await first.delivered(), true);
+    test.is(await pair.delivered(), true);
+    test.is(await fourth.delivered(), true);
+    test.is(dropped.started(), false);
+}

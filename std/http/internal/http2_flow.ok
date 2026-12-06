@@ -7,8 +7,6 @@ module http/internal/http2_flow v1.0.0;
 
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2FrameRules, Http2Fault,
     Http2FaultScope;
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "encoding/utf" take ByteOrder;
 
 // Pure window accounting, not an async scheduler. Connection owns the two
 // directional window sets and publishes immutable successors under its reader.
@@ -227,8 +225,9 @@ object Http2WindowIncrement {
             );
         Http2FrameRules(frame).check();
         stream = frame.header().stream();
-        amount = Binary(bytes: frame.payload(), order: ByteOrder.big).int(Signedness.unsigned) &
-            2147483647;
+        let data = frame.payload();
+        amount = ((data[0].int() & 127) << 24) | (data[1].int() << 16) | (data[2].int() << 8) |
+            data[3].int();
     }
 
     // The stream, 0 for the connection.
@@ -263,12 +262,12 @@ object Http2WindowFrame {
     frame() is Http2Frame {
         Http2Frame(
             header: Http2FrameHeader(8.byte(), 0.byte(), stream, 4),
-            payload: IntegerBytes(
-                value: amount,
-                size: 4,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes()
+            payload: [
+                ((amount >> 24) & 255).byte(),
+                ((amount >> 16) & 255).byte(),
+                ((amount >> 8) & 255).byte(),
+                (amount & 255).byte()
+            ]
         );
     }
 }

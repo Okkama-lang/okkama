@@ -12,10 +12,12 @@ import "http/message" take Request, Response, InvalidHttpMessage;
 import "http/status" take Status, StatusCode, StatusClass;
 import "http/version" take HttpVersion;
 import "http/header" take Headers, HeaderName, HttpAsciiLowercase;
-import "http/body" take BodyOpening, BodyReading, EmptyBody, UnknownBodyLength, ByteBodyInput;
+import "http/body" take BodyOpening, BodyReading, EmptyBody, UnknownBodyLength, ByteBodyInput,
+    TextBody;
 import "http/http2_settings" take Http2Settings, Http2SettingsWire;
 import "http/internal/http2_preface" take Http2ServerPreface;
 import "http/internal/http2_settings" take Http2PeerSettings;
+import "http/internal/http2_reading" take Http2BufferedInput, Http2BufferedFrames;
 import "http/internal/http2_input" take Http2ConnectionInput, Http2ReceivingEvents,
     Http2ReceivingBarrier, Http2ReadBoundary;
 import "http/internal/http2_output" take Http2ConnectionOutput, Http2OutputTicket,
@@ -24,7 +26,7 @@ import "http/internal/http2_sending" take Http2DataScheduler;
 import "http/internal/http2_receiving" take Http2ReceiveFlow;
 import "http/internal/http2_body" take Http2BodyBuffer, Http2BodyEvents, Http2IncomingBody,
     Http2BodyLength, Http2Trailers;
-import "http/internal/http2_headers" take Http2HeaderBlock;
+import "http/internal/http2_headers" take Http2HeaderBlock, Http2EncodedHeaderFrames;
 import "http/internal/http2_fields" take ParsedHttp2Request, Http2ResponseFields,
     Http2OrdinaryFields;
 import "http/internal/http2_flow" take Http2DataPayload, Http2WindowIncrement;
@@ -48,8 +50,7 @@ import "async/timeout" take Within, Before, TimedOut;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "error" take InvalidState;
-import "encoding/binary" take Binary, Signedness;
-import "encoding/utf" take ByteOrder, Utf8Encoded;
+import "encoding/utf" take Utf8Encoded;
 
 import "http/client_policy" take HttpLimits;
 import "collections/set" take OrderedSet;
@@ -327,7 +328,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     async reading(ready is Event) is bool {
         defer self.close();
         await ready.wait();
-        let wire = Http2ServerWireInput(origin: input, owner: self);
+        let wire = Http2ServerWireInput(origin: Http2BufferedInput(input), owner: self);
         let reader = Http2ConnectionInput(
             origin: wire,
             receiver: self,
@@ -341,7 +342,8 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
             ),
             from_server: false,
             barrier: self,
-            boundary: wire
+            boundary: wire,
+            frames: wire
         );
         let pending = reader.run();
         try {
@@ -380,9 +382,14 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         }
     }
 
+    // Whether a frame is being read. Only the keep-alive timer of a
+    // connection with no stream depends on it, so only then is the idle loop
+    // woken (#1305: twice per frame otherwise).
     busy(value is bool) is void {
         reading_busy.replace(value);
-        self.wake();
+        if active.value().size() == 0 {
+            self.wake();
+        }
     }
 
     async idling(ready is Event) is bool {
@@ -1054,49 +1061,79 @@ hidden object Http2ServerBodySending {
         defer source.close();
         let used = Atomic(0);
         loop {
-            let remaining = maximum - used.value();
-            let limit = if remaining >= 16384 {
-                16384;
-            }
-            else {
-                remaining + 1;
-            };
-            let pending = source.bytes(limit);
-            let bytes = await pending;
-            confirm bytes.size() <= limit
-                else throw InvalidReading.because("H2 response source exceeded requested chunk");
+            let bytes = await self.chunk(source, used.value());
             let total = used.value() + bytes.size();
-            confirm total <= maximum else throw InvalidHttpMessage.because("response byte limit");
-            for [declared, known] -> batch {
-                for batch -> length {
-                    let order = total.order(length);
-                    confirm order != Order.greater && (bytes.size() > 0 || order == Order.equal)
-                        else throw InvalidHttpMessage.because("response length mismatch");
-                }
+            if bytes.size() == 0 {
+                return await self.ending(source, bytes);
             }
-            let offered = if bytes.size() == 0 {
-                let trailers = Http2OrdinaryFields(
-                    origin: source.trailers(),
-                    request: false,
-                    stream: stream
-                ).fields();
-                Http2Trailers(fields: trailers, stream: stream);
-                if trailers.size() > 0 {
-                    output.headers(stream, trailers, budget, 16384, true).delivered();
-                }
-                else {
-                    sender.data(stream, bytes, true);
-                }
-            }
-            else {
-                sender.data(stream, bytes, false);
+            // At the length the source knows the end comes next: it is read
+            // first, so the last DATA frame ends the stream instead of an
+            // empty one after it (#1305). A length only declared in the head
+            // waits for the source, which may end later.
+            let complete = known.reduce(false) -> equal, length {
+                equal || total.order(length) == Order.equal;
             };
+            if complete {
+                let rest = await self.chunk(source, total);
+                confirm rest.size() == 0
+                    else throw InvalidHttpMessage.because("response length mismatch");
+                return await self.ending(source, bytes);
+            }
+            let offered = sender.data(stream, bytes, false);
             await offered;
             used.replace(total);
-            if bytes.size() == 0 {
-                return true;
+        }
+    }
+
+    // The next chunk after used bytes, checked against the limits.
+    hidden async chunk(source is BodyReading, used is int) is @byte {
+        let remaining = maximum - used;
+        // Four frames' worth: the scheduler sends them as one group (#1305).
+        let limit = if remaining >= 65536 {
+            65536;
+        }
+        else {
+            remaining + 1;
+        };
+        let pending = source.bytes(limit);
+        let bytes = await pending;
+        confirm bytes.size() <= limit
+            else throw InvalidReading.because("H2 response source exceeded requested chunk");
+        let total = used + bytes.size();
+        confirm total <= maximum else throw InvalidHttpMessage.because("response byte limit");
+        for [declared, known] -> batch {
+            for batch -> length {
+                let order = total.order(length);
+                confirm order != Order.greater && (bytes.size() > 0 || order == Order.equal)
+                    else throw InvalidHttpMessage.because("response length mismatch");
             }
         }
+        bytes;
+    }
+
+    // Sends final, the last bytes (maybe none), and the end of the stream:
+    // with the last DATA frame, or as trailers after it.
+    hidden async ending(source is BodyReading, final is @byte) is bool {
+        let trailers = Http2OrdinaryFields(
+            origin: source.trailers(),
+            request: false,
+            stream: stream
+        )
+            .fields();
+        Http2Trailers(fields: trailers, stream: stream);
+        if trailers.size() > 0 {
+            if final.size() > 0 {
+                let carried = sender.data(stream, final, false);
+                await carried;
+            }
+            let closing = output.headers(stream, trailers, budget, 16384, true).delivered();
+            await closing;
+        }
+        else {
+            let offered = sender.data(stream, final, true);
+            await offered;
+        }
+        true;
     }
 }
 
@@ -1236,18 +1273,19 @@ hidden object Http2ServerContinue {
 // payload reads use the separate body-idle budget. The idle monitor observes
 // busy transitions, so it can start after an unrelated handler completes while
 // the sole physical reader is already waiting for its next byte.
-hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary {
-    has origin is AsyncReading;
+hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary, Http2BufferedFrames {
+    has origin is Http2BufferedInput;
     has owner is Http2ServerState;
-    has between is Atomic<bool>;
+    has between, timed is Atomic<bool>;
     has header is Atomic<@byte>;
     has remaining, kind is Atomic<int>;
     has deadlines is Atomic<@MonotonicInstant>;
 
-    Http2ServerWireInput(origin is AsyncReading, owner is Http2ServerState) {
+    Http2ServerWireInput(origin is Http2BufferedInput, owner is Http2ServerState) {
         self.origin = origin;
         self.owner = owner;
         between = Atomic(true);
+        timed = Atomic(false);
         let bytes is @byte = [];
         header = Atomic(bytes);
         remaining = Atomic(0);
@@ -1256,8 +1294,26 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary {
         deadlines = Atomic(times);
     }
 
+    // A frame held whole, taken between frames as its first byte is
+    // (#1305): the headers deadline still covers the CONTINUATIONs it waits
+    // for.
+    frame(maximum is int) is @Http2Frame {
+        if !between.value() {
+            let empty is @Http2Frame = [];
+            return empty;
+        }
+        let ready = origin.frame(maximum);
+        if ready.size() > 0 {
+            between.replace(false);
+            owner.busy(true);
+            timed.replace(true);
+        }
+        ready;
+    }
+
     dispatched() is void {
         between.replace(true);
+        timed.replace(false);
         header.replace([]);
         remaining.replace(0);
         kind.replace(-1);
@@ -1275,12 +1331,17 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary {
             return;
         }
         let old = header.value();
-        let following is @byte = old + bytes;
+        let following is @byte = if old.size() == 0 {
+            bytes;
+        }
+        else {
+            old + bytes;
+        };
         header.replace(following);
         if following.size() == 9 {
             kind.replace(following[3].int());
             remaining.replace(
-                Binary(bytes: following.slice(0, 3), order: ByteOrder.big).int(Signedness.unsigned)
+                (following[0].int() << 16) | (following[1].int() << 8) | following[2].int()
             );
             if remaining.value() == 0 {
                 header.replace([]);
@@ -1289,10 +1350,34 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary {
         }
     }
 
+    // The headers deadline runs from a frame's first byte. Bytes already
+    // read from the transport are taken at once and need no timer (#1305), so
+    // the deadline is fixed when the first wait for the peer comes.
+    hidden deadline() is void {
+        if timed.value() {
+            timed.replace(false);
+            let interval = owner.policy().timeouts().headers_timeout();
+            if interval::Span::seconds > 0.rat() {
+                deadlines.replace([owner.clock().monotonic_instant().plus(interval)]);
+            }
+        }
+    }
+
     async bytes(limit is int) is @byte {
         let first = between.value();
+        let buffered = origin.available() > 0;
         let count = if first {
-            1;
+            if buffered && limit > 1 {
+                if limit < 9 {
+                    limit;
+                }
+                else {
+                    9;
+                }
+            }
+            else {
+                1;
+            }
         }
         else {
             let available = if remaining.value() > 0 {
@@ -1308,43 +1393,51 @@ hidden object Http2ServerWireInput does AsyncReading, Http2ReadBoundary {
                 limit;
             }
         };
-        let reading = origin.bytes(count);
-        let pending = if !first && kind.value() == 0 && remaining.value() > 0 {
-            let interval = owner.policy().timeouts().body_idle_timeout();
-            if interval::Span::seconds > 0.rat() {
-                let idle is Within<@byte> = Within(
-                    origin: reading,
-                    limit: interval,
-                    clock: owner.clock()
-                );
-                idle.outcome();
-            }
-            else {
-                reading;
-            }
+        let bytes = if buffered {
+            origin.take(count);
         }
         else {
-            if !first && deadlines.value().size() == 1 {
-                let deadline is Before<@byte> = Before(
-                    origin: reading,
-                    deadline: deadlines.value()[0],
-                    clock: owner.clock()
-                );
-                deadline.outcome();
+            if !first {
+                self.deadline();
+            }
+            let reading = origin.bytes(count);
+            let pending = if !first && kind.value() == 0 && remaining.value() > 0 {
+                let interval = owner.policy().timeouts().body_idle_timeout();
+                if interval::Span::seconds > 0.rat() {
+                    let idle is Within<@byte> = Within(
+                        origin: reading,
+                        limit: interval,
+                        clock: owner.clock()
+                    );
+                    idle.outcome();
+                }
+                else {
+                    reading;
+                }
             }
             else {
-                reading;
-            }
+                if !first && deadlines.value().size() == 1 {
+                    let deadline is Before<@byte> = Before(
+                        origin: reading,
+                        deadline: deadlines.value()[0],
+                        clock: owner.clock()
+                    );
+                    deadline.outcome();
+                }
+                else {
+                    reading;
+                }
+            };
+            await pending;
         };
-        let bytes = await pending;
         confirm bytes.size() <= count
             else throw InvalidReading.because("H2 server input exceeded request");
         if first && bytes.size() > 0 {
             between.replace(false);
             owner.busy(true);
-            let interval = owner.policy().timeouts().headers_timeout();
-            if interval::Span::seconds > 0.rat() {
-                deadlines.replace([owner.clock().monotonic_instant().plus(interval)]);
+            timed.replace(true);
+            if !buffered {
+                self.deadline();
             }
         }
         if bytes.size() > 0 {
@@ -1478,6 +1571,18 @@ hidden object Http2ServerTestConnection {
         clock is Timing,
         idle is Duration
     ) is Http2ServerSession {
+        self.session(input, output, owner, clock, idle, Http2ServerTestHandler());
+    }
+
+    session(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        clock is Timing,
+        idle is Duration,
+        handling is Handling,
+        headers is Duration = Duration(seconds: 0.rat())
+    ) is Http2ServerSession {
         let endpoints is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(IpAddress("127.0.0.1"), 80),
             remote: IpEndpoint(IpAddress("127.0.0.1"), 50000)
@@ -1486,13 +1591,13 @@ hidden object Http2ServerTestConnection {
             input: input,
             output: output,
             owner: owner,
-            handling: Http2ServerTestHandler(),
+            handling: handling,
             details: ExchangeDetails(endpoints: endpoints, version: HttpVersion.http_2),
             policy: ServerPolicy(
                 protocols: OrderedSet([HttpVersion.http_2]),
                 limits: HttpLimits(),
                 timeouts: ServerTimeouts(
-                    headers: Duration(seconds: 0.rat()),
+                    headers: headers,
                     body_idle: Duration(seconds: 0.rat()),
                     keep_alive: idle,
                     handling: Duration(seconds: 0.rat())
@@ -1591,11 +1696,18 @@ hidden object Http2ServerTestWaitingInput does AsyncReading, Closing {
     has prefix is ByteBodyInput;
     has waiting is Atomic<int>;
     has fail is bool;
+    has blocked is Event;
 
     Http2ServerTestWaitingInput(bytes is @byte, fail is bool = false) {
         prefix = ByteBodyInput(bytes);
         waiting = Atomic(0);
         self.fail = fail;
+        blocked = Event();
+    }
+
+    // Fires when a read first waits past the prefix.
+    blocked() is Event {
+        blocked;
     }
 
     async bytes(limit is int) is @byte {
@@ -1606,6 +1718,7 @@ hidden object Http2ServerTestWaitingInput does AsyncReading, Closing {
         confirm !fail else throw InvalidReading.because("test input failure");
         waiting.replace(waiting.value() + 1);
         defer waiting.replace(waiting.value() - 1);
+        blocked.set();
         await Event().wait();
         bytes;
     }
@@ -1696,4 +1809,148 @@ async test "an HTTP/2 server preserves writer failure and settles its read and t
     test.is(clock.active(), 0);
     test.is(await server.drained(), true);
     test.is(await server.settled(), true);
+}
+
+// Answers every request with a body of a known length.
+hidden object Http2ServerTestReply does Handling {
+    Http2ServerTestReply();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+// Keeps the DATA frames of stream 1 written, "size/flags" each, and fires
+// when stream 1 ends; each write holds whole frames.
+hidden object Http2ServerTestFrames does AsyncWriting {
+    has data is Atomic<@string>;
+    has ended is Event;
+
+    Http2ServerTestFrames() {
+        let shapes is @string = [];
+        data = Atomic(shapes);
+        ended = Event();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        let offset = Atomic(0);
+        loop {
+            let at = offset.value();
+            last if at >= bytes.size();
+            let length = (bytes[at].int() << 16) | (bytes[at + 1].int() << 8) | bytes[at + 2].int();
+            let kind = bytes[at + 3].int();
+            let flags = bytes[at + 4].int();
+            if bytes[at + 8].int() == 1 {
+                if kind == 0 {
+                    data.replace(data.value() + [length.string() + "/" + flags.string()]);
+                }
+                if (kind == 0 || kind == 1) && (flags & 1) == 1 {
+                    ended.set();
+                }
+            }
+            offset.replace(at + 9 + length);
+        }
+        self;
+    }
+
+    data() is @string {
+        data.value();
+    }
+
+    ended() is Event {
+        ended;
+    }
+}
+
+// A body of a length its source knows ends the stream with its last DATA
+// frame, not with an empty one after it.
+async test "a response body of known length ends its stream with its last DATA frame (#1305)" {
+    let connection = Http2ServerTestConnection();
+    let fields is @HpackField = [
+        HpackField(":method", "GET"),
+        HpackField(":scheme", "http"),
+        HpackField(":path", "/"),
+        HpackField(":authority", "a.test")
+    ];
+    let request = Http2EncodedHeaderFrames(
+        stream: 1,
+        fields: fields,
+        budget: HpackBudget(),
+        fragment: 16384,
+        end_stream: true
+    ).frames();
+    let input = Http2ServerTestWaitingInput(bytes: connection.preface() + request[0].bytes());
+    let output = Http2ServerTestFrames();
+    let server = connection.session(
+        input,
+        output,
+        input,
+        Http2ServerTestClock(),
+        Duration(seconds: 0.rat()),
+        Http2ServerTestReply()
+    );
+    let group is FutureGroup<bool> = FutureGroup();
+    let serving = server.serve();
+    group.start(serving);
+    await output.ended().wait();
+    server.close();
+    test.is(await serving, true);
+    await group.wait();
+    test.is(output.data(), ["5/1"]);
+    test.is(await server.settled(), true);
+}
+
+// A HEADERS frame read whole from what is held still starts the headers
+// deadline for the CONTINUATION it waits for.
+async test "a buffered HEADERS leaves its CONTINUATION under the headers deadline (#1305)" {
+    let connection = Http2ServerTestConnection();
+    let fields is @HpackField = [
+        HpackField(":method", "GET"),
+        HpackField(":scheme", "http"),
+        HpackField(":path", "/"),
+        HpackField(":authority", "a.test")
+    ];
+    let encoded = Http2EncodedHeaderFrames(
+        stream: 1,
+        fields: fields,
+        budget: HpackBudget(),
+        fragment: 16384,
+        end_stream: true
+    ).frames()[0];
+    // The same block without END_HEADERS: a CONTINUATION must follow.
+    let open = Http2Frame(
+        header: Http2FrameHeader(1.byte(), 1.byte(), 1, encoded.payload().size()),
+        payload: encoded.payload()
+    );
+    // The PING's read brings the HEADERS too, so it is taken whole.
+    let ping = Http2Frame(
+        header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
+        payload: [0.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte(), 6.byte(), 7.byte()]
+    );
+    let input = Http2ServerTestWaitingInput(
+        bytes: connection.preface() + ping.bytes() + open.bytes()
+    );
+    let clock = Http2ServerTestClock();
+    let server = connection.session(
+        input,
+        Http2ServerTestOutput(),
+        input,
+        clock,
+        Duration(seconds: 0.rat()),
+        Http2ServerTestReply(),
+        Duration(seconds: 1.rat())
+    );
+    let group is FutureGroup<bool> = FutureGroup();
+    let serving = server.serve();
+    group.start(serving);
+    await input.blocked().wait();
+    test.is(clock.active(), 1);
+    server.close();
+    await group.wait();
+    test.is(await server.settled(), true);
+    test.is(clock.active(), 0);
 }
