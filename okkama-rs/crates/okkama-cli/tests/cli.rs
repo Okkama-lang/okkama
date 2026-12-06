@@ -3080,6 +3080,235 @@ async main() is int {
 }
 "#;
 
+/// #1316: two requests of a shared client (h2c, mixed; one connection) wait for one opening, and the first leaves
+/// before the opening can end, by its connection timeout or cancelled. The first leaves by its own deadline, the second
+/// and a third get their answers over the connection the first asked for, and the opening owns what it connects with:
+/// nothing of the request that left is kept for the client's group (before: three values per case on h2c, two on
+/// mixed, until the client closed). HTTP/1.1 is the control.
+#[test]
+fn a_shared_clients_opening_keeps_nothing_of_a_request_that_left() {
+    let program = TempFile::new("shared-opening.ok", HTTP_SHARED_OPENING.as_bytes());
+    let out = std::env::temp_dir().join(format!("okkama-dev-{}-shared-opening", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = okkama().args(["run", program.path()]).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out)
+        .output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    let expected: String = ["h2", "mixed", "h1"].iter().map(|name| format!(
+        "resolver destroyed\n{name} timeout: a timed out in time, b hello, c hello\n\
+         resolver destroyed\n{name} cancel: a cancelled in time, b hello, c hello\n")).collect();
+    assert_eq!(stdout(&output), expected + "main ends\n");
+    let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+    assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+    let never_closed: u64 = summary.lines().map(str::trim_start)
+        .filter(|line| line.starts_with("identity reclaimed while owned:")
+            || line.starts_with("identity left owned at shutdown:"))
+        .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+    assert_eq!(never_closed, 0, "{summary}");
+}
+
+/// The program of `a_shared_clients_opening_keeps_nothing_of_a_request_that_left` (#1316).
+const HTTP_SHARED_OPENING: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits, ClientTimeouts;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient, HttpTimeout;
+import "http/exchange" take ClientResponse;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
+import "net/tcp" take TcpListening;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "async/event" take Event;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Hello does Handling {
+    Hello();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+// Answers once its gate opens, so a connection's opening waits for the gate.
+object GatedResolver does Resolving {
+    has gate is Event;
+
+    GatedResolver(gate is Event) {
+        self.gate = gate;
+    }
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        await gate.wait();
+        let found is @IpEndpoint = [
+            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)
+        ];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
+    }
+}
+
+// How the first request ended.
+object Left {
+    has getting is Future<ClientResponse>;
+
+    Left(getting is Future<ClientResponse>) {
+        self.getting = getting;
+    }
+
+    async text() is string {
+        try {
+            await getting;
+            "answered";
+        }
+        catch e is HttpTimeout {
+            "timed out";
+        }
+        catch e is Cancelled {
+            "cancelled";
+        }
+        catch e is Error {
+            "failed";
+        };
+    }
+}
+
+// Two requests wait for one opening (one connection); the first leaves, by its
+// connection timeout or cancelled, before the opening can end.
+object Case {
+    has base is string;
+    has protocols is Set<HttpVersion>;
+
+    Case(base is string, protocols is Set<HttpVersion>) {
+        self.base = base;
+        self.protocols = protocols;
+    }
+
+    async run(cancelled is bool) is string {
+        let gate = Event();
+        let limit = if cancelled {
+            Duration(seconds: 10.rat());
+        }
+        else {
+            Duration(seconds: 3.rat());
+        };
+        let client = HttpClient(
+            resolver: GatedResolver(gate),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            connections: 1,
+            timeouts: ClientTimeouts(
+                connection: limit,
+                headers: Duration(seconds: 10.rat()),
+                body_idle: Duration(seconds: 10.rat())
+            )
+        );
+        let clock = SystemClock();
+        let get is async (string) is ClientResponse = client.get;
+        let started = clock.monotonic_instant();
+        let a = spawn get(base + "/a");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+        }
+        else {
+            await clock.wait(Duration(seconds: rat(5, 2)));
+        }
+        let b = spawn get(base + "/b");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+            a.cancel();
+        }
+        let first = await Left(a).text();
+        let took = clock.monotonic_instant().minus(started);
+        // By its own deadline, with room for a slow machine: had it waited for
+        // the opening, which the gate holds until it left, it would have left
+        // with b's deadline (5.5 s; 10.2 s when cancelled).
+        let timely = if cancelled {
+            took < Duration(seconds: 2.rat());
+        }
+        else {
+            took < Duration(seconds: 4.rat()) && took >= Duration(seconds: 3.rat());
+        };
+        gate.set();
+        let second = await (await b).text();
+        let third = await (await client.get(base + "/c")).text();
+        client.close();
+        "a " + first + (if timely {
+            " in time";
+        }
+        else {
+            " late";
+        }) + ", b " + second + ", c " + third;
+    }
+}
+
+object Served {
+    has protocols is Set<HttpVersion>;
+
+    Served(protocols is Set<HttpVersion>) {
+        self.protocols = protocols;
+    }
+
+    async run(name is string) is void {
+        let listener = await TcpListening(port: 0).listener();
+        let base = "http://localhost:" + listener::Local::port.string();
+        let server_protocols is Set<HttpVersion> = if protocols.size() == 1 {
+            protocols;
+        }
+        else {
+            OrderedSet([HttpVersion.http_1_1]);
+        };
+        let policy = ServerPolicy(
+            protocols: server_protocols,
+            limits: HttpLimits(),
+            timeouts: ServerTimeouts(),
+            connections: 64,
+            ranges: 16
+        );
+        let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
+        Stdout().writeln(
+            name + " timeout: " + (await Case(base: base, protocols: protocols).run(false))
+        );
+        Stdout().writeln(
+            name + " cancel: " + (await Case(base: base, protocols: protocols).run(true))
+        );
+        await serving.drain(limit: Duration(seconds: 2.rat()));
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    await Served(h2).run("h2");
+    await Served(mixed).run("mixed");
+    await Served(h1).run("h1");
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
 /// #1313 (Fable's review of option A): a server peer belongs to its work, yet a panic in a handler still ends the
 /// server as it did when the peer's own group was awaited: the next request is not served and `drain()` fails with
 /// the panic.
