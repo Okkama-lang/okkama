@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## Second joint review (Fable) on b380a2e98: fix A for Futures, the keeper of a child in two groups (2026-12-06)
+
+On fix/1346-result-borrow-pin (worktree okkama-work/p-0750-1314, target t-0750-1311), PR #1355:
+- `region_add`'s `lone_frame` path owns a Future another holder pins (k3 `discarded_touch`,
+  `discarded_running_touch` equal their bound twins); the big-array summary follows only an adopting walk (4.4).
+- The keeper rule also runs for a child the closing region already owns (k1 `two_groups` equals
+  `two_groups_reversed`). Not done, ticket #1356: a sibling group newer than the child's (k1 `newer_lent`).
+- Tests (three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`): `a_dropped_future_a_child_awaits_through_a_pin_is_the_
+  receiving_scopes`, `a_child_in_two_groups_keeps_its_borrowed_group_with_it`; each mutation turns its test red.
+- Words: SIBLING_GROUP and decisions.md say "older"; Bible 11.5 (EN, RU) and CHANGELOG #1353: the value waits for
+  whoever keeps it for the task (its group or the program), and the CHANGELOG names the later destroy of a value an
+  unread message or a kept result borrows when passed to a new child (k4).
+- Next: the #1346 executor (20.9, tests k6).
+
 ## #1346 layout: `result_pins` is in Runtime's cold part (2026-12-06)
 
 On PR #1355, CI's layout guard on macOS (`layout_runtime_hot_part_and_size_are_pinned`) failed: Runtime's hot part grew from 5920 to 5944 bytes, because #1346 added `result_pins: Vec<(Word, Word)>` to `Resources`.

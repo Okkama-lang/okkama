@@ -34,7 +34,11 @@ the session's memory; older rulings live in the commits and tickets named.
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 
 - Owner, 2026-12-06: the value passes to the caller's scope; it is destroyed when that scope closes if the reader has
-  finished, otherwise the destroy waits for the end of the last hold; exactly once. Bible 11.5 (EN, RU) says so.
+  finished, otherwise the destroy waits for the end of the last hold; exactly once. The last hold is whoever keeps the
+  value for the reader: its group or the root (the program), as Bible 20.9 says; Bible 11.5 (EN, RU) says so
+  (wording corrected after Fable's second joint review, j7 `discarded_read_after`). The rule covers a Future (the
+  `lone_frame` path of `region_add`) and moves a destroy later for a value an unread message or a kept result borrows
+  when it is passed to a new child (k4 `sent_worker`, `opened_worker`).
 - Runtime: `region_add` owns a free value (with what it reaches) that a holder other than the region pins
   (`pinned_by_another`; the region's own pins from `claim_pins` do not count). The pin hands it to the child's keeper
   when the scope closes while the child can still read it. Fable's prototype from the joint review of #1311, #1314,
@@ -42,7 +46,8 @@ the session's memory; older rulings live in the commits and tickets named.
   leak into a destroy under the child) and j4 `running_result_discarded` (a leak).
 - With it (Fable's §4.1 accepted, refined): a lent child rehomed from its group's drained packet gets as keeper the
   place the loop will send it: another group that lists it, the root when it still runs (what it borrows goes with it,
-  20.9: a running child borrowing a newer sibling group), else the closing region (that pin is dropped).
+  20.9: a running child borrowing an older sibling group; a newer one is #1356), else the closing region (that pin is
+  dropped). A child the region already took from another group of the block gets its keeper again (k1 `two_groups`).
 
 ## No ownership cycles through groups and own channels: option B′ (#1311, #1312, #1345; 2026-12-06, owner; Fable's design)
 

@@ -29,9 +29,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
   theirs (#1345).
 - A value a running child still reads is no longer destroyed under it when the caller drops it and calls an action on
-  it (or on a part of it) in the same block. The value belongs to the caller's scope (Bible 11.5): it is destroyed when
-  that scope closes if the child has finished reading, otherwise when the child's last hold ends, exactly once. Before,
-  the first action called on it took it over as a fresh argument and destroyed it on return (#1353).
+  it (or on a part of it) in the same block, a Future the child awaits included. The value belongs to the caller's
+  scope (Bible 11.5): it is destroyed when that scope closes if the child has finished by then, otherwise when what
+  keeps it for the child closes (the child's group, or the program), exactly once. Before, the first action called on
+  it took it over as a fresh argument and destroyed it on return. The same rule moves a destroy later for a value that
+  an unread channel message or a result a group keeps also borrows, when it is passed to a new child as an argument:
+  the child borrows it instead of owning it, and it is destroyed once, when the child's group closes, not at the end of
+  the child's body (#1353).
 - A result kept by a group or by the program no longer reads, in its `destroy`, a value it borrows from another owner
   that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
   child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
