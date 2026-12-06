@@ -41,12 +41,13 @@ the session's memory; older rulings live in the commits and tickets named.
 - Visible: programs whose root kept a value with an `async destroy` (refused, exit 1, or, where the value reached the
   root only through #1354/#1356, a lost destroy) now run it and exit as their twins with a plain `destroy` do. Bible
   11.8, 20.9, 20.13 (EN, RU); CHANGELOG [Unreleased] Changed.
-- Pending the owner (Fable's question A2): the end settles the program's tasks before it destroys what they
-  borrowed, so a destroy at the end that needs such a task (asks it and waits, or awaits it) fails or cannot complete:
-  exit 1 where the destroy was silently lost before (fr1367 pa, pa2). Taken for now, by Fable's recommendation:
-  report it, as #1315 does for a plain destroy. Were the owner to rule otherwise (drop a stalled or cancelled destroy
-  of the end quietly), the change is in `await_root_destroy` (the stall's and the destroy failure's link) and in the
-  texts (CHANGELOG, Bible 20.9, 20.13).
+- Owner, 2026-12-06 (question A2 of Fable's review): "an unfinished cleanup is an error". The end settles the
+  program's tasks before it destroys what they borrowed, so a destroy at the end that needs such a task (asks it and
+  waits: a stall; awaits it: `Cancelled`) cannot finish: that is a cleanup failure, exit 1 when the run had none
+  (also where the destroy was silently lost before, fr1367 pa, pa2 on the stack), else a secondary of the primary,
+  once, the primary and its code kept. A Future that can be awaited normally (#1356's forms, pa3) is carried without a
+  new failure. The order of cancellation is not changed. Code: `await_root_destroy` links the stall and the destroy's
+  failure (as #1315 for a plain destroy); test `a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure`.
 
 ## A child leaving at its group's drain carries Futures, not groups (#1356; 2026-12-06, owner's variant)
 
