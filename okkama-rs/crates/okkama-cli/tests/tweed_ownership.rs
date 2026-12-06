@@ -5425,3 +5425,18 @@ fn a_child_in_two_groups_keeps_its_borrowed_group_with_it() {
     assert_eq!((status, stdout), (0, expected), "{stderr}");
     assert_eq!(types, ["Res"]);
 }
+
+#[test]
+fn a_late_finishing_childs_session_keeps_the_pool_through_its_suspended_async_destroy() {
+    // Fix B in `publish`: the child finishes after its block closed; the Session's async destroy waits while the task
+    // that owns the pool ends; the pool lives through the end of the Session's destroy, then closes once.
+    result_borrows_shape("k6.ok", "late", 0, "block ends\nsession returning\nowner ends\nowner settled\n\
+        session returns to outer\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy() {
+    // Fix B in `lend`: the finished Future went to the readers' group with its reader; the same suspended destroy.
+    result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
+        owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
+}

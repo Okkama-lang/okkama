@@ -37,6 +37,10 @@ two_channels still leaks (#1347). Differential v0.7.4 vs this head (release buil
 stdout, exit, report, destroy trace): t/ and examples with the Bible's examples, 419 programs, 0 changed, 0 leak
 counters, 0 double destroys; std/async `run -t` 11 modules, 0 changed (lock.ok and semaphore.ok repeat 3 trace lines
 on both sides: their tests run apart). Bible build.py and --check green with this head.
+Second joint review (Fable): Bible 20.9 and CHANGELOG name both cases not covered (#1354, #1357); tests k6 `late`
+and `lent` (`tests/result_borrows/k6.ok`): a suspended async destroy of the result on fix B's `publish` and `lend`
+paths, three engines, with and without OKKAMA_VERIFY_OWNERSHIP=1; mutations: without the call in `publish` the `late`
+test fails, without the one in `lend` the `lent` test.
 
 ## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
 
