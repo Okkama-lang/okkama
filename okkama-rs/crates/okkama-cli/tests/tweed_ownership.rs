@@ -5557,16 +5557,6 @@ fn an_async_destroy_that_cannot_complete_at_the_end_is_reported() {
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
 }
 
-/// #1367: a task left running from before the end (a group child of `lend` that borrows the value, detached to the
-/// root; its wait is woken as `main` ends) is closed by the root closer and never resumed while the end awaits the
-/// value's destroy: it would read the value under its destroy. Before #1367 nothing ran after the root closed.
-#[test]
-fn the_end_never_resumes_a_task_the_root_closer_closed() {
-    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "old_task");
-    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
-    assert_slow_destroyed_once(&destroyed, &stdout);
-}
-
 /// #1367 with #1317: a let-go member's failing result destroy and a failing async destroy of the root: the let-go
 /// failure first, the root's after it, each once; with `main` failing, `main`'s report leads (#1318's order).
 #[test]
@@ -5608,4 +5598,89 @@ fn a_task_of_the_end_that_cannot_settle_follows_mains_failure() {
         "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
     )), "{stderr}");
     assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 (Fable's review, F1): a plain destroy of the root spawns a task (or starts a group member) that borrows a
+/// local of its body; the root's synchronous close closes that task while it runs and destroys the local. While the
+/// end then awaits an async destroy, that task is never resumed: it would read the destroyed lamp ("helper reads
+/// inner" after "off: inner"). The end gives up what the root's own close spawned.
+#[test]
+fn a_task_the_roots_synchronous_close_spawned_is_never_resumed_by_the_end() {
+    for shape in ["sync_spawns", "sync_group"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("closed_by_root.ok", shape);
+        assert_eq!(status, 0, "{shape}: {stderr}");
+        assert_eq!(stdout, "lend ends\nmain ends\nclosing quick\noff: inner\noff: quick\nclosing slow\noff: slow\n",
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 3, "{shape}: {destroyed:?}");
+    }
+}
+
+/// #1367 (Fable's review, F2): a destroy the end reported as stalled is given up: a later destroy of the root that
+/// sets what it waited for does not make it run on and read the pool destroyed meanwhile. The stall is the run's
+/// failure, once; every value is still destroyed once, in reverse order.
+#[test]
+fn a_stalled_destroy_of_the_end_never_runs_on_after_what_it_reads_was_destroyed() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("stalled_destroy.ok", "");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing waiter\nsetter rings\npool closed: outer\nclosing tail\noff: tail\n",
+        "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed, ["Waiter 6", "Setter 5", "Pool 4", "Tail 3"], "{stdout}");
+}
+
+/// #1367 (Fable's review, F3): a task a destroy of the end leaves that cannot settle when the end cancels it is one
+/// stall, reported once, not once per round of the end; the values the end still holds are destroyed after it.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_is_reported_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("several.ok", "stuck_rounds");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "helper stuck with inner\nclosing inner of outer\noff: inner\npool closed: outer\n"), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 5, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review): several values the end keeps, plain and async destroys, are destroyed newest first, one
+/// at a time; with `main` failing, its report leads and each failing destroy follows once.
+#[test]
+fn several_values_the_end_keeps_close_newest_first_and_report_in_order() {
+    let (status, stdout, _, _) = root_cleanup_shape("several.ok", "none");
+    assert_eq!(status, 0);
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "pool closed: outer\n"));
+    let (status, _, stderr, destroyed) = root_cleanup_shape("several.ok", "fail_all");
+    assert_eq!(status, 1);
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"c\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"b\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"a\")\n",
+    )), "{stderr}");
+    assert_eq!(destroyed.len(), 4, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review, F5): a Future made before the end and never started, which a destroy of the end starts and
+/// awaits (a flush made early and run late), runs to its end as it does in an ordinary scope (`immediate` is that
+/// twin): the destroy completes, once, and the run exits 0. The same when the destroy starts it in a group, waits
+/// for the group, or leaves it to the end, which cancels it as it cancels main's tasks.
+#[test]
+fn a_cold_future_from_before_the_end_that_a_destroy_starts_runs() {
+    for shape in ["kept", "immediate"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cold_future.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 1, "{shape}: {destroyed:?}");
+    }
+    for (shape, expected) in [
+        ("grouped", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left_waits", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left", "lend ends\nmain ends\nclosing lent\noff: lent\nflush of lent cancelled\n"),
+    ] {
+        let (status, stdout, stderr, _) = root_cleanup_shape("cold_future_started.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    }
 }

@@ -1144,7 +1144,7 @@ impl Runtime {
 
     /// `shutdown`; `CLEANUP` (#1367): for tasks an async destroy of the root started, resuming only the end's own work
     /// (`schedule_until`) and never cancelling or waiting for a task the end gave up.
-    fn shutdown_with<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, end: &End) -> Option<Word> {
+    pub(crate) fn shutdown_with<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, end: &End) -> Option<Word> {
         if !self.shutdown_drain::<CLEANUP>(ctx, end) {
             return None;
         }

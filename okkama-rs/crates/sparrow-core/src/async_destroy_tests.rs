@@ -411,3 +411,96 @@ fn a_stopped_engine_ends_the_end_without_another_round() {
         Ok(())
     }).unwrap();
 }
+
+/// #1367 (F1): a Future the root closer closes while it runs is given up (its inputs are destroyed with the root);
+/// a Future that has ended is only closed.
+#[test]
+fn the_root_closer_gives_up_a_future_it_closes_while_it_runs() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let root = region(&mut r);
+        r.roots.push((root, Repr::Ref));
+        let running = running_frame(&mut r, gate);
+        let ended = running_frame(&mut r, gate);
+        tasks::set(ended, STATE, DONE);
+        r.region_add(root, running, true);
+        r.region_add(root, ended, true);
+        r.resources.root = Some(root);
+        let mut end = End { from: r.serial_now(), awaited: false };
+        let mut ctx = context(&mut r);
+        assert_eq!(r.close_root_awaiting(&mut ctx, None, &mut end), (None, false));
+        assert_eq!(r.owner_of(running), Some(Owner::Dead));
+        assert_ne!(tasks::get(running, FLAGS) & ABANDONED, 0);
+        assert_eq!(tasks::get(ended, FLAGS) & ABANDONED, 0);
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367 (F1, F3): a round's drain neither cancels nor waits for a task the end gave up; it settles the end's own.
+#[test]
+fn the_ends_drain_skips_a_task_it_gave_up() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let given_up = running_frame(&mut r, gate);
+        tasks::set(given_up, FLAGS, tasks::get(given_up, FLAGS) | ABANDONED);
+        r.spawned.push(given_up);
+        let end = End { from: r.serial_now(), awaited: true };
+        let mut ctx = context(&mut r);
+        assert!(r.shutdown_with::<true>(&mut ctx, &end).is_none());
+        assert_eq!(ctx.status, OK, "no stall: nothing of the end is left to settle");
+        assert_eq!(tasks::get(given_up, FLAGS) & CANCEL_REQUESTED, 0, "not cancelled");
+        assert_eq!(tasks::get(given_up, STATE), RUNNING);
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367 (F1): a task still listed when the end awaits its first destroy (here one the root's synchronous close would
+/// have spawned) is given up and unlisted then: the end neither resumes nor cancels it later.
+#[test]
+fn the_end_gives_up_the_tasks_listed_when_it_awaits_its_first_destroy() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let (_, object) = rooted_guard(&mut r, UNBOUND);
+        let task = running_frame(&mut r, gate);
+        r.spawned.push(task);
+        let mut end = End { from: 0, awaited: false };
+        let mut ctx = context(&mut r);
+        assert_eq!(r.close_root_awaiting(&mut ctx, None, &mut end), (None, true));
+        assert!(r.spawned.is_empty());
+        assert_ne!(tasks::get(task, FLAGS) & ABANDONED, 0);
+        assert_eq!(r.owner_of(object), Some(Owner::Dead));
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367 (F3): a task of the end that cannot settle when a round cancels it stalls the round once: the stall follows
+/// the primary, the task is given up and unlisted, and the next round has nothing left to report.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_stalls_one_round_only() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let mut end = End { from: r.serial_now(), awaited: true };
+        let task = running_frame(&mut r, gate);
+        r.spawned.push(task);
+        let mut ctx = context(&mut r);
+        let mut primary = None;
+        assert!(!r.end_cleanup_round(&mut ctx, &mut primary, &mut end));
+        assert_eq!(ctx.status, OK);
+        let stall = primary.expect("the stall is the run's failure");
+        assert!(matches!(&r.failure(stall).unwrap().kind, FailureKind::Program(text) if text.contains("cannot complete")));
+        assert!(r.spawned.is_empty());
+        assert_ne!(tasks::get(task, FLAGS) & ABANDONED, 0);
+        assert!(!r.end_cleanup_round(&mut ctx, &mut primary, &mut end));
+        assert_eq!(primary, Some(stall));
+        assert!(r.failure(stall).unwrap().secondary.is_empty(), "reported once");
+        Ok(())
+    }).unwrap();
+}
