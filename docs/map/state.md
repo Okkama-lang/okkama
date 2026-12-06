@@ -3,18 +3,25 @@
 ## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
 
 On top of fix/1354-keeper-futures (worktree okkama-work/p-0750-1356, target t-0750-1354). The child that leaves at its
-group's drain carries its Futures, not groups or channels (owner: no new async-destroy failure).
-- Runtime: `lent.rs::lend_runnable`, `Closing.groups`, `queued_as_group`, lend's owner-of-keeper check;
-  `region_close_until` calls `lend_runnable` at once for Futures out of a drained region.
-- Tests: tweed_ownership 170/170 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
-  over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent; k16 two_groups_own*); packet_tests 46/46.
+group's drain carries its Futures, not groups or channels (owner: no new async-destroy failure); it leaves once the
+close's groups have closed.
+- Runtime: `lent.rs::lend_runnable`, lend's owner-of-keeper check; `region_close_until` calls `lend_runnable` for
+  the Futures out of drained regions once no group is left in its queue (Fable's review R1/R2 of 5e6af9945, whose
+  `Closing.groups`/`queued_as_group` are gone).
+- Tests: tweed_ownership 172/172 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
+  over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent, q4 message_first/group_first/twin; q2 kept and
+  kept_pipe against their twins; k16 two_groups_own*); packet_tests 46/46.
+- R3 (owner's decision pending, #1367): q3 `root_keeper`, `then_drained` and q5 `spawn_running` (the latter already on
+  fix/1354-keeper-futures) now end with the async-destroy failure at the program's end, as their twins on
+  release/075; before, the destroy never ran or read a closed pool.
 - Probes against release/075: changed exactly the five #1354 forms of the branch below plus k14 `root_keeper`,
   `then_drained`, `twin_root`; k17 `newer` stays clean, `older` fails as on release/075; newer_lent, k9 inner_group,
   k16 block_fails_inner unchanged (#1356 stays open for groups).
 - Probes j1–j11, p/n unchanged (only n2 `two_channels`, #1347). Differential release/075 vs this branch (debug, cage,
   JIT and interpreter): t/ 70, the Bible's examples 256, examples/ 342: 0 changed, no double destroy; std/async
-  `run -t` 11 modules: 0 changed. Mutations: drained Futures wait, the drain carries groups, the holder stays: each
-  caught by a unit and an integration test; lend's owner check: unit test only (defensive).
+  `run -t` 11 modules: 0 changed (before the R1/R2 fix; the repeat after it is in the coordinator's report). Mutations: drained Futures
+  never leave, they leave before the close's groups (as 5e6af9945 did), the holder stays: each caught by a unit and an
+  integration test; lend's owner check: unit test only (defensive).
 
 ## #1354 alone — fix/1354-keeper-futures (2026-12-06)
 
