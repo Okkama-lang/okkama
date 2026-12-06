@@ -18818,11 +18818,12 @@ off: lent
 The end of the program is that owner's scope, and it closes like any other
 async scope (issue #1367). An `async destroy` of what it keeps is awaited,
 shielded, in the usual reverse order, whether `main` returned or failed, and
-the tasks and I/O such a destroy starts run while it waits. A task left
-running from before the end is not resumed: the end has settled the spawned
-tasks and closed the rest, and what it closed is not read again. A destroy
-that waits for something nothing can bring any more ends the run as a stuck
-`async main` does ("When nothing can run", Section 20.13).
+the tasks and I/O such a destroy starts run while it waits. By then every
+task of the program has ended: the end settles the tasks first (Section
+20.13) and closes what they borrowed after them. A destroy that awaits one of
+them gets its outcome, `Cancelled` if the end cancelled it, and a destroy that
+waits for something only such a task could bring cannot complete: the run
+ends as a stuck `async main` does ("When nothing can run", Section 20.13).
 
 The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow

@@ -19,11 +19,14 @@ the session's memory; older rulings live in the commits and tickets named.
     before (`awaits` only matters at an async destroy).
   - `root_closing` is true only around the root's own `region_close_until` calls; a Future the destroy body leaves
     running detaches to a new root.
-  - Only frames made after the end began (identity serial above `from`, the serial when the root close starts) are
-    resumed while a destroy is awaited. A task left from before stays where shutdown left it, as when nothing ran after
-    the root closed: the root closer has closed a still-running detached task (owner Dead, inputs destroyed), and
-    resuming it would read what it destroyed (test `the_end_never_resumes_a_task_the_root_closer_closed`). Not taken:
-    a flag set on the frames the root closer abandons (their children and the frames they await would still run).
+  - The end resumes by state, not by birth (Fable's review of 6933c45de, prototype 2; the first rule, "serial above
+    `from`", froze a cold Future from before the end that a destroy starts and awaits, F5, and resumed a task the
+    root's synchronous close spawned and closed, F1). A frame the end gave up carries ABANDONED (a FLAGS bit): tasks
+    still listed when the first awaited destroy comes or spawned by the root's own synchronous close
+    (`abandon_spawned`), a Future the root closer closes while it runs, a stalled destroy (F2), tasks of a round that
+    could not settle (F3: one report). `of_the_end`: never a given-up frame; a frame running frames await is the end's
+    when one of them is (bounded walk); one nobody awaits when it is a task or the end made it. A round's drain skips
+    given-up tasks; no round after an engine stop (F4).
   - After a root close that awaited a destroy, what it left ends as `main`'s work did (`end_cleanup_round`): shutdown
     of the tasks it spawned (cancel, drain, §20.13 report), the let-go drain and fold, the root again; new failures
     follow the primary in #1318's order. A sync-only end never enters the loop.
@@ -38,6 +41,12 @@ the session's memory; older rulings live in the commits and tickets named.
 - Visible: programs whose root kept a value with an `async destroy` (refused, exit 1, or, where the value reached the
   root only through #1354/#1356, a lost destroy) now run it and exit as their twins with a plain `destroy` do. Bible
   11.8, 20.9, 20.13 (EN, RU); CHANGELOG [Unreleased] Changed.
+- Pending the owner (Fable's question A2): the end settles the program's tasks before it destroys what they
+  borrowed, so a destroy at the end that needs such a task (asks it and waits, or awaits it) fails or cannot complete:
+  exit 1 where the destroy was silently lost before (fr1367 pa, pa2). Taken for now, by Fable's recommendation:
+  report it, as #1315 does for a plain destroy. Were the owner to rule otherwise (drop a stalled or cancelled destroy
+  of the end quietly), the change is in `await_root_destroy` (the stall's and the destroy failure's link) and in the
+  texts (CHANGELOG, Bible 20.9, 20.13).
 
 ## A child leaving at its group's drain carries Futures, not groups (#1356; 2026-12-06, owner's variant)
 

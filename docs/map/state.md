@@ -2,31 +2,24 @@
 
 ## #1367 the end of the program awaits an async destroy — fix/1367-root-awaits-async-destroy, from release/075 4e28cdfa9 (2026-12-06)
 
-Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (not pushed) in p-0750-1367u / t-0750-1367u:
+Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (local, not pushed) in p-0750-1367u / t-0750-1367u:
 fix/1347-two-channel-cycle 49d04ed6a (over #1356 012b90021 over #1354 cce7e3a62) + F2 patch + this fix. Design:
-decisions.md (#1367 entry), scratchpad r075/d1367-design.md.
+decisions.md (#1367 entry), scratchpad r075/d1367-design.md; Fable's review r075/fable-review-1367.md (F1–F5, T1).
 - Runtime: `close_root_awaiting` (awaits = true), `await_root_destroy` (shielded, observed destroy Future and the
-  scheduler `schedule_until::<true>`, only frames made after the end began), `end_cleanup_round` (what a destroy
-  left: shutdown, let-go, a new root), `fold_let_go_failures` (one helper for both places). No Runtime field.
-- Probes: q3 root_keeper/then_drained/twin_root, q5 spawn_running/spawn_finished, asyncq spawn_bound/
-  spawn_bound_unread: on the union exit 1 ("released in a synchronous scope") before, exit 0 with each destroy once and
-  in order after, four configurations with `OKKAMA_VERIFY_OWNERSHIP=1`, no leak counter. On this branch alone
-  twin_root and spawn_finished exit 0 (destroy runs; the borrowed pool is carried only by #1354/#1356).
-- Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup/end.ok, let_go.ok; 12 tests, three engines;
-  also with `OKKAMA_VERIFY_OWNERSHIP=1`); sparrow-core async_destroy_tests (3, JIT, interpreter, GC stress). Mutations
-  (scratchpad r075/d1367/mut.py): awaits = false, no serial rule (unit), destroy failure dropped, no cleanup rounds,
-  stall dropped, root closing during the destroy: each turns tests red.
-- Differential release/075 vs this branch (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes scratchpad r075/**
-  and #1347's (748 shapes; JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`): 15 changed, all a value with an
-  async destroy kept to the end (refused before, exit 0 now): q3 twin_root, q5 spawn_finished, k17 older (two copies),
-  the #1367 probes; the p16 compiler-recursion probes crash alike on both (stack, timeout). t/ and examples with the
-  Bible's (419; JIT, interpreter): 0 changed (examples/web/https.ok is a CPU-limit vs wall-clock kill in the cage under
-  load; alone both 232). std/async `run -t` (11): 0 changed. No new leak counter or double destroy. Wave 47637375102
-  green on 74a8a67d3. Union (local, not pushed): tweed_ownership 196/196 with and without verification, channel_cycle
-  and async_destroy unit tests green; fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
-  `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds` (does not compile).
-- Open: a task left running from before the end is not resumed (a destroy waiting for one is reported as a stall);
-  cancelling such tasks at the end would be a cancellation change (owner).
+  scheduler `schedule_until::<true>`), `end_cleanup_round` (what a destroy left; none after an engine stop, F4),
+  `fold_let_go_failures`. Resumes by state (`tasks::End`, `of_the_end`, ABANDONED bit, `abandon_spawned`), after the
+  review's prototype 2; the first rule (serial above `from`) is gone. No Runtime field.
+- Probes: q3/q5/asyncq on the union exit 0, each destroy once and in order, four configurations with
+  `OKKAMA_VERIFY_OWNERSHIP=1`; fr1367 f1, f2, f3 stuck_rounds, f5, f5b fixed; pa3 root_keeper on the union exit 0.
+  Pending the owner (A2): pa/pa2 root_keeper (a destroy at the end that needs a task the end cancelled) exit 1 on the
+  union where release/075 lost the destroy (exit 0); reported, by Fable's recommendation.
+- Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup: end, let_go, closed_by_root,
+  stalled_destroy, several, cold_future, cold_future_started; 17 tests, three engines, also with verification);
+  sparrow-core async_destroy_tests (10 for #1367). Mutations (scratchpad r075/d1367/mut.py): every point turns a test
+  red. Union: tweed_ownership 200/200 with and without verification.
+- fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
+  `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds`. Stack texts to replace:
+  scratchpad r075/d1367/stack-texts.md.
 
 ## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
 
