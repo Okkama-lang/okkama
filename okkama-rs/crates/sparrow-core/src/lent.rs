@@ -19,6 +19,10 @@
 //! the close (G1) and pins it instead (G2), until the child closes, not only until it ends; a lent pin whose keeper
 //! the identity owns is dropped, so the identity closes with its owner (G3, in `hand_to_pin_holder`); a free pinned
 //! identity goes to the keeper with what it reaches (G4, #1345). Without such an owner nothing changes.
+//!
+//! #1354 (Fable's design 2): a Future a keeper takes with a child, not as the child, gets a holder with that keeper
+//! (`taken_by_keeper`): a holder it has follows it, a finished one pins what its result borrows (#1346), and one that
+//! can still run is kept for `publish` to pin its result's borrows.
 use super::*;
 
 /// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
@@ -58,6 +62,29 @@ impl Runtime {
         let until_closed = self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.until_closed);
         self.resources.lent_keepers.insert(holder, Lent { keeper, future, until_closed });
         self.lend(&[future], region, keeper, holder, future, grouped, closing);
+    }
+
+    /// #1354: `keeper` takes `frame`, a Future that is not the child it keeps, together with that child (a lent child,
+    /// or a finished group child). A holder the Future has already (its result's pins, #1346; its own pins as a lent
+    /// child) follows it: its keeper is now `keeper`, where the Future lives. Otherwise a finished Future keeps
+    /// what its result borrows (#1346, fix B), and one that can still run gets a holder of its own without pins: while
+    /// it runs, the task that can run it holds what it borrows, and when it publishes a result, `publish` finds this
+    /// keeper and pins what the result borrows (`lent_keeper_to_end`, `pin_result_borrows`).
+    pub(super) fn taken_by_keeper(&mut self, frame: Word, keeper: Word) {
+        if let Some(&holder) = self.resources.lent_holders.get(&frame) {
+            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
+                lent.keeper = keeper;
+            }
+            return;
+        }
+        if matches!(crate::tasks::get(frame, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
+            okkama_devtrace::count!("runtime", "running Future taken by a keeper: kept for its result (#1354)");
+            let holder = self.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+            self.resources.lent_holders.insert(frame, holder);
+            self.resources.lent_keepers.insert(holder, Lent { keeper, future: frame, until_closed: false });
+            return;
+        }
+        self.pin_result_borrows(frame, keeper);
     }
 
     /// #1346 (owner's rule, 2026-12-06): `future` has finished with a result whose cache may borrow values of other
@@ -263,7 +290,7 @@ impl Runtime {
             if self.resources.pins.get(&child).is_some_and(|holders| holders.contains(&holder)) {
                 self.unpin(child, holder);
             }
-            // #1346: a finished Future the keeper takes keeps what its result borrows until it closes (below).
+            // #1346, #1354: a Future the keeper takes keeps what its result borrows until it closes (below).
             if child != future && heap::kind(self.heap.header_of(child)) == heap::FRAME {
                 taken.push(child);
             }
@@ -296,9 +323,10 @@ impl Runtime {
             }
         }
         self.pin_stops(&stops, keeper, holder, &own);
-        // #1346: the child's pins end with it; a finished Future taken with it keeps its result's borrows on its own.
+        // #1346: the child's pins end with it; a Future taken with it keeps its result's borrows on its own, now if it
+        // has finished, else once it does (#1354).
         for frame in taken {
-            self.pin_result_borrows(frame, keeper);
+            self.taken_by_keeper(frame, keeper);
         }
         // G2: what the close keeps of the walk is pinned by the child, until it closes: the close's caller takes it,
         // and when that owner closes in turn the pin hands it to the keeper (or drops, G3, if it owns the keeper).
