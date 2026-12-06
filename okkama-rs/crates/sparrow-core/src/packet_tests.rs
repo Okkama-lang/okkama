@@ -25,6 +25,7 @@ const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\nty
      0: region.enter r1\n 1: obj.get r2, r0, 0\n 2: obj.get r3, r0, 1\n 3: region.transfer r3, r1, r2\n\
      4: region.leave r1, r2\n 5: ret _\n}\n\
     function f5 \"lent\" async {\n registers [t1, t0]\n params [r0]\n result t0\n 0: const r1, int 0\n 1: ret r1\n}\n\
+    function f6 \"made\" async {\n registers [t2]\n params [r0]\n result t2\n 0: ret r0\n}\n\
     entry f0\n";
 
 /// One runtime and the values a test made in it, by index.
@@ -1279,4 +1280,239 @@ fn a_resource_only_a_finished_futures_argument_names_closes_with_its_scope() {
 #[test]
 fn a_resource_a_running_futures_argument_names_goes_with_the_survivor() {
     assert_eq!(a_survivor_borrowing_a_future_of(false), 0, "kept for the survivor");
+}
+
+// ---- #1354, #1356: Futures a keeper takes with a child -----------------------------------------------------------
+
+/// A Future of `made` (f6, its result a Node) of `argument`, in `state`.
+fn made_of(twin: &mut Twin, argument: usize, state: u64) -> usize {
+    twin.both(|side| {
+        let frame = side.runtime.future_new(6, &[side.objects[argument]]);
+        crate::tasks::set(frame, crate::tasks::STATE, state);
+        side.keep(frame)
+    })
+}
+
+/// A stand-in for a `FutureGroup`: an identity with a group's runtime state, its packet made when it first lists a
+/// Future (`group_own`).
+fn group(twin: &mut Twin) -> usize {
+    twin.both(|side| {
+        let end = side.end;
+        let object = side.runtime.heap.object_new(1, &[end, end, end]);
+        side.runtime.created(1, object);
+        side.runtime.state_new(object, crate::primitives::State::Group(Default::default()));
+        side.keep(object)
+    })
+}
+
+/// The keeper of `future`'s lent holder, and whether it lasts until the Future closes; `None` without a holder.
+fn holder_of(side: &Side, future: usize) -> Option<(Word, bool)> {
+    let holder = side.runtime.resources.lent_holders.get(&side.objects[future])?;
+    let lent = side.runtime.resources.lent_keepers.get(holder)?;
+    Some((lent.keeper, lent.until_closed))
+}
+
+/// The holder of `future` pins `object`.
+fn pins(side: &Side, future: usize, object: usize) -> bool {
+    let Some(holder) = side.runtime.resources.lent_holders.get(&side.objects[future]) else { return false };
+    side.runtime.resources.pins.get(&side.objects[object]).is_some_and(|holders| holders.contains(holder))
+}
+
+/// A running child of the scope borrows `made`, a cold Future of `res` (which `lender` owns); the scope closes and the
+/// child goes to the root with `made`. Returns (lender, res, made, child).
+fn a_child_taking_a_cold_future(twin: &mut Twin) -> (usize, usize, usize, usize) {
+    let lender = twin.region();
+    let res = twin.res();
+    twin.adopt(lender, res);
+    let made = made_of(twin, res, crate::tasks::COLD);
+    let scope = twin.region();
+    twin.adopt(scope, made);
+    let child = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[made]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(scope, child);
+    twin.close(scope, &[]);
+    (lender, res, made, child)
+}
+
+/// #1354: a Future the root takes with a child before it runs gets a holder of its own, without pins (the child's
+/// holder pins what it reads); when it publishes a result that borrows `res`, its holder pins `res`, so the lender's
+/// close hands `res` to the root instead of destroying it under the result.
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_pins_what_its_result_borrows_when_it_publishes() {
+    let mut twin = Twin::new();
+    let (lender, res, made, child) = a_child_taking_a_cold_future(&mut twin);
+    let root = twin.on.runtime.resources.root.expect("the child went to the root");
+    assert_eq!(holder_of(&twin.on, made), Some((root, false)), "a holder of its own, the root its keeper");
+    assert!(!pins(&twin.on, made, res) && pins(&twin.on, child, res), "the child pins what it reads, not the Future");
+    // The child ends; the Future publishes a Node of `res`.
+    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    let node = twin.node(res, None, None);
+    twin.both(|side| side.runtime.settle(side.objects[made], crate::tasks::DONE, side.objects[node]));
+    assert!(pins(&twin.on, made, res), "the result's borrow is pinned");
+    twin.close(lender, &[]);
+    assert_eq!(twin.on.destroys(), "", "nothing destroyed under the result");
+    assert_eq!(twin.on.owners()[res], "elsewhere", "handed to the root");
+    twin.both(|side| side.close_root());
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the root destroys it once: {}", twin.on.destroys());
+}
+
+/// #1354: a taken Future that never runs keeps no holder past its close; one that fails pins nothing.
+#[test]
+fn a_taken_future_that_never_runs_or_fails_keeps_nothing() {
+    let mut twin = Twin::new();
+    let (lender, _, made, child) = a_child_taking_a_cold_future(&mut twin);
+    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| side.close_root());
+    assert_eq!(holder_of(&twin.on, made), None, "closed with the root: its holder went");
+    twin.close(lender, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the lender destroys its resource");
+
+    let mut twin = Twin::new();
+    let (lender, res, made, child) = a_child_taking_a_cold_future(&mut twin);
+    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| {
+        let failure = side.runtime.failure_new(crate::runtime::FailureKind::Panic("failed".into()));
+        side.runtime.settle(side.objects[made], crate::tasks::FAILURE_STATE, failure);
+    });
+    assert_eq!(holder_of(&twin.on, made), None, "a failure drops its holder");
+    assert!(!twin.on.runtime.resources.pins.contains_key(&twin.on.objects[res]), "and pins nothing");
+    twin.close(lender, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the lender destroys its resource");
+}
+
+/// #1356: a holder a Future has already (here its result's pins, kept for `spare`) follows the Future when a keeper
+/// takes it with a child: its keeper is now the root, where the Future lives.
+#[test]
+fn a_holder_follows_its_future_to_the_keeper_that_takes_it() {
+    let mut twin = Twin::new();
+    let lender = twin.region();
+    let res = twin.res();
+    twin.adopt(lender, res);
+    let made = made_of(&mut twin, res, crate::tasks::COLD);
+    let node = twin.node(res, None, None);
+    twin.both(|side| {
+        let made = side.objects[made];
+        side.runtime.settle(made, crate::tasks::DONE, side.objects[node]);
+        let spare = side.spare;
+        side.runtime.pin_result_borrows(made, spare);
+    });
+    let spare = twin.on.spare;
+    assert_eq!(holder_of(&twin.on, made), Some((spare, true)), "result pins, kept for `spare`");
+    let scope = twin.region();
+    twin.adopt(scope, made);
+    let child = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[made]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(scope, child);
+    twin.close(scope, &[]);
+    let root = twin.on.runtime.resources.root.expect("the child went to the root");
+    assert_eq!(holder_of(&twin.on, made), Some((root, true)), "the holder follows the Future");
+}
+
+/// #1354: a finished group child closes in its starter's scope and its group takes what it reaches there, a cold Future
+/// it was given among them: that Future gets a holder with the group's packet as its keeper.
+#[test]
+fn a_future_a_finished_group_child_takes_along_is_kept_for_its_result() {
+    let mut twin = Twin::new();
+    let lender = twin.region();
+    let res = twin.res();
+    twin.adopt(lender, res);
+    let scope = twin.region();
+    let made = made_of(&mut twin, res, crate::tasks::COLD);
+    twin.adopt(scope, made);
+    let readers = group(&mut twin);
+    let child = future_of(&mut twin, made, crate::tasks::DONE);
+    twin.adopt(scope, child);
+    twin.both(|side| side.runtime.group_own(side.objects[readers], side.objects[child]));
+    twin.close(scope, &[]);
+    let packet = twin.on.runtime.group_mut(twin.on.objects[readers]).expect("group").resources.expect("packet");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[made]), Some(Owner::Region(packet)), "the group took it");
+    assert_eq!(holder_of(&twin.on, made), Some((packet, false)), "kept for its result");
+}
+
+/// #1356: `lend` leaves with the close a group that owns the keeper (a running child borrows its own group, whose
+/// packet keeps it), so the group never goes into its own packet; a group that does not own the keeper goes to it.
+#[test]
+fn lend_leaves_a_group_owning_the_keeper_with_the_close() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let own = group(&mut twin);
+    let other = group(&mut twin);
+    twin.adopt(scope, own);
+    twin.adopt(scope, other);
+    let mark = twin.res();
+    let child = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[own]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(scope, child);
+    twin.both(|side| {
+        let (own, other, child, mark) = (side.objects[own], side.objects[other], side.objects[child], side.objects[mark]);
+        side.runtime.group_own(own, child);
+        // The other group lists a finished Future of its own, so it has a packet.
+        let member = side.runtime.future_new(5, &[mark]);
+        crate::tasks::set(member, crate::tasks::STATE, crate::tasks::DONE);
+        side.runtime.group_own(other, member);
+        let keeper = side.runtime.group_mut(own).expect("group").resources.expect("packet");
+        let scope = side.regions[scope];
+        side.runtime.lend_survivor(child, scope, keeper, true, None);
+    });
+    assert_eq!(twin.on.owners()[own], "r0", "its own group stays with the close");
+    // A second child, of the same group, borrows the other group: that one goes to the keeper.
+    let reader = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[other]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(scope, reader);
+    twin.both(|side| {
+        let (own, reader) = (side.objects[own], side.objects[reader]);
+        side.runtime.group_own(own, reader);
+        let keeper = side.runtime.group_mut(own).expect("group").resources.expect("packet");
+        let scope = side.regions[scope];
+        side.runtime.lend_survivor(reader, scope, keeper, true, None);
+    });
+    assert_eq!(twin.on.owners()[other], "elsewhere", "the other group goes to the keeper");
+}
+
+/// #1356: a running child lent to `holders`' packet borrows `other`, a newer group of the same scope; the scope closes
+/// `other` first (its pin hands it to the packet), then drains `holders`. The child leaves for the root at once, with
+/// `other`, before the loop would close `other` again from the queue.
+#[test]
+fn a_running_child_out_of_a_drained_packet_takes_its_borrowed_group_before_the_loop_closes_it() {
+    let mut twin = Twin::new();
+    let outer = twin.region();
+    let holders = group(&mut twin);
+    let other = group(&mut twin);
+    twin.adopt(outer, holders);
+    twin.adopt(outer, other);
+    let mark = twin.res();
+    twin.both(|side| {
+        let (other, mark) = (side.objects[other], side.objects[mark]);
+        let member = side.runtime.future_new(5, &[mark]);
+        crate::tasks::set(member, crate::tasks::STATE, crate::tasks::DONE);
+        side.runtime.group_own(other, member);
+    });
+    let inner = twin.region();
+    let child = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.objects[other]]);
+        crate::tasks::set(frame, crate::tasks::STATE, crate::tasks::RUNNING);
+        side.keep(frame)
+    });
+    twin.adopt(inner, child);
+    twin.both(|side| side.runtime.group_own(side.objects[holders], side.objects[child]));
+    twin.close(inner, &[]);
+    assert!(pins(&twin.on, child, other), "the lent child pins the group it borrows");
+    twin.close(outer, &[]);
+    let owners = twin.on.owners();
+    assert_eq!(owners[child], "elsewhere", "{owners:?}");
+    assert_eq!(owners[other], "elsewhere", "the borrowed group went with the child, not closed: {owners:?}");
+    let root = twin.on.runtime.resources.root.expect("root");
+    assert_eq!(twin.on.runtime.owner_of(twin.on.objects[other]), Some(Owner::Region(root)), "{owners:?}");
 }

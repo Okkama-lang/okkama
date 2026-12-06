@@ -5440,3 +5440,101 @@ fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended
     result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
         owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
 }
+
+// ---- #1354, #1356: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) ----------------
+
+/// `result_borrows_shape` of one shape of `tests/result_borrows/FILE`, then the same program once more with
+/// `OKKAMA_VERIFY_OWNERSHIP=1`: the same stdout, nothing left owned at shutdown.
+fn keeper_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    result_borrows_shape(file, shape, status, expected);
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (stdout, _, summary) = run_with(&format!("verify-keeper-{}-{shape}", file.trim_end_matches(".ok")), &program,
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// The session's destroy reads the pool, so the pool closes after it: the output of every shape below whose reader
+/// reads the session the keeper took (the twin `k5 taken_finished`: the Future had finished before it was taken).
+const READ_SESSION_KEPT: &str = "inner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+    pool closed: outer\n";
+
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_keeps_the_pool_its_session_borrows() {
+    // #1354: the inner block gives a child of `readers` a Future that has not run yet (made through a receiver that
+    // holds the pool, or with the pool as its argument); the child runs it after the block closed. Its session lives
+    // in the group to the end and reads the pool in its destroy: the pool closes after it, as in the twin.
+    keeper_shape("k5.ok", "taken_finished", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_receiver", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_argument", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_future_two_readers_take_keeps_the_pool_its_session_borrows() {
+    // #1354: two children of one group take the Future; the one that ends first never reads it, the second runs it.
+    keeper_shape("k14.ok", "two_readers", 0, "inner ends\nreader ends\nreads session of outer\nblock ends\nmain ends\n\
+        session returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_future_a_finished_group_child_takes_along_keeps_the_pool_its_session_borrows() {
+    // #1354: a finished child of `readers` was given the Future; its group takes the Future with it at the inner
+    // block's close, finished already or run later by another reader.
+    keeper_shape("k14.ok", "with_finished_child", 0, "inner ends\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n");
+    keeper_shape("k14.ok", "with_finished_child_later", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
+    // #1354, the other side: no session ever exists, so nothing holds the pool past its block.
+    keeper_shape("k14.ok", "never_run", 0, "inner ends\nreader ends\nblock ends\npool closed: outer\nmain ends\n");
+    keeper_shape("k14.ok", "fails", 0, "inner ends\nreads nothing\nblock ends\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_async_destroy() {
+    // #1354 with fix B's async case: the session's async destroy waits while the task that owns the pool ends; the
+    // pool lives through the end of the session's destroy, as in the twin `lent` (the Future had finished; tested
+    // by `a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy`).
+    let expected = "reads session of outer\nblock ends\nsession returning\nowner ends\nowner settled\n\
+        session returns to outer\npool closed: outer\nmain ends\n";
+    keeper_shape("k6.ok", "taken_running", 0, expected);
+}
+
+#[test]
+fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {
+    // #1354 with #1356: the group that took the Future and its reader drains (with the inner block, or a block later)
+    // while the reader still runs: the Future goes to the root with the reader instead of closing with the block, so
+    // it runs once and its session's destroy runs, after `main ends` and before the pool. The twin had finished first.
+    keeper_shape("k14.ok", "root_keeper", 0, READ_SESSION_KEPT);
+    let drained = "innermost ends\ninner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n";
+    keeper_shape("k14.ok", "then_drained", 0, drained);
+    keeper_shape("k14.ok", "twin_root", 0, drained);
+}
+
+#[test]
+fn a_sibling_group_newer_than_the_running_childs_goes_with_the_child() {
+    // #1356: the running child of `holders` borrows `other`, a group of the same block made after `holders`; when the
+    // block closes, `other` goes with the child as the older sibling does, and is destroyed after `main ends`, once.
+    let (_, expected, _, _) = verified_shape("lent-keepers", LENT_KEEPERS, "older_lent");
+    assert_eq!(expected, "block ends\nmain ends\ndestroyed kept by other\n");
+    let (status, stdout, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "newer_lent");
+    assert_eq!((status, stdout.as_str()), (0, expected.as_str()), "{stderr}");
+    assert_eq!(types, ["Res"]);
+    // The sibling group is in an inner block of the child's group, and the child's block fails.
+    keeper_shape("k9.ok", "inner_group", 0, "block ends\nmain ends\ndestroyed kept by other\n");
+    keeper_shape("k16.ok", "block_fails_inner", 0, "block fails\ncaught\nmain ends\ndestroyed kept by other\n");
+}
+
+#[test]
+fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block() {
+    // #1356: the child is listed by both groups of the block and borrows the second, whose packet may be its keeper:
+    // the group is never handed to its own packet, and closes once with the block after the child ended.
+    for shape in ["two_groups_own", "two_groups_own_reversed"] {
+        keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
+    }
+}

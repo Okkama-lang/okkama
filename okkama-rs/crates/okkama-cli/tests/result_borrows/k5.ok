@@ -1,0 +1,179 @@
+module app v1.0.0;
+
+// k5: what a finished Future's result borrows, outside the three paths of #1346: a finished Future returned by the
+// action that owns the borrowed value; a Future a keeper took while it ran (#1354); and the two fix B paths with an
+// async destroy suspended while the borrowed value's owner ends.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Pool {
+    has name is string;
+
+    Pool(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Session {
+    has pool is Pool;
+
+    Session(pool is Pool) {
+        self.pool = pool;
+    }
+
+    label() is string {
+        "session of " + pool.label();
+    }
+
+    destroy {
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+
+object Client {
+    has pool is Pool;
+
+    Client(pool is Pool) {
+        self.pool = pool;
+    }
+
+    async open() is Session {
+        Session(pool);
+    }
+
+    async slow_open(tick is Event, opened is Event) is Session {
+        await tick.wait();
+        opened.set();
+        Session(pool);
+    }
+}
+
+object Opener {
+    Opener();
+
+    async open(pool is Pool) is Session {
+        Session(pool);
+    }
+
+    async slow_open(pool is Pool, tick is Event, opened is Event) is Session {
+        await tick.wait();
+        opened.set();
+        Session(pool);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(made is Future<Session>, gate is Event) is int {
+        await gate.wait();
+        let session = await made;
+        Stdout().writeln("reads " + session.label());
+        1;
+    }
+}
+
+object Maker {
+    Maker();
+
+    async through_receiver() is Future<Session> {
+        let pool = Pool("local");
+        let f = Client(pool).open();
+        await f;
+        f;
+    }
+
+    async through_argument() is Future<Session> {
+        let pool = Pool("local");
+        let f = Opener().open(pool);
+        await f;
+        f;
+    }
+
+    async session() is Session {
+        let pool = Pool("local");
+        Session(pool);
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let tick = Event();
+    let opened = Event();
+    let readers is FutureGroup<int> = FutureGroup();
+    // a finished Future returned by the action that owns what its result borrows
+    if shape == "returned_through_receiver" {
+        {
+            let f = await Maker().through_receiver();
+            let s = await f;
+            Stdout().writeln("got " + s.label());
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "returned_through_argument" {
+        {
+            let f = await Maker().through_argument();
+            let s = await f;
+            Stdout().writeln("got " + s.label());
+            Stdout().writeln("block ends");
+        }
+    }
+    // twin: the result itself returned
+    if shape == "returned_session" {
+        {
+            let s = await Maker().session();
+            Stdout().writeln("got " + s.label());
+            Stdout().writeln("block ends");
+        }
+    }
+    // #1354: the keeper takes the Future with the child while it runs; it finishes later, the pool's block closes
+    if shape == "taken_running_receiver" || shape == "taken_running_argument" {
+        {
+            let pool = Pool("outer");
+            {
+                if shape == "taken_running_receiver" {
+                    let made = Client(pool).slow_open(tick, opened);
+                    readers.start(Reader().read(made, gate));
+                }
+                else {
+                    let made = Opener().slow_open(pool, tick, opened);
+                    readers.start(Reader().read(made, gate));
+                }
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // control: the Future has finished when the keeper takes it (fix B)
+    if shape == "taken_finished" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).open();
+                await made;
+                readers.start(Reader().read(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

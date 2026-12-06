@@ -1,0 +1,186 @@
+module app v1.0.0;
+
+// k9 (design for #1356): a running child of one group borrows a sibling group or a finished Future; where the
+// child, the sibling and the child's group are declared varies (same block or an inner one, older or newer).
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Maker {
+    Maker();
+
+    async res(name is string) is Res {
+        Res(name);
+    }
+}
+
+object Watcher {
+    Watcher();
+
+    async watch(group is FutureGroup<Res>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        1;
+    }
+
+    async plain(gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched");
+        1;
+    }
+
+    async reads(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        let res = await made;
+        Stdout().writeln("watcher reads " + res.label());
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let outer is FutureGroup<int> = FutureGroup();
+    // the child is started in the block itself (a temporary the block tracks), sibling older
+    if shape == "flat_older" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            holders.start(Watcher().watch(other, gate));
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "flat_newer" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            holders.start(Watcher().watch(other, gate));
+            Stdout().writeln("block ends");
+        }
+    }
+    // the child's group outlives the block; the sibling group is the block's; child started in the block itself
+    if shape == "flat_outer" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            outer.start(Watcher().watch(other, gate));
+            Stdout().writeln("block ends");
+        }
+    }
+    // the same, the child started in an inner block (n7 borrows_inner_group)
+    if shape == "inner_outer" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            {
+                outer.start(Watcher().watch(other, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // a finished Future of an inner block, read by a running child of the block's group
+    if shape == "inner_future" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            {
+                let made = Maker().res("made");
+                await made;
+                holders.start(Watcher().reads(made, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // twin: the group outlives the block
+    if shape == "inner_future_outer" {
+        {
+            {
+                let made = Maker().res("made");
+                await made;
+                outer.start(Watcher().reads(made, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // a finished Future of the block, the child started in the block itself
+    if shape == "flat_future" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let made = Maker().res("made");
+            await made;
+            holders.start(Watcher().reads(made, gate));
+            Stdout().writeln("block ends");
+        }
+    }
+    // a sibling group of an inner block, the child's group in the block
+    if shape == "inner_group" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            {
+                let other is FutureGroup<Res> = FutureGroup();
+                {
+                    let r = Maker().res("kept by other");
+                    other.start(r);
+                    await r;
+                }
+                {
+                    holders.start(Watcher().watch(other, gate));
+                }
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // a plain value of an inner block (control: goes with the running child)
+    if shape == "inner_value" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            {
+                let res = Res("lent");
+                holders.start(Watcher().plain(gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    if shape == "inner_future_outer" || shape == "flat_outer" || shape == "inner_outer" {
+        await outer.wait();
+        Stdout().writeln("outer waited");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
