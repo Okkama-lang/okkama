@@ -786,38 +786,93 @@ impl Runtime {
     /// and cold until a destroy of the end awaits it runs to its end, and what only a given-up frame awaits stays
     /// with it. A frame nobody awaits is the end's when the end started it as a task (`SPAWNED`: every other running
     /// task was given up when the end began or when the root's synchronous close returned) or made it.
+    ///
+    /// #1394: so `frame` is the end's when a path of running waiters leads from it, through frames not given up, to
+    /// a frame nobody awaits that the end started or made. Any depth of a legitimate await chain counts (before, a
+    /// bound of 64 on a recursive walk made a deeper chain in a destroy of the end a false stall), and an await cycle
+    /// with no such exit is never the end's. The walk is iterative and linear in the frames and waits it walks: an
+    /// await chain (one running waiter per frame) is followed with no allocation, a cycle in it found by Brent's
+    /// method; from a frame with several running waiters (a group's listeners) the rest is walked once per frame,
+    /// with a set of the frames seen.
     #[cold]
     #[inline(never)]
-    pub(crate) fn of_the_end(&self, frame: Word, end: &End, depth: u32) -> bool {
-        let flags = get(frame, FLAGS);
-        if flags & ABANDONED != 0 {
-            return false;
-        }
-        let waiters = get(frame, WAITER);
-        if waiters != UNBOUND {
-            let one;
-            let list: &[Word] = if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
-                one = [waiters];
-                &one
-            } else {
-                &self.heap.payload::<Waiters>(waiters).expect("waiters").0
-            };
-            let mut awaited = false;
-            for &waiter in list {
-                if get(waiter, STATE) != RUNNING {
-                    continue;
-                }
-                awaited = true;
-                // An await cycle is a stall, never the end's: the walk is bounded.
-                if depth < 64 && self.of_the_end(waiter, end, depth + 1) {
-                    return true;
-                }
-            }
-            if awaited {
+    pub(crate) fn of_the_end(&self, frame: Word, end: &End) -> bool {
+        // The chain: `tortoise` is where the cycle check stands, moved to `current` at each power of two.
+        let (mut current, mut tortoise, mut power, mut steps) = (frame, frame, 1u64, 0u64);
+        loop {
+            let flags = get(current, FLAGS);
+            if flags & ABANDONED != 0 {
                 return false;
             }
+            match self.running_waiters(current) {
+                (0, _) => return flags & SPAWNED != 0 || self.serial_of(current) > end.from,
+                (1, waiter) => {
+                    current = waiter;
+                    if current == tortoise {
+                        return false;
+                    }
+                    steps += 1;
+                    if steps == power {
+                        (tortoise, power, steps) = (current, power * 2, 0);
+                    }
+                }
+                _ => return self.of_the_end_branching(current, end),
+            }
         }
-        flags & SPAWNED != 0 || self.serial_of(frame) > end.from
+    }
+
+    /// `of_the_end` from a frame with several running waiters: each frame walked once.
+    #[cold]
+    #[inline(never)]
+    fn of_the_end_branching(&self, frame: Word, end: &End) -> bool {
+        let mut pending = vec![frame];
+        let mut seen = std::collections::HashSet::from([frame]);
+        while let Some(current) = pending.pop() {
+            let flags = get(current, FLAGS);
+            if flags & ABANDONED != 0 {
+                continue;
+            }
+            let (count, _) = self.running_waiters(current);
+            if count == 0 {
+                if flags & SPAWNED != 0 || self.serial_of(current) > end.from {
+                    return true;
+                }
+                continue;
+            }
+            for &waiter in self.waiters_of(current) {
+                if get(waiter, STATE) == RUNNING && seen.insert(waiter) {
+                    pending.push(waiter);
+                }
+            }
+        }
+        false
+    }
+
+    /// The frames listed as `frame`'s waiters (running or not).
+    fn waiters_of(&self, frame: Word) -> &[Word] {
+        let waiters = get(frame, WAITER);
+        if waiters == UNBOUND {
+            &[]
+        } else if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
+            // SAFETY: as in `get`: the waiter word of a live frame, read while nothing runs.
+            std::slice::from_ref(unsafe { &*((frame + WAITER) as *const Word) })
+        } else {
+            &self.heap.payload::<Waiters>(waiters).expect("waiters").0
+        }
+    }
+
+    /// How many of `frame`'s waiters are running, and the first of them (UNBOUND when none).
+    fn running_waiters(&self, frame: Word) -> (usize, Word) {
+        let mut found = (0, UNBOUND);
+        for &waiter in self.waiters_of(frame) {
+            if get(waiter, STATE) == RUNNING {
+                if found.0 == 0 {
+                    found.1 = waiter;
+                }
+                found.0 += 1;
+            }
+        }
+        found
     }
 
     /// #1391 (N1 of Fable's review of #1367): may a timer or a native request wake the end's work? Only one whose
@@ -829,7 +884,7 @@ impl Runtime {
     #[inline(never)]
     pub(crate) fn end_may_be_woken(&self, end: &End) -> bool {
         let mut waits = self.timers.iter().map(|&(_, frame)| frame).chain(self.io.requests.keys().copied());
-        let woken = waits.any(|frame| get(frame, STATE) == RUNNING && self.of_the_end(frame, end, 0));
+        let woken = waits.any(|frame| get(frame, STATE) == RUNNING && self.of_the_end(frame, end));
         if !woken && (!self.timers.is_empty() || !self.io.requests.is_empty()) {
             okkama_devtrace::count!("runtime", "end: no wait for timers and I/O of frames it gave up");
         }
@@ -889,7 +944,7 @@ impl Runtime {
             if get(frame, STATE) != RUNNING {
                 continue;
             }
-            if CLEANUP && !self.of_the_end(frame, end, 0) {
+            if CLEANUP && !self.of_the_end(frame, end) {
                 okkama_devtrace::count!("runtime", "end: a frame it gave up is not resumed");
                 continue;
             }

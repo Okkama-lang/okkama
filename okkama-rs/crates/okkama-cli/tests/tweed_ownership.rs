@@ -6455,3 +6455,23 @@ fn the_end_still_waits_for_the_timers_of_its_own_work_beside_a_given_up_task() {
         assert_eq!(destroyed.len(), 2, "{shape}: {destroyed:?}");
     }
 }
+
+/// #1394: an async destroy at the end of the program awaits a recursion of async calls 200 deep with a timer at the
+/// bottom, as `main` may: it completes, once, and the run exits 0 (before, a chain deeper than 61 calls was not the
+/// end's work: a false "the end of the program cannot complete", exit 1). With `main` failing, `main`'s report and
+/// exit status stay and the destroy still completes (#1315).
+#[test]
+fn an_async_destroy_at_the_end_awaits_a_deep_chain_of_calls() {
+    for (shape, depth) in [("shallow", 3), ("deep", 200)] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("deep_chain.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, format!("lend ends\nmain ends\nclosing slow\noff: slow {depth}\n").as_str()),
+            "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{shape}: {destroyed:?}");
+    }
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("deep_chain.ok", "deep_main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing slow\noff: slow 200\n"), "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
+    assert!(!stderr.contains("cannot complete") && !stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+}
