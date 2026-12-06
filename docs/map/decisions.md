@@ -49,6 +49,25 @@ the session's memory; older rulings live in the commits and tickets named.
   new failure. The order of cancellation is not changed. Code: `await_root_destroy` links the stall and the destroy's
   failure (as #1315 for a plain destroy); test `a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure`.
 
+## A shared client's opening owns its connecting (#1316, 2026-12-06; owner: taken with #1367; Fable's direction on the ticket)
+
+- std only (http/client.ok), no rule changes. The HTTP/2 and mixed pools hold a `HttpSharedClientConnector` (the
+  client's resolver, TLS policy, client policy, clock, its routing when it has one, `multiplexing`), made with the
+  `HttpSharedClientState`. `take(key, url)` starts the opening as `transport.opening(connector.connecting(url))`: the
+  connecting (and its route) is fresh in the opening's call, so the opening's INPUTS own it and it ends with the
+  opening. Before, the request's frame owned it; when that request left while others waited for the conversation,
+  the running opening still borrowed it and 20.9 lent it to the `transports` group until the client closed (h2 3
+  values, mixed 2 per event: `Http2ConversationConnecting`/`Http2Connecting`/`HttpEndpointSelection`,
+  `HttpSelectedConnecting`/`HttpEndpointSelection`).
+- A request still validates its URL before its operation (`HttpEndpointSelection`, discarded) and, through a proxy,
+  its routing's connecting after the cleanup is armed, at the same points as before; a connecting it no longer passes
+  on. The acquisition loop passes the url; each new conversation gets its own connecting (they hold no state).
+- Unchanged: retry and timeout semantics (no request is sent again; the leaving request leaves by its own deadline;
+  the waiters keep the conversation), the HTTP/1.1 client, the public API. Not taken: the two alternatives the ticket
+  names (the leaving request waits for the opening; the conversation closed for its waiters).
+- Binding the connecting to a `let` in `take()` brings the retention back (take's frame owns it and lends it): it must
+  stay fresh in the call (cli test `a_shared_clients_opening_keeps_nothing_of_a_request_that_left`).
+
 ## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
 
 - **Reading** (std/http/internal/http2_reading.ok): `Http2BufferedInput` reads the transport up to 65536 bytes at a
