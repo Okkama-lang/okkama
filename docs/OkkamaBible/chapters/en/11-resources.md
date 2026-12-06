@@ -163,8 +163,9 @@ identities, not names.
   (Section 20.9) is never fresh: an action that returns it hands it to the
   caller's scope, even when the caller does not bind the result, and no
   action it is passed to adopts it. That scope destroys it when it closes if
-  the task has finished reading, or else when the task's last hold on it ends;
-  either way exactly once.
+  the task has finished by then; otherwise whoever keeps it for the task, the
+  task's group or the program (Section 20.9), destroys it when that closes.
+  Either way it is destroyed exactly once.
 - **A returned object moves to the caller.** When an action ends, the
   resources reachable from its result are released from its ownership and
   taken over by the caller. In the opening example, `kept` closes
