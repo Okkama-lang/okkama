@@ -2258,16 +2258,16 @@ impl Runtime {
     /// failure is attached to it as a secondary, as on every close).
     #[cfg(test)]
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
-        let from = self.serial_now();
-        self.close_root_awaiting(ctx, primary, from).0
+        let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+        self.close_root_awaiting(ctx, primary, &mut end).0
     }
 
     /// `close_root`, and whether it awaited an async destroy. #1367 (owner, 2026-12-06): the program's end awaits an
     /// async destroy of what the root keeps, as a settling scope does (`await_root_destroy`), on a failing exit too;
     /// the close resumes after it, as a settling scope's does. The root is closing only while the close itself runs:
-    /// a Future an async destroy leaves running detaches to a new root, which the end closes next. `from`: the
-    /// identity serial when the end began; only frames made after it run while a destroy is awaited.
-    pub(crate) fn close_root_awaiting(&mut self, ctx: *mut Ctx, mut primary: Option<Word>, from: u64)
+    /// a Future an async destroy leaves running detaches to a new root, which the end closes next. `end`: what the
+    /// end gave up and when it began (`tasks::End`); the frames it gave up are never resumed (`of_the_end`).
+    pub(crate) fn close_root_awaiting(&mut self, ctx: *mut Ctx, mut primary: Option<Word>, end: &mut crate::tasks::End)
         -> (Option<Word>, bool) {
         let Some(root) = self.resources.root.take() else { return (primary, false) };
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
@@ -2289,17 +2289,25 @@ impl Runtime {
         self.roots.push((root, Repr::Ref));
         let mut awaited = false;
         loop {
+            // What the root's synchronous close spawns (a plain destroy's `spawn` or `group.start`) is not the end's to
+            // resume, and, before the first destroy the end awaits, neither is a task still listed from before.
+            let mark = self.spawned.len();
             self.resources.root_closing = true;
             let closed = self.region_close_until(ctx, root, &[], primary, true);
             self.resources.root_closing = false;
             match closed {
                 Closed::Done(done) => {
+                    if end.awaited {
+                        self.abandon_spawned(mark);
+                    }
                     primary = done;
                     break;
                 }
                 Closed::Async(object, so_far) => {
+                    self.abandon_spawned(if end.awaited { mark } else { 0 });
+                    end.awaited = true;
                     awaited = true;
-                    match self.await_root_destroy(ctx, object, so_far, from) {
+                    match self.await_root_destroy(ctx, object, so_far, end) {
                         Ok(next) => primary = next,
                         Err(next) => {
                             primary = next;
@@ -2561,6 +2569,14 @@ impl Runtime {
                     None => continue,
                 },
                 None => {
+                    // #1367: a Future the root closer closes while it runs (no other close does: they detach it) is
+                    // given up: the end never resumes it after its inputs were destroyed.
+                    if frame && self.resources.root_closing
+                        && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
+                    {
+                        crate::tasks::set(object, crate::tasks::FLAGS,
+                            crate::tasks::get(object, crate::tasks::FLAGS) | crate::tasks::ABANDONED);
+                    }
                     self.set_owner(object, Owner::Dead);
                     if frame && !self.resources.lent_holders.is_empty() && !self.defer_result_pins(object, region) {
                         self.release_lent(object);

@@ -252,22 +252,23 @@ fn the_root_awaits_a_suspended_destroy_while_a_task_of_the_end_runs() {
         let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
         r.roots.push((gate, Repr::Ref));
         let (root, object) = rooted_guard(&mut r, gate);
-        let from = r.serial_now();
+        let mut from = crate::tasks::End { from: r.serial_now(), awaited: false };
         let opener = ready_opener(&mut r, gate);
         let mut ctx = context(&mut r);
-        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, from);
+        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, &mut from);
         assert!(awaited && failure.is_none() && ctx.status == OK);
         assert_eq!(tasks::get(opener, STATE), DONE, "a task of the end runs");
         assert_eq!(r.owner_of(object), Some(Owner::Dead));
         assert_eq!(r.region_len(root), 0);
         assert!(r.resources.root.is_none());
         // Closed once: nothing is left to destroy or await.
-        assert_eq!(r.close_root_awaiting(&mut ctx, None, from), (None, false));
+        assert_eq!(r.close_root_awaiting(&mut ctx, None, &mut from), (None, false));
         Ok(())
     }).unwrap();
 }
 
-/// #1367: a task left from before the end is never resumed while the end awaits a destroy (the root closer may have
+/// #1367: a frame from before the end that nothing of the end awaits and that is not a task (here made by hand: no
+/// program leaves one, Fable's review) is never resumed while the end awaits a destroy (the root closer may have
 /// destroyed what it reads; before #1367 nothing ran after the root closed). The same opener, made before the end,
 /// stays where it was; the destroy cannot complete, and that stall is the run's failure, worded for the end.
 #[test]
@@ -278,9 +279,9 @@ fn the_end_never_resumes_a_task_left_from_before_and_reports_a_stalled_destroy()
         r.roots.push((gate, Repr::Ref));
         let opener = ready_opener(&mut r, gate);
         let (root, object) = rooted_guard(&mut r, gate);
-        let from = r.serial_now();
+        let mut from = crate::tasks::End { from: r.serial_now(), awaited: false };
         let mut ctx = context(&mut r);
-        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, from);
+        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, &mut from);
         assert!(awaited && ctx.status == OK);
         assert_eq!(tasks::get(opener, STATE), RUNNING, "a task from before the end is not resumed");
         let failure = failure.expect("a stalled destroy fails the run");
@@ -304,9 +305,9 @@ fn a_failing_destroy_the_end_awaits_follows_the_primary_failure() {
             if let Some(primary) = primary {
                 r.roots.push((primary, Repr::Ref));
             }
-            let from = r.serial_now();
+            let mut from = crate::tasks::End { from: r.serial_now(), awaited: false };
             let mut ctx = context(&mut r);
-            let (failure, awaited) = r.close_root_awaiting(&mut ctx, primary, from);
+            let (failure, awaited) = r.close_root_awaiting(&mut ctx, primary, &mut from);
             assert!(awaited && ctx.status == OK);
             let failure = failure.expect("a failure");
             let cleanup = match primary {
@@ -322,6 +323,68 @@ fn a_failing_destroy_the_end_awaits_follows_the_primary_failure() {
             assert_eq!(r.owner_of(object), Some(Owner::Dead));
             assert_eq!(r.region_len(root), 0);
         }
+        Ok(())
+    }).unwrap();
+}
+
+/// A RUNNING frame of `Opener.open`, rooted, not queued.
+fn running_frame(runtime: &mut Runtime, gate: Word) -> Word {
+    let frame = runtime.future_new(4, &[gate]);
+    tasks::set(frame, STATE, RUNNING);
+    runtime.roots.push((frame, Repr::Ref));
+    frame
+}
+
+/// #1367 (Fable's review of the first rule): the end resumes by state, not by birth. A frame made before the end
+/// runs when a frame of the end awaits it (a cold Future a destroy starts, F5); a frame only a given-up frame awaits,
+/// and a given-up frame, never (F1, F2); a frame nobody awaits is the end's when the end made it.
+#[test]
+fn the_end_resumes_its_own_work_by_state_not_by_birth() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let old = running_frame(&mut r, gate);
+        let old_awaited = running_frame(&mut r, gate);
+        let old_given_up = running_frame(&mut r, gate);
+        let old_awaited_by_given_up = running_frame(&mut r, gate);
+        tasks::set(old_given_up, FLAGS, tasks::get(old_given_up, FLAGS) | ABANDONED);
+        r.listen(old_awaited_by_given_up, old_given_up);
+        let end = End { from: r.serial_now(), awaited: true };
+        let new = running_frame(&mut r, gate);
+        r.listen(old_awaited, new);
+        assert!(r.of_the_end(new, &end, 0), "made by the end");
+        assert!(r.of_the_end(old_awaited, &end, 0), "awaited by the end's work");
+        assert!(!r.of_the_end(old, &end, 0), "from before, nobody of the end awaits it");
+        assert!(!r.of_the_end(old_given_up, &end, 0), "given up");
+        assert!(!r.of_the_end(old_awaited_by_given_up, &end, 0), "only a given-up frame awaits it");
+        let new_given_up = running_frame(&mut r, gate);
+        tasks::set(new_given_up, FLAGS, tasks::get(new_given_up, FLAGS) | ABANDONED);
+        assert!(!r.of_the_end(new_given_up, &end, 0), "given up, though the end made it");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367 (F1, F3): the tasks listed from a mark on are given up and unlisted (what the root's synchronous close
+/// spawned, or tasks of the end that could not settle); a settled one is only unlisted; the ones before the mark stay.
+#[test]
+fn the_end_gives_up_the_tasks_listed_after_its_mark() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let kept = running_frame(&mut r, gate);
+        let given_up = running_frame(&mut r, gate);
+        let settled = running_frame(&mut r, gate);
+        tasks::set(settled, STATE, DONE);
+        for task in [kept, given_up, settled] {
+            r.spawned.push(task);
+        }
+        r.abandon_spawned(1);
+        assert_eq!(r.spawned, vec![kept]);
+        assert_eq!(tasks::get(kept, FLAGS) & ABANDONED, 0);
+        assert_ne!(tasks::get(given_up, FLAGS) & ABANDONED, 0);
+        assert_eq!(tasks::get(settled, FLAGS) & ABANDONED, 0);
         Ok(())
     }).unwrap();
 }

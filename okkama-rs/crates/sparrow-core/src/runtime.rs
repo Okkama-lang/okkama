@@ -1371,12 +1371,12 @@ impl Runtime {
             // #1367: it awaits their async destroys; what such a destroy left ends as main's work did.
             let mut closed = primary;
             if ctx.status == OK {
-                // Frames made from here on are the end's own; older ones stay where shutdown left them.
-                let from = self.serial_now();
+                // #1367: the end of the program; what it gives up is never resumed (`tasks::End`, `of_the_end`).
+                let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
                 let awaited;
-                (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, from);
+                (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, &mut end);
                 if awaited {
-                    while self.end_cleanup_round(&mut ctx, &mut closed, from) {}
+                    while self.end_cleanup_round(&mut ctx, &mut closed, &mut end) {}
                 }
             }
             if rooted {
