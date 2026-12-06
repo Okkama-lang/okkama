@@ -5440,3 +5440,172 @@ fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended
     result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
         owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
 }
+
+/// #1367 (owner, 2026-12-06): the programs in `tests/root_cleanup`, a value with an `async destroy` that the
+/// program's end keeps (Bible 20.9), with `SHAPE` replaced, on the three engines: exit status, stdout, report and
+/// the destroy trace. Every identity is destroyed at most once and none is left owned at shutdown.
+fn root_cleanup_shape(file: &str, shape: &str) -> (i32, String, String, Vec<String>) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (code, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("root-cleanup-{}-{shape}", file.trim_end_matches(".ok")), &program);
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert!(!summary.contains("left owned at shutdown"), "{summary}");
+    (code, stdout, stderr, destroyed)
+}
+
+/// The lent `Slow`'s async destroy ran to its end exactly once: one trace line (never refused) and its last line.
+fn assert_slow_destroyed_once(destroyed: &[String], stdout: &str) {
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    assert!(!destroyed.iter().any(|line| line.starts_with("destroy refused")), "{destroyed:?}");
+    assert_eq!(stdout.lines().filter(|line| *line == "off: lent").count(), 1, "the destroy ran to its end: {stdout}");
+}
+
+/// #1367: the program's end awaits the async destroy of a value it keeps (lent to a spawned child that outlived its
+/// lender): the destroy suspends on a timer and completes, once, after `main ends`; the run exits 0. Before, the
+/// root closed synchronously and refused it ("released in a synchronous scope", exit 1).
+#[test]
+fn the_end_of_the_program_awaits_a_suspended_async_destroy_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "suspends");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: while the end awaits the destroy, the tasks the destroy starts make progress (two group members, each after
+/// a timer), and the destroy finishes after them.
+#[test]
+fn tasks_an_async_destroy_starts_at_the_end_of_the_program_make_progress() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "helper");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper a runs\nhelper b runs\noff: lent\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a task the destroy spawns and leaves running ends as `main`'s spawned tasks do: cancelled after the
+/// destroy, its cleanup runs, and the run exits 0 (§20.13: a plain cancellation is not a failure).
+#[test]
+fn a_task_an_async_destroy_spawns_at_the_end_is_cancelled_as_mains_are() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "spawns");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper cancelled\n"),
+        "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: when `main` fails, the end still awaits the destroy; the report and the exit status are
+/// `main`'s alone (before, the refusal followed as a secondary).
+#[test]
+fn the_end_awaits_an_async_destroy_when_main_fails_and_keeps_mains_report() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: the same when a spawned child's failure ends the run (§20.13): the child's report, exit 1.
+#[test]
+fn the_end_awaits_an_async_destroy_when_a_tasks_failure_ends_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "child_fails");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"cancelled reading lent\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: an async destroy that fails at the end, with no other failure, fails the run as a synchronous
+/// one does there.
+#[test]
+fn an_async_destroy_failing_at_the_end_fails_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "destroy_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315 and #1318: a task's failure, `main`'s failure and a failing async destroy at the end: the task's
+/// report first, `main`'s as its secondary, then the destroy's, each once; the destroy's failure replaces nothing.
+#[test]
+fn an_async_destroy_failing_at_the_end_follows_the_runs_failures_in_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "both_fail");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"cancelled reading lent\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a destroy that waits for an event nobody can set any more cannot complete; the end reports it as `async
+/// main` reports a stall (Bible 20.13, "When nothing can run"), with no timeout. The destroy ran once (it began).
+#[test]
+fn an_async_destroy_that_cannot_complete_at_the_end_is_reported() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stall");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\n"), "{stderr}");
+    assert!(stderr.starts_with(
+        "RuntimeError: the end of the program cannot complete: no task can make progress"
+    ), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367: a task left running from before the end (a group child of `lend` that borrows the value, detached to the
+/// root; its wait is woken as `main` ends) is closed by the root closer and never resumed while the end awaits the
+/// value's destroy: it would read the value under its destroy. Before #1367 nothing ran after the root closed.
+#[test]
+fn the_end_never_resumes_a_task_the_root_closer_closed() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "old_task");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1317: a let-go member's failing result destroy and a failing async destroy of the root: the let-go
+/// failure first, the root's after it, each once; with `main` failing, `main`'s report leads (#1318's order).
+#[test]
+fn a_let_go_failure_and_a_failing_async_destroy_at_the_end_keep_their_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("let_go.ok", "quiet");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.outcome\nSecondary cleanup failure:\n  Broken: Broken.slow\n"), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    let (status, stdout, stderr, _) = root_cleanup_shape("let_go.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.outcome\n",
+        "Secondary cleanup failure:\n  Broken: Broken.slow\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.slow").count(), 1, "{stderr}");
+}
+
+/// #1367: a child the destroy leaves running when its inner block closes goes to the end with the lamp it borrows,
+/// as any running child does (Bible 20.9): it reads the lamp, the destroy ends, and the lamp is destroyed after it,
+/// once (the end closes the root it made). The root is closing only while its own close runs.
+#[test]
+fn a_child_an_async_destroy_leaves_running_at_the_end_keeps_what_it_borrows() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "leaves");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper reads inner\noff: lent\noff: inner\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367: a task the destroy spawns and that cannot settle when the end cancels it stalls the end; the stall follows
+/// `main`'s failure as a secondary, which stays the report and keeps the exit status.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_follows_mains_failure() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stuck_task");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper stuck\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
+    )), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
