@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Channels whose unread messages hold only each other's capabilities close together (#1347; 2026-12-06, Fable's sketch)
+
+- Fable's review of #1311/#1312 §3.3, implemented without a contract change (ABI 1, SPB, compiler and language
+  unchanged): a channel keeps `in_packets`, the part of `holders` that other channels' packets own (`capability_moved`,
+  through `Runtime::channel_packets`, a cold map from a live packet to its channel; `take_packet` drops the counts of
+  what a closing packet owned). When a capability's death (`channel_released`) or a pin handover
+  (`packet_held_only_by_itself`) leaves `holders == in_packets > 0`, `closed_channels` walks forward from that channel
+  through the capabilities the packets own, takes as members the channels with a live packet and all capabilities in
+  packets, and drops, until none does, a member whose capabilities are not all in members' packets. What is left has no
+  capability outside its packets: those packets close into the closing region, as #1312's own packet does.
+- Counted only where rule C counts: a capability the packet owns directly (not one inside a Future or another region
+  inside a message). `in_packets` is a trigger; the walk decides from what the packets hold and `holders`.
+- Visible only where messages were never destroyed: they are destroyed once, where the twin that reads them in the same
+  scope destroys them. A receiving end held outside the set keeps it open (`kept`).
+
 ## The end of the program awaits an async destroy (#1367, owner's decision 2026-12-06, option (c))
 
 - Owner, 2026-12-06: on a normal process exit the runtime awaits pending `async destroy`s of what the root keeps;

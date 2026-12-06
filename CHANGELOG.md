@@ -62,6 +62,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - An unread channel message that holds a capability of its own channel (a fresh or a borrowed endpoint, or the channel
   itself) is destroyed with the channel's last capability outside the message, as an unread message without one is.
   Before, neither the message nor what it held was ever destroyed (#1312).
+- Unread messages of channels that hold only each other's capabilities (two channels, or a ring of more) are destroyed
+  with the last of those channels' capabilities held outside the messages, as one channel's unread message is: each
+  message once, where the same program reading the messages in that scope destroys them. A capability held outside,
+  such as a receiving end the caller keeps, keeps the messages until it closes. Before, neither the messages nor what
+  they held were ever destroyed (#1347).
 - A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
   it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
   theirs (#1345).
@@ -95,7 +100,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Known limitations
 
-- Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
 - A running child that borrows another group of its block made after its own group (or in an inner block) does not
   keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
   child borrows when it was started directly in that group's block (#1360). Sending the group with the child would
