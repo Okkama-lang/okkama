@@ -749,17 +749,15 @@ it, through the end of the result's own `destroy` (issue #1346). A child's
 result is kept by its group, or by the program for a detached task, until that
 closes. If the result borrows a value of another owner, an outer block's pool
 for instance, and the block closes first, the pool goes with the result and is
-destroyed after it, so the result's `destroy` can still read it. An
-`async destroy` can too while a group keeps the result; the end of the program
-cannot await one yet, so a value with an `async destroy` that the program
-keeps to its end ends it with a failure (issue #1367). This holds whether the
-child finished before or after its starter's scope closed, for a finished
-future that a child was given, and for a future that a child was given before
-that future finished (issue #1354), also when the child's group closes while
-the child still runs (issue #1356). One case is not covered yet, and there the
-borrowed value can close before the result's `destroy` reads it: a finished
-future returned by the action that owns the value its result borrows (issue
-#1357).
+destroyed after it, so the result's `destroy`, an `async destroy` too, can
+still read it, also when the program's end keeps the result (issue #1367).
+This holds whether the child finished before or after its starter's scope
+closed, for a finished future that a child was given, and for a future that a
+child was given before that future finished (issue #1354), also when the
+child's group closes while the child still runs (issue #1356). One case is not
+covered yet, and there the borrowed value can close before the result's
+`destroy` reads it: a finished future returned by the action that owns the
+value its result borrows (issue #1357).
 
 ## 20.10 Streams: `for await`
 

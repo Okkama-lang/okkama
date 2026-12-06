@@ -23,13 +23,15 @@ the session's memory; older rulings live in the commits and tickets named.
     pin holder and leaves the rest): a pin by a holder outside the set's packets keeps its channel readable. In the walk
     each capability a member's packet owns is a record that holds its channel while the owning member and every member
     whose packet pins it stay; `holders == 0` closes at once only when no such pin exists (`packet_capability_pinned`).
-    Fixes #1312's one-channel form too (wrong in release/075 since #1312, right on 0.7.4). Not done (a ticket of the
-    coordinator's): when that outside pin goes and nobody took the capability, the messages stay (Fable's a2, as 0.7.4).
+    Fixes #1312's one-channel form too (#1365: wrong in release/075 since #1312, right on 0.7.4). Not done (#1364):
+    when that outside pin goes and nobody took the capability, the messages stay (Fable's a2, as 0.7.4).
   - F3: members found through an index, the fixpoint a work list (each record once), `CLOSED_CHANNELS_MEMBERS` = 256
     per walk; a longer walk closes nothing (a chain is no closed set: its cascade closes it).
-  - F2 (#1362, a bound capability that a surviving child borrows dies before the child takes it; capabilities queued
-    after Futures in `region_close_until`'s first loop) comes later, after #1354/#1356 rebuild that loop.
-  - The hidden form (a capability in a Future's inputs inside a message) stays a known limitation.
+  - F2 (#1362, a bound capability that a surviving child borrows dies before the child takes it), on the ownership
+    stack after #1354/#1356/#1367: `queue_private` puts a channel's capability in a queue of its own (not with the
+    groups), and `region_close_until`'s first loop takes it after the Futures, so the child (or the root with a
+    spawned task, its `async destroy`s awaited by #1367) takes a bound capability it borrows before it closes.
+  - The hidden form (a capability in a Future's inputs inside a message) stays a known limitation (#1363).
 
 ## The end of the program awaits an async destroy (#1367, owner's decision 2026-12-06, option (c))
 
@@ -89,9 +91,9 @@ the session's memory; older rulings live in the commits and tickets named.
   and pinned a group another packet of the close held, sending it to the root (q4 `message_first`, a new async
   failure); the `Closing.groups` flag was removed. `lend` also leaves an identity that owns the keeper with the close
   (#1311's invariant; defensive).
-- Async destroy at the program's end (R3, owner's decision pending, ticket #1367): a value with an `async destroy`
-  these fixes bring to the root (q3 `root_keeper`, `then_drained`; q5 `spawn_running` through #1354) ends the program
-  with the failure, as its twins already do on release/075; before, its destroy never ran or read a closed value.
+- Async destroy at the program's end (R3): the owner chose option (c), #1367 (its entry): the end awaits it, so q3
+  `root_keeper`, `then_drained` and q5 `spawn_running` end with exit 0, each destroy once, the result before what it
+  borrows.
 - Visible: k14 `root_keeper`, `then_drained`, `twin_root` (a Future the child's drained keeper held) equal their
   finished twin. Unchanged: k1 `newer_lent`, k9 `inner_group`, k16 `block_fails_inner` (the newer sibling group
   closes with the block under the running child: #1356 stays open for groups), k17 `newer` (clean) and `older`

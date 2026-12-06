@@ -95,23 +95,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   was destroyed with its owner and the result's destroy read it afterwards (#1354).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
-  what the result borrows; an `async destroy` of a result the program's end keeps fails instead (#1367, below).
+  what the result borrows, an `async destroy` included (#1367).
   Before, the Future closed with the block: it could still run after its close, and its result's `destroy` never ran
   or read a value already destroyed (part of #1356).
+- A bound channel end that a child outliving its block borrows (`let rx = ch.receiving(); group.start(read(rx))`, or
+  `spawn`) is no longer destroyed before the child takes it. The block's close now hands its Futures over before it
+  closes its channel capabilities, so the child takes the end with it, as it takes a fresh one, and an unread message
+  is destroyed after the child has read it (a group child) or at the program's end (a spawned task), an `async
+  destroy` of a part included (#1367). Before, the end closed with the block and the message was destroyed under the
+  child, which then read it (#1362).
 
 ### Known limitations
 
 - Unread messages of channels that hold each other's capabilities only through a Future inside a message (in its
-  inputs) are still never destroyed, for one channel and for several; nor are those of a ring of more than 256
-  channels (#1347 hidden form).
+  inputs) are still never destroyed, for one channel and for several (#1363); nor are those of a ring of more than 256
+  channels (#1347).
+- An unread message holding a channel capability that another holder also pinned is never destroyed when that pin
+  goes and no holder takes the capability: nothing checks the channel again (#1364; the same on 0.7.4).
 - A running child that borrows another group of its block made after its own group (or in an inner block) does not
   keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
-  child borrows when it was started directly in that group's block (#1360). Sending the group with the child would
-  make the program's end close it, which cannot await an `async destroy` (owner, 2026-12-06).
-- The end of the program cannot await an `async destroy`: a value with one that the program keeps to its end (a
-  detached task's result, what such a result borrows) ends the program with "an object with an async destroy was
-  released in a synchronous scope". Since #1354 and #1356 such a value reaches the program's end in more programs, where
-  before its `destroy` never ran or read a value already destroyed (#1367).
+  child borrows when it was started directly in that group's block (#1360).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
   with the action, before the result's destroy reads it (#1357).
 

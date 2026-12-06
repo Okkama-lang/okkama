@@ -24,8 +24,8 @@ merges). Runtime only (decisions.md, #1347's entry): `Channel::in_packets`, `Run
 ### After Fable's review of 13720ee09 (rebased on release/075 4e28cdfa9, 2026-12-06)
 
 Review: scratchpad r075/fable-review-1347.md. Done here: F1 (1ad6d7227), F3 (734294a57), tests (3454a3dfb), the hidden
-form back in Known limitations. Not here: F2 (#1362, after #1354/#1356); a2 (an outside pin gone, nobody took the
-capability: the messages stay, as on 0.7.4; a ticket of the coordinator's).
+form back in Known limitations (#1363). Not here: F2 (#1362, after #1354/#1356; done on the ownership stack, see its
+entry); a2 (an outside pin gone, nobody took the capability: the messages stay, as on 0.7.4; #1364).
 - Visible without F2: a bound receiving end that a group child or a spawned task borrows (`b1 group_bound`,
   `spawn_bound`) dies before the child takes it; the pair then closes under the child, which reads a destroyed message
   (on the base the leak hid it). F2 must land before the release.
@@ -81,9 +81,8 @@ close's groups have closed.
 - Tests: tweed_ownership 172/172 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
   over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent, q4 message_first/group_first/twin; q2 kept and
   kept_pipe against their twins; k16 two_groups_own*); packet_tests 46/46.
-- R3 (owner's decision pending, #1367): q3 `root_keeper`, `then_drained` and q5 `spawn_running` (the latter already on
-  fix/1354-keeper-futures) now end with the async-destroy failure at the program's end, as their twins on
-  release/075; before, the destroy never ran or read a closed pool.
+- R3 settled by #1367 (the end awaits an async destroy): on the stack q3 `root_keeper`, `then_drained` and q5
+  `spawn_running` end with exit 0, each destroy once.
 - Probes against release/075: changed exactly the five #1354 forms of the branch below plus k14 `root_keeper`,
   `then_drained`, `twin_root`; k17 `newer` stays clean, `older` fails as on release/075; newer_lent, k9 inner_group,
   k16 block_fails_inner unchanged (#1356 stays open for groups).
