@@ -805,13 +805,32 @@ impl Runtime {
     /// from `was` to `now`: a capability of a channel entering that channel's packet (an unread message holding it)
     /// no longer holds the packet open, and one leaving it (delivered) does again. A capability inside the packet
     /// dies only with the packet, when `holders` is already 0 (`channel_released` saturates).
+    /// #1347: one entering or leaving another channel's packet still holds its own packet open, and is counted in
+    /// `in_packets` as well.
     fn capability_moved(&mut self, object: Word, was: Owner, now: Owner) {
         if heap::kind(self.heap.header_of(object)) != heap::OBJECT {
             return;
         }
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return };
+        let channel = channel.clone();
+        let packet = channel.borrow().packet;
+        let other = |runtime: &Self, owner: Owner| match owner {
+            Owner::Region(region) => region != packet && runtime.channel_packet(region),
+            _ => false,
+        };
+        let (left, entered) = (other(self, was), other(self, now));
         let mut channel = channel.borrow_mut();
-        let packet = channel.packet;
+        match (left, entered) {
+            (false, true) => {
+                okkama_devtrace::count!("runtime", "channel: capability entered another channel's packet (#1347)");
+                channel.in_packets += 1;
+            }
+            (true, false) => {
+                okkama_devtrace::count!("runtime", "channel: capability left another channel's packet (#1347)");
+                channel.in_packets = channel.in_packets.saturating_sub(1);
+            }
+            _ => {}
+        }
         if packet == UNBOUND {
             return;
         }
@@ -828,17 +847,134 @@ impl Runtime {
         }
     }
 
+    /// #1347: whether `region` is a channel's live packet.
+    fn channel_packet(&self, region: Word) -> bool {
+        self.channel_packets.get(&region).and_then(std::rc::Weak::upgrade).is_some_and(|channel| channel.borrow().packet == region)
+    }
+
     /// #1312: `object`, a capability a pin just handed to `holder`, went into its own channel's packet, and no
     /// capability outside the packet is left: only its own messages hold it, so it closes now (the packet, taken
-    /// from the channel, to drain into the closing region).
-    fn packet_held_only_by_itself(&mut self, object: Word, holder: Word) -> Option<Word> {
+    /// from the channel, to drain into the closing region). #1347: the capability went into a packet and every
+    /// capability of its channel left outside sits in another channel's packet: the packets of the set of channels
+    /// whose unread messages hold only each other (`closed_channels`) go into `others`, to close here as well.
+    fn packet_held_only_by_itself(&mut self, object: Word, holder: Word, others: &mut Vec<Word>) -> Option<Word> {
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
-        let mut channel = channel.borrow_mut();
-        if channel.packet != holder || channel.holders > 0 {
+        let channel = channel.clone();
+        let (packet, holders, in_packets) = {
+            let channel = channel.borrow();
+            (channel.packet, channel.holders, channel.in_packets)
+        };
+        if packet == UNBOUND {
             return None;
         }
-        okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
-        Some(std::mem::replace(&mut channel.packet, UNBOUND))
+        if packet == holder && holders == 0 {
+            okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
+            return Some(self.take_packet(&channel));
+        }
+        if holders > 0 && holders == in_packets {
+            others.extend(self.closed_channels(channel));
+        }
+        None
+    }
+
+    /// #587: `channel`'s packet, taken to close (its messages drain into the closing region). #1347: it is no live
+    /// packet any more, and the capabilities of other channels it owns leave it with its messages: their channels no
+    /// longer count them in `in_packets`.
+    fn take_packet(&mut self, channel: &Rc<RefCell<crate::primitives::Channel>>) -> Word {
+        let packet = std::mem::replace(&mut channel.borrow_mut().packet, UNBOUND);
+        if self.channel_packets.remove(&packet).is_none() {
+            return packet;
+        }
+        let mut seen = crate::word::FastSet::default();
+        for index in 0..self.region_len(packet) {
+            let entry = self.region_get(packet, index);
+            if let Some(other) = self.capability_in(packet, entry)
+                && !Rc::ptr_eq(&other, channel)
+                && seen.insert(entry)
+            {
+                let mut other = other.borrow_mut();
+                other.in_packets = other.in_packets.saturating_sub(1);
+            }
+        }
+        packet
+    }
+
+    /// #1347: the channel of `entry` when it is a channel's capability that `packet` owns.
+    fn capability_in(&self, packet: Word, entry: Word) -> Option<Rc<RefCell<crate::primitives::Channel>>> {
+        if heap::kind(self.heap.header_of(entry)) != heap::OBJECT || self.owner_of(entry) != Some(Owner::Region(packet)) {
+            return None;
+        }
+        match self.states.get(&entry) {
+            Some(crate::primitives::State::Channel(channel)) => Some(channel.clone()),
+            _ => None,
+        }
+    }
+
+    /// #1347: `start`, whose packet is live, has capabilities left only in other channels' packets. Finds the set of
+    /// channels whose unread messages hold only each other's capabilities, if `start` leads to one, and takes their
+    /// packets to close. Members: channels with a live packet whose every capability outside it sits in another
+    /// channel's packet, found from `start` through the capabilities their packets own. A member whose capabilities
+    /// are not all in members' packets is held from outside, and so is everything its packet holds: it leaves the
+    /// set, until no member does. No program can reach what is left: no capability of it is outside its packets.
+    fn closed_channels(&mut self, start: Rc<RefCell<crate::primitives::Channel>>) -> Vec<Word> {
+        okkama_devtrace::count!("runtime", "channel: walk for packets holding only each other (#1347)");
+        let mut members = vec![start];
+        // (the member whose packet owns it, the member it is a capability of): one per capability.
+        let mut held: Vec<(usize, usize)> = Vec::new();
+        let mut seen = crate::word::FastSet::default();
+        let mut at = 0;
+        while at < members.len() {
+            let packet = members[at].borrow().packet;
+            for index in 0..self.region_len(packet) {
+                let entry = self.region_get(packet, index);
+                let Some(channel) = self.capability_in(packet, entry) else { continue };
+                if Rc::ptr_eq(&channel, &members[at]) || !seen.insert(entry) {
+                    continue;
+                }
+                let member = match members.iter().position(|member| Rc::ptr_eq(member, &channel)) {
+                    Some(member) => member,
+                    None => {
+                        let candidate = channel.borrow();
+                        if candidate.packet == UNBOUND || candidate.holders != candidate.in_packets {
+                            // Nothing to close, or held from outside: what it holds is no concern of this set.
+                            continue;
+                        }
+                        drop(candidate);
+                        members.push(channel);
+                        members.len() - 1
+                    }
+                };
+                held.push((at, member));
+            }
+            at += 1;
+        }
+        let mut live = vec![true; members.len()];
+        loop {
+            let mut inside = vec![0usize; members.len()];
+            for &(packet, member) in &held {
+                if live[packet] {
+                    inside[member] += 1;
+                }
+            }
+            let mut changed = false;
+            for (member, channel) in members.iter().enumerate() {
+                if live[member] && inside[member] != channel.borrow().holders {
+                    live[member] = false;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut packets = Vec::new();
+        for (member, channel) in members.iter().enumerate() {
+            if live[member] {
+                okkama_devtrace::count!("runtime", "channel: packet closed, held only by other closed packets (#1347)");
+                packets.push(self.take_packet(channel));
+            }
+        }
+        packets
     }
 
     /// A send is accepted into the buffer: the channel's packet takes the fresh message from the sender's INPUTS.
@@ -851,6 +987,7 @@ impl Runtime {
             }
             let packet = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
             channel.borrow_mut().packet = packet;
+            runtime.channel_packets.insert(packet, Rc::downgrade(channel));
             packet
         };
         let inputs = self.held(sender, crate::tasks::Held::Inputs);
@@ -1142,15 +1279,25 @@ impl Runtime {
         self.resources.static_settling.insert(frame, (future, primary));
     }
 
-    /// A capability of a channel dies: the packet, when it was the last one, to close with it.
-    fn channel_released(&mut self, object: Word) -> Option<Word> {
+    /// A capability of a channel dies: the packet, when it was the last one, to close with it. #1347: when every
+    /// capability left sits in another channel's packet, the packets of the set of channels whose unread messages hold
+    /// only each other (`closed_channels`) go into `others`, to close with it.
+    fn channel_released(&mut self, object: Word, others: &mut Vec<Word>) -> Option<Word> {
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
-        let mut channel = channel.borrow_mut();
-        channel.holders = channel.holders.saturating_sub(1);
-        if channel.holders > 0 || channel.packet == UNBOUND {
+        let (packet, holders, in_packets) = {
+            let mut channel = channel.borrow_mut();
+            channel.holders = channel.holders.saturating_sub(1);
+            (channel.packet, channel.holders, channel.in_packets)
+        };
+        if packet == UNBOUND || (holders > 0 && holders != in_packets) {
             return None;
         }
-        Some(std::mem::replace(&mut channel.packet, UNBOUND))
+        let channel = channel.clone();
+        if holders == 0 {
+            return Some(self.take_packet(&channel));
+        }
+        others.extend(self.closed_channels(channel));
+        None
     }
 
     /// Group registration admits fresh Futures without taking external owners.
@@ -2516,12 +2663,15 @@ impl Runtime {
                 self.lend_survivor(object, region, root, false, None);
                 continue;
             }
+            // #1347: packets of channels whose unread messages hold only each other's capabilities, closing here too.
+            let mut others = Vec::new();
             // #915: a pinned Future or capability goes to its pin's holder instead.
             let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })) {
                 // #1312: a capability that went into its own channel's packet, with no capability left outside
                 // it: the packet closes here, into this region, with the capability (queued again from it).
-                Some(holder) => match if frame { None } else { self.packet_held_only_by_itself(object, holder) } {
+                Some(holder) => match if frame { None } else { self.packet_held_only_by_itself(object, holder, &mut others) } {
                     Some(packet) => [Some(packet), None],
+                    None if !others.is_empty() => [None, None],
                     None => continue,
                 },
                 None => {
@@ -2530,7 +2680,7 @@ impl Runtime {
                         self.release_lent(object);
                     }
                     // A channel's last capability closes its unread messages with it (#587).
-                    match if frame { None } else { self.channel_released(object) } {
+                    match if frame { None } else { self.channel_released(object, &mut others) } {
                         Some(packet) => [Some(packet), None],
                         None => self.private_regions(object),
                     }
@@ -2539,7 +2689,7 @@ impl Runtime {
             // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
             let lingering = group && matches!(self.states.get(&object),
                 Some(crate::primitives::State::Group(g)) if g.discarding && g.cancelled);
-            for owned in regions.into_iter().flatten() {
+            for owned in regions.into_iter().flatten().chain(others) {
                 self.release_pins(owned);
                 // Rehomed identities are no packet members (P1): its packets dissolve into it first.
                 self.expand_packets(owned);
@@ -3631,3 +3781,7 @@ pub const PACKET_MIN_MAX: usize = 1 << 20;
 #[cfg(test)]
 #[path = "packet_tests.rs"]
 mod packet_tests;
+
+#[cfg(test)]
+#[path = "channel_cycle_tests.rs"]
+mod channel_cycle_tests;
