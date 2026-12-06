@@ -1944,7 +1944,8 @@ impl Runtime {
         // A Future whose retained inputs reach no free identity: the walk would find at most the Future.
         if let Some(found) = self.lone_frame(value) {
             if let Some(frame) = found {
-                if own || self.rehomed(frame) {
+                // #1353: a Future another holder pins (a child awaits it) is no fresh temporary either.
+                if own || self.rehomed(frame) || self.pinned_by_another(frame, region) {
                     self.set_owner(frame, Owner::Region(region));
                     self.dev_owned(frame, region);
                 }
@@ -1961,6 +1962,7 @@ impl Runtime {
         // #1353 (fix A of the joint review): a free value another holder still reads through a pin is no fresh
         // temporary: the region that receives it owns it, with what it reaches, so no callee adopts it as a fresh
         // argument and destroys it under its reader. The pin then hands it over when the region closes.
+        let adopted = own;
         let own = own
             || (!self.resources.pins.is_empty() && found.iter().any(|&object| self.pinned_by_another(object, region)));
         for object in found {
@@ -1980,8 +1982,9 @@ impl Runtime {
         // #529: an adopting walk (from no region) took every free identity the value reaches, so a reference
         // array reaches none now. A big one is summarized at once (the walk's own size rule), so the slices and
         // merges later made from it inherit the summary instead of being walked.
+        // Only after an adopting walk: one #1353 made owning walked from this region and skipped what it held.
         let header = self.heap.header_of(value);
-        if own
+        if adopted
             && heap::kind(header) == heap::ARRAY
             && header & (heap::SUMMARY | heap::PACKED) == 0
             && Repr::from_bits((header >> 9) & 3) == Repr::Ref
