@@ -1,5 +1,24 @@
 # State (update at the end of every task)
 
+## #1354 alone — fix/1354-keeper-futures (2026-12-06)
+
+Owner, 2026-12-06: no new async-destroy failure from #1356, so the joint diff fix/1354-1356-keeper-futures (pushed,
+not merged) is replaced by two branches from release/075 4e28cdfa9: this one (#1354) and fix/1356-carry-futures on
+top of it (worktree okkama-work/p-0750-1356). Worktree okkama-work/p-0750-1354, target t-0750-1354.
+- Runtime: `lent.rs::taken_by_keeper` (holder follows its Future; a finished one pins its result's borrows; one that
+  can still run gets a holder without pins, `publish` pins later), called from `lend`'s `taken` loop and from
+  `region_close_until`'s finished-child branch. No Runtime field (`--lib layout_runtime` green).
+- Tests: tweed_ownership block at the end (`keeper_shape`: three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`; files
+  `tests/result_borrows/k5.ok`, `k14.ok`, k6 `taken_running`), 167/167 with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  channel_pins 15/15; packet_tests 44/44 (four new).
+- Probes against release/075 (debug, cage, JIT/GC stress/interpreter/`PACKET_MIN=1`): changed exactly k5
+  `taken_running_receiver`, `taken_running_argument`; k14 `two_readers`, `with_finished_child`,
+  `with_finished_child_later` (each now equal to its finished twin). k14 `root_keeper`, `then_drained`, `twin_root`
+  stay as on release/075 (they need the drain of fix/1356-carry-futures); nothing got worse.
+- Probes j1–j11, p/n: unchanged (only n2 `two_channels`, #1347, leaks, as on release/075). Differential release/075
+  vs this branch (debug, cage, JIT and interpreter; stdout, exit, report, destroy trace): t/ 70, the Bible's examples
+  256, examples/ 342: 0 changed, no double destroy; std `run -t` std/async (11 modules): 0 changed. Bible --check green.
+
 ## #1382 the editor leaves out `missing-docs` warnings — fix/1382-lsp-missing-docs, from release/075 (2026-12-06)
 
 Worktree okkama-work/p-0750-1382, target t-0750-1382 (remove after merge). The LSP had no diagnostic configuration

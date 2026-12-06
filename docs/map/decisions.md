@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Futures a keeper takes with a child (#1354; 2026-12-06, Fable's design 2 §3; owner: no new async-destroy failure)
+
+- Owner, 2026-12-06 (via the coordinator, answering the k17 `newer` question): #1356 must not add a new failure
+  "an object with an async destroy was released in a synchronous scope". The joint #1354+#1356 diff
+  (fix/1354-1356-keeper-futures, which sends a newer sibling group to the root with the child) is not merged; #1354
+  goes alone, #1356 separately as "the child carries Futures, not groups".
+- Rule (`lent.rs::taken_by_keeper`): a Future a keeper takes not as the child but with it (from `lend`'s walk, or from
+  the walk of a finished group child in `region_close_until`) gets a holder with that keeper. A holder it has already
+  (#1346's result pins, its own lent pins) follows it: its keeper becomes the new one. A finished Future pins what its
+  result borrows (#1346, fix B). One that can still run (COLD, RUNNING) gets a holder without pins, so `publish`
+  (`lent_keeper_to_end` → `pin_result_borrows`, unchanged) pins its result's borrows when it finishes; while it runs,
+  the task that can run it holds what it reads. A failure or a close before it runs drops the holder.
+- Visible: k5 `taken_running_*`, k14 `two_readers`, `with_finished_child*`, k6 `taken_running` equal their finished
+  twins. Not by this rule alone: a Future whose keeper drains while its reader runs (k14 `root_keeper`,
+  `then_drained`, `twin_root`), #1356's drain.
+
 ## The editor leaves out `missing-docs` warnings (#1382, 2026-12-06; owner's preference in the brief)
 
 - `okkama lsp` publishes every diagnostic except a `missing-docs` Warning (`lsp.rs::shown_in_editor`); a completed
@@ -81,8 +97,8 @@ the session's memory; older rulings live in the commits and tickets named.
   (`defer_result_pins`, `release_result_pins`, `result_pins`), with that region as keeper meanwhile; a pin of a value
   that region owns itself is dropped by #1311's rule (keeper is the closing region), so #1346's own
   `drop_result_pins_of` was removed at the rebase. Visible: a borrowed value whose owner closes first now closes after
-  the result (n4 outer_owner, j2, j3, j8), once. Not covered: a Future a keeper took while it still ran and that
-  finished later (#1354, CHANGELOG Known limitations, Bible 20.9).
+  the result (n4 outer_owner, j2, j3, j8), once. A Future a keeper took while it still ran and that finished later:
+  #1354 (entry above).
 
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 
