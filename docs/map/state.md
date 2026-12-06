@@ -1,5 +1,25 @@
 # State (update at the end of every task)
 
+## #1347 channels whose unread messages hold only each other's capabilities — fix/1347-two-channel-cycle (2026-12-06)
+
+Branch from release/075 d60f96c7f; worktree okkama-work/p-0750-1347, target t-0750-1347. Not merged (the coordinator
+merges). Runtime only (decisions.md, #1347's entry): `Channel::in_packets`, `Runtime::channel_packets` (cold),
+`capability_moved` counts entering/leaving another channel's packet, `take_packet` for every packet taken,
+`closed_channels` (forward walk plus fixpoint) from `channel_released` and `packet_held_only_by_itself`.
+- Layout: hot part unchanged (5920), `PINNED_SIZE` 6240 → 6248 (+8, the boxed map). Micro A/B not run for this ticket:
+  only moves of channel capabilities and packet closes touch the new code; the release's micro A/B covers it.
+- Tests: tweed_ownership `CHANNEL_CYCLES` (two channels: fresh, bound, closed, mixed with an own capability, main's
+  scope; borrowed capabilities handed in by pins, `backs`; three in a ring; a read breaking the cycle; a receiving end
+  kept outside), three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`, expectations from read twins on d60f96c7f; sparrow-core
+  `channel_cycle_tests` (4). tweed_ownership 167/167 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1,
+  packet_tests 40/40, layout_runtime 2/2. Mutations: see the tests commit (the drop on leaving a packet only adds walks
+  that close nothing: caught by a unit test only).
+- Differential d60f96c7f vs the fix (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's probes p/n, joint j1–j11, joint2
+  and joint3 k-probes, 246 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: only n2 `two_channels`
+  changed (now destroys both messages; no leak counter left anywhere); k1 `future_lent` timed out once under load on both,
+  equal when rerun alone. t/ and examples with the Bible's examples, 419 programs × JIT and interpreter: 0 changed
+  (web/login.ok timed out on the base under load, equal alone); std/async `run -t` 11 modules: 0 changed. The #1347
+  counters fire in no corpus program.
 ## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
 
 Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and
