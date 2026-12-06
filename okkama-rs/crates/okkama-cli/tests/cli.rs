@@ -2074,14 +2074,15 @@ fn lsp_shows_an_accessor_note_as_information() {
 }
 
 /// #1017: checking a file that imports an open one does not replace the open
-/// file's own diagnostics (its `missing-docs` warnings) with what the
+/// file's own diagnostics (its `unresolved-doc-link` warning; #1382: no
+/// longer `missing-docs`, which the editor leaves out) with what the
 /// importer's check sees of it, whichever of them is checked last.
 #[test]
 fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     let dir = std::env::temp_dir().join(format!("okkama-lsp-importer-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
-    let library = "module a_lib;\nobject Thing {\n    Thing() {}\n    bad() is int { missing; }\n}\n";
+    let library = "module a_lib;\n// See [Nowhere].\nobject Thing {\n    Thing() {}\n    bad() is int { missing; }\n}\n";
     let importer = "module z_app;\nimport \"a_lib\" take Thing;\nmain() is int { 0; }\n";
     std::fs::write(dir.join("a_lib.ok"), library).unwrap();
     std::fs::write(dir.join("z_app.ok"), importer).unwrap();
@@ -2100,7 +2101,8 @@ fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     let own = opened.first().expect("the library's own diagnostics").clone();
     assert_eq!(own["version"], 1, "{own}");
     let count = own["diagnostics"].as_array().unwrap().len();
-    assert!(own["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "missing-docs"), "{own}");
+    assert!(own["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "unresolved-doc-link"), "{own}");
+    assert!(own["diagnostics"].as_array().unwrap().iter().all(|d| d["code"] != "missing-docs"), "{own}");
     // A change of the library checks it, then (sorted later) its importer.
     client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": library_uri, "version": 2}, "contentChanges": [{"text": library.replace("missing;", "missing; ")}]}));
     let changed = published(&client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": importer_uri}})));
@@ -2111,6 +2113,95 @@ fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     client.request("shutdown", serde_json::Value::Null);
     client.notify("exit", serde_json::Value::Null);
     drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1382: `okkama lsp` (its default invocation, over stdio) leaves out the
+/// `missing-docs` warnings of undocumented public actions, an enum and its
+/// cases, on open and after each edit, in the checked file and in an opened
+/// import. Errors (type, syntax, an import's) and the other lint rules
+/// (`unresolved-doc-link`, `unused-let`) still publish, and `okkama lint`
+/// still reports `missing-docs` for the same file.
+#[test]
+fn lsp_leaves_out_missing_docs_and_publishes_the_rest() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-missing-docs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let library = "module shapes;\n// See [Nowhere].\nobject Shape {\n    Shape() {}\n    area() is int { 0; }\n}\nenum Kind = (round, square);\n";
+    let app = "module app;\nimport \"shapes\" take Shape;\n\n// See [Missing].\nobject Box {\n    Box() {}\n    size() is int {\n        let spare = 1;\n        0;\n    }\n}\nenum Stage = (created, done);\nmain() is int { Shape().area(); }\n";
+    std::fs::write(dir.join("shapes.ok"), library).unwrap();
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    let library_uri = format!("file://{}", dir.join("shapes.ok").display());
+    let app_uri = format!("file://{}", dir.join("app.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    // The last diagnostics published for `uri`: (line, code, severity, message).
+    let last = |seen: &[serde_json::Value], uri: &str| -> Vec<(u64, String, u64, String)> {
+        let params = seen.iter().rev()
+            .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri)
+            .unwrap_or_else(|| panic!("diagnostics of {uri}: {seen:?}"));
+        params["params"]["diagnostics"].as_array().unwrap().iter().map(|d| (
+            d["range"]["start"]["line"].as_u64().unwrap(),
+            d["code"].as_str().unwrap_or("").to_string(),
+            d["severity"].as_u64().unwrap(),
+            d["message"].as_str().unwrap().to_string(),
+        )).collect()
+    };
+    let codes = |found: &[(u64, String, u64, String)]| -> Vec<(u64, String)> {
+        let mut codes: Vec<_> = found.iter().filter(|d| !d.1.is_empty()).map(|d| (d.0, d.1.clone())).collect();
+        codes.sort();
+        codes
+    };
+    let symbols = |client: &mut DocLsp, uri: &str| client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let change = |client: &mut DocLsp, uri: &str, version: i32, text: &str| client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}));
+
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": app_uri, "version": 1, "text": app}}));
+    let opened = last(&symbols(&mut client, &app_uri), &app_uri);
+    // LSP lines are 0-based: the doc link on 4, `spare` on 8.
+    assert_eq!(codes(&opened), [(3, "unresolved-doc-link".to_string()), (7, "unused-let".to_string())], "{opened:?}");
+    assert!(opened.iter().all(|d| d.2 != 1), "{opened:?}");
+
+    // A type error after an edit publishes; `missing-docs` still does not.
+    let typed = app.replace("main() is int { Shape().area(); }", "main() is int { let wrong is int = \"bad\"; wrong + Shape().area(); }");
+    change(&mut client, &app_uri, 2, &typed);
+    let found = last(&symbols(&mut client, &app_uri), &app_uri);
+    assert!(found.iter().any(|d| d.0 == 12 && d.1.is_empty() && d.2 == 1), "{found:?}");
+    assert!(found.iter().all(|d| d.1 != "missing-docs"), "{found:?}");
+    // A syntax error publishes.
+    change(&mut client, &app_uri, 3, &app.replace("let spare = 1;", "let = 1;"));
+    let found = last(&symbols(&mut client, &app_uri), &app_uri);
+    assert!(found.iter().any(|d| d.0 == 7 && d.2 == 1), "{found:?}");
+    // Back to the documented-less text: the same set as on open.
+    change(&mut client, &app_uri, 4, app);
+    assert_eq!(last(&symbols(&mut client, &app_uri), &app_uri), opened);
+
+    // An opened import publishes its own lint, without `missing-docs`.
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": library_uri, "version": 1, "text": library}}));
+    let seen = symbols(&mut client, &library_uri);
+    assert_eq!(codes(&last(&seen, &library_uri)), [(1, "unresolved-doc-link".to_string())], "{seen:?}");
+    // Its error publishes on it and, copied, on the importer's import.
+    change(&mut client, &library_uri, 2, &library.replace("area() is int { 0; }", "area() is int { \"text\"; }"));
+    let seen = symbols(&mut client, &library_uri);
+    let own = last(&seen, &library_uri);
+    assert!(own.iter().any(|d| d.0 == 4 && d.2 == 1), "{own:?}");
+    assert!(own.iter().all(|d| d.1 != "missing-docs"), "{own:?}");
+    // The edit checks the library, then its open importer, in one batch.
+    let importer = last(&seen, &app_uri);
+    assert!(importer.iter().any(|d| d.0 == 1 && d.2 == 1 && d.3.contains("shapes.ok:5:")), "{importer:?}");
+    assert!(importer.iter().all(|d| d.1 != "missing-docs"), "{importer:?}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+
+    // The standalone linter still reports them: the constructor and action, the enum and its cases.
+    for (file, names) in [("app.ok", ["Box.Box", "Box.size", "Stage", "Stage.created", "Stage.done"]), ("shapes.ok", ["Shape.Shape", "Shape.area", "Kind", "Kind.round", "Kind.square"])] {
+        let lint = okkama().args(["lint", dir.join(file).to_str().unwrap()]).env("OKKAMA_STDLIB_DIR", std_dir()).output().unwrap();
+        let text = stdout(&lint);
+        assert_eq!(text.matches("warning[missing-docs]").count(), names.len(), "{file}: {text}");
+        for name in names {
+            assert!(text.contains(&format!("warning[missing-docs]: public declaration `{name}` has no documentation")), "{file}: {name}: {text}");
+        }
+        assert!(text.contains("warning[unresolved-doc-link]"), "{file}: {text}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

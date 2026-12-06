@@ -869,7 +869,10 @@ Speaks the Language Server Protocol on standard input and output, for
 editors: diagnostics, hover, go to definition, completion, signature help,
 document symbols, references, highlights, rename and formatting. Open files
 are checked from the editor's buffers; std comes from OKKAMA_STDLIB_DIR or the
-`stdlibPath` initialization option.
+`stdlibPath` initialization option. Diagnostics are those of `okkama lint`
+except the missing-docs warning (an undocumented public declaration), left
+out while editing; `okkama lint` still reports it, and a completed std
+documentation wave's missing-docs error still shows.
 ";
 
 const FMT_HELP: &str = "okkama fmt — format Okkama source files

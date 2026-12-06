@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The editor leaves out `missing-docs` warnings (#1382, 2026-12-06; owner's preference in the brief)
+
+- `okkama lsp` publishes every diagnostic except a `missing-docs` Warning (`lsp.rs::shown_in_editor`); a completed
+  std wave's `missing-docs` Error still shows (it fails `check`). No server flag and no client setting: the LSP had
+  no diagnostic configuration, and the narrow filter keeps analysis errors and every other lint
+  (`unresolved-doc-link`, `doc-note`, …). `okkama lint`, `okkama man`, doctests and std documentation gates are
+  unchanged; the warning is still produced by `ide::lint::missing_docs` and filtered only at publishing.
+
 ## A shared client's opening owns its connecting (#1316, 2026-12-06; owner: taken with #1367; Fable's direction on the ticket)
 
 - std only (http/client.ok), no rule changes. The HTTP/2 and mixed pools hold a `HttpSharedClientConnector` (the

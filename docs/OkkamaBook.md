@@ -4784,6 +4784,11 @@ lint prints and the editor shows as information, but that never makes lint's
 exit status 1. Errors and warnings do. Lint also prints everything `okkama
 check` reports for the file.
 
+The editor (`okkama lsp`) shows the same findings, except the `missing-docs`
+warning: it would flag every public declaration while it is being written
+(#1382). Run `okkama lint` to see it; a completed std wave's `missing-docs`
+error still shows in the editor.
+
 ### 28.4 `okkama man`
 
 A module documents itself in ordinary `//` comments, and `okkama man` reads

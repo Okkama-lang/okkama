@@ -327,12 +327,12 @@ impl Server {
         // Диагностики по файлам; ошибки других файлов — ещё и на первом импорте корня.
         let mut by_path: HashMap<String, Vec<lsp_types::Diagnostic>> = HashMap::new();
         by_path.entry(source.name().to_string()).or_default();
-        let import_range = inspection
-            .diagnostics
+        let shown: Vec<&ide::Diagnostic> = inspection.diagnostics.iter().filter(|found| shown_in_editor(found)).collect();
+        let import_range = shown
             .iter()
             .any(|found| found.path != source.name())
             .then(|| first_import_range(&source));
-        for found in &inspection.diagnostics {
+        for found in shown {
             let mut diagnostic = lsp_diagnostic(found.range, found.severity, found.message.clone());
             if let Some(code) = &found.code {
                 diagnostic.code = Some(lsp_types::NumberOrString::String(code.clone()));
@@ -359,7 +359,7 @@ impl Server {
                 .push(diagnostic);
         }
         // Another open file publishes its own, fuller set (its linter, its
-        // `missing-docs`): what this file's check sees of it does not replace
+        // documentation links): what this file's check sees of it does not replace
         // that (#1017: the file checked last in a batch won).
         by_path.retain(|path, _| path == source.name() || !self.open_path(path));
         let previous = self
@@ -870,6 +870,15 @@ impl Server {
     }
 }
 
+/// Whether the editor shows a diagnostic (#1382): every one but a
+/// `missing-docs` warning, which would flag each public declaration while it
+/// is being written. `okkama lint` and the documentation gates still report
+/// it, and a completed std wave's `missing-docs` error (a `check` failure)
+/// still shows.
+fn shown_in_editor(found: &ide::Diagnostic) -> bool {
+    !(found.code.as_deref() == Some("missing-docs") && found.severity == ide::Severity::Warning)
+}
+
 /// Where copies of other files' errors go: the first import declaration, as
 /// the syntax tree has it (#1017: the first letters `import` anywhere, in a
 /// comment too, were taken); the first line when the file does not parse.
@@ -1008,6 +1017,22 @@ mod tests {
         assert!(members.iter().any(|m| m.documentation.contains("Unsaved amount")));
         assert!(!members.iter().any(|m| m.label == "secret"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #1382: only a `missing-docs` warning is left out of the editor; its
+    /// error (a completed std wave), other rules and analysis errors stay.
+    #[test]
+    fn the_editor_leaves_out_only_missing_docs_warnings() {
+        let found = |code: Option<&str>, severity| ide::Diagnostic {
+            path: "a.ok".into(), range: ide::Range::default(), severity, message: String::new(),
+            code: code.map(str::to_string), unnecessary: false,
+        };
+        assert!(!shown_in_editor(&found(Some("missing-docs"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(Some("missing-docs"), ide::Severity::Error)));
+        assert!(shown_in_editor(&found(Some("unresolved-doc-link"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(Some("doc-note"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(None, ide::Severity::Error)));
+        assert!(shown_in_editor(&found(None, ide::Severity::Warning)));
     }
 
     #[test]

@@ -13,6 +13,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   child's group closes or the program ends (#1314).
 - HTTP/2: a body whose length its source knows (a body in memory, for one) ends its stream with its last DATA frame
   instead of an empty DATA frame after it, on the client and on the server (#1305).
+- The editor (`okkama lsp`) no longer shows the `missing-docs` warning on each undocumented public declaration while
+  it is being written (#1382). Analysis errors and the other lint rules, `unresolved-doc-link` among them, still
+  show, and so does a completed std wave's `missing-docs` error; `okkama lint`, `okkama man`, doctests and the std
+  documentation gates are unchanged.
 
 ### Performance
 

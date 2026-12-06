@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1382 the editor leaves out `missing-docs` warnings — fix/1382-lsp-missing-docs, from release/075 (2026-12-06)
+
+Worktree okkama-work/p-0750-1382, target t-0750-1382 (remove after merge). The LSP had no diagnostic configuration
+(initializationOptions carry only `stdlibPath`/`importDirs`), so the narrow filter: `lsp.rs::shown_in_editor` drops a
+diagnostic with code `missing-docs` and severity Warning before publishing (own file, copies on the import line).
+A completed std wave's `missing-docs` error still publishes (it fails `check`). No flag; `okkama lint`/`man`, doctests,
+std documentation gates, `ide::lint`/`ide::index` unchanged; `Inspection.diagnostics` still carries the warning.
+Playground (okkama-wasm) not touched. Docs: `okkama lsp --help`, Book 28.3 EN/RU, vscode-okkama README, pipeline.md.
+- Tests: cli `lsp_leaves_out_missing_docs_and_publishes_the_rest` (stdio, default invocation: open, type and syntax
+  errors on didChange, back to the text, opened import's own lint and its error copied on the import, then
+  `okkama lint` still names all ten declarations); `lsp_an_importer_does_not_replace_an_open_file_diagnostics` now
+  uses `unresolved-doc-link`; unit `the_editor_leaves_out_only_missing_docs_warnings` (bin test: Wave only, the hook
+  refuses `--bin`). Mutation (filter off): both cli tests fail.
+
 ## #1316 a shared client's opening owns its connecting — fix/1316-shared-opening, from release/075 4e28cdfa9 (2026-12-06)
 
 Worktree okkama-work/p-0750-1316, target t-0750-1316 (macOS, gate profile), Docker volume
