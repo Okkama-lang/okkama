@@ -159,7 +159,12 @@ identities, not names.
 - **Parameters and receivers borrow.** An action that receives an existing
   object does not own it. A *fresh* argument nobody owns yet, such as
   `use(Handle(...))`, is adopted by the called action and destroyed when it
-  returns, unless the action returns it.
+  returns, unless the action returns it. A value a running task still reads
+  (Section 20.9) is never fresh: an action that returns it hands it to the
+  caller's scope, even when the caller does not bind the result, and no
+  action it is passed to adopts it. That scope destroys it when it closes if
+  the task has finished reading, or else when the task's last hold on it ends;
+  either way exactly once.
 - **A returned object moves to the caller.** When an action ends, the
   resources reachable from its result are released from its ownership and
   taken over by the caller. In the opening example, `kept` closes
