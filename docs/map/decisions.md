@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
+
+- Owner, 2026-12-06: the value passes to the caller's scope; it is destroyed when that scope closes if the reader has
+  finished, otherwise the destroy waits for the end of the last hold; exactly once. Bible 11.5 (EN, RU) says so.
+- Runtime: `region_add` owns a free value (with what it reaches) that a holder other than the region pins
+  (`pinned_by_another`; the region's own pins from `claim_pins` do not count). The pin hands it to the child's keeper
+  when the scope closes while the child can still read it. Fable's prototype from the joint review of #1311, #1314,
+  #1346. Fixes j7 (#1345's lamp read inside the block, a use-after-destroy on v0.7.4), j11 (#1311's gate turned a
+  leak into a destroy under the child) and j4 `running_result_discarded` (a leak).
+- With it (Fable's §4.1 accepted, refined): a lent child rehomed from its group's drained packet gets as keeper the
+  place the loop will send it: another group that lists it, the root when it still runs (what it borrows goes with it,
+  20.9: a running child borrowing a newer sibling group), else the closing region (that pin is dropped).
+
 ## No ownership cycles through groups and own channels: option B′ (#1311, #1312, #1345; 2026-12-06, owner; Fable's design)
 
 - Owner, 2026-12-06: B′ for 0.7.5, full option B (a returned value a child in the caller's group can still read belongs
@@ -21,9 +34,9 @@ the session's memory; older rulings live in the commits and tickets named.
     pin on it.
   - G3: `hand_to_pin_holder` drops a lent pin whose keeper the identity owns.
   - G4 (#1345): a free pinned identity goes to the keeper through `lend`, with what it reaches.
-  - Found while building it: a lent child rehomed from its group's drained packet gets the closing region as keeper,
-    and a pin handing to that region during the same close is dropped (the nested shape handed a group into the drained
-    packet; on v0.7.4 that leaked as well).
+  - Found while building it: a lent child rehomed from its group's drained packet gets a new keeper (refined with
+    #1353, section above), and a pin handing to the closing region during the same close is dropped (the nested shape
+    handed a group into the drained packet; on v0.7.4 that leaked as well).
 - Channels (rule C, #1312): `holders` counts capabilities outside the channel's own packet (`capability_moved` in
   `hand_over`, `hold_message`, the pin handover); a pin handing a capability into its own packet with no capability
   left outside closes the packet in that close (`packet_held_only_by_itself`). `channel_released` unchanged.

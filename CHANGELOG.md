@@ -22,6 +22,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
   it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
   theirs (#1345).
+- A value a running child still reads is no longer destroyed under it when the caller drops it and calls an action on
+  it (or on a part of it) in the same block. The value belongs to the caller's scope (Bible 11.5): it is destroyed when
+  that scope closes if the child has finished reading, otherwise when the child's last hold ends, exactly once. Before,
+  the first action called on it took it over as a fresh argument and destroyed it on return (#1353).
 
 ### Known limitations
 

@@ -17,8 +17,16 @@ the G1 keep re-walk, tests, documents.
   the JIT and on the interpreter: 0 changed stdout, exit, report or destroy trace; 0 leak counters on either side; the
   gate and rule C counters fired nowhere. std `run -t`, 506 modules on the fix (120 refused by the cage: network,
   processes): no gate, rule C or leak counter.
-- Open: the Wave (clippy, every suite, std with network, external packages' tests); micro A/B of async and channel cells
-  (`publish` and `hand_over` gained one check each).
+- Joint review (Fable): merge after fix A. Fix A (#1353, owner 2026-12-06: the receiving scope owns a value another
+  holder pins; destroyed with it if the reader has finished, else after the last hold; once) in `region_add`, Bible
+  11.5 EN/RU; a running lent child whose group drains gets the root as keeper (a borrowed sibling group goes with it).
+  Tests j4, j7, j11, the sibling group (three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`), unit tests for fix A and the
+  closing-region drop; mutations in the commit.
+- Differential v0.7.4 vs the new head (debug, cage): t/ 70, examples 77, Bible examples 268, JIT and interpreter: 0
+  changes. Probes 94 + 52 (j1–j11), JIT, interpreter, GC stress, `SPARROW_CORE_PACKET_MIN=1`: the configurations
+  agree; only `two_channels` (#1347) still leaks. std `run -t` 506 modules: no gate, rule C or leak counter; fix A fires
+  in std/http/http2_session.ok (80 adds), with the same output and destroy trace as v0.7.4 (JIT, interpreter).
+- Open: micro A/B of async and channel cells (`publish`, `hand_over`, `region_add` gained one check each).
 
 ## Release 0.7.4 candidate (2026-12-05)
 
