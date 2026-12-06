@@ -46,6 +46,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
 - A Future that a child's keeper took with the child while that Future was still running, and that finished later,
   does not keep what its result borrows (#1354).
+- A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
+  with the action, before the result's destroy reads it (#1357).
 
 ## [0.7.4] — 2026-12-05
 

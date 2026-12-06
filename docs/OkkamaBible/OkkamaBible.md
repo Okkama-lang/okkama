@@ -18849,9 +18849,11 @@ block's pool for instance, and the block closes first, the pool goes with the
 result and is destroyed after it, so the result's `destroy`, an
 `async destroy` too, can still read it. This holds whether the child finished
 before or after its starter's scope closed, and for a finished future that a
-child was given. One case is not covered yet (issue #1354): a future that a
-child's keeper took with the child while that future was still running, and
-that finished later.
+child was given. Two cases are not covered yet, and there the borrowed value
+can close before the result's `destroy` reads it: a future that a child's
+keeper took with the child while that future was still running, and that
+finished later (issue #1354); and a finished future returned by the action
+that owns the value its result borrows (issue #1357).
 
 ## 20.10 Streams: `for await`
 
