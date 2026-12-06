@@ -17,6 +17,17 @@ okkama-gate-target-p-0750-1316 (Linux gate okkama and cli tests); remove all wit
 - Differential vs release/075 (Docker, Linux gate okkama): 25 std http/web modules `run -t` identical (76 passes, plus
   the new one), also under `OKKAMA_VERIFY_OWNERSHIP=1` and the interpreter; examples/web and examples/http (14) and the
   Bible's 24-*-tests, JIT and interpreter, all green on both; t/ imports no HTTP.
+- PR #1368, CI 47643873918 (Linux "Tests (debug)"): the cli test's first case printed `h2 timeout: a timed out late`.
+  Cause: the old check bounded a's leaving at its deadline + 1 s, and the first timeout of a run pays the JIT's
+  compile of the leaving path (the same on release/075's client). Docker, debug okkama: first timeout case +430…480 ms
+  past the deadline (whichever protocol runs first; h2 again later +2…9 ms), gate build +240 ms, interpreter +68 ms;
+  with 4 busy loops on 2 CPUs +1.4…1.5 s, base and fix alike ("late"). Fix of the check (cli and std test): a leaves by
+  its own deadline (not before it on a timeout), while b still waits (`!b.done()`) and before b's deadline: a request
+  that waited for the opening (held by the gate until a left) could leave only at b's deadline. No bound on the
+  machine's time past the deadline; b starts 3.5 s after a (cli, limit 4 s; std 2.5 s, limit 3 s), so that much
+  slowness is tolerated. Debug, loaded: 20/20 pass (a left 5.3–5.5 s with limit 4 s, ≥ 3.2 s before b's deadline),
+  unloaded 10/10; the "awaits the opening" mutant now prints `late` (a left 7.76 s, b's deadline 7.72 s), the "closes
+  for the waiters" mutant fails b.
 
 ## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
 

@@ -2157,7 +2157,7 @@ hidden object HttpLeavingOpener {
             Duration(seconds: 10.rat());
         }
         else {
-            Duration(seconds: 2.rat());
+            Duration(seconds: 3.rat());
         };
         let client = HttpClient(
             resolver: HttpGatedResolution(gate),
@@ -2179,8 +2179,9 @@ hidden object HttpLeavingOpener {
             await clock.wait(Duration(seconds: rat(2, 10)));
         }
         else {
-            await clock.wait(Duration(seconds: rat(3, 2)));
+            await clock.wait(Duration(seconds: rat(5, 2)));
         }
+        let second_started = clock.monotonic_instant();
         let second = spawn get(base + "/second");
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
@@ -2196,25 +2197,24 @@ hidden object HttpLeavingOpener {
         catch e is Cancelled {
             "cancelled";
         };
-        let took = clock.monotonic_instant().minus(started);
-        // The gate opens only now: had the first waited for the opening, it
-        // would have left with the second's deadline, past these bounds.
-        let bound = if cancelled {
-            Duration(seconds: 2.rat());
-        }
-        else {
-            Duration(seconds: 3.rat());
-        };
+        let gone = clock.monotonic_instant();
+        // By its own deadline (not before it on a timeout) and not by the
+        // opening: the gate opens only now, so a first that waited for the
+        // opening could leave only once the second gave up, at the second's
+        // deadline, with the second done. How long leaving takes past the
+        // deadline is the machine's, not the contract's.
+        let timely = !second.done()
+            && gone < second_started.plus(limit)
+            && (cancelled || gone >= started.plus(limit));
         gate.set();
         let answered = await (await second).text();
         let again = await (await client.get(base + "/third")).text();
-        let timely = if took < bound {
+        left + " " + (if timely {
             "in time";
         }
         else {
             "late";
-        };
-        left + " " + timely + "; " + answered + "; " + again;
+        }) + "; " + answered + "; " + again;
     }
 }
 

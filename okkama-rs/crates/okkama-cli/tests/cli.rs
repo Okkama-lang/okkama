@@ -3081,8 +3081,10 @@ async main() is int {
 "#;
 
 /// #1316: two requests of a shared client (h2c, mixed; one connection) wait for one opening, and the first leaves
-/// before the opening can end, by its connection timeout or cancelled. The first leaves by its own deadline, the second
-/// and a third get their answers over the connection the first asked for, and the opening owns what it connects with:
+/// before the opening can end, by its connection timeout or cancelled. The first leaves by its own deadline, never by
+/// the opening's end (it is gone while the second still waits, before the second's deadline; how long leaving takes on
+/// a slow machine is not bounded: a debug JIT compiles that path on its first run), the second and a third get their
+/// answers over the connection the first asked for, and the opening owns what it connects with:
 /// nothing of the request that left is kept for the client's group (before: three values per case on h2c, two on
 /// mixed, until the client closed). HTTP/1.1 is the control.
 #[test]
@@ -3211,7 +3213,7 @@ object Case {
             Duration(seconds: 10.rat());
         }
         else {
-            Duration(seconds: 3.rat());
+            Duration(seconds: 4.rat());
         };
         let client = HttpClient(
             resolver: GatedResolver(gate),
@@ -3232,24 +3234,25 @@ object Case {
             await clock.wait(Duration(seconds: rat(2, 10)));
         }
         else {
-            await clock.wait(Duration(seconds: rat(5, 2)));
+            await clock.wait(Duration(seconds: rat(7, 2)));
         }
+        let b_started = clock.monotonic_instant();
         let b = spawn get(base + "/b");
         if cancelled {
             await clock.wait(Duration(seconds: rat(2, 10)));
             a.cancel();
         }
         let first = await Left(a).text();
-        let took = clock.monotonic_instant().minus(started);
-        // By its own deadline, with room for a slow machine: had it waited for
-        // the opening, which the gate holds until it left, it would have left
-        // with b's deadline (5.5 s; 10.2 s when cancelled).
-        let timely = if cancelled {
-            took < Duration(seconds: 2.rat());
-        }
-        else {
-            took < Duration(seconds: 4.rat()) && took >= Duration(seconds: 3.rat());
-        };
+        let left = clock.monotonic_instant();
+        // By its own deadline, not before it on a timeout, and not by the
+        // opening: the gate holds the opening until a has left, so a request
+        // that waited for it could leave only once b gave up, at b's deadline,
+        // with b done. No bound on the time a's leaving takes past its
+        // deadline: a machine's speed is not the contract (a slow debug JIT
+        // compiles the leaving path on its first run, #1316).
+        let timely = !b.done()
+            && left < b_started.plus(limit)
+            && (cancelled || left >= started.plus(limit));
         gate.set();
         let second = await (await b).text();
         let third = await (await client.get(base + "/c")).text();
