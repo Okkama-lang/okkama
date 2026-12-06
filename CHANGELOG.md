@@ -73,8 +73,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   theirs (#1345).
 - A value a running child still reads is no longer destroyed under it when the caller drops it and calls an action on
   it (or on a part of it) in the same block, a Future the child awaits included. The value belongs to the caller's
-  scope (Bible 11.5): it is destroyed when that scope closes if the child has finished by then, otherwise when what
-  keeps it for the child closes (the child's group, or the program), exactly once. Before, the first action called on
+  scope (Bible 11.5): it is destroyed once, at scope close if nothing else holds it, or after the last hold is released.
+  A finished child can still keep a hold through its group, so the value may outlive the caller's scope (#1358).
+  Before, the first action called on
   it took it over as a fresh argument and destroyed it on return. The same rule moves a destroy later for a value that
   an unread channel message or a result a group keeps also borrows, when it is passed to a new child as an argument:
   the child borrows it instead of owning it, and it is destroyed once, when the child's group closes, not at the end of
