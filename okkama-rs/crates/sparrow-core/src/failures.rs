@@ -116,9 +116,6 @@ pub struct Resources {
     /// identity whose owner closes goes to the keeper.
     pub(crate) lent_holders: HashMap<Word, Word>,
     lent_keepers: HashMap<Word, lent::Lent>,
-    /// #1346: finished children whose result pins (`pin_result_borrows`) a closing region keeps until its destroys,
-    /// async ones included, have all run: (that region, the child).
-    result_pins: Vec<(Word, Word)>,
     /// Pins a taking await or a returning scope left for the next region that takes this exact value.
     pending_pins: Option<(Word, Vec<Word>)>,
     /// #329: a static resource's async destroy still running, per awaiting frame (a frame suspends at one
@@ -2660,7 +2657,7 @@ impl Runtime {
         self.resources.released = released;
         self.roots.pop();
         // #1346: every destroy here has ended, a result's too: what the results borrowed is no longer kept for them.
-        if !self.resources.result_pins.is_empty() {
+        if !self.result_pins.is_empty() {
             self.release_result_pins(region);
         }
         self.region_clear(region);

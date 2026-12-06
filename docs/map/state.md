@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1346 layout: `result_pins` is in Runtime's cold part (2026-12-06)
+
+On PR #1355, CI's layout guard on macOS (`layout_runtime_hot_part_and_size_are_pinned`) failed: Runtime's hot part grew from 5920 to 5944 bytes, because #1346 added `result_pins: Vec<(Word, Word)>` to `Resources`.
+
+The field now lives in Runtime's cold part, next to `let_go_failures`, so the hot part stays at 5920. Only closes that have such children touch it. `PINNED_SIZE` goes from 6216 to 6240 (+24). Following the guard, the micro A/B is measured again before release; for 0.7.5 it is required anyway.
+
+Checks: `--lib layout_runtime` and `packet_tests` (40/40); `tweed_ownership` result_borrow (7) and async_destroy (7).
+
 ## #1346 a result keeps what it borrows through its destroy — fix/1346-result-borrow-pin (2026-12-06)
 
 Rebased over fix/1311-ownership-cycles ef6a51951 (with fix A) and #1314's commits; worktree okkama-work/p-0750-1314,

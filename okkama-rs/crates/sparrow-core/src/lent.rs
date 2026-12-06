@@ -103,16 +103,16 @@ impl Runtime {
         okkama_devtrace::count!("runtime", "finished child: result borrows kept to the end of its close");
         let until_closed = self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.until_closed);
         self.resources.lent_keepers.insert(holder, Lent { keeper: region, future, until_closed });
-        self.resources.result_pins.push((region, future));
+        self.result_pins.push((region, future));
         true
     }
 
     /// #1346: `region`'s close has ended: the result pins it kept go.
     pub(super) fn release_result_pins(&mut self, region: Word) {
         let mut at = 0;
-        while at < self.resources.result_pins.len() {
-            if self.resources.result_pins[at].0 == region {
-                let (_, future) = self.resources.result_pins.swap_remove(at);
+        while at < self.result_pins.len() {
+            if self.result_pins[at].0 == region {
+                let (_, future) = self.result_pins.swap_remove(at);
                 self.release_lent(future);
             } else {
                 at += 1;
