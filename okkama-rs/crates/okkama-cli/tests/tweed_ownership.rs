@@ -5729,3 +5729,126 @@ fn a_channel_cycle_a_capability_outside_holds_stays_open_until_it_closes() {
     channel_cycle("kept_unread", &format!("made\n{rest}"), 2);
     channel_cycle("twin_kept_unread", &format!("made\n{rest}"), 2);
 }
+
+// ---- #1347 after Fable's review (2026-12-06): pins from outside, tasks, depth, failures, structures, Futures ---------
+//
+// Programs in `tests/channel_cycles` (the review's probes). A cycle closes only when nothing outside it can read any of
+// its channels: a holder outside that pins a capability inside its packets (F1), a child, or a capability hidden in a
+// Future of a message keeps it. Expectations: the same program reading the messages (twins), the forms whose order
+// the first holder decides (`outside_then_*`, unchanged since 0.7.4), and Bible 20.9 for children and the root.
+
+/// One shape of a program in `tests/channel_cycles` (`SHAPE` written in, its twin switch `TWIN` off) on the three
+/// engines and under `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0, exactly `expected` on stdout, every traced identity
+/// destroyed once and nothing left owned at shutdown.
+fn channel_cycle_file(file: &str, shape: &str, expected: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""))
+        .replace("Environment().text(\"TWIN\")", "\"0\"");
+    let name = format!("channel-cycles-{}-{shape}", file.trim_end_matches(".ok"));
+    let (code, stdout, stderr, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((code, stdout.as_str()), (0, expected), "{file} {shape}: {stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("{name}-verify"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// #1347 (F1): a channel of the pair (or #1312's channel in its own message) is also in an unread message of a channel
+/// main keeps and reads after the block. Whoever reads that message reads the channel, so nothing closes with the
+/// block: main reads the message, as when the outside message is sent first.
+#[test]
+fn a_channel_another_channels_unread_message_also_holds_stays_readable() {
+    for shape in ["pair_then_outside", "outside_then_pair"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["own_then_outside", "outside_then_own"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread msg\ndestroyed msg\nmain ends\n");
+    }
+}
+
+/// #1347 (F1): the channel is also lent to a child of an outer group that reads it after the block: the child reads
+/// the message, which is destroyed after it, when its last holder closes.
+#[test]
+fn a_channel_a_running_child_also_borrows_stays_readable() {
+    channel_cycle_file("lent.ok", "pair_lent", "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("lent.ok", "own_lent", "block ends\nblock closed\ntask read msg\ndestroyed msg\nmain ends\n");
+}
+
+/// #1347: a task holds a capability of the pair (a fresh receiving end, the channel itself, an object holding it): a
+/// child of an outer group reads before the pair closes with the group's wait; a spawned task keeps the pair until the
+/// program's end (Bible 20.9).
+#[test]
+fn a_channel_cycle_a_task_holds_closes_after_the_task() {
+    for shape in ["group_fresh", "group_chan", "group_hub", "group_hub_fresh"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_fresh", "spawn_chan", "spawn_hub"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+}
+
+/// #1347: a capability hidden in the inputs of a Future inside an unread message is not seen as inside the set, so
+/// the cycle is never closed under a reader that reaches the channel through it: main reads through a receiving end
+/// and awaits the Future (`future_read`), or a worker reads through the Future it found in a message.
+#[test]
+fn a_capability_hidden_in_a_future_of_a_message_does_not_close_the_cycle_under_its_reader() {
+    channel_cycle_file("depth.ok", "future_read",
+        "block ends\nblock closed\nread ping\ndestroyed pong\nawaited\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("depth.ok", "hidden_reader",
+        "block ends\nblock closed\nread pung\nworker read pang\ndestroyed pang\nawaited\ndestroyed pung\nmain ends\n");
+}
+
+/// #1347: the cycle in an action's scope on the failure paths. A failing message destroy is delivered to the caller;
+/// on an unwind the action's own failure stays the primary one; an async destroy is awaited; a cancelled task and a
+/// group child destroy the messages once, when their scope closes.
+#[test]
+fn a_channel_cycle_closes_on_the_failure_paths() {
+    for (shape, expected) in [
+        ("plain", "action ends\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("destroy_fails", "action ends\ndestroyed pong\ndestroyed ping\ncaught 5\nmain ends\n"),
+        ("unwind", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("unwind_destroy_fails", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("async_destroy", "action ends\nspawned\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("cancelled", "spawned\ndestroyed pong\ndestroyed ping\ncancelled\nmain ends\n"),
+        ("group_child", "started\naction ends\ndestroyed pong\ndestroyed ping\nwaited\nmain ends\n"),
+    ] {
+        channel_cycle_file("failures.ok", shape, expected);
+    }
+}
+
+/// #1347: structures of a cycle: two messages in each channel, one bound capability in two messages (of one channel,
+/// or of two members of the set), a third channel holding both, a message read and sent again or answered, a cycle
+/// made in each pass of a loop, both channels closed explicitly. Each message once, newest first, as its twin.
+#[test]
+fn channel_cycles_of_several_messages_and_channels_close_once_newest_first() {
+    for (shape, expected) in [
+        ("two_each", "destroyed pong 2\ndestroyed pong 1\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_twice", "destroyed pong\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_in_two_members", "destroyed ping\ndestroyed both\ndestroyed pong\nblock ends\nmain ends\n"),
+        ("third_holds_both", "destroyed both\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_resend", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_answer", "answered ping\ndestroyed answer\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("loop", "destroyed pong 0\ndestroyed ping 0\ndestroyed pong 1\ndestroyed ping 1\ndestroyed pong 2\n\
+            destroyed ping 2\nblock ends\nmain ends\n"),
+        ("closed_explicitly_both", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+    ] {
+        channel_cycle_file("shapes.ok", shape, expected);
+    }
+}
+
+/// #1347: a Future in an unread message of the pair (a running child of an outer group, or cold and owned by the
+/// packet): the pair closes with its block, and the child goes on; a child holding the last outside capability of
+/// one channel keeps the pair until it ends.
+#[test]
+fn a_channel_cycle_whose_message_holds_a_future_closes_with_its_block() {
+    channel_cycle_file("futures.ok", "job_group",
+        "block ends\ndestroyed pong\ndestroyed ping\nblock closed\njob done\nmain ends\n");
+    channel_cycle_file("futures.ok", "job_cold", "block ends\ndestroyed pong\ndestroyed ping\nblock closed\nmain ends\n");
+    channel_cycle_file("futures.ok", "holder_group",
+        "block ends\nblock closed\nholder done\ndestroyed pong\ndestroyed ping\nmain ends\n");
+}
