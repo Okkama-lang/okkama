@@ -17,8 +17,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
   there is no timeout. By then the program's tasks have ended (the end cancels them first, §20.13): a destroy that
   awaits one gets its outcome (`Cancelled`), and one that waits for something only such a task could bring cannot
-  complete. So a destroy that was silently lost before (a value carried to the end only by a running task) now runs,
-  and where it fails or cannot complete the program now ends with exit 1 (#1367).
+  complete. An unfinished cleanup is an error (owner, 2026-12-06).
+
+  **Compatibility.** A program whose `async destroy` at the end was refused, or was silently lost (a value carried to
+  the end only by a running task), now runs it. Where that destroy needs a task the end has already cancelled (it
+  awaits the task, or waits for something only the task would bring), it cannot finish, and the run ends with that
+  cleanup failure: exit 1 when there was no failure before; otherwise the earlier failure stays the report and keeps
+  its exit status, and the cleanup failure follows it once as a secondary failure. The order in which the end cancels
+  tasks is unchanged (#1367).
 - A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
   for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
   child's group closes or the program ends (#1314).

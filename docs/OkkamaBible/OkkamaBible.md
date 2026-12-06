@@ -18823,7 +18823,10 @@ task of the program has ended: the end settles the tasks first (Section
 20.13) and closes what they borrowed after them. A destroy that awaits one of
 them gets its outcome, `Cancelled` if the end cancelled it, and a destroy that
 waits for something only such a task could bring cannot complete: the run
-ends as a stuck `async main` does ("When nothing can run", Section 20.13).
+ends as a stuck `async main` does ("When nothing can run", Section 20.13). A
+cleanup that cannot finish is an error: it fails a run that had not failed
+(exit 1), and after an earlier failure it follows that one as a secondary
+failure, once, without changing its report or its exit status.
 
 The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
