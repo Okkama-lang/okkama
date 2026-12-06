@@ -1,8 +1,9 @@
 module app v1.0.0;
 
 // k6: the result's async destroy is suspended while the task that owns the borrowed pool ends (#1346's async case),
-// for the three paths that pin a result's borrows: the child finished before its starter's block closed (early), after
-// it (late: fix B in publish), and a finished Future a keeper took with a child (lent: fix B in lend).
+// for the paths that pin a result's borrows: the child finished before its starter's block closed (early), after it
+// (late: fix B in publish), a finished Future a keeper took with a child (lent: fix B in lend), and a Future a keeper
+// took with a child before it ran, which finishes later (taken_running: #1354).
 
 import "async/scope" take FutureGroup;
 import "async/event" take Event;
@@ -133,6 +134,27 @@ object Owner {
         Stdout().writeln("owner ends");
         1;
     }
+
+    async taken_running(
+        readers is FutureGroup<int>,
+        gate is Event,
+        hold is Event,
+        started is Event,
+        release is Event
+    ) is int {
+        let pool = Pool("outer");
+        let tick = Event();
+        let opened = Event();
+        {
+            let made = Client(pool).slow_open(gate, tick, opened);
+            readers.start(Reader().read(made, hold));
+        }
+        tick.set();
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
 }
 
 object Releaser {
@@ -175,6 +197,17 @@ async main() is int {
         {
             let readers is FutureGroup<int> = FutureGroup();
             let owner = spawn Owner().lent(readers, gate, hold, started, release);
+            await started.wait();
+            hold.set();
+            await readers.wait();
+            let releaser = spawn Releaser().run(owner, release, gate);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "taken_running" {
+        {
+            let readers is FutureGroup<int> = FutureGroup();
+            let owner = spawn Owner().taken_running(readers, gate, hold, started, release);
             await started.wait();
             hold.set();
             await readers.wait();

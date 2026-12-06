@@ -2458,7 +2458,27 @@ impl Runtime {
         }
         // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
         let drained = !groups.is_empty() || !futures.is_empty();
-        while let Some(object) = groups.pop().or_else(|| futures.pop()) {
+        let mut arrived: Vec<Word> = Vec::new();
+        loop {
+            // The groups and channels first, then the Futures. #1356: once no group is left, the Futures that came out
+            // of the drained regions and can still run leave, as the loop would send them, with the Futures they reach
+            // of this region: before the loop closes a Future a packet kept for one of them. The groups of this close
+            // have closed by then, as when the loop reached such a Future later (owner, 2026-12-06: the child carries
+            // Futures, not a sibling group).
+            let object = match groups.pop() {
+                Some(group) => group,
+                None => {
+                    for child in arrived.drain(..) {
+                        if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
+                            self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                        }
+                    }
+                    match futures.pop() {
+                        Some(future) => future,
+                        None => break,
+                    }
+                }
+            };
             if kept.contains(&object) || !self.owner_of(object)
                 .is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
             {
@@ -2467,16 +2487,14 @@ impl Runtime {
             // Only language objects carry a runtime state; a Future never does (#932).
             let frame = heap::kind(self.heap.header_of(object)) == heap::FRAME;
             let group = !frame && matches!(self.states.get(&object), Some(crate::primitives::State::Group(_)));
+            // A Future that can still run outlives this close: its group keeps it, or the root (`lend_runnable`).
+            if frame && self.lend_runnable(object, region, lent::Closing { keep, kept: &kept }) {
+                continue;
+            }
             if !group
                 && let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first())
             {
-                // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
-                // #1311: what this close keeps is not handed to a keeper it owns (G1, `lend`).
                 let closing = lent::Closing { keep, kept: &kept };
-                if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
-                    self.lend_survivor(object, region, home, true, Some(closing));
-                    continue;
-                }
                 // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
                 if !(frame && self.let_go_at_close(object)) {
                     okkama_devtrace::count!("runtime", "walk from: region close child");
@@ -2489,7 +2507,7 @@ impl Runtime {
                         self.lend_survivor(object, region, home, true, Some(closing));
                         continue;
                     }
-                    for child in found {
+                    for &child in &found {
                         self.set_owner(child, Owner::Region(home));
                         self.region_push(home, child);
                         self.dev_owned(child, home);
@@ -2498,23 +2516,14 @@ impl Runtime {
                     if frame {
                         self.pin_result_borrows(object, home);
                     }
+                    // #1354: so does what the result of a Future taken with it borrows, now or once it finishes.
+                    for child in found {
+                        if child != object && heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                            self.taken_by_keeper(child, home);
+                        }
+                    }
                     continue;
                 }
-            }
-            if !group && !self.resources.root_closing && frame
-                && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
-            {
-                // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
-                // of this region, and pins on what other owners keep (#1252).
-                if crate::tasks::get(object, crate::tasks::FLAGS) & crate::tasks::LINGERING != 0 {
-                    // #1309: its discarding group told it to stop: the root keeps it only until it ends.
-                    okkama_devtrace::count!("runtime", "discarding group: member kept past its close");
-                } else {
-                    self.dev_detached(object);
-                }
-                let root = self.root_region();
-                self.lend_survivor(object, region, root, false, None);
-                continue;
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.
             let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })) {
@@ -2558,6 +2567,9 @@ impl Runtime {
                         self.region_push(region, child);
                         self.dev_owned(child, region);
                         self.queue_private(child, &mut groups, &mut futures);
+                        if heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                            arrived.push(child);
+                        }
                     }
                     // A child this region took from another group's packet earlier in this loop, still listed here.
                     if moved || self.owner_of(child) == Some(Owner::Region(region)) {

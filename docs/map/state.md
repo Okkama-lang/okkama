@@ -1,5 +1,47 @@
 # State (update at the end of every task)
 
+## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
+
+On top of fix/1354-keeper-futures (worktree okkama-work/p-0750-1356, target t-0750-1354). The child that leaves at its
+group's drain carries its Futures, not groups or channels (owner: no new async-destroy failure); it leaves once the
+close's groups have closed.
+- Runtime: `lent.rs::lend_runnable`, lend's owner-of-keeper check; `region_close_until` calls `lend_runnable` for
+  the Futures out of drained regions once no group is left in its queue (Fable's review R1/R2 of 5e6af9945, whose
+  `Closing.groups`/`queued_as_group` are gone).
+- Tests: tweed_ownership 172/172 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
+  over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent, q4 message_first/group_first/twin; q2 kept and
+  kept_pipe against their twins; k16 two_groups_own*); packet_tests 46/46.
+- R3 (owner's decision pending, #1367): q3 `root_keeper`, `then_drained` and q5 `spawn_running` (the latter already on
+  fix/1354-keeper-futures) now end with the async-destroy failure at the program's end, as their twins on
+  release/075; before, the destroy never ran or read a closed pool.
+- Probes against release/075: changed exactly the five #1354 forms of the branch below plus k14 `root_keeper`,
+  `then_drained`, `twin_root`; k17 `newer` stays clean, `older` fails as on release/075; newer_lent, k9 inner_group,
+  k16 block_fails_inner unchanged (#1356 stays open for groups).
+- Probes j1–j11, p/n unchanged (only n2 `two_channels`, #1347). Differential release/075 vs this branch (debug, cage,
+  JIT and interpreter): t/ 70, the Bible's examples 256, examples/ 342: 0 changed, no double destroy; std/async
+  `run -t` 11 modules: 0 changed (before the R1/R2 fix; the repeat after it is in the coordinator's report). Mutations: drained Futures
+  never leave, they leave before the close's groups (as 5e6af9945 did), the holder stays: each caught by a unit and an
+  integration test; lend's owner check: unit test only (defensive).
+
+## #1354 alone — fix/1354-keeper-futures (2026-12-06)
+
+Owner, 2026-12-06: no new async-destroy failure from #1356, so the joint diff fix/1354-1356-keeper-futures (pushed,
+not merged) is replaced by two branches from release/075 4e28cdfa9: this one (#1354) and fix/1356-carry-futures on
+top of it (worktree okkama-work/p-0750-1356). Worktree okkama-work/p-0750-1354, target t-0750-1354.
+- Runtime: `lent.rs::taken_by_keeper` (holder follows its Future; a finished one pins its result's borrows; one that
+  can still run gets a holder without pins, `publish` pins later), called from `lend`'s `taken` loop and from
+  `region_close_until`'s finished-child branch. No Runtime field (`--lib layout_runtime` green).
+- Tests: tweed_ownership block at the end (`keeper_shape`: three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`; files
+  `tests/result_borrows/k5.ok`, `k14.ok`, k6 `taken_running`), 167/167 with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  channel_pins 15/15; packet_tests 44/44 (four new).
+- Probes against release/075 (debug, cage, JIT/GC stress/interpreter/`PACKET_MIN=1`): changed exactly k5
+  `taken_running_receiver`, `taken_running_argument`; k14 `two_readers`, `with_finished_child`,
+  `with_finished_child_later` (each now equal to its finished twin). k14 `root_keeper`, `then_drained`, `twin_root`
+  stay as on release/075 (they need the drain of fix/1356-carry-futures); nothing got worse.
+- Probes j1–j11, p/n: unchanged (only n2 `two_channels`, #1347, leaks, as on release/075). Differential release/075
+  vs this branch (debug, cage, JIT and interpreter; stdout, exit, report, destroy trace): t/ 70, the Bible's examples
+  256, examples/ 342: 0 changed, no double destroy; std `run -t` std/async (11 modules): 0 changed. Bible --check green.
+
 ## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
 
 Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and

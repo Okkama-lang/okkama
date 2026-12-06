@@ -4,6 +4,43 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A child leaving at its group's drain carries Futures, not groups (#1356; 2026-12-06, owner's variant)
+
+- Owner, 2026-12-06: no new failure "an object with an async destroy was released in a synchronous scope"; check the
+  variant where the child carries Futures but not the sibling group (Fable's design 2 §10, question 1, fallback).
+- Runtime: `lent.rs::lend_runnable` (the close loop's survivor paths, its first group or the root while it runs) is
+  also called for each Future out of a drained private region (`region_close_until`), once no group is left in the
+  close's queue and before its other Futures, so the close does not close a Future the packet kept for it. The
+  close's groups have closed by then, as on release/075 when the loop reached such a Future later, so the child
+  carries Futures and no sibling group by construction. Fable's review of 5e6af9945 (R1, R2): leaving at the drain
+  itself, with groups skipped, closed a group or channel the close returns under the task (q2 `kept`, `kept_pipe`)
+  and pinned a group another packet of the close held, sending it to the root (q4 `message_first`, a new async
+  failure); the `Closing.groups` flag was removed. `lend` also leaves an identity that owns the keeper with the close
+  (#1311's invariant; defensive).
+- Async destroy at the program's end (R3, owner's decision pending, ticket #1367): a value with an `async destroy`
+  these fixes bring to the root (q3 `root_keeper`, `then_drained`; q5 `spawn_running` through #1354) ends the program
+  with the failure, as its twins already do on release/075; before, its destroy never ran or read a closed value.
+- Visible: k14 `root_keeper`, `then_drained`, `twin_root` (a Future the child's drained keeper held) equal their
+  finished twin. Unchanged: k1 `newer_lent`, k9 `inner_group`, k16 `block_fails_inner` (the newer sibling group
+  closes with the block under the running child: #1356 stays open for groups), k17 `newer` (clean) and `older`
+  (fails as on release/075: the keeper rule of #1311 hands the older group to the root through the child's pin).
+
+## Futures a keeper takes with a child (#1354; 2026-12-06, Fable's design 2 §3; owner: no new async-destroy failure)
+
+- Owner, 2026-12-06 (via the coordinator, answering the k17 `newer` question): #1356 must not add a new failure
+  "an object with an async destroy was released in a synchronous scope". The joint #1354+#1356 diff
+  (fix/1354-1356-keeper-futures, which sends a newer sibling group to the root with the child) is not merged; #1354
+  goes alone, #1356 separately as "the child carries Futures, not groups".
+- Rule (`lent.rs::taken_by_keeper`): a Future a keeper takes not as the child but with it (from `lend`'s walk, or from
+  the walk of a finished group child in `region_close_until`) gets a holder with that keeper. A holder it has already
+  (#1346's result pins, its own lent pins) follows it: its keeper becomes the new one. A finished Future pins what its
+  result borrows (#1346, fix B). One that can still run (COLD, RUNNING) gets a holder without pins, so `publish`
+  (`lent_keeper_to_end` → `pin_result_borrows`, unchanged) pins its result's borrows when it finishes; while it runs,
+  the task that can run it holds what it reads. A failure or a close before it runs drops the holder.
+- Visible: k5 `taken_running_*`, k14 `two_readers`, `with_finished_child*`, k6 `taken_running` equal their finished
+  twins. Not by this rule alone: a Future whose keeper drains while its reader runs (k14 `root_keeper`,
+  `then_drained`, `twin_root`), #1356's drain.
+
 ## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
 
 - **Reading** (std/http/internal/http2_reading.ok): `Http2BufferedInput` reads the transport up to 65536 bytes at a
@@ -54,8 +91,8 @@ the session's memory; older rulings live in the commits and tickets named.
   (`defer_result_pins`, `release_result_pins`, `result_pins`), with that region as keeper meanwhile; a pin of a value
   that region owns itself is dropped by #1311's rule (keeper is the closing region), so #1346's own
   `drop_result_pins_of` was removed at the rebase. Visible: a borrowed value whose owner closes first now closes after
-  the result (n4 outer_owner, j2, j3, j8), once. Not covered: a Future a keeper took while it still ran and that
-  finished later (#1354, CHANGELOG Known limitations, Bible 20.9).
+  the result (n4 outer_owner, j2, j3, j8), once. A Future a keeper took while it still ran and that finished later:
+  #1354 (entry above).
 
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 

@@ -5440,3 +5440,147 @@ fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended
     result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
         owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
 }
+
+// ---- #1354: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) -----------------------
+
+/// `result_borrows_shape` of one shape of `tests/result_borrows/FILE`, then the same program once more with
+/// `OKKAMA_VERIFY_OWNERSHIP=1`: the same stdout, nothing left owned at shutdown.
+fn keeper_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    result_borrows_shape(file, shape, status, expected);
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (stdout, _, summary) = run_with(&format!("verify-keeper-{}-{shape}", file.trim_end_matches(".ok")), &program,
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// The session's destroy reads the pool, so the pool closes after it: the output of every shape below whose reader
+/// reads the session the keeper took (the twin `k5 taken_finished`: the Future had finished before it was taken).
+const READ_SESSION_KEPT: &str = "inner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+    pool closed: outer\n";
+
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_keeps_the_pool_its_session_borrows() {
+    // #1354: the inner block gives a child of `readers` a Future that has not run yet (made through a receiver that
+    // holds the pool, or with the pool as its argument); the child runs it after the block closed. Its session lives
+    // in the group to the end and reads the pool in its destroy: the pool closes after it, as in the twin.
+    keeper_shape("k5.ok", "taken_finished", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_receiver", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_argument", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_future_two_readers_take_keeps_the_pool_its_session_borrows() {
+    // #1354: two children of one group take the Future; the one that ends first never reads it, the second runs it.
+    keeper_shape("k14.ok", "two_readers", 0, "inner ends\nreader ends\nreads session of outer\nblock ends\nmain ends\n\
+        session returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_future_a_finished_group_child_takes_along_keeps_the_pool_its_session_borrows() {
+    // #1354: a finished child of `readers` was given the Future; its group takes the Future with it at the inner
+    // block's close, finished already or run later by another reader.
+    keeper_shape("k14.ok", "with_finished_child", 0, "inner ends\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n");
+    keeper_shape("k14.ok", "with_finished_child_later", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
+    // #1354, the other side: no session ever exists, so nothing holds the pool past its block.
+    keeper_shape("k14.ok", "never_run", 0, "inner ends\nreader ends\nblock ends\npool closed: outer\nmain ends\n");
+    keeper_shape("k14.ok", "fails", 0, "inner ends\nreads nothing\nblock ends\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_async_destroy() {
+    // #1354 with fix B's async case: the session's async destroy waits while the task that owns the pool ends; the
+    // pool lives through the end of the session's destroy, as in the twin `lent` (the Future had finished; tested
+    // by `a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy`).
+    let expected = "reads session of outer\nblock ends\nsession returning\nowner ends\nowner settled\n\
+        session returns to outer\npool closed: outer\nmain ends\n";
+    keeper_shape("k6.ok", "taken_running", 0, expected);
+}
+
+// ---- #1356: a child leaving at its group's drain carries Futures, not groups (owner, 2026-12-06) ------------------
+
+#[test]
+fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {
+    // #1356 with #1354: the group that took the Future and its reader drains (with the inner block, or a block later)
+    // while the reader still runs: the Future goes to the root with the reader instead of closing with the block, so
+    // it runs once and its session's destroy runs, after `main ends` and before the pool. The twin had finished first
+    // and kept its result's pins (`twin_root`): its holder follows it to the root.
+    keeper_shape("k14.ok", "root_keeper", 0, READ_SESSION_KEPT);
+    let drained = "innermost ends\ninner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n";
+    keeper_shape("k14.ok", "then_drained", 0, drained);
+    keeper_shape("k14.ok", "twin_root", 0, drained);
+}
+
+/// One shape of `tests/result_borrows/FILE` on the three engines and with `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0 with no
+/// report, every traced identity destroyed once, nothing left owned at shutdown, the same stdout in every run.
+fn ends_cleanly_once(file: &str, shape: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let name = format!("clean-{}-{shape}", file.trim_end_matches(".ok"));
+    let (status, stdout, report, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((status, report.trim()), (0, ""), "{shape}: {stdout}");
+    let mut once = destroyed.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("verify-{name}"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, stdout, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+#[test]
+fn a_sibling_group_a_child_leaving_at_a_drain_borrows_closes_once_and_the_program_ends_cleanly() {
+    // #1356, owner's rule (2026-12-06): the child that leaves at its group's drain takes no group along, so the
+    // program's end never has to close a group whose result has an async destroy (k17 `newer`), and every group is
+    // destroyed exactly once, nothing left owned: a newer sibling group, one in an inner block, a failing block.
+    ends_cleanly_once("k17.ok", "newer");
+    ends_cleanly_once("k9.ok", "inner_group");
+    ends_cleanly_once("k16.ok", "block_fails_inner");
+    let (status, _, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "newer_lent");
+    assert_eq!((status, stderr.trim()), (0, ""));
+    assert_eq!(types, ["Res"]);
+}
+
+#[test]
+fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block() {
+    // #1356: the child is listed by both groups of the block and borrows the second, whose packet may be its keeper:
+    // the group is never handed to its own packet, and closes once with the block after the child ended.
+    for shape in ["two_groups_own", "two_groups_own_reversed"] {
+        keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
+    }
+}
+
+#[test]
+fn a_running_future_in_an_unread_message_keeps_the_group_or_channel_its_close_returns() {
+    // #1356 (Fable's review R1): a running Future inside an unread message of a channel that dies in the close reads
+    // a group (or a channel) that the close returns. It leaves for the program's end only after the close's groups,
+    // so it still takes the returned group along, which is destroyed after `main ends` as in the twin without the
+    // message, not by the receiving block under the task.
+    let kept = "open ends\nblock ends\nafter block\nwatched, active 0\nmain ends\ndestroyed kept by other\n";
+    keeper_shape("q2.ok", "kept_twin", 0, kept);
+    keeper_shape("q2.ok", "kept", 0, kept);
+    let pipe = "open ends\nblock ends\nafter block\nfed\nmain ends\ndestroyed late message\ndestroyed early message\n";
+    keeper_shape("q2.ok", "kept_pipe_twin", 0, pipe);
+    keeper_shape("q2.ok", "kept_pipe", 0, pipe);
+}
+
+#[test]
+fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds() {
+    // #1356 (Fable's review R2), owner's rule (2026-12-06): a Future out of an unread message reads a group that a
+    // sibling group's packet of the same close still holds. It leaves only after the close's groups have closed, so it
+    // pins nothing that would send the group to the program's end: the program ends cleanly, each value once, in either
+    // order of declaration and in the twin without the message.
+    ends_cleanly_once("q4.ok", "message_first");
+    ends_cleanly_once("q4.ok", "group_first");
+    ends_cleanly_once("q4.ok", "twin");
+}
