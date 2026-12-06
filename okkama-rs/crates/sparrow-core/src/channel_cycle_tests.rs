@@ -1,0 +1,197 @@
+//! #1347: channels whose unread messages hold only each other's capabilities close with the last capability
+//! outside them (`Runtime::closed_channels`), and a channel held from outside keeps the set open. Each message is a
+//! Msg holding a Res (traced when destroyed) and a capability of another channel; capabilities are Cap objects
+//! carrying the channel's state, as the channel intrinsics make them.
+use super::*;
+use crate::primitives::{Channel, State};
+
+const PROGRAM: &str = "sparrow 19\nmodule \"channels\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
+    object obj0 \"Res\" {\n field \"n\" t0\n destroy f1\n}\n\
+    object obj1 \"Cap\" {\n destroy f2\n}\n\
+    object obj2 \"Msg\" {\n field \"r\" t1\n field \"cap\" t2\n}\n\
+    function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
+    function f1 \"Res.destroy\" {\n registers [t1]\n params [r0]\n result void\n 0: ret _\n}\n\
+    function f2 \"Cap.destroy\" {\n registers [t2]\n params [r0]\n result void\n 0: ret _\n}\n\
+    function f3 \"sender\" async {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
+    entry f0\n";
+
+struct World {
+    runtime: Box<Runtime>,
+    trace: std::path::PathBuf,
+    /// A frame with no inputs: what it sends is free, so the packet takes it whole.
+    sender: Word,
+}
+
+impl World {
+    fn new() -> Self {
+        let program = okkama_sparrow::assemble(PROGRAM).unwrap();
+        let mut runtime = Box::new(Runtime::new(crate::program::Loaded::new(program)).unwrap());
+        runtime.resources.enabled = true;
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let trace = std::env::temp_dir().join(format!(
+            "channel-cycles-{}-{}.trace",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        runtime.resources.trace = Some(std::fs::File::create(&trace).unwrap());
+        let sender = runtime.future_new(3, &[]);
+        runtime.roots.push((sender, Repr::Ref));
+        Self { runtime, trace, sender }
+    }
+
+    fn region(&mut self) -> Word {
+        let region = self.runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+        self.runtime.roots.push((region, Repr::Ref));
+        region
+    }
+
+    fn channel(&mut self) -> Rc<RefCell<Channel>> {
+        Rc::new(RefCell::new(Channel {
+            capacity: 4, closed: false, repr: None, messages: Default::default(), senders: Default::default(),
+            receivers: Default::default(), packet: UNBOUND, holders: 0, in_packets: 0,
+        }))
+    }
+
+    /// A new capability of `channel`, free.
+    fn capability(&mut self, channel: &Rc<RefCell<Channel>>) -> Word {
+        let object = self.runtime.heap.object_new(1, &[]);
+        self.runtime.roots.push((object, Repr::Ref));
+        self.runtime.state_new(object, State::Channel(channel.clone()));
+        self.runtime.channel_holder(channel, 1, object);
+        object
+    }
+
+    /// A capability of `channel` that `region` owns (a binding).
+    fn bound(&mut self, region: Word, channel: &Rc<RefCell<Channel>>) -> Word {
+        let object = self.capability(channel);
+        self.runtime.region_add(region, object, true);
+        object
+    }
+
+    /// Sends, unread, into `channel` a message with a Res and a fresh capability of `of`.
+    fn send(&mut self, channel: &Rc<RefCell<Channel>>, of: &Rc<RefCell<Channel>>) -> Word {
+        let cap = self.capability(of);
+        let res = self.runtime.heap.object_new(0, &[7]);
+        self.runtime.created(0, res);
+        let message = self.runtime.heap.object_new(2, &[res, cap]);
+        self.runtime.created(2, message);
+        self.runtime.roots.push((message, Repr::Ref));
+        channel.borrow_mut().messages.push_back(message);
+        let sender = self.sender;
+        self.runtime.message_accept(sender, channel, message, Repr::Ref);
+        message
+    }
+
+    fn close(&mut self, region: Word) {
+        let mut ctx = Ctx {
+            status: OK,
+            stack_limit: 0,
+            failure: UNBOUND,
+            runtime: &mut *self.runtime,
+            entry_frame: crate::runtime::frame_pointer!(),
+            scratch: UNBOUND,
+        };
+        let failure = self.runtime.region_close(&mut ctx, region, &[], None);
+        assert!(failure.is_none() && ctx.status == OK, "a destroy failed");
+    }
+
+    /// The Res destroys traced so far.
+    fn res_destroyed(&self) -> usize {
+        std::fs::read_to_string(&self.trace).unwrap().lines().filter(|line| line.starts_with("Res ")).count()
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.trace);
+    }
+}
+
+fn counts(channel: &Rc<RefCell<Channel>>) -> (usize, usize) {
+    let channel = channel.borrow();
+    (channel.holders, channel.in_packets)
+}
+
+/// Two channels, each with an unread message holding a fresh capability of the other: a capability entering the other
+/// channel's packet is counted in `in_packets`. When the bindings close, both packets close with them, once.
+#[test]
+fn two_channels_whose_unread_messages_hold_each_other_close_with_their_bindings() {
+    let mut world = World::new();
+    let scope = world.region();
+    let (x, y) = (world.channel(), world.channel());
+    world.bound(scope, &x);
+    world.bound(scope, &y);
+    world.send(&x, &y);
+    world.send(&y, &x);
+    assert_eq!((counts(&x), counts(&y)), ((2, 1), (2, 1)), "each: its binding and one capability in the other packet");
+    assert_eq!(world.runtime.channel_packets.len(), 2, "both packets are live");
+    world.close(scope);
+    assert_eq!(world.res_destroyed(), 2, "both messages closed with the bindings");
+    assert_eq!((x.borrow().packet, y.borrow().packet), (UNBOUND, UNBOUND));
+    assert!(world.runtime.channel_packets.is_empty(), "no live packet left");
+    assert_eq!((counts(&x), counts(&y)), ((0, 0), (0, 0)));
+}
+
+/// The same cycle, with a third capability of `x` in an outer scope that stays open: whoever holds it can still read
+/// `x`'s message and reach `y`, so nothing closes with the inner scope. The outer scope's close closes both.
+#[test]
+fn a_cycle_a_capability_outside_holds_stays_open_until_that_capability_closes() {
+    let mut world = World::new();
+    let outer = world.region();
+    let inner = world.region();
+    let (x, y) = (world.channel(), world.channel());
+    world.bound(outer, &x);
+    world.bound(inner, &x);
+    world.bound(inner, &y);
+    world.send(&x, &y);
+    world.send(&y, &x);
+    world.close(inner);
+    assert_eq!(world.res_destroyed(), 0, "held from outside");
+    assert_eq!((counts(&x), counts(&y)), ((2, 1), (1, 1)));
+    assert!(x.borrow().packet != UNBOUND && y.borrow().packet != UNBOUND);
+    world.close(outer);
+    assert_eq!(world.res_destroyed(), 2, "closed with the last outside capability");
+}
+
+/// `x` and `y` hold each other, and `z`'s packet holds a capability of `x` too; `z` is bound in an outer scope. When
+/// the inner scope closes, `x` has capabilities only in packets, but one of them is in `z`'s, which is held from
+/// outside: `x` leaves the set, and with it `y`, whose only capability is in `x`'s packet. When `z` closes, its
+/// packet takes `x`'s capability out of the packets (`in_packets` drops), the capability dies in that close, and the
+/// cycle closes there too: every message once.
+#[test]
+fn a_member_held_through_a_live_packet_keeps_the_set_open() {
+    let mut world = World::new();
+    let outer = world.region();
+    let inner = world.region();
+    let (x, y, z) = (world.channel(), world.channel(), world.channel());
+    world.bound(outer, &z);
+    world.bound(inner, &x);
+    world.bound(inner, &y);
+    world.send(&x, &y);
+    world.send(&y, &x);
+    world.send(&z, &x);
+    world.close(inner);
+    assert_eq!(world.res_destroyed(), 0, "z's packet can still give x's capability to a reader");
+    assert_eq!((counts(&x), counts(&y)), ((2, 2), (1, 1)));
+    world.close(outer);
+    assert_eq!(world.res_destroyed(), 3, "z's message, then the cycle it held open");
+    assert_eq!((x.borrow().packet, y.borrow().packet, z.borrow().packet), (UNBOUND, UNBOUND, UNBOUND));
+    assert_eq!((counts(&x), counts(&y), counts(&z)), ((0, 0), (0, 0), (0, 0)));
+}
+
+/// A capability delivered out of another channel's packet is counted there no more: the reader holds it.
+#[test]
+fn a_capability_delivered_from_another_channels_packet_leaves_in_packets() {
+    let mut world = World::new();
+    let scope = world.region();
+    let (x, y) = (world.channel(), world.channel());
+    world.bound(scope, &x);
+    world.bound(scope, &y);
+    let message = world.send(&x, &y);
+    assert_eq!(counts(&y), (2, 1));
+    let receiver = world.runtime.future_new(3, &[]);
+    world.runtime.roots.push((receiver, Repr::Ref));
+    let packet = x.borrow().packet;
+    world.runtime.message_deliver(packet, receiver, message, Repr::Ref);
+    assert_eq!(counts(&y), (2, 0), "the reader's inputs hold it now");
+}

@@ -117,6 +117,10 @@ pub struct Channel {
     /// (`Runtime::capability_moved` adjusts it as one enters or leaves); it dies only with the packet, when this is
     /// already 0.
     pub holders: usize,
+    /// #1347: of `holders`, the capabilities another channel's packet owns (an unread message there holds them). When
+    /// all of `holders` are such, the channel may be one of a set whose unread messages only hold each other's
+    /// capabilities (`Runtime::closed_channels`).
+    pub in_packets: usize,
 }
 
 /// Persistent configuration and one active request. Endpoints are ordinary
