@@ -21,6 +21,26 @@ merges). Runtime only (decisions.md, #1347's entry): `Channel::in_packets`, `Run
   (web/login.ok timed out on the base under load, equal alone); std/async `run -t` 11 modules: 0 changed. The #1347
   counters fire in no corpus program.
 
+### After Fable's review of 13720ee09 (rebased on release/075 4e28cdfa9, 2026-12-06)
+
+Review: scratchpad r075/fable-review-1347.md. Done here: F1 (1ad6d7227), F3 (734294a57), tests (3454a3dfb), the hidden
+form back in Known limitations. Not here: F2 (#1362, after #1354/#1356); a2 (an outside pin gone, nobody took the
+capability: the messages stay, as on 0.7.4; a ticket of the coordinator's).
+- Visible without F2: a bound receiving end that a group child or a spawned task borrows (`b1 group_bound`,
+  `spawn_bound`) dies before the child takes it; the pair then closes under the child, which reads a destroyed message
+  (on the base the leak hid it). F2 must land before the release.
+- F3, Fable's p1 (median of 5, release, no cage), N = 100/200/400/800: base 0.028/0.027/0.029/0.029 s; before
+  0.028/0.033/0.066/0.309 s; after 0.028/0.029/0.033/0.040 s. Debug after: N=800 0.420 s (before: 4.42 s).
+- Tests: tweed_ownership 174/174 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1, channel_cycle_tests
+  7/7, packet_tests 40/40, layout_runtime 2/2 (Runtime unchanged by the review). Mutations: the tests commit.
+- Differential 4e28cdfa9 vs the head (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's p/n, joint, joint2, joint3 and
+  r1347 probes, 312 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: of the old probes only n2
+  `two_channels` changed; r1347: the former leaks now close, a1 `own_then_outside` and f1 `own_lent` are right again
+  (#1312's form), a2 `own_*` leak instead of destroying early (as 0.7.4), b1 `group_bound`/`spawn_bound` (F2). Leak
+  counters left: a2 (4) and c1's hidden forms (4). t/ and examples with the Bible's examples, 419 programs × JIT and
+  interpreter: 0 changed (web/chat.ok timed out on the base's interpreter, servers time out in the cage on both);
+  std/async `run -t` 11 modules: 0 changed. No #1347 walk in any corpus program.
+
 ## #1367 the end of the program awaits an async destroy — fix/1367-root-awaits-async-destroy, from release/075 4e28cdfa9 (2026-12-06)
 
 Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (local, not pushed) in p-0750-1367u / t-0750-1367u:
