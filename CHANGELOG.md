@@ -72,15 +72,21 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   was destroyed with its owner and the result's destroy read it afterwards (#1354).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
-  what the result borrows. Before, it closed with the block: it could still run after its close, and its result's
-  `destroy` never ran or read a value already destroyed (part of #1356).
+  what the result borrows; an `async destroy` of a result the program's end keeps fails instead (#1367, below).
+  Before, the Future closed with the block: it could still run after its close, and its result's `destroy` never ran
+  or read a value already destroyed (part of #1356).
 
 ### Known limitations
 
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
 - A running child that borrows another group of its block made after its own group (or in an inner block) does not
-  keep it: when the block closes, the group closes with it under the child, as before (#1356). Sending the group with
-  the child would make the program's end close it, which cannot await an `async destroy` (owner, 2026-12-06).
+  keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
+  child borrows when it was started directly in that group's block (#1360). Sending the group with the child would
+  make the program's end close it, which cannot await an `async destroy` (owner, 2026-12-06).
+- The end of the program cannot await an `async destroy`: a value with one that the program keeps to its end (a
+  detached task's result, what such a result borrows) ends the program with "an object with an async destroy was
+  released in a synchronous scope". Since #1354 and #1356 such a value reaches the program's end in more programs, where
+  before its `destroy` never ran or read a value already destroyed (#1367).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
   with the action, before the result's destroy reads it (#1357).
 

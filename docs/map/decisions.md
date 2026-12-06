@@ -9,10 +9,17 @@ the session's memory; older rulings live in the commits and tickets named.
 - Owner, 2026-12-06: no new failure "an object with an async destroy was released in a synchronous scope"; check the
   variant where the child carries Futures but not the sibling group (Fable's design 2 §10, question 1, fallback).
 - Runtime: `lent.rs::lend_runnable` (the close loop's survivor paths, its first group or the root while it runs) is
-  also called at once for each Future out of a drained private region (`region_close_until`), before the loop
-  closes a Future the packet kept for it. That call passes `Closing { groups: false }`: `lend` leaves a group or a
-  channel of the close with the close (`queued_as_group`), which closes it as before, and pins nothing for it. `lend`
-  also leaves an identity that owns the keeper with the close (#1311's invariant; defensive here).
+  also called for each Future out of a drained private region (`region_close_until`), once no group is left in the
+  close's queue and before its other Futures, so the close does not close a Future the packet kept for it. The
+  close's groups have closed by then, as on release/075 when the loop reached such a Future later, so the child
+  carries Futures and no sibling group by construction. Fable's review of 5e6af9945 (R1, R2): leaving at the drain
+  itself, with groups skipped, closed a group or channel the close returns under the task (q2 `kept`, `kept_pipe`)
+  and pinned a group another packet of the close held, sending it to the root (q4 `message_first`, a new async
+  failure); the `Closing.groups` flag was removed. `lend` also leaves an identity that owns the keeper with the close
+  (#1311's invariant; defensive).
+- Async destroy at the program's end (R3, owner's decision pending, ticket #1367): a value with an `async destroy`
+  these fixes bring to the root (q3 `root_keeper`, `then_drained`; q5 `spawn_running` through #1354) ends the program
+  with the failure, as its twins already do on release/075; before, its destroy never ran or read a closed value.
 - Visible: k14 `root_keeper`, `then_drained`, `twin_root` (a Future the child's drained keeper held) equal their
   finished twin. Unchanged: k1 `newer_lent`, k9 `inner_group`, k16 `block_fails_inner` (the newer sibling group
   closes with the block under the running child: #1356 stays open for groups), k17 `newer` (clean) and `older`
