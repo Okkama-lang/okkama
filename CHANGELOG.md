@@ -102,8 +102,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `spawn`) is no longer destroyed before the child takes it. The block's close now hands its Futures over before it
   closes its channel capabilities, so the child takes the end with it, as it takes a fresh one, and an unread message
   is destroyed after the child has read it (a group child) or at the program's end (a spawned task), an `async
-  destroy` of a part included (#1367). Before, the end closed with the block and the message was destroyed under the
-  child, which then read it (#1362).
+  destroy` of a part included (#1367). A message that a group child leaves unread is destroyed when that child's group
+  closes, later than on 0.7.4, where it went with the block (or with the action that started the child). Before, the
+  end closed with the block and the message was destroyed under the child, which then read it (#1362).
 
 ### Known limitations
 

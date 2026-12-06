@@ -27,9 +27,20 @@ binary for the differential: p-0750-stack-base (a5b2aa2f5), t-0750-stack-base. R
   new order (the stack's fixes), 23 exit 1 → 0 and 26 exit 1 → 1 (refused "in a synchronous scope" on the base), 2
   exit 0 → 1 (fr1367 pa, pa2 `root_keeper`: A2), 2 p16 compiler-recursion crashes alike. q3/q5/asyncq/pa3 exit 0.
   Against the union binary of #1367's check (t-0750-1367/bin/okkama-union-v3) the JIT runs are equal but p16 and f3
-  `leaves_group_child` (two timers race, as noted). Leak counters left: c1 hidden forms (#1363, 8 runs of 2 copies)
-  and a2 (#1364, 4); none new; no double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0
+  `leaves_group_child` (two timers race, as noted). Leak counters left: c1 hidden forms (#1363, 8 runs of 2 copies,
+  leaking on the base too) and a2 (#1364, 4). a2 `own_unread`, `own_taken` did not leak on a5b2aa2f5: there #1312's
+  rule C destroyed the message before it was read (#1365); they leak now as on 0.7.4. No double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0
   changed (servers exit 232 in the cage on both); std/async `run -t` (11 × JIT, interpreter): 0 changed.
+- PR #1390, CI pull_request 47665966858 (Linux "Tests (debug)"): two tweed_ownership tests failed on d35401ffc (push
+  CI 47661758787 green on the same SHA): the destroy trace empty in one engine's run, stdout and exit equal. Cause: the
+  test harness, not the runtime. #1362's and #1347's tests both run tasks.ok's `group_fresh`, and `three_engines` and
+  `run_with` named their directory by the shape and the process only, so one test's `remove_dir_all` took the other's
+  trace (both messages name /tmp/tweed-channel-cycles-tasks-group_fresh-13710; removing the directory 0.2 s into a run
+  gives exit 0, the same stdout and an empty trace). Fix d470160b0: `run_dir` adds a per-call counter; regression test
+  52a4286c2 (mutations red). Linux debug in Docker, whole tweed_ownership: d35401ffc 1 failure in 10 runs (the same
+  message); the fix 0/20 unloaded and 0/20 with six busy loops, the two tests alone 0/25 on 2 CPUs with six busy
+  loops; the head with the regression test 0/5 loaded. Fable's final review of the stack (r075/fable-review-stack.md):
+  merge; T1–T4 applied (CHANGELOG #1362, Bible RU 20.9, a packet_tests comment, this entry).
 
 ## #1347 channels whose unread messages hold only each other's capabilities — fix/1347-two-channel-cycle (2026-12-06)
 

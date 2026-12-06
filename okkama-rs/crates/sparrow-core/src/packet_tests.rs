@@ -1485,9 +1485,9 @@ fn lend_leaves_a_group_owning_the_keeper_with_the_close() {
 
 /// #1356: a running child lent to `holders`' packet reads a node holding `made`, a cold Future taken to the packet
 /// with it, and `other`, a newer group of the outer scope (pinned by the child, so its close hands it to the packet).
-/// When the outer scope drains `holders`, the child leaves for the root at once with the node and `made`, before the
-/// loop would close `made`; `other` stays with the close, which closes it (owner, 2026-12-06: the root cannot await
-/// an async destroy).
+/// When the outer scope drains `holders`, the child leaves for the root with the node and `made` once the close's
+/// groups have closed (Fable's review R1, R2) and before the loop would close `made`; `other` stays with the close,
+/// which closes it (owner, 2026-12-06: the child carries Futures, not a sibling group; #1360 for groups).
 #[test]
 fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() {
     let mut twin = Twin::new();
