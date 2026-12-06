@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1316 a shared client's opening owns its connecting — fix/1316-shared-opening, from release/075 4e28cdfa9 (2026-12-06)
+
+Worktree okkama-work/p-0750-1316, target t-0750-1316 (macOS, gate profile), Docker volume
+okkama-gate-target-p-0750-1316 (Linux gate okkama and cli tests); remove all with the worktree. Std only
+(http/client.ok; decisions.md, #1316 entry): `HttpSharedClientConnector`, `take(key, url)`,
+`transport.opening(connector.connecting(url))`. Not merged into release/075 (the coordinator merges).
+- Measured (`OKKAMA_DEV=runtime`, "discarding group: values kept until it closes"): two requests on one opening, both
+  timing out (no socket, cage), 3 events: h2 9 → 0, mixed 6 → 0; 30 events: 90 → 0, 60 → 0. With a server (Docker),
+  the first leaving by its timeout or cancelled, the second and a third answered: base 10 → 0; root entries 0 on both.
+- Tests: std server.ok `a request waiting for the connection another opens is answered after that one leaves
+  (#1316)` (h2c and mixed, timeout and cancel; JIT, interpreter, `OKKAMA_VERIFY_OWNERSHIP=1`, GC stress); cli
+  `a_shared_clients_opening_keeps_nothing_of_a_request_that_left` (h2c, mixed, HTTP/1.1 control; counters). Mutations:
+  base client.ok and a `let`-bound connecting in `take()` fail the cli test (kept 10); closing the conversation for
+  the waiters and a leaving request awaiting the opening fail the std test.
+- Differential vs release/075 (Docker, Linux gate okkama): 25 std http/web modules `run -t` identical (76 passes, plus
+  the new one), also under `OKKAMA_VERIFY_OWNERSHIP=1` and the interpreter; examples/web and examples/http (14) and the
+  Bible's 24-*-tests, JIT and interpreter, all green on both; t/ imports no HTTP.
+
 ## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
 
 Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and

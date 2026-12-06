@@ -56,6 +56,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
   child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
   value was destroyed with its owner and the result's destroy read it afterwards (#1346).
+- The HTTP/2 and mixed clients no longer keep, until they close, what a request that gave up used to connect. When
+  the request that asked for a new connection timed out or was cancelled while others still waited for that connection,
+  a few small values of its connection state (three on HTTP/2, two on a mixed client) stayed until the client was
+  closed or left its scope, more with every such request (0.7.3 Known limitations). A connection's opening now makes
+  its own. The request still leaves by its own deadline, the others still get their answers over that connection, and
+  no request is sent again (#1316).
 
 ### Known limitations
 
