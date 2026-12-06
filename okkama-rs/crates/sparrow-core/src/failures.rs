@@ -2551,12 +2551,16 @@ impl Runtime {
                     if lingering {
                         self.mark_lingering(child);
                     }
-                    if self.owner_of(child) == Some(Owner::Region(owned)) {
+                    let moved = self.owner_of(child) == Some(Owner::Region(owned));
+                    if moved {
                         self.set_owner(child, Owner::Region(region));
                         self.set_rehomed(child);
                         self.region_push(region, child);
                         self.dev_owned(child, region);
                         self.queue_private(child, &mut groups, &mut futures);
+                    }
+                    // A child this region took from another group's packet earlier in this loop, still listed here.
+                    if moved || self.owner_of(child) == Some(Owner::Region(region)) {
                         // #1311: a child lent to this packet is this region's now, and its pins must not hand
                         // anything to the packet that is closing (nothing would close that one again). Until the
                         // loop reaches the child, its keeper is where the loop will send it: another group that
