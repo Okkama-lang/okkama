@@ -943,6 +943,11 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     pub(crate) fn end_cleanup_round(&mut self, ctx: *mut Ctx, primary: &mut Option<Word>, end: &mut End) -> bool {
+        // Fable's review, F4: a stop of the engine during an awaited destroy (fatal, exhausted budget) ends the run
+        // there: no task is cancelled or resumed after it, as before #1367 nothing ran after a stop.
+        if unsafe { (*ctx).status } != OK {
+            return false;
+        }
         if self.spawned.is_empty() && self.resources.root.is_none() && self.resources.discarded.is_empty()
             && self.let_go_failures.is_empty()
         {

@@ -388,3 +388,26 @@ fn the_end_gives_up_the_tasks_listed_after_its_mark() {
         Ok(())
     }).unwrap();
 }
+
+/// #1367 (Fable's review, F4): when the engine stopped the run during a destroy the end awaited (a fatal stop, an
+/// exhausted budget), no round of the end follows: the task the destroy left is neither cancelled nor resumed.
+#[test]
+fn a_stopped_engine_ends_the_end_without_another_round() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let task = running_frame(&mut r, gate);
+        r.spawned.push(task);
+        let mut end = End { from: 0, awaited: true };
+        let mut ctx = context(&mut r);
+        ctx.status = crate::runtime::EXHAUSTED;
+        let mut primary = None;
+        assert!(!r.end_cleanup_round(&mut ctx, &mut primary, &mut end));
+        assert_eq!(ctx.status, crate::runtime::EXHAUSTED);
+        assert_eq!(tasks::get(task, FLAGS) & CANCEL_REQUESTED, 0, "not cancelled");
+        assert_eq!(tasks::get(task, STATE), RUNNING);
+        assert_eq!(r.spawned, vec![task]);
+        Ok(())
+    }).unwrap();
+}
