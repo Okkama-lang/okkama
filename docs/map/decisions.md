@@ -4,24 +4,40 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A shared client's opening owns its connecting (#1316, 2026-12-06; owner: taken with #1367; Fable's direction on the ticket)
+## The end of the program awaits an async destroy (#1367, owner's decision 2026-12-06, option (c))
 
-- std only (http/client.ok), no rule changes. The HTTP/2 and mixed pools hold a `HttpSharedClientConnector` (the
-  client's resolver, TLS policy, client policy, clock, its routing when it has one, `multiplexing`), made with the
-  `HttpSharedClientState`. `take(key, url)` starts the opening as `transport.opening(connector.connecting(url))`: the
-  connecting (and its route) is fresh in the opening's call, so the opening's INPUTS own it and it ends with the
-  opening. Before, the request's frame owned it; when that request left while others waited for the conversation,
-  the running opening still borrowed it and 20.9 lent it to the `transports` group until the client closed (h2 3
-  values, mixed 2 per event: `Http2ConversationConnecting`/`Http2Connecting`/`HttpEndpointSelection`,
-  `HttpSelectedConnecting`/`HttpEndpointSelection`).
-- A request still validates its URL before its operation (`HttpEndpointSelection`, discarded) and, through a proxy,
-  its routing's connecting after the cleanup is armed, at the same points as before; a connecting it no longer passes
-  on. The acquisition loop passes the url; each new conversation gets its own connecting (they hold no state).
-- Unchanged: retry and timeout semantics (no request is sent again; the leaving request leaves by its own deadline;
-  the waiters keep the conversation), the HTTP/1.1 client, the public API. Not taken: the two alternatives the ticket
-  names (the leaving request waits for the opening; the conversation closed for its waiters).
-- Binding the connecting to a `let` in `take()` brings the retention back (take's frame owns it and lends it): it must
-  stay fresh in the call (cli test `a_shared_clients_opening_keeps_nothing_of_a_request_that_left`).
+- Owner, 2026-12-06: on a normal process exit the runtime awaits pending `async destroy`s of what the root keeps;
+  carrying Futures (#1354, #1356) must not turn working code into a new error. #760 (Champ's shielded root closer) is
+  only the idea; nothing of Champ is reused.
+- Runtime only (`failures.rs::close_root_awaiting`, `tasks.rs::await_root_destroy`, `schedule_until`,
+  `end_cleanup_round`, `fold_let_go_failures`; `runtime.rs::run_function_with`). The compiler, SPB, the JIT, ABI 1
+  and Runtime's layout are unchanged (no new field: the loop's state is local).
+  - The root closes with `awaits = true`, in `rt_region_settle`'s loop driven from Rust: on `Closed::Async` the
+    destroy Future is made as a settling scope makes it (SHIELDED | OBSERVED, RUNNING), run inline, and while it waits
+    the scheduler runs (`schedule_until::<true>`; `schedule` is its `false` instance, the same loop). Its failure is
+    linked to the primary as a secondary, or is the primary. A root without an async destroy runs the same code as
+    before (`awaits` only matters at an async destroy).
+  - `root_closing` is true only around the root's own `region_close_until` calls; a Future the destroy body leaves
+    running detaches to a new root.
+  - Only frames made after the end began (identity serial above `from`, the serial when the root close starts) are
+    resumed while a destroy is awaited. A task left from before stays where shutdown left it, as when nothing ran after
+    the root closed: the root closer has closed a still-running detached task (owner Dead, inputs destroyed), and
+    resuming it would read what it destroyed (test `the_end_never_resumes_a_task_the_root_closer_closed`). Not taken:
+    a flag set on the frames the root closer abandons (their children and the frames they await would still run).
+  - After a root close that awaited a destroy, what it left ends as `main`'s work did (`end_cleanup_round`): shutdown
+    of the tasks it spawned (cancel, drain, §20.13 report), the let-go drain and fold, the root again; new failures
+    follow the primary in #1318's order. A sync-only end never enters the loop.
+  - A destroy that cannot complete (nothing ready, nothing external pending), or a task it started that cannot settle
+    when the end cancels it, is the failure "the end of the program cannot complete: no task can make progress",
+    linked like a destroy's (never the report in place of the primary); the close goes on with the other values. No
+    timeout; cancellation semantics unchanged (shutdown has run; the destroy is shielded).
+- #1315/#1318/#1317/#1320 stand: the root closes and awaits on a failing exit too; shutdown's report, `main`'s
+  failure, the let-go failures, the root's destroys, each once; the primary report and the exit status never change.
+- Abnormal ends unchanged: a fatal stop or an exhausted budget skips the root close as before (a stop during the
+  cleanup ends it with the stop's report); a signal ends the process.
+- Visible: programs whose root kept a value with an `async destroy` (refused, exit 1, or, where the value reached the
+  root only through #1354/#1356, a lost destroy) now run it and exit as their twins with a plain `destroy` do. Bible
+  11.8, 20.9, 20.13 (EN, RU); CHANGELOG [Unreleased] Changed.
 
 ## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
 

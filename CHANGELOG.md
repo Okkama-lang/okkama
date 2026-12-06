@@ -8,6 +8,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- The end of the program awaits an `async destroy` of what it keeps to the end (a detached task's result, a value lent
+  to a task that outlived its lender), as an async scope does: shielded from cancellation, on a failing end too, with
+  the tasks and I/O the destroy starts running meanwhile. Before, the end closed what it kept synchronously and refused
+  such a destroy ("an object with an async destroy was released in a synchronous scope", exit 1). The run's own
+  failure stays first and keeps the exit status; a failing destroy follows it as a secondary failure, after `main`'s
+  and the let-go failures. A destroy that can never complete (or a task it started that cannot settle) is reported as
+  "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
+  there is no timeout. Tasks left running from before the end are not resumed (#1367).
 - A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
   for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
   child's group closes or the program ends (#1314).
