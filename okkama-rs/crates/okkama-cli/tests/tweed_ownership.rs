@@ -5503,3 +5503,59 @@ fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_asy
         session returns to outer\npool closed: outer\nmain ends\n";
     keeper_shape("k6.ok", "taken_running", 0, expected);
 }
+
+// ---- #1356: a child leaving at its group's drain carries Futures, not groups (owner, 2026-12-06) ------------------
+
+#[test]
+fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {
+    // #1356 with #1354: the group that took the Future and its reader drains (with the inner block, or a block later)
+    // while the reader still runs: the Future goes to the root with the reader instead of closing with the block, so
+    // it runs once and its session's destroy runs, after `main ends` and before the pool. The twin had finished first
+    // and kept its result's pins (`twin_root`): its holder follows it to the root.
+    keeper_shape("k14.ok", "root_keeper", 0, READ_SESSION_KEPT);
+    let drained = "innermost ends\ninner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n";
+    keeper_shape("k14.ok", "then_drained", 0, drained);
+    keeper_shape("k14.ok", "twin_root", 0, drained);
+}
+
+/// One shape of `tests/result_borrows/FILE` on the three engines and with `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0 with no
+/// report, every traced identity destroyed once, nothing left owned at shutdown, the same stdout in every run.
+fn ends_cleanly_once(file: &str, shape: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let name = format!("clean-{}-{shape}", file.trim_end_matches(".ok"));
+    let (status, stdout, report, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((status, report.trim()), (0, ""), "{shape}: {stdout}");
+    let mut once = destroyed.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("verify-{name}"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, stdout, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+#[test]
+fn a_sibling_group_a_child_leaving_at_a_drain_borrows_closes_once_and_the_program_ends_cleanly() {
+    // #1356, owner's rule (2026-12-06): the child that leaves at its group's drain takes no group along, so the
+    // program's end never has to close a group whose result has an async destroy (k17 `newer`), and every group is
+    // destroyed exactly once, nothing left owned: a newer sibling group, one in an inner block, a failing block.
+    ends_cleanly_once("k17.ok", "newer");
+    ends_cleanly_once("k9.ok", "inner_group");
+    ends_cleanly_once("k16.ok", "block_fails_inner");
+    let (status, _, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "newer_lent");
+    assert_eq!((status, stderr.trim()), (0, ""));
+    assert_eq!(types, ["Res"]);
+}
+
+#[test]
+fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block() {
+    // #1356: the child is listed by both groups of the block and borrows the second, whose packet may be its keeper:
+    // the group is never handed to its own packet, and closes once with the block after the child ended.
+    for shape in ["two_groups_own", "two_groups_own_reversed"] {
+        keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
+    }
+}
