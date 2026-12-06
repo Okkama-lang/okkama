@@ -1,0 +1,103 @@
+module app v1.0.0;
+
+// #1367 A2 (owner, 2026-12-06: an unfinished cleanup is an error): a value with an async destroy that the program's
+// end keeps (lent to a spawned child that outlives its block) needs a task of the program in its destroy: it asks a
+// manager task and waits for its answer, or awaits the manager's Future. The end cancels the program's tasks first,
+// so the destroy cannot finish; in a scope (the twin) the manager answers.
+
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Refused is Error = (because(reason is string));
+
+object Pool {
+    has name is string;
+    has asked is Event;
+    has answered is Event;
+    has manager is Future<int>;
+    has awaits is bool;
+
+    Pool(:name, :asked, :answered, :manager, :awaits);
+
+    label() is string {
+        name;
+    }
+
+    async answer() is void {
+        asked.set();
+        if awaits {
+            await manager;
+        }
+        else {
+            await answered.wait();
+        }
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Manager {
+    Manager();
+
+    async serve(asked is Event, answered is Event) is int {
+        await asked.wait();
+        Stdout().writeln("manager answers");
+        answered.set();
+        1;
+    }
+}
+
+object Session {
+    has pool is Pool;
+
+    Session(:pool);
+
+    label() is string {
+        "session of " + pool.label();
+    }
+
+    async destroy {
+        Stdout().writeln("session asks to return to " + pool.label());
+        await pool.answer();
+        Stdout().writeln("session returned to " + pool.label());
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(session is Session, gate is Event) is int {
+        await gate.wait();
+        session.label().length();
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let awaits = shape == "awaits" || shape == "awaits_main_fails" || shape == "awaits_scope";
+    let never = Event();
+    let asked = Event();
+    let answered = Event();
+    let manager = spawn Manager().serve(asked, answered);
+    {
+        let pool = Pool(
+            name: "outer",
+            asked: asked,
+            answered: answered,
+            manager: manager,
+            awaits: awaits
+        );
+        let session = Session(pool: pool);
+        if shape != "asks_scope" && shape != "awaits_scope" {
+            let child = spawn Reader().quiet(session, never);
+        }
+    }
+    Stdout().writeln("main ends");
+    if shape == "asks_main_fails" || shape == "awaits_main_fails" {
+        throw Refused.because("main gives up");
+    }
+    0;
+}
