@@ -56,12 +56,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
   child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
   value was destroyed with its owner and the result's destroy read it afterwards (#1346).
+- A Future given to a child that outlives its starter before that Future finished (not run yet, or still running)
+  now keeps what its result borrows as a finished one does: the value lives through the end of the result's `destroy`.
+  The same holds for a Future that a finished group child was given, which its group takes along. Before, the value
+  was destroyed with its owner and the result's destroy read it afterwards (#1354).
 
 ### Known limitations
 
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
-- A Future that a child's keeper took with the child while that Future was still running, and that finished later,
-  does not keep what its result borrows (#1354).
+- A Future given to a child whose group closes while the child still runs is closed with the block instead of going
+  with the child: it may run after its close, and its result's `destroy` may not run or may read a value already
+  destroyed (#1356).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
   with the action, before the result's destroy reads it (#1357).
 
