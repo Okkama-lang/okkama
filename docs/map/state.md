@@ -1,5 +1,24 @@
 # State (update at the end of every task)
 
+## #1367 the end of the program awaits an async destroy — fix/1367-root-awaits-async-destroy, from release/075 4e28cdfa9 (2026-12-06)
+
+Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (not pushed) in p-0750-1367u / t-0750-1367u:
+fix/1347-two-channel-cycle 49d04ed6a (over #1356 012b90021 over #1354 cce7e3a62) + F2 patch + this fix. Design:
+decisions.md (#1367 entry), scratchpad r075/d1367-design.md.
+- Runtime: `close_root_awaiting` (awaits = true), `await_root_destroy` (shielded, observed destroy Future and the
+  scheduler `schedule_until::<true>`, only frames made after the end began), `end_cleanup_round` (what a destroy
+  left: shutdown, let-go, a new root), `fold_let_go_failures` (one helper for both places). No Runtime field.
+- Probes: q3 root_keeper/then_drained/twin_root, q5 spawn_running/spawn_finished, asyncq spawn_bound/
+  spawn_bound_unread: on the union exit 1 ("released in a synchronous scope") before, exit 0 with each destroy once and
+  in order after, four configurations with `OKKAMA_VERIFY_OWNERSHIP=1`, no leak counter. On this branch alone
+  twin_root and spawn_finished exit 0 (destroy runs; the borrowed pool is carried only by #1354/#1356).
+- Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup/end.ok, let_go.ok; 12 tests, three engines;
+  also with `OKKAMA_VERIFY_OWNERSHIP=1`); sparrow-core async_destroy_tests (3, JIT, interpreter, GC stress). Mutations
+  (scratchpad r075/d1367/mut.py): awaits = false, no serial rule (unit), destroy failure dropped, no cleanup rounds,
+  stall dropped, root closing during the destroy: each turns tests red.
+- Open: a task left running from before the end is not resumed (a destroy waiting for one is reported as a stall);
+  cancelling such tasks at the end would be a cancellation change (owner).
+
 ## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
 
 On top of fix/1354-keeper-futures (worktree okkama-work/p-0750-1356, target t-0750-1354). The child that leaves at its

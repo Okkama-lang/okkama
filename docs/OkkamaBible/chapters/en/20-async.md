@@ -699,6 +699,15 @@ Two rules keep that true without anyone writing cleanup by hand:
   `main ends`, by the same owner that settles every task left running at the
   end.
 
+The end of the program is that owner's scope, and it closes like any other
+async scope (issue #1367). An `async destroy` of what it keeps is awaited,
+shielded, in the usual reverse order, whether `main` returned or failed, and
+the tasks and I/O such a destroy starts run while it waits. A task left
+running from before the end is not resumed: the end has settled the spawned
+tasks and closed the rest, and what it closed is not read again. A destroy
+that waits for something nothing can bring any more ends the run as a stuck
+`async main` does ("When nothing can run", Section 20.13).
+
 The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
@@ -959,7 +968,11 @@ process worker could wake one.
 Both clerks print their line and wait; `main` waits for the first of them.
 No task is ready and no pending operation can wake one, so the run ends
 with status 1 and, on stderr, `RuntimeError: async main cannot complete: no
-task can make progress`. The lines already printed stay printed.
+task can make progress`. The lines already printed stay printed. An
+`async destroy` that the end of the program awaits (Section 20.9) and that
+gets stuck the same way ends the run with `RuntimeError: the end of the
+program cannot complete: no task can make progress`, after the run's own
+failure if it had one.
 
 The check is exact, not a guess. It never fires because something took long:
 a task that waits for a timer an hour away is not stuck, and other tasks can
