@@ -1,5 +1,27 @@
 # State (update at the end of every task)
 
+## #1354 + #1356: Futures a keeper takes with a child — fix/1354-1356-keeper-futures (2026-12-06)
+
+Branch from release/075 d60f96c7f, rebased on 4e28cdfa9 (#1305) (worktree okkama-work/p-0750-1354, target
+t-0750-1354); Fable's design 2 (§3, §5), prototype without #1357. Not merged: waits for the owner's answer on k17 `newer` (decisions.md).
+- Runtime: `lent.rs::taken_by_keeper` (holder follows its Future; a finished one pins its result's borrows; one that
+  can still run gets a holder without pins, `publish` pins later), `lent.rs::lend_runnable` (the loop's two survivor
+  paths in one place, also called at once for Futures out of a drained packet), `lend` leaves the keeper's owner with
+  the close; `region_close_until`'s finished-child branch calls `taken_by_keeper` for the Futures it takes along. No
+  Runtime field (`--lib layout_runtime` green), `publish`/`walk` unchanged.
+- Tests: tweed_ownership block at the end (`keeper_shape`: three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`; files
+  `tests/result_borrows/k5.ok`, `k9.ok`, `k14.ok`, `k16.ok`, k6 `taken_running`), 170/170 with and without
+  `OKKAMA_VERIFY_OWNERSHIP=1`; channel_pins 15/15; packet_tests 46/46 (six new). Mutations M1–M5 (holder stays, no
+  running holder, finished-child branch, lend's owner check, drain waits): each turns at least one unit and one
+  integration test red.
+- Probes (debug, cage, JIT/GC stress/interpreter/`PACKET_MIN=1`, `OKKAMA_VERIFY_OWNERSHIP=1`): changed exactly
+  k1 `newer_lent`; k5 `taken_running_receiver`, `taken_running_argument`; k9 `inner_group`; k14 `two_readers`,
+  `root_keeper`, `then_drained`, `twin_root`, `with_finished_child`, `with_finished_child_later`; k16
+  `block_fails_inner`; k17 `newer` (the async-destroy shift); j1–j11, p/n unchanged; only n2 `two_channels` (#1347) leaks.
+- Differential d60f96c7f vs the fix (debug, cage, JIT and interpreter; stdout, exit, report, destroy trace): t/ 70,
+  the Bible's examples 256, examples/ 342 programs: 0 changed, no double destroy; the #1354 counter fires only in
+  t/lang/lent-to-children.ok, without a change. std `run -t` std/async (11 modules): 0 changed.
+
 ## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
 
 Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and

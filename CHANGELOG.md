@@ -56,12 +56,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
   child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
   value was destroyed with its owner and the result's destroy read it afterwards (#1346).
+- A Future given to a child that outlives its starter before that Future finished (not run yet, or still running)
+  now keeps what its result borrows as a finished one does: the value lives through the end of the result's `destroy`.
+  The same holds for a Future that a finished group child was given, which its group takes along. Before, the value
+  was destroyed with its owner and the result's destroy read it afterwards (#1354).
+- A running child that borrows another group of its block made after its own group takes that group with it when the
+  block closes, as it already did with an older group: the group's members are destroyed once, after the child, at the
+  program's end for a detached child. A Future the child was given goes with it in the same way when the child's group
+  closes under it, so it runs once and its result's `destroy` runs. Before, the newer group closed with the block under
+  the running child, and such a Future closed with it: the Future could still run after its close, and its result's
+  `destroy` never ran or read a value already destroyed. Since the program's end cannot await an `async destroy`, a
+  newer group that holds a result with one now ends the program with "an object with an async destroy was released in
+  a synchronous scope", as an older group already did (#1356).
 
 ### Known limitations
 
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
-- A Future that a child's keeper took with the child while that Future was still running, and that finished later,
-  does not keep what its result borrows (#1354).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
   with the action, before the result's destroy reads it (#1357).
 
