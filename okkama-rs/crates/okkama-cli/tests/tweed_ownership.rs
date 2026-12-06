@@ -2814,6 +2814,32 @@ fn run_dir(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("tweed-{name}-{}-{call}", std::process::id()))
 }
 
+/// `run_dir`: calls under one `name`, from several threads at once, each get a directory of their own; and two
+/// `three_engines` of one program under one `name` running at once each read their own destroy trace (PR #1390's CI:
+/// with the directory named by `name` and the process alone, one call removed the other's trace while it ran).
+#[test]
+fn helper_runs_under_one_name_at_once_keep_their_own_directories() {
+    let dirs: Vec<PathBuf> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..4).map(|_| run_dir("one-name")).collect::<Vec<_>>())).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    let mut distinct = dirs.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), dirs.len(), "a directory given to two calls: {dirs:?}");
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles/tasks.ok"))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", "\"group_fresh\"").replace("Environment().text(\"TWIN\")", "\"0\"");
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| three_engines("one-name-runs", &program));
+        let second = scope.spawn(|| three_engines("one-name-runs", &program));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first.0, 0, "{}", first.2);
+    assert_eq!(first.3.len(), 2, "both messages' parts traced: {:?}", first.3);
+    assert_eq!((second.0, &second.1, &second.2, &second.3), (first.0, &first.1, &first.2, &first.3));
+}
+
 /// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
 /// names its directory.
 fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
