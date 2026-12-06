@@ -1876,8 +1876,13 @@ impl Runtime {
         }
     }
 
+    /// The serial of the newest identity made so far (#1367: what the program's end made comes after it).
+    pub(crate) fn serial_now(&self) -> u64 {
+        self.resources.serial
+    }
+
     /// Serial of an identity; 0 (older than anything) for none.
-    fn serial_of(&self, object: Word) -> u64 {
+    pub(crate) fn serial_of(&self, object: Word) -> u64 {
         if let Some(slot) = self.inline_slot(object) {
             // SAFETY: as in `owner_of`.
             return unsafe { *(slot as *const u64) };
@@ -2251,8 +2256,20 @@ impl Runtime {
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
     /// `primary`: the failure the run ends with, if any (#1315: the root closes on that path too, and a destroy's
     /// failure is attached to it as a secondary, as on every close).
+    #[cfg(test)]
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
-        let Some(root) = self.resources.root.take() else { return primary };
+        let from = self.serial_now();
+        self.close_root_awaiting(ctx, primary, from).0
+    }
+
+    /// `close_root`, and whether it awaited an async destroy. #1367 (owner, 2026-12-06): the program's end awaits an
+    /// async destroy of what the root keeps, as a settling scope does (`await_root_destroy`), on a failing exit too;
+    /// the close resumes after it, as a settling scope's does. The root is closing only while the close itself runs:
+    /// a Future an async destroy leaves running detaches to a new root, which the end closes next. `from`: the
+    /// identity serial when the end began; only frames made after it run while a destroy is awaited.
+    pub(crate) fn close_root_awaiting(&mut self, ctx: *mut Ctx, mut primary: Option<Word>, from: u64)
+        -> (Option<Word>, bool) {
+        let Some(root) = self.resources.root.take() else { return (primary, false) };
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
         {
             // #1309: what the root keeps, by type.
@@ -2270,11 +2287,30 @@ impl Runtime {
             self.heap.reached_bytes(&entries)
         });
         self.roots.push((root, Repr::Ref));
-        self.resources.root_closing = true;
-        let failure = self.region_close(ctx, root, &[], primary);
-        self.resources.root_closing = false;
+        let mut awaited = false;
+        loop {
+            self.resources.root_closing = true;
+            let closed = self.region_close_until(ctx, root, &[], primary, true);
+            self.resources.root_closing = false;
+            match closed {
+                Closed::Done(done) => {
+                    primary = done;
+                    break;
+                }
+                Closed::Async(object, so_far) => {
+                    awaited = true;
+                    match self.await_root_destroy(ctx, object, so_far, from) {
+                        Ok(next) => primary = next,
+                        Err(next) => {
+                            primary = next;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         self.roots.pop();
-        failure
+        (primary, awaited)
     }
 
     /// #909 2b: pin a static resource; from now on only its scope's `resource.leave`/`resource.unwind` end it.

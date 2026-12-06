@@ -36,6 +36,18 @@ function f3 "Event.wait" async intrinsic "okkama.event.Event.wait" [] [] {{
  params [r0]
  result t2
 }}
+function f4 "Opener.open" async {{
+ registers [t2]
+ params [r0]
+ result void
+ 0: call _, f5, [r0]
+ 1: ret _
+}}
+function f5 "Event.set" intrinsic "okkama.event.Event.set" [] [] {{
+ registers [t2]
+ params [r0]
+ result void
+}}
 entry f0
 "#);
     Box::new(Runtime::new(crate::program::Loaded::new(okkama_sparrow::assemble(&source).unwrap())).unwrap())
@@ -207,4 +219,109 @@ fn single_async_close_roots_the_receiver_before_its_future_exists() {
     r.heap.collect(|visit| visit(home, Repr::Ref));
     assert!(!r.heap.take_released().contains(&object), "the selected receiver must survive until future_new retains it");
     assert_eq!(r.owner_of(object), Some(Owner::Dead));
+}
+
+/// #1367: the destroy of a Guard waits for its gate (an Event).
+const AWAITS_GATE: &str = " 0: obj.get r1, r0, 0\n 1: call r2, f3, [r1]\n 2: await r3, r2\n 3: ret _";
+
+/// #1367: a root holding one Guard; `from`, the serial when the program's end began, is taken by the caller.
+fn rooted_guard(runtime: &mut Runtime, gate: Word) -> (Word, Word) {
+    let root = region(runtime);
+    let object = guard(runtime, root, gate);
+    runtime.resources.root = Some(root);
+    runtime.roots.push((root, Repr::Ref));
+    (root, object)
+}
+
+/// A RUNNING frame of `Opener.open` that sets `gate` when it runs, queued as a woken task.
+fn ready_opener(runtime: &mut Runtime, gate: Word) -> Word {
+    let opener = runtime.future_new(4, &[gate]);
+    tasks::set(opener, STATE, RUNNING);
+    runtime.roots.push((opener, Repr::Ref));
+    runtime.ready.push_back(opener);
+    opener
+}
+
+/// #1367 (owner, 2026-12-06): the program's end awaits an async destroy of what the root keeps. The destroy suspends
+/// on its gate; a task made after the end began (the cleanup's own) runs and sets it, so the destroy completes, once,
+/// and the root closes with no failure.
+#[test]
+fn the_root_awaits_a_suspended_destroy_while_a_task_of_the_end_runs() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(AWAITS_GATE);
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let (root, object) = rooted_guard(&mut r, gate);
+        let from = r.serial_now();
+        let opener = ready_opener(&mut r, gate);
+        let mut ctx = context(&mut r);
+        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, from);
+        assert!(awaited && failure.is_none() && ctx.status == OK);
+        assert_eq!(tasks::get(opener, STATE), DONE, "a task of the end runs");
+        assert_eq!(r.owner_of(object), Some(Owner::Dead));
+        assert_eq!(r.region_len(root), 0);
+        assert!(r.resources.root.is_none());
+        // Closed once: nothing is left to destroy or await.
+        assert_eq!(r.close_root_awaiting(&mut ctx, None, from), (None, false));
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367: a task left from before the end is never resumed while the end awaits a destroy (the root closer may have
+/// destroyed what it reads; before #1367 nothing ran after the root closed). The same opener, made before the end,
+/// stays where it was; the destroy cannot complete, and that stall is the run's failure, worded for the end.
+#[test]
+fn the_end_never_resumes_a_task_left_from_before_and_reports_a_stalled_destroy() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(AWAITS_GATE);
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let opener = ready_opener(&mut r, gate);
+        let (root, object) = rooted_guard(&mut r, gate);
+        let from = r.serial_now();
+        let mut ctx = context(&mut r);
+        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, from);
+        assert!(awaited && ctx.status == OK);
+        assert_eq!(tasks::get(opener, STATE), RUNNING, "a task from before the end is not resumed");
+        let failure = failure.expect("a stalled destroy fails the run");
+        assert!(matches!(&r.failure(failure).unwrap().kind,
+            FailureKind::Program(text) if text == "the end of the program cannot complete: no task can make progress"));
+        assert_eq!(r.owner_of(object), Some(Owner::Dead));
+        assert_eq!(r.region_len(root), 0);
+        Ok(())
+    }).unwrap();
+}
+
+/// #1367 with #1315: a failing async destroy at the root is linked to the failure the run already ends with, as a
+/// secondary, exactly once; the primary stays. Without a primary it is the primary.
+#[test]
+fn a_failing_destroy_the_end_awaits_follows_the_primary_failure() {
+    crate::on_vm_thread(|| {
+        for given in [false, true] {
+            let mut r = runtime(" 0: trap confirm, \"destroy failed\"");
+            let (root, object) = rooted_guard(&mut r, UNBOUND);
+            let primary = given.then(|| r.failure_new(FailureKind::Panic("main failed".into())));
+            if let Some(primary) = primary {
+                r.roots.push((primary, Repr::Ref));
+            }
+            let from = r.serial_now();
+            let mut ctx = context(&mut r);
+            let (failure, awaited) = r.close_root_awaiting(&mut ctx, primary, from);
+            assert!(awaited && ctx.status == OK);
+            let failure = failure.expect("a failure");
+            let cleanup = match primary {
+                Some(primary) => {
+                    assert_eq!(failure, primary);
+                    let secondary = &r.failure(primary).unwrap().secondary;
+                    assert_eq!(secondary.len(), 1);
+                    secondary[0]
+                }
+                None => failure,
+            };
+            assert!(matches!(&r.failure(cleanup).unwrap().kind, FailureKind::Program(text) if text.contains("destroy failed")));
+            assert_eq!(r.owner_of(object), Some(Owner::Dead));
+            assert_eq!(r.region_len(root), 0);
+        }
+        Ok(())
+    }).unwrap();
 }

@@ -761,6 +761,16 @@ impl Runtime {
 
     /// Resume ready frames until `root` settles (or nothing can run).
     pub fn schedule(&mut self, ctx: *mut Ctx, root: Word) {
+        self.schedule_until::<false>(ctx, root, 0);
+    }
+
+    /// The scheduler's loop. `CLEANUP` (#1367): the program's end awaits `root`, an async destroy of what the root
+    /// kept. Only frames made after identity serial `from` (the end's cleanup and what it starts) are resumed: a task
+    /// left from before stays where shutdown left it, as when nothing ran after the root closed (the root closer
+    /// may have destroyed what it reads). A stall is worded for that end. `schedule` compiles to the loop it always
+    /// was.
+    #[inline(always)]
+    fn schedule_until<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, from: u64) {
         while get(root, STATE) == RUNNING || get(root, STATE) == COLD {
             if (self.limits.interrupt.is_some() || self.limits.memory.is_some())
                 && let Some(what) = self.over_budget() {
@@ -782,11 +792,20 @@ impl Runtime {
                 // A runtime failure of the run, worded as the IR engine and
                 // the shared diagnostic contract requires (#342).
                 let ctx = unsafe { &mut *ctx };
-                ctx.failure = self.failure_new(FailureKind::Program("async main cannot complete: no task can make progress".into()));
+                let what = if CLEANUP {
+                    "the end of the program cannot complete: no task can make progress"
+                } else {
+                    "async main cannot complete: no task can make progress"
+                };
+                ctx.failure = self.failure_new(FailureKind::Program(what.into()));
                 ctx.status = FAILED;
                 return;
             };
             if get(frame, STATE) != RUNNING {
+                continue;
+            }
+            if CLEANUP && self.serial_of(frame) <= from {
+                okkama_devtrace::count!("runtime", "end: a task from before is not resumed");
                 continue;
             }
             self.run_body(ctx, frame);
@@ -794,6 +813,111 @@ impl Runtime {
                 return;
             }
         }
+    }
+
+    /// #1367: the program's end awaits the async destroy of `object`, an identity the root closer has just closed,
+    /// with `primary` the failure so far. The destroy runs as a settling scope runs one (`rt_region_settle`):
+    /// a Future of its body, shielded (shutdown's cancellation never reaches it) and observed (its failure is the
+    /// close's, never a task's of its own); while it waits, the scheduler runs the frames it needs, its I/O and
+    /// its timers. Its failure is linked to the primary as a secondary, or is the primary. `Err` when the engine
+    /// stopped the run meanwhile (a fatal stop or an exhausted budget: its report, as before).
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn await_root_destroy(&mut self, ctx: *mut Ctx, object: Word, mut primary: Option<Word>, from: u64)
+        -> Result<Option<Word>, Option<Word>> {
+        okkama_devtrace::count!("runtime", "root awaits an async destroy");
+        let descriptor = heap::payload(self.heap.header_of(object)) as usize;
+        let destroy = self.loaded.program.objects[descriptor].destroy.expect("an async destroy").0 as usize;
+        let depth = self.roots.len();
+        self.roots.push((object, Repr::Ref));
+        if let Some(primary) = primary {
+            self.roots.push((primary, Repr::Ref));
+        }
+        let future = self.future_new(destroy, &[object]);
+        set(future, FLAGS, get(future, FLAGS) | SHIELDED | OBSERVED);
+        set(future, STATE, RUNNING);
+        self.roots.push((future, Repr::Ref));
+        self.run_body(ctx, future);
+        if unsafe { (*ctx).status } == OK && get(future, STATE) == RUNNING {
+            okkama_devtrace::count!("runtime", "root async destroy suspended");
+            self.schedule_until::<true>(ctx, future, from);
+        }
+        self.roots.truncate(depth);
+        let link = |runtime: &mut Self, primary: Option<Word>, cleanup: Word| Some(match primary {
+            Some(primary) => runtime.failure_link(primary, cleanup, true),
+            None => cleanup,
+        });
+        match unsafe { (*ctx).status } {
+            OK => {}
+            // Nothing could make progress: the destroy never ends; the close goes on with the root's other values.
+            FAILED => {
+                let stall = unsafe {
+                    (*ctx).status = OK;
+                    std::mem::replace(&mut (*ctx).failure, UNBOUND)
+                };
+                return Ok(link(self, primary, stall));
+            }
+            _ => return Err(primary),
+        }
+        if get(future, STATE) == FAILURE_STATE {
+            primary = link(self, primary, get(future, FAILURE));
+        }
+        Ok(primary)
+    }
+
+    /// #1367: after a root close that awaited an async destroy, what that destroy left (tasks it spawned, members it
+    /// let go, values it left to a new root) ends as `main`'s did: shutdown, the let-go drain and fold, the root
+    /// closer again. Each new failure follows the primary in that order (#1318); none replaces it. False when the
+    /// cleanup left nothing.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn end_cleanup_round(&mut self, ctx: *mut Ctx, primary: &mut Option<Word>, from: u64) -> bool {
+        if self.spawned.is_empty() && self.resources.root.is_none() && self.resources.discarded.is_empty()
+            && self.let_go_failures.is_empty()
+        {
+            return false;
+        }
+        okkama_devtrace::count!("runtime", "root cleanup left work");
+        let depth = self.roots.len();
+        if let Some(failure) = *primary {
+            self.roots.push((failure, Repr::Ref));
+        }
+        let mut follow = |runtime: &mut Self, failure: Word| {
+            *primary = Some(match *primary {
+                Some(primary) => runtime.failure_link(primary, failure, true),
+                None => {
+                    runtime.roots.push((failure, Repr::Ref));
+                    failure
+                }
+            });
+        };
+        if let Some(failure) = self.shutdown_with::<true>(ctx, from) {
+            follow(self, failure);
+        }
+        // A task the destroy started that cannot settle stalls the drain: that is the end's failure too, after the
+        // primary, never the run's report in its place.
+        if unsafe { (*ctx).status } == FAILED {
+            let stall = unsafe {
+                (*ctx).status = OK;
+                std::mem::replace(&mut (*ctx).failure, UNBOUND)
+            };
+            follow(self, stall);
+        }
+        if unsafe { (*ctx).status } == OK && !self.resources.discarded.is_empty() {
+            self.drain_discarded(ctx);
+        }
+        let ok = unsafe { (*ctx).status } == OK;
+        let before = *primary;
+        *primary = self.fold_let_go_failures(*primary, ok);
+        if before.is_none() && let Some(failure) = *primary {
+            self.roots.push((failure, Repr::Ref));
+        }
+        let mut awaited = false;
+        if ok {
+            (*primary, awaited) = self.close_root_awaiting(ctx, *primary, from);
+        }
+        self.roots.truncate(depth);
+        awaited && unsafe { (*ctx).status } == OK
     }
 
     /// Await `future` from driver `frame`: its result, its failure, or None
@@ -937,7 +1061,13 @@ impl Runtime {
     /// After the root: cancel running spawned tasks and wait for them; an
     /// unobserved failure of a spawned task (not a cancellation) is reported.
     pub fn shutdown(&mut self, ctx: *mut Ctx) -> Option<Word> {
-        if !self.shutdown_drain(ctx) {
+        self.shutdown_with::<false>(ctx, 0)
+    }
+
+    /// `shutdown`; `CLEANUP` (#1367): for tasks an async destroy of the root started, resuming only frames made after
+    /// serial `from` (`schedule_until`).
+    fn shutdown_with<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, from: u64) -> Option<Word> {
+        if !self.shutdown_drain::<CLEANUP>(ctx, from) {
             return None;
         }
         let failure = self.shutdown_report();
@@ -946,9 +1076,26 @@ impl Runtime {
         failure
     }
 
+    /// #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when there
+    /// is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile). A failure someone
+    /// awaited since is theirs (handled or rethrown), as for a spawned task (§20.13). `report` false: the engine
+    /// stopped the run, and the list is only emptied.
+    pub(crate) fn fold_let_go_failures(&mut self, mut primary: Option<Word>, report: bool) -> Option<Word> {
+        self.failed_tasks.clear();
+        for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+            if report && !Self::observed(frame) {
+                primary = Some(match primary {
+                    Some(primary) => self.failure_link(primary, failure, true),
+                    None => failure,
+                });
+            }
+        }
+        primary
+    }
+
     /// Shutdown's first step: cancel every running spawned task and run the
     /// scheduler until all have settled. False when the run stopped.
-    pub(crate) fn shutdown_drain(&mut self, ctx: *mut Ctx) -> bool {
+    fn shutdown_drain<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, from: u64) -> bool {
         loop {
             let mut pending = None;
             for index in 0..self.spawned.len() {
@@ -960,7 +1107,7 @@ impl Runtime {
             }
             match pending {
                 Some(task) => {
-                    self.schedule(ctx, task);
+                    self.schedule_until::<CLEANUP>(ctx, task, from);
                     if unsafe { (*ctx).status } != OK {
                         return false;
                     }

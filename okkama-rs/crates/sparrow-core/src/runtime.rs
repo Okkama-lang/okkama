@@ -1361,24 +1361,24 @@ impl Runtime {
             if ctx.status == OK && !self.resources.discarded.is_empty() {
                 self.drain_discarded(&mut ctx);
             }
-            // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
-            // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
-            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
-            self.failed_tasks.clear();
-            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
-                if ctx.status == OK && !Self::observed(frame) {
-                    primary = Some(match primary {
-                        Some(primary) => self.failure_link(primary, failure, true),
-                        None => failure,
-                    });
-                }
-            }
+            // #1317: a let-go member's failed result destroy, before or at shutdown (`fold_let_go_failures`).
+            primary = self.fold_let_go_failures(primary, ctx.status == OK);
             if !rooted && let Some(failure) = primary {
                 self.roots.push((failure, Repr::Ref));
                 rooted = true;
             }
             // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
-            let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
+            // #1367: it awaits their async destroys; what such a destroy left ends as main's work did.
+            let mut closed = primary;
+            if ctx.status == OK {
+                // Frames made from here on are the end's own; older ones stay where shutdown left them.
+                let from = self.serial_now();
+                let awaited;
+                (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, from);
+                if awaited {
+                    while self.end_cleanup_round(&mut ctx, &mut closed, from) {}
+                }
+            }
             if rooted {
                 self.roots.pop();
             }
