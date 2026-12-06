@@ -4683,7 +4683,7 @@ fn a_dropped_object_a_running_childs_result_borrows_closes_as_its_bound_twin() {
     }
 }
 
-/// A running child borrows a sibling group of the same block, newer than its own group, and that group has a finished
+/// A running child borrows a sibling group of the same block, older than its own group, and that group has a finished
 /// child whose result is a resource. When the block closes, the child's group drains first and the child will go to
 /// the root: what it borrows goes with it (Bible 20.9), so the sibling group and its child's result are destroyed
 /// after `main ends`, once. On v0.7.4 the pin handed the group to the drained packet and nothing destroyed it. Twin
@@ -5185,4 +5185,243 @@ fn a_pool_a_finished_childs_session_borrows_outlives_the_session_when_main_fails
 fn a_pool_a_finished_childs_result_borrows_outlives_its_failing_destroy() {
     // Result pins when the result's destroy fails after reading the pool: the pool is destroyed after it, once.
     result_borrows_shape("j6.ok", "sour_destroy", 1, "block ends\nmain ends\nsour returns to outer\npool closed: outer\n");
+}
+
+/// Fable's probe k3 (second joint review): an action returns a Future a running child still awaits through a pin.
+const PINNED_FUTURE: &str = r#"module app v1.0.0;
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Helper {
+    Helper();
+    touch(made is Future<Res>) is int { 1; }
+}
+
+object Reader {
+    Reader();
+    async touching(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        Helper().touch(made);
+        let res = await made;
+        Stdout().writeln("reads " + res.label());
+        Stdout().writeln("reads again " + res.label());
+        1;
+    }
+    async plain(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        let res = await made;
+        Stdout().writeln("reads " + res.label());
+        Stdout().writeln("reads again " + res.label());
+        1;
+    }
+}
+
+object Maker {
+    Maker();
+    async res(name is string) is Res { Res(name); }
+    async slow(name is string, tick is Event) is Res { await tick.wait(); Res(name); }
+    launch(group is FutureGroup<int>, made is Future<Res>, gate is Event, touch is bool) is void {
+        if touch { group.start(Reader().touching(made, gate)); } else { group.start(Reader().plain(made, gate)); }
+    }
+    async finished(group is FutureGroup<int>, gate is Event, touch is bool) is Future<Res> {
+        let made = Maker().res("made");
+        await made;
+        self.launch(group, made, gate, touch);
+        made;
+    }
+    async running(group is FutureGroup<int>, gate is Event, tick is Event, touch is bool) is Future<Res> {
+        let made = Maker().slow("slow", tick);
+        self.launch(group, made, gate, touch);
+        made;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    let tick = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        if shape == "discarded_touch" { await Maker().finished(group, gate, true); gate.set(); await group.wait(); }
+        if shape == "bound_touch" { let made = await Maker().finished(group, gate, true); gate.set(); await group.wait(); }
+        if shape == "discarded_plain" { await Maker().finished(group, gate, false); gate.set(); await group.wait(); }
+        if shape == "bound_plain" { let made = await Maker().finished(group, gate, false); gate.set(); await group.wait(); }
+        if shape == "discarded_touch_after" { await Maker().finished(group, gate, true); }
+        if shape == "bound_touch_after" { let made = await Maker().finished(group, gate, true); }
+        if shape == "discarded_running_touch" { await Maker().running(group, gate, tick, true); tick.set(); gate.set(); await group.wait(); }
+        if shape == "bound_running_touch" { let made = await Maker().running(group, gate, tick, true); tick.set(); gate.set(); await group.wait(); }
+        if shape == "discarded_running_after" { await Maker().running(group, gate, tick, true); }
+        if shape == "bound_running_after" { let made = await Maker().running(group, gate, tick, true); }
+        Stdout().writeln("block ends");
+    }
+    tick.set();
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1353 for a Future: the caller drops the returned Future and the child passes it to an action before awaiting it.
+/// As when the Future is bound: its result is read twice and destroyed with the block, once; when it had not started
+/// at the return, too (before, the action took it over: its result died before the reads, or was never destroyed).
+#[test]
+fn a_dropped_future_a_child_awaits_through_a_pin_is_the_receiving_scopes() {
+    for (shape, twin) in [("discarded_touch", "bound_touch"), ("discarded_running_touch", "bound_running_touch"),
+        ("discarded_touch_after", "bound_touch_after"), ("discarded_running_after", "bound_running_after")]
+    {
+        let (_, expected, _, twin_types) = verified_shape("pinned-future", PINNED_FUTURE, twin);
+        let (status, stdout, stderr, types) = verified_shape("pinned-future", PINNED_FUTURE, shape);
+        assert_eq!((status, &stdout, &types), (0, &expected, &twin_types), "{shape}: {stderr}");
+    }
+    let (_, expected, _, _) = cycle_shape("pinned-future", PINNED_FUTURE, "bound_touch");
+    assert_eq!(expected, "reads made\nreads again made\ndestroyed made\nblock ends\nmain ends\n");
+}
+
+/// Fable's probe k1 (second joint review): a running child borrows a group of its block; it is listed in one or two
+/// groups of that block.
+const LENT_KEEPERS: &str = r#"module app v1.0.0;
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Maker {
+    Maker();
+    async res(name is string) is Res { Res(name); }
+}
+
+object Watcher {
+    Watcher();
+    async watch(group is FutureGroup<Res>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        1;
+    }
+    async plain(gate is Event) is int { await gate.wait(); Stdout().writeln("watched"); 1; }
+    async reads(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        let res = await made;
+        Stdout().writeln("watcher reads " + res.label());
+        1;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    if shape == "older_lent" || shape == "older_twin" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "older_lent" { { holders.start(Watcher().watch(other, gate)); } }
+            if shape == "older_twin" { { holders.start(Watcher().plain(gate)); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "newer_lent" || shape == "newer_twin" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "newer_lent" { { holders.start(Watcher().watch(other, gate)); } }
+            if shape == "newer_twin" { { holders.start(Watcher().plain(gate)); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups" || shape == "two_groups_twin" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let second is FutureGroup<int> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "two_groups" { { let w = Watcher().watch(other, gate); first.start(w); second.start(w); } }
+            if shape == "two_groups_twin" { { let w = Watcher().plain(gate); first.start(w); second.start(w); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups_reversed" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            let second is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { let w = Watcher().watch(other, gate); first.start(w); second.start(w); }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups_outer" {
+        let second is FutureGroup<int> = FutureGroup();
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { let w = Watcher().watch(other, gate); first.start(w); second.start(w); }
+            Stdout().writeln("block ends");
+        }
+        gate.set();
+        await second.wait();
+        Stdout().writeln("second waited");
+    }
+    if shape == "future_lent" || shape == "future_older" {
+        {
+            if shape == "future_older" {
+                let made = Maker().res("made");
+                await made;
+                let holders is FutureGroup<int> = FutureGroup();
+                { holders.start(Watcher().reads(made, gate)); }
+            } else {
+                let holders is FutureGroup<int> = FutureGroup();
+                let made = Maker().res("made");
+                await made;
+                { holders.start(Watcher().reads(made, gate)); }
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "finished_lent" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { holders.start(Watcher().watch(other, gate)); }
+            gate.set();
+            await holders.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1311: the child is listed in two groups of the block and borrows a third, older one. When the first group drains,
+/// the second group's packet becomes its keeper; when the second drains too, the keeper is the root (the child still
+/// runs), so the borrowed group goes with the child and is destroyed after `main ends`, once, as with the groups made
+/// in the other order. Before, the keeper kept naming the drained packet and the group was never closed.
+#[test]
+fn a_child_in_two_groups_keeps_its_borrowed_group_with_it() {
+    let (_, expected, _, _) = verified_shape("lent-keepers", LENT_KEEPERS, "two_groups_reversed");
+    assert_eq!(expected, "block ends\nmain ends\ndestroyed kept by other\n");
+    let (status, stdout, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "two_groups");
+    assert_eq!((status, stdout), (0, expected), "{stderr}");
+    assert_eq!(types, ["Res"]);
 }
