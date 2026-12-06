@@ -195,3 +195,53 @@ fn a_capability_delivered_from_another_channels_packet_leaves_in_packets() {
     world.runtime.message_deliver(packet, receiver, message, Repr::Ref);
     assert_eq!(counts(&y), (2, 0), "the reader's inputs hold it now");
 }
+
+/// The capability of `channel`'s message (`send`'s), and its channel.
+fn capability_of(world: &World, message: Word) -> Word {
+    world.runtime.heap.field(message, 1)
+}
+
+/// #1347 (F1): a channel whose own unread message holds its capability, which another holder also pins (an unread
+/// message of a channel outside, as `Own(msgs)` sent elsewhere). When the binding closes, that holder can still read
+/// the channel: nothing closes. Without the pin the packet closes with the binding (#1312).
+#[test]
+fn an_own_capability_another_holder_pins_keeps_the_channel_open() {
+    for pinned in [true, false] {
+        let mut world = World::new();
+        let scope = world.region();
+        let outside = world.region();
+        let x = world.channel();
+        world.bound(scope, &x);
+        let message = world.send(&x, &x);
+        let cap = capability_of(&world, message);
+        assert_eq!(counts(&x), (1, 0), "the capability in its own packet is not counted");
+        if pinned {
+            world.runtime.pin(cap, outside);
+        }
+        world.close(scope);
+        assert_eq!(world.res_destroyed(), usize::from(!pinned), "pinned: {pinned}");
+        assert_eq!(x.borrow().packet == UNBOUND, !pinned, "pinned: {pinned}");
+    }
+}
+
+/// #1347 (F1): two channels holding each other, and `x`'s capability in `y`'s packet is pinned by a holder outside
+/// the pair: whoever holds that pin can read `x` and reach `y`, so the pair stays open. A pin by the packet of the
+/// other member closes with it: the pair closes.
+#[test]
+fn a_cycle_member_another_holder_pins_stays_open() {
+    for outside_pin in [true, false] {
+        let mut world = World::new();
+        let scope = world.region();
+        let outside = world.region();
+        let (x, y) = (world.channel(), world.channel());
+        world.bound(scope, &x);
+        world.bound(scope, &y);
+        world.send(&x, &y);
+        let message = world.send(&y, &x);
+        let cap = capability_of(&world, message);
+        let holder = if outside_pin { outside } else { x.borrow().packet };
+        world.runtime.pin(cap, holder);
+        world.close(scope);
+        assert_eq!(world.res_destroyed(), if outside_pin { 0 } else { 2 }, "outside pin: {outside_pin}");
+    }
+}

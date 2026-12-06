@@ -868,10 +868,13 @@ impl Runtime {
             return None;
         }
         if packet == holder && holders == 0 {
-            okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
-            return Some(self.take_packet(&channel));
-        }
-        if holders > 0 && holders == in_packets {
+            // #1347 (F1): unless another holder still pins a capability of it in the packet.
+            if self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel) {
+                okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
+                return Some(self.take_packet(&channel));
+            }
+            others.extend(self.closed_channels(channel));
+        } else if holders > 0 && holders == in_packets {
             others.extend(self.closed_channels(channel));
         }
         None
@@ -910,29 +913,57 @@ impl Runtime {
         }
     }
 
-    /// #1347: `start`, whose packet is live, has capabilities left only in other channels' packets. Finds the set of
-    /// channels whose unread messages hold only each other's capabilities, if `start` leads to one, and takes their
-    /// packets to close. Members: channels with a live packet whose every capability outside it sits in another
-    /// channel's packet, found from `start` through the capabilities their packets own. A member whose capabilities
-    /// are not all in members' packets is held from outside, and so is everything its packet holds: it leaves the
-    /// set, until no member does. No program can reach what is left: no capability of it is outside its packets.
+    /// #1347 (F1): whether `packet`, `channel`'s own, owns a capability of `channel` that a holder other than the
+    /// packet still pins (an unread message of another channel, a running child, a kept result): whoever holds that
+    /// pin can still read the channel.
+    fn packet_capability_pinned(&self, packet: Word, channel: &Rc<RefCell<crate::primitives::Channel>>) -> bool {
+        (0..self.region_len(packet)).any(|index| {
+            let entry = self.region_get(packet, index);
+            self.heap.header_of(entry) & heap::PINNED != 0
+                && self.capability_in(packet, entry).is_some_and(|of| Rc::ptr_eq(&of, channel))
+                && self.resources.pins.get(&entry).is_some_and(|holders| holders.iter().any(|&holder| holder != packet))
+        })
+    }
+
+    /// #1347: `start`, whose packet is live, has no capability left outside packets (`holders == in_packets`, or 0
+    /// with a capability in its own packet that another holder pins). Finds the set of channels whose unread messages
+    /// hold only each other's capabilities, if `start` leads to one, and takes their packets to close.
+    ///
+    /// Members: channels with a live packet whose every capability outside it sits in another channel's packet,
+    /// found from `start` through the capabilities their packets own. Each capability a member's packet owns
+    /// is a record: it holds its channel inside the set while the member that owns it, and every member whose packet
+    /// pins it, are in the set. A pin by anyone else (F1: an unread message of a channel outside, a running child, a
+    /// kept result) keeps the channel readable from outside. A member leaves the set when a record of its fails, or
+    /// when the records left do not account for all its `holders`; what depends on it is then checked again (a work
+    /// list, so each record is seen once). What is left is reachable only through its own packets: no capability of
+    /// it is outside them or pinned by a holder outside them.
     fn closed_channels(&mut self, start: Rc<RefCell<crate::primitives::Channel>>) -> Vec<Word> {
         okkama_devtrace::count!("runtime", "channel: walk for packets holding only each other (#1347)");
-        let mut members = vec![start];
-        // (the member whose packet owns it, the member it is a capability of): one per capability.
-        let mut held: Vec<(usize, usize)> = Vec::new();
-        let mut seen = crate::word::FastSet::default();
+        let mut members = vec![start.clone()];
+        let mut index: HashMap<*const RefCell<crate::primitives::Channel>, usize> = HashMap::default();
+        index.insert(Rc::as_ptr(&start), 0);
+        // One per capability a member's packet owns and that counts: (its channel, the member owning it, the other
+        // holders pinning it).
+        let mut records: Vec<(usize, usize, Vec<Word>)> = Vec::new();
+        let mut inside = vec![0usize];
         let mut at = 0;
         while at < members.len() {
             let packet = members[at].borrow().packet;
-            for index in 0..self.region_len(packet) {
-                let entry = self.region_get(packet, index);
+            for slot in 0..self.region_len(packet) {
+                let entry = self.region_get(packet, slot);
                 let Some(channel) = self.capability_in(packet, entry) else { continue };
-                if Rc::ptr_eq(&channel, &members[at]) || !seen.insert(entry) {
+                let pins: Vec<Word> = if self.heap.header_of(entry) & heap::PINNED == 0 { Vec::new() } else {
+                    self.resources.pins.get(&entry)
+                        .map(|holders| holders.iter().copied().filter(|&holder| holder != packet).collect())
+                        .unwrap_or_default()
+                };
+                let own = Rc::ptr_eq(&channel, &members[at]);
+                if own && pins.is_empty() {
+                    // Not in `holders`, and only its own packet holds it.
                     continue;
                 }
-                let member = match members.iter().position(|member| Rc::ptr_eq(member, &channel)) {
-                    Some(member) => member,
+                let member = match index.get(&Rc::as_ptr(&channel)) {
+                    Some(&member) => member,
                     None => {
                         let candidate = channel.borrow();
                         if candidate.packet == UNBOUND || candidate.holders != candidate.in_packets {
@@ -940,31 +971,56 @@ impl Runtime {
                             continue;
                         }
                         drop(candidate);
+                        index.insert(Rc::as_ptr(&channel), members.len());
                         members.push(channel);
+                        inside.push(0);
                         members.len() - 1
                     }
                 };
-                held.push((at, member));
+                if !own {
+                    inside[member] += 1;
+                }
+                records.push((member, at, pins));
             }
             at += 1;
         }
+        let packets: HashMap<Word, usize> =
+            members.iter().enumerate().map(|(member, channel)| (channel.borrow().packet, member)).collect();
         let mut live = vec![true; members.len()];
-        loop {
-            let mut inside = vec![0usize; members.len()];
-            for &(packet, member) in &held {
-                if live[packet] {
-                    inside[member] += 1;
+        let mut dead = vec![false; records.len()];
+        let mut work = Vec::new();
+        let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        fn leave(member: usize, live: &mut [bool], work: &mut Vec<usize>) {
+            if live[member] {
+                live[member] = false;
+                work.push(member);
+            }
+        }
+        for (record, (member, owner, pins)) in records.iter().enumerate() {
+            if *member != *owner {
+                dependents[*owner].push(record);
+            }
+            for holder in pins {
+                match packets.get(holder) {
+                    Some(&pinning) => dependents[pinning].push(record),
+                    None => {
+                        dead[record] = true;
+                        leave(*member, &mut live, &mut work);
+                    }
                 }
             }
-            let mut changed = false;
-            for (member, channel) in members.iter().enumerate() {
-                if live[member] && inside[member] != channel.borrow().holders {
-                    live[member] = false;
-                    changed = true;
-                }
+        }
+        for (member, channel) in members.iter().enumerate() {
+            if inside[member] != channel.borrow().holders {
+                leave(member, &mut live, &mut work);
             }
-            if !changed {
-                break;
+        }
+        while let Some(gone) = work.pop() {
+            for &record in &dependents[gone] {
+                if !dead[record] {
+                    dead[record] = true;
+                    leave(records[record].0, &mut live, &mut work);
+                }
             }
         }
         let mut packets = Vec::new();
@@ -1293,7 +1349,8 @@ impl Runtime {
             return None;
         }
         let channel = channel.clone();
-        if holders == 0 {
+        // #1347 (F1): a capability of it in its packet that another holder still pins keeps it readable.
+        if holders == 0 && (self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel)) {
             return Some(self.take_packet(&channel));
         }
         others.extend(self.closed_channels(channel));
