@@ -353,14 +353,14 @@ fn the_end_resumes_its_own_work_by_state_not_by_birth() {
         let end = End { from: r.serial_now(), awaited: true };
         let new = running_frame(&mut r, gate);
         r.listen(old_awaited, new);
-        assert!(r.of_the_end(new, &end, 0), "made by the end");
-        assert!(r.of_the_end(old_awaited, &end, 0), "awaited by the end's work");
-        assert!(!r.of_the_end(old, &end, 0), "from before, nobody of the end awaits it");
-        assert!(!r.of_the_end(old_given_up, &end, 0), "given up");
-        assert!(!r.of_the_end(old_awaited_by_given_up, &end, 0), "only a given-up frame awaits it");
+        assert!(r.of_the_end(new, &end), "made by the end");
+        assert!(r.of_the_end(old_awaited, &end), "awaited by the end's work");
+        assert!(!r.of_the_end(old, &end), "from before, nobody of the end awaits it");
+        assert!(!r.of_the_end(old_given_up, &end), "given up");
+        assert!(!r.of_the_end(old_awaited_by_given_up, &end), "only a given-up frame awaits it");
         let new_given_up = running_frame(&mut r, gate);
         tasks::set(new_given_up, FLAGS, tasks::get(new_given_up, FLAGS) | ABANDONED);
-        assert!(!r.of_the_end(new_given_up, &end, 0), "given up, though the end made it");
+        assert!(!r.of_the_end(new_given_up, &end), "given up, though the end made it");
         Ok(())
     }).unwrap();
 }
@@ -580,6 +580,105 @@ fn a_stall_of_the_end_is_reported_before_a_given_up_tasks_timer_fires() {
         assert_eq!(tasks::get(sleeper, FLAGS) & CANCEL_REQUESTED, 0, "not cancelled");
         assert_eq!(r.owner_of(object), Some(Owner::Dead));
         assert_eq!(r.region_len(root), 0);
+        Ok(())
+    }).unwrap();
+}
+
+/// #1394: frames from before the end, each awaited by the next, `length` of them; the last is awaited by `top`.
+fn await_chain(runtime: &mut Runtime, gate: Word, length: usize, top: Word) -> Word {
+    let leaf = running_frame(runtime, gate);
+    let mut below = leaf;
+    for _ in 1..length {
+        let waiter = running_frame(runtime, gate);
+        runtime.listen(below, waiter);
+        below = waiter;
+    }
+    runtime.listen(below, top);
+    leaf
+}
+
+/// #1394: a legitimate await chain of any depth under the end's work is the end's: a destroy of the end awaiting a
+/// recursion 100 000 calls deep (before, a bound of 64 on the walk made a chain deeper than 61 calls a false stall).
+/// The chain is not the end's when its top was given up, or when a frame on the way was.
+#[test]
+fn an_await_chain_of_any_depth_under_the_end_is_the_ends() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        let destroy = running_frame(&mut r, gate);
+        let leaf = await_chain(&mut r, gate, 100_000, destroy);
+        assert!(r.of_the_end(leaf, &end), "a deep chain under a frame of the end");
+        let given_up = given_up_frame(&mut r, gate);
+        let leaf = await_chain(&mut r, gate, 100_000, given_up);
+        assert!(!r.of_the_end(leaf, &end), "a deep chain under a given-up frame");
+        let destroy = running_frame(&mut r, gate);
+        let middle = given_up_frame(&mut r, gate);
+        r.listen(middle, destroy);
+        let leaf = await_chain(&mut r, gate, 1_000, middle);
+        assert!(!r.of_the_end(leaf, &end), "a given-up frame on the way");
+        // A deep chain under a frame with two running waiters (a group's listeners): one given up, one of the end.
+        let shared = running_frame(&mut r, gate);
+        let given_up = given_up_frame(&mut r, gate);
+        r.listen(shared, given_up);
+        let leaf = await_chain(&mut r, gate, 1_000, shared);
+        assert!(!r.of_the_end(leaf, &end), "the shared frame awaited only by a given-up frame");
+        let destroy = running_frame(&mut r, gate);
+        r.listen(shared, destroy);
+        assert!(r.of_the_end(leaf, &end), "one waiter of the shared frame is the end's");
+        // `end_may_be_woken` asks the same: the timer at the bottom of a deep chain of the end may wake it.
+        let destroy = running_frame(&mut r, gate);
+        let leaf = await_chain(&mut r, gate, 1_000, destroy);
+        r.timers.push((crate::clock::Instant::now(), leaf));
+        assert!(r.end_may_be_woken(&end));
+        Ok(())
+    }).unwrap();
+}
+
+/// #1394: an await cycle with no way out to the end's work is never the end's, and the walk ends; the same cycle is
+/// the end's when a frame of the end also awaits one of its frames. Frames many waiters share (here layers of two,
+/// each frame awaited by both of the next layer: 2^40 paths) are walked once each: the walk is linear.
+#[test]
+fn the_ends_walk_stops_at_await_cycles_and_visits_shared_waiters_once() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let a = running_frame(&mut r, gate);
+        let b = running_frame(&mut r, gate);
+        let c = running_frame(&mut r, gate);
+        r.listen(a, b);
+        r.listen(b, c);
+        r.listen(c, a);
+        let end = End { from: r.serial_now(), awaited: true };
+        for frame in [a, b, c] {
+            assert!(!r.of_the_end(frame, &end), "a closed await cycle");
+        }
+        let destroy = running_frame(&mut r, gate);
+        r.listen(b, destroy);
+        for frame in [a, b, c] {
+            assert!(r.of_the_end(frame, &end), "a cycle the end's work also awaits");
+        }
+        let given_up = given_up_frame(&mut r, gate);
+        let leaf = running_frame(&mut r, gate);
+        let mut layer = vec![leaf];
+        for _ in 0..40 {
+            let next = [running_frame(&mut r, gate), running_frame(&mut r, gate)];
+            for &below in &layer {
+                for &waiter in &next {
+                    r.listen(below, waiter);
+                }
+            }
+            layer = next.to_vec();
+        }
+        for &top in &layer {
+            r.listen(top, given_up);
+        }
+        assert!(!r.of_the_end(leaf, &end), "every path ends at the given-up frame");
+        let destroy = running_frame(&mut r, gate);
+        r.listen(layer[1], destroy);
+        assert!(r.of_the_end(leaf, &end), "one path reaches the end's work");
         Ok(())
     }).unwrap();
 }
