@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The end's walk of waiters has no depth bound (#1394; 2026-12-07, the independent review of #1391)
+
+- `of_the_end` decides by a path of running waiters (none given up) to a frame nobody awaits that the end started or
+  made, at any depth: the `depth < 64` bound of the recursive walk is gone. An await chain (one running waiter per
+  frame) is followed without allocation, a cycle found by Brent's method; from a frame with several running waiters
+  the walk keeps a set of the frames seen. Each walk is linear; a cycle with no exit is never the end's.
+- Known cost: the end's scheduler walks a resumed frame's chain at each resume, so unwinding a recursion d deep in a
+  destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
+  a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
+
 ## The end of the program waits only for timers and I/O of its own work (#1391; 2026-12-07, N1 of Fable's #1367 review)
 
 - Within the owner's #1367 constraints (no new timeout, the order and semantics of cancellation unchanged): when no
