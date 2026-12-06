@@ -6326,3 +6326,132 @@ fn a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure() {
             "session returned to outer\npool closed: outer\nmain ends\n")), "{shape}: {stderr}");
     }
 }
+
+/// #1391 (N1 of Fable's review of #1367): `tests/root_cleanup/given_up_waits.ok` in `shape` on the three engines, each
+/// run under a watchdog. The program's given-up task sleeps for a day or watches a quiet directory, so a run that
+/// waited for it would not end: the watchdog (far shorter than that day, far longer than any of these runs) kills
+/// it and fails the test instead of hanging it. Exit status, stdout, report, destroy trace; every identity destroyed
+/// at most once, none left owned at shutdown, the engines agreeing.
+fn given_up_waits(shape: &str) -> (i32, String, String, Vec<String>) {
+    const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(120);
+    let source = std::fs::read_to_string(
+        tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup/given_up_waits.ok")).unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let dir = run_dir(&format!("given-up-waits-{shape}"));
+    let quiet = run_dir(&format!("given-up-waits-{shape}-quiet"));
+    std::fs::create_dir_all(&quiet).unwrap();
+    let mut runs = Vec::new();
+    for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, &program).unwrap();
+        let trace = dir.join("destroys.txt");
+        let mut child = tree::okkama()
+            .args(["run", file.to_str().unwrap()])
+            .env("WATCHED", &quiet)
+            .env("SPARROW_TRACE_DESTROY", &trace)
+            .env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", dir.join("dev"))
+            .envs(variables)
+            .stdout(std::fs::File::create(dir.join("stdout.txt")).unwrap())
+            .stderr(std::fs::File::create(dir.join("stderr.txt")).unwrap())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if started.elapsed() > WATCHDOG {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&quiet);
+                panic!("{shape} {variables:?}: the run waited for a task the end gave up (killed after {WATCHDOG:?})");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let destroyed: Vec<String> = read("destroys.txt").lines().map(str::to_string).collect();
+        let summary = read("dev/summary.txt");
+        let stderr = read("stderr.txt");
+        let report = stderr.split("okkama-dev:").next().unwrap_or_default().to_string();
+        runs.push((status.code().unwrap_or(-1), read("stdout.txt"), report, destroyed, summary));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&quiet);
+    let plain = runs.remove(0);
+    for (config, run) in ["gc-stress", "interp"].into_iter().zip(&runs) {
+        assert_eq!((run.0, &run.1, &run.2, &run.3), (plain.0, &plain.1, &plain.2, &plain.3), "{shape} {config}: {}", run.4);
+    }
+    let mut identities = plain.3.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), plain.3.len(), "{shape}: an identity destroyed twice: {:?}", plain.3);
+    assert!(!plain.4.contains("left owned at shutdown"), "{shape}: {}", plain.4);
+    (plain.0, plain.1, plain.2, plain.3)
+}
+
+/// #1391: the shapes' common start: the reader that held both values was cancelled, the root closed `quick` (whose
+/// plain destroy started the task the end gives up), then began `slow`'s async destroy.
+const GIVEN_UP_START: &str = "lend ends\nmain ends\nclosing quick\nclosing slow\n";
+
+/// #1391 (N1): an async destroy of the end stalls while a task the end gave up sleeps for a day (the `u5` probe of the
+/// review, its sleep made a day long). The stall is reported at once, before that task's timer: the run ends with the
+/// report (exit 1), each value destroyed once; the given-up task never wakes. Before, the report waited for the timer
+/// (3.5 s instead of 0.5 s in the probe; here a day).
+#[test]
+fn a_stall_of_the_end_is_reported_without_waiting_for_a_given_up_tasks_timer() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("stall");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391 (N1): the same when the given-up task waits for I/O that never comes (a watch of a quiet directory). Before,
+/// the run hung instead of reporting.
+#[test]
+fn a_stall_of_the_end_is_reported_while_a_given_up_task_waits_for_io_forever() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("watch_stall");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391 with #1315/#1318 and A2: when `main` fails, its report and exit status stay; the stall follows once as a
+/// secondary, still without waiting for the given-up task's timer.
+#[test]
+fn a_stall_of_the_end_beside_a_given_up_tasks_timer_follows_mains_failure_once() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("stall_main_fails");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    // The report names main's failure once (its source line, quoted below the report, is not a report).
+    assert_eq!(stderr.matches("Refused.because(\"main gives up\")\n").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391, the control (F5 of the #1367 review): the end still waits for the timers of its own work while a given-up
+/// task sleeps for a day. A task the destroy starts and awaits (`helper`) and a Future made before the end that the
+/// destroy starts and awaits (`flush`) run after their timers; the destroy completes, once, and the run exits 0
+/// without waiting for the given-up task.
+#[test]
+fn the_end_still_waits_for_the_timers_of_its_own_work_beside_a_given_up_task() {
+    for (shape, ran) in [("helper", "helper runs\n"), ("flush", "flush runs\n")] {
+        let (status, stdout, stderr, destroyed) = given_up_waits(shape);
+        assert_eq!(status, 0, "{shape}: {stderr}");
+        assert_eq!(stdout, format!("{GIVEN_UP_START}{ran}off: slow\n"), "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 2, "{shape}: {destroyed:?}");
+    }
+}

@@ -504,3 +504,82 @@ fn a_task_of_the_end_that_cannot_settle_stalls_one_round_only() {
         Ok(())
     }).unwrap();
 }
+
+/// #1391: a RUNNING frame the end gave up (a task the root's synchronous close spawned, say), rooted.
+fn given_up_frame(runtime: &mut Runtime, gate: Word) -> Word {
+    let frame = running_frame(runtime, gate);
+    tasks::set(frame, FLAGS, tasks::get(frame, FLAGS) | ABANDONED);
+    frame
+}
+
+/// #1391 (N1 of Fable's review of #1367): the end waits only for a timer or a native request of a frame it would
+/// resume. A frame of the end, or one a frame of the end awaits, may wake it; a frame it gave up, a frame only a
+/// given-up frame awaits, and a frame from before that nothing of the end awaits cannot.
+#[test]
+fn the_end_waits_only_for_timers_and_io_of_its_own_work() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let old = running_frame(&mut r, gate);
+        let old_awaited = running_frame(&mut r, gate);
+        let given_up = given_up_frame(&mut r, gate);
+        let awaited_by_given_up = running_frame(&mut r, gate);
+        r.listen(awaited_by_given_up, given_up);
+        let end = End { from: r.serial_now(), awaited: true };
+        let new = running_frame(&mut r, gate);
+        r.listen(old_awaited, new);
+        let later = crate::clock::Instant::now() + std::time::Duration::from_secs(86_400);
+        assert!(!r.end_may_be_woken(&end), "nothing waits");
+        for frame in [given_up, awaited_by_given_up, old] {
+            r.timers.push((later, frame));
+            r.io.requests.insert(frame, 1);
+        }
+        assert!(!r.end_may_be_woken(&end), "only frames the end never resumes wait");
+        for (frame, timer) in [(new, true), (new, false), (old_awaited, true), (old_awaited, false)] {
+            if timer {
+                r.timers.push((later, frame));
+            } else {
+                r.io.requests.insert(frame, 2);
+            }
+            assert!(r.end_may_be_woken(&end), "{frame:#x}, timer {timer}");
+            r.timers.retain(|&(_, waiting)| waiting != frame);
+            r.io.requests.remove(&frame);
+        }
+        // A frame of the end that has settled wakes nothing.
+        tasks::set(new, STATE, DONE);
+        r.timers.push((later, new));
+        assert!(!r.end_may_be_woken(&end));
+        Ok(())
+    }).unwrap();
+}
+
+/// #1391: the end's destroy stalls while a task the end gave up sleeps on a timer. The stall is reported at once,
+/// before that timer fires: the timer is still pending when the report comes, and the given-up task stays where it
+/// was (neither woken nor cancelled). Before, the report waited for the timer (and for I/O that might never come).
+#[test]
+fn a_stall_of_the_end_is_reported_before_a_given_up_tasks_timer_fires() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(AWAITS_GATE);
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let sleeper = given_up_frame(&mut r, gate);
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(2);
+        r.timers.push((deadline, sleeper));
+        let (root, object) = rooted_guard(&mut r, gate);
+        let mut end = End { from: r.serial_now(), awaited: false };
+        let mut ctx = context(&mut r);
+        let (failure, awaited) = r.close_root_awaiting(&mut ctx, None, &mut end);
+        assert!(awaited && ctx.status == OK);
+        let failure = failure.expect("a stalled destroy fails the run");
+        assert!(matches!(&r.failure(failure).unwrap().kind,
+            FailureKind::Program(text) if text == "the end of the program cannot complete: no task can make progress"));
+        assert_eq!(r.timers, vec![(deadline, sleeper)], "reported before the given-up task's timer fired");
+        assert!(!r.ready.contains(&sleeper));
+        assert_eq!(tasks::get(sleeper, STATE), RUNNING);
+        assert_eq!(tasks::get(sleeper, FLAGS) & CANCEL_REQUESTED, 0, "not cancelled");
+        assert_eq!(r.owner_of(object), Some(Owner::Dead));
+        assert_eq!(r.region_len(root), 0);
+        Ok(())
+    }).unwrap();
+}

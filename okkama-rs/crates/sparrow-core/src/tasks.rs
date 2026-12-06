@@ -820,6 +820,22 @@ impl Runtime {
         flags & SPAWNED != 0 || self.serial_of(frame) > end.from
     }
 
+    /// #1391 (N1 of Fable's review of #1367): may a timer or a native request wake the end's work? Only one whose
+    /// frame the end would resume (`of_the_end`): a frame the end gave up, or one only such a frame awaits, is never
+    /// resumed, so its timer or its I/O cannot make the end progress. When none can, the end's scheduler reports the
+    /// stall at once instead of waiting for them (a given-up task's long sleep, or I/O that never comes). No timeout
+    /// and no cancellation: what the end gave up stays where it was.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn end_may_be_woken(&self, end: &End) -> bool {
+        let mut waits = self.timers.iter().map(|&(_, frame)| frame).chain(self.io.requests.keys().copied());
+        let woken = waits.any(|frame| get(frame, STATE) == RUNNING && self.of_the_end(frame, end, 0));
+        if !woken && (!self.timers.is_empty() || !self.io.requests.is_empty()) {
+            okkama_devtrace::count!("runtime", "end: no wait for timers and I/O of frames it gave up");
+        }
+        woken
+    }
+
     /// #1367: the tasks listed from `mark` on are not the end's (they ran when it
     /// began, or the root's synchronous close spawned them): given up and unlisted, as before #1367, when nothing
     /// ran after the root closed and nothing reported them.
@@ -854,7 +870,8 @@ impl Runtime {
                 }
             }
             let Some(frame) = self.ready.pop_front() else {
-                if self.wait_external() {
+                // #1391: the end waits only for timers and I/O that can wake its own work.
+                if (!CLEANUP || self.end_may_be_woken(end)) && self.wait_external() {
                     continue;
                 }
                 // A runtime failure of the run, worded as the IR engine and
