@@ -1,0 +1,163 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    back() is Sending<Pong> {
+        back;
+    }
+}
+
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+
+    Pong(mark is Res, back is Sending<Ping>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    back() is Sending<Ping> {
+        back;
+    }
+}
+
+// A message with capabilities of both channels of the pair.
+object Both {
+    has mark is Res;
+    has pings is Sending<Ping>;
+    has pongs is Sending<Pong>;
+
+    Both(mark is Res, pings is Sending<Ping>, pongs is Sending<Pong>) {
+        self.mark = mark;
+        self.pings = pings;
+        self.pongs = pongs;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    pings() is Sending<Ping> {
+        pings;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    {
+        // Two unread messages in each channel.
+        if shape == "two_each" {
+            let pings is Channel<Ping> = Channel(capacity: 2);
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            await pings.sending().send(Ping(Res("ping 1"), pongs.sending()));
+            await pings.sending().send(Ping(Res("ping 2"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong 1"), pings.sending()));
+            await pongs.sending().send(Pong(Res("pong 2"), pings.sending()));
+        }
+        // One bound capability borrowed by two unread messages of the same channel.
+        if shape == "bound_twice" {
+            let pings is Channel<Ping> = Channel(capacity: 2);
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            let back = pongs.sending();
+            await pings.sending().send(Ping(Res("ping 1"), back));
+            await pings.sending().send(Ping(Res("ping 2"), back));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        }
+        // One bound capability of the pings borrowed by a message of the pongs and by a message of a third channel
+        // that is part of the same set (its only capability is in the pings' packet).
+        if shape == "bound_in_two_members" {
+            let pings is Channel<Ping> = Channel(capacity: 2);
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            let boths is Channel<Both> = Channel(capacity: 2);
+            let back = pings.sending();
+            await pongs.sending().send(Pong(Res("pong"), back));
+            await boths.sending().send(Both(Res("both"), back, pongs.sending()));
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        }
+        // The pair, and a third channel whose message holds capabilities of both; the third is bound here too.
+        if shape == "third_holds_both" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            let boths is Channel<Both> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            await boths.sending().send(Both(Res("both"), pings.sending(), pongs.sending()));
+        }
+        // A message read and sent again: it comes out of one packet and goes back in.
+        if shape == "read_resend" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            await pongs.sending().send(await pongs.receiving().item());
+        }
+        // A read message's capability used to send a new message into the cycle; the read one is bound.
+        if shape == "read_answer" {
+            let pings is Channel<Ping> = Channel(capacity: 2);
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            let ping = await pings.receiving().item();
+            await ping.back().send(Pong(Res("answer"), pings.sending()));
+            Stdout().writeln("answered " + ping.label());
+        }
+        // The cycle in a loop: every pass makes one and leaves it.
+        if shape == "loop" {
+            for 0..3 -> i {
+                let pings is Channel<Ping> = Channel(capacity: 1);
+                let pongs is Channel<Pong> = Channel(capacity: 1);
+                await pings.sending().send(Ping(Res("ping " + i.string()), pongs.sending()));
+                await pongs.sending().send(Pong(Res("pong " + i.string()), pings.sending()));
+            }
+        }
+        // Both channels of the pair closed explicitly.
+        if shape == "closed_explicitly_both" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            pings.sending().close();
+            pongs.sending().close();
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}

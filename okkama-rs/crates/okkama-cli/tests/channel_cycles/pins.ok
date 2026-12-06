@@ -1,0 +1,141 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// Holds the other channel itself: whoever gets a Pong can read the pings.
+object Pong {
+    has mark is Res;
+    has chan is Channel<Ping>;
+
+    Pong(mark is Res, chan is Channel<Ping>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    chan() is Channel<Ping> {
+        chan;
+    }
+}
+
+object Wrap {
+    has chan is Channel<Ping>;
+
+    Wrap(chan is Channel<Ping>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Ping> {
+        chan;
+    }
+}
+
+object Msg {
+    has mark is Res;
+    has chan is Channel<Msg>;
+
+    Msg(mark is Res, chan is Channel<Msg>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Own {
+    has chan is Channel<Msg>;
+
+    Own(chan is Channel<Msg>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Msg> {
+        chan;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    // Two channels hold each other; the pings channel is also inside an unread message of a third channel that
+    // main keeps and reads later. The pair is still reachable through that message.
+    if shape == "pair_then_outside" || shape == "outside_then_pair" {
+        let wraps is Channel<Wrap> = Channel(capacity: 1);
+        {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            if shape == "pair_then_outside" {
+                await pongs.sending().send(Pong(Res("pong"), pings));
+                await wraps.sending().send(Wrap(pings));
+            }
+            else {
+                await wraps.sending().send(Wrap(pings));
+                await pongs.sending().send(Pong(Res("pong"), pings));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        let wrap = await wraps.receiving().item();
+        let ping = await wrap.chan().receiving().item();
+        Stdout().writeln("read " + ping.label());
+    }
+    // #1312's own form: the channel is inside its own unread message and inside a message of a channel main keeps.
+    if shape == "own_then_outside" || shape == "outside_then_own" {
+        let owns is Channel<Own> = Channel(capacity: 1);
+        {
+            let msgs is Channel<Msg> = Channel(capacity: 1);
+            if shape == "own_then_outside" {
+                await msgs.sending().send(Msg(Res("msg"), msgs));
+                await owns.sending().send(Own(msgs));
+            }
+            else {
+                await owns.sending().send(Own(msgs));
+                await msgs.sending().send(Msg(Res("msg"), msgs));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        let own = await owns.receiving().item();
+        let msg = await own.chan().receiving().item();
+        Stdout().writeln("read " + msg.label());
+    }
+    Stdout().writeln("main ends");
+    0;
+}
