@@ -1,58 +1,32 @@
 # State (update at the end of every task)
 
-## #1346 a finished group child's result keeps what it borrows — fix/1346-result-borrow-pin (2026-12-06)
+## #1346 a result keeps what it borrows through its destroy — fix/1346-result-borrow-pin (2026-12-06)
 
-On top of fix/1314-finished-future-lend, same worktree and target. Runtime: `region_close_until`'s finished-child
-branch calls `lent.rs::pin_result_borrows` after the move to the group (decisions.md, #1314's entry). n4.ok
-SHAPE=outer_owner: `pool closed: outer` now after `session returns to outer` (and after `main ends`); the other 83
-runs of Fable's probes (scratchpad r075/fable-probes, every SHAPE) unchanged against #1314. Bible 20.9 EN/RU (build.py,
---check), CHANGELOG Fixed. Tests: tweed_ownership block `RESULT_BORROWS` at the end (outer block closes first, group
-first, int result pins nothing; three engines, OKKAMA_VERIFY_OWNERSHIP=1 green); mutation (no call) fails the first.
-Async destroy of the result (coordinator, 2026-12-06): the child's holder is no longer released when the child closes
-but when the region closing it has ended its destroys (`defer_result_pins`/`release_result_pins`, `result_pins`), with
-that region as keeper, so an owner closing in another task while the result's async destroy is suspended hands the
-value to it and its resumed close destroys it after the result; a pin of that region's own value is dropped before its
-destroy (`drop_result_pins_of`, in `region_action`), since the result is newer and goes first. Test
-`a_finished_group_childs_session_keeps_the_pool_through_its_suspended_async_destroy` (three engines, verify on);
-mutations: the old release point fails it; without `drop_result_pins_of` the group-first case leaks the pool.
+Rebased over fix/1311-ownership-cycles ef6a51951 (with fix A) and #1314's commits; worktree okkama-work/p-0750-1314,
+target t-0750-1314. Runtime (decisions.md, #1314's entry): `pin_result_borrows` in the close's finished-child branch,
+in `publish` and in `lend` (fix B), the holder released when the closing region's destroys have ended
+(`defer_result_pins`); `drop_result_pins_of` removed (#1311's closing-region drop covers it). Bible 20.9 EN/RU,
+CHANGELOG Fixed and Known limitations (#1354). Tests: tweed_ownership `RESULT_BORROWS`, the async destroy, and
+`result_borrows_shape` over `tests/result_borrows` (Fable's j2–j10 probes: fix B, G2/G3/G4/§4.1 interactions, fix A,
+main failing, a failing destroy); 158/158 with and without OKKAMA_VERIFY_OWNERSHIP=1, channel_pins 15/15,
+packet_tests 40/40. Mutations: see the fix B commit. Probes (release builds, cage, JIT/GC stress/interpreter): j1–j11
+fix B changes only j2 late_group/late_root and j3 lent_outer_group/lent_outer_root; p/n unchanged by fix B, n2
+two_channels still leaks (#1347). Differential v0.7.4 vs this head (release builds, cage, JIT and interpreter;
+stdout, exit, report, destroy trace): t/ and examples with the Bible's examples, 419 programs, 0 changed, 0 leak
+counters, 0 double destroys; std/async `run -t` 11 modules, 0 changed (lock.ok and semaphore.ok repeat 3 trace lines
+on both sides: their tests run apart). Bible build.py and --check green with this head.
 
 ## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
 
-Worktree okkama-work/p-0750-1314 from release/075 ff74aa0aa; target t-0750-1314. Owner's decision (decisions.md):
-variant B. Runtime: `walk` (lent mode) and lent's `pin_stops` take a DONE Future's result and its own regions'
-entries (`failures.rs::finished_holdings`), not its retained arguments; nothing else changed (`hand_to_pin_holder`,
-the close's finished-child branch and the gates are #1311's lane). Bible 20.9 EN/RU (build.py, --check green with this
-build), CHANGELOG [Unreleased] Changed. Measured before (release build, OKKAMA_DEV=runtime): a child given
-`f = lamp.shine()` after `await f` kept `lamp` to the keeper's end; 100 spawns kept 300 root entries (100 Lamp),
-10 000 spawns RSS 29.6 MB; after: `off` right after `lend ends`, root 200, RSS 27.8 MB. Wave of the experiment
-(fix/1314-experiment-full-rule, deleted after the decision) 47570683786: green, no output changed. Tests:
-tweed_ownership block at the end (11 cases, three engines; exact orders from the owner's rule for finished Futures,
-invariants for a running and a cold one); sparrow-core packet_tests `a_resource_only_a_finished_futures_argument_
-names_closes_with_its_scope` and its running twin. Mutations: the old walk fails 5 integration cases and the unit
-test; the narrow rule fails the Raced case; no result edge fails the rewrap case. Merge after #1311/#1312/#1345
-(coordinator). #1346 follows on fix/1346-result-borrow-pin.
-Worktree okkama-work/p-0750-1314 from release/075 ff74aa0aa; target t-0750-1314. No runtime change: every fix
-moves a destroy earlier (it leaves the root or the group's packet for its own scope's end), which is the owner's
-contract decision (Fable's #1314 assessment); stopped at the design and the question. Measured (OKKAMA_DEV=runtime,
-release build of ff74aa0aa): a child given `f = lamp.shine()` after `await f` keeps `lamp` to the keeper's end
-(`off` after `main ends`; spawn: root entries 3, Lamp 1); a loop of 100 spawns keeps 300 root entries (100 Lamp,
-100 Lamp.shine, 100 Watcher.later); 10 000 spawns: RSS 29.6 MB. Variant B (Fable's full rule: in a lent walk a
-DONE Future reaches its result and its INPUTS and cache entries, not its retained arguments; branch
-fix/1314-experiment-full-rule 0e1a308d2, pushed for Wave 47570683786, never to merge): `off` moves to right after
-`lend ends`, the loop's root 300 → 200, 10 000 spawns RSS 27.8 MB; Bible ch. 20 examples unchanged; a Future still
-cold or running at the close (`group.start(W().later(lamp.shine(), …))`, or one finishing later) unchanged. The
-narrow rule (DONE reaches only its result) destroys `lamp` before a child reads the winner of a finished `Raced`
-(test below). Tests of what holds under any option (tweed_ownership, three engines): ten `finished_lent` cases (the
-child reads the result; nothing it reads closes before; `lamp` not before `lend ends`; every identity once); green
-on the base and on B; the narrow rule fails the Raced case, a DONE Future reaching nothing fails four.
-Wave 47570683786 on B: green in every job (cli, debug, sparrow, conformance and corpora on the JIT and the
-interpreter): no test, conformance case, example or Bible example changes its output. #1346 (Fable's #1311 review: a
-finished group child's cached result borrows `pool` of an outer block, which closes first; n4.ok SHAPE=outer_owner)
-is unchanged by B (that child takes the close's finished-child branch, not `lend`); its proposed fix (a finished
-Future pins what its result borrows until it closes) shares the operation B and option C need (pin what a finished
-result reaches of other owners), but moves a destroy later. Merge order with #1311/#1312 (fix/1311-ownership-cycles):
-theirs first, then #1314 rebased with a joint review (Fable §5.3); this branch's tests are one block at the end of
-tweed_ownership.rs.
+Branch from release/075 ff74aa0aa; owner's decision (decisions.md): variant B, scope narrowed after Fable's joint
+review (a Future that finished with a result and is then given to a child; not extended). Runtime: `walk` (lent mode)
+and lent's `pin_stops` take a DONE Future's result and its own regions' entries (`failures.rs::finished_holdings`).
+Measured: a child given `f = lamp.shine()` after `await f` kept `lamp` to the keeper's end; 100 spawns kept 300 root
+entries, 10 000 spawns RSS 29.6 MB; after: `off` right after `lend ends`, root 200, RSS 27.8 MB. Tests: tweed_ownership
+block (11 cases, three engines), packet_tests two unit tests; Wave 47575025647 and, after the text, 47584493444 green.
+On top of #1311 (cherry-picked in fix/1346-result-borrow-pin): tweed_ownership 142/142, packet_tests 40/40; conflicts
+only in appended test blocks and documents.
+
 ## #1311, #1312, #1345: no ownership cycles, option B′ — fix/1311-ownership-cycles, local, not pushed (2026-12-06)
 
 Worktree okkama-work/p-0750-1311 from release/075 ff74aa0aa (v0.7.4); target t-0750-1311 (cloned from Fable's

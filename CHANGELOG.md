@@ -32,16 +32,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   it (or on a part of it) in the same block. The value belongs to the caller's scope (Bible 11.5): it is destroyed when
   that scope closes if the child has finished reading, otherwise when the child's last hold ends, exactly once. Before,
   the first action called on it took it over as a fresh argument and destroyed it on return (#1353).
+- A result kept by a group or by the program no longer reads, in its `destroy`, a value it borrows from another owner
+  that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
+  child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
+  value was destroyed with its owner and the result's destroy read it afterwards (#1346).
 
 ### Known limitations
 
 - Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
-
-### Fixed
-
-- A group child that finished before its starter's scope closed no longer lets the group keep a result whose destroy
-  reads a value of another owner already destroyed: what the result borrows now stays until the result is destroyed
-  (#1346).
+- A Future that a child's keeper took with the child while that Future was still running, and that finished later,
+  does not keep what its result borrows (#1354).
 
 ## [0.7.4] — 2026-12-05
 

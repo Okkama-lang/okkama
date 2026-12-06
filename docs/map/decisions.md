@@ -20,14 +20,16 @@ the session's memory; older rulings live in the commits and tickets named.
 - Scope (owner, 2026-12-06, after Fable's joint review §3.3): the rule stays with a Future that finished with a result
   and is then given to a child. A finished group child (the close's finished-child branch walks its arguments) and a
   Future that ended with a failure keep their arguments as before; not to be extended.
-- #1346 (same rule): a finished group child that its group takes at its starter's close (`region_close_until`, the
-  finished-child branch) pins what its cached result reaches of other owners (`lent.rs::pin_result_borrows`: a
-  holder of the child's own in `lent_holders`/`lent_keepers`, keeper = the group's packet; `pin_stops` over the result
-  and its regions' entries). An owner that closes first hands the value to the group (`hand_to_pin_holder`, unchanged),
-  which destroys it after the result; the child's close releases the holder. Visible: such a value now closes after
-  the result (in n4.ok after `main ends`) instead of before it. Only a child with a cache and a result gets a holder,
-  and only while something is pinned. Not covered: a result whose async destroy is still suspended when the child's
-  close released the pins and another task closes the value's owner meanwhile (no program found).
+- #1346 (same rule; Fable's joint review §3.2, §5): what a finished Future's result reaches of other owners is pinned
+  by a holder of the Future's own (`lent.rs::pin_result_borrows`, `Lent { until_closed: true }`), with the keeper that
+  keeps the Future: in `region_close_until`'s finished-child branch (its group), in `publish` for a lent child whose
+  pins end there (`lent_keeper_to_end`, fix B), and in `lend` for each finished Future the keeper takes (fix B). The
+  holder is released when the close of the region that closes the Future has ended, async destroys included
+  (`defer_result_pins`, `release_result_pins`, `result_pins`), with that region as keeper meanwhile; a pin of a value
+  that region owns itself is dropped by #1311's rule (keeper is the closing region), so #1346's own
+  `drop_result_pins_of` was removed at the rebase. Visible: a borrowed value whose owner closes first now closes after
+  the result (n4 outer_owner, j2, j3, j8), once. Not covered: a Future a keeper took while it still ran and that
+  finished later (#1354, CHANGELOG Known limitations, Bible 20.9).
 
 ## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
 

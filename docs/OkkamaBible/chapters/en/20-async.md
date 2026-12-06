@@ -728,11 +728,17 @@ reaches is kept for the child like anything else it borrows. The rule covers
 only that case: a finished child that its group keeps, and a future that
 ended with a failure, still keep what their arguments borrow, as before.
 
-The same holds for a child that finished before its starter's scope closed
-and whose result its group keeps (issue #1346). If that result borrows a
-value of another owner, an outer block's pool for instance, and the block
-closes first, the value goes to the group and is destroyed after the result,
-so the result's own `destroy` can still read it.
+What the result of a finished future borrows lives as long as the result
+needs it, through the end of the result's own `destroy` (issue #1346). A
+child's result is kept by its group, or by the program for a detached task,
+until that closes. If the result borrows a value of another owner, an outer
+block's pool for instance, and the block closes first, the pool goes with the
+result and is destroyed after it, so the result's `destroy`, an
+`async destroy` too, can still read it. This holds whether the child finished
+before or after its starter's scope closed, and for a finished future that a
+child was given. One case is not covered yet (issue #1354): a future that a
+child's keeper took with the child while that future was still running, and
+that finished later.
 
 ## 20.10 Streams: `for await`
 
