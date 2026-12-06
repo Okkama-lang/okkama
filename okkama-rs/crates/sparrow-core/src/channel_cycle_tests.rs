@@ -245,3 +245,30 @@ fn a_cycle_member_another_holder_pins_stays_open() {
         assert_eq!(world.res_destroyed(), if outside_pin { 0 } else { 2 }, "outside pin: {outside_pin}");
     }
 }
+
+/// #1347 (F3): a chain of channels, each unread message holding the sending end of the next, bound in nested scopes
+/// that close from the tail (Fable's p1): every close walks forward along the chain, so each walk is bounded by
+/// `CLOSED_CHANNELS_MEMBERS` and the steps grow linearly with the chain. When the head's binding closes, the chain
+/// closes by the ordinary cascade, every message once.
+#[test]
+fn a_walk_along_a_chain_of_channels_is_bounded() {
+    let links = CLOSED_CHANNELS_MEMBERS + 44;
+    let mut world = World::new();
+    world.runtime.stats = Some(Box::default());
+    let channels: Vec<_> = (0..links).map(|_| world.channel()).collect();
+    let scopes: Vec<_> = (0..links).map(|_| world.region()).collect();
+    for (scope, channel) in scopes.iter().zip(&channels) {
+        world.bound(*scope, channel);
+    }
+    for pair in channels.windows(2) {
+        world.send(&pair[0], &pair[1]);
+    }
+    for &scope in scopes.iter().rev() {
+        world.close(scope);
+    }
+    assert_eq!(world.res_destroyed(), links - 1, "every message once");
+    let stat = |key: &str| world.runtime.stats.as_ref().and_then(|stats| stats.get(key).copied()).unwrap_or(0);
+    assert!(stat(CHANNEL_WALK_MEMBERS_STAT) as usize <= CLOSED_CHANNELS_MEMBERS, "{}", stat(CHANNEL_WALK_MEMBERS_STAT));
+    let bound = 4 * links * CLOSED_CHANNELS_MEMBERS;
+    assert!(stat(CHANNEL_WALK_STEPS_STAT) as usize <= bound, "{} steps, bound {bound}", stat(CHANNEL_WALK_STEPS_STAT));
+}

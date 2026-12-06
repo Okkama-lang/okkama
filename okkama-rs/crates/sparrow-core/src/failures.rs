@@ -930,13 +930,14 @@ impl Runtime {
     /// hold only each other's capabilities, if `start` leads to one, and takes their packets to close.
     ///
     /// Members: channels with a live packet whose every capability outside it sits in another channel's packet,
-    /// found from `start` through the capabilities their packets own. Each capability a member's packet owns
-    /// is a record: it holds its channel inside the set while the member that owns it, and every member whose packet
-    /// pins it, are in the set. A pin by anyone else (F1: an unread message of a channel outside, a running child, a
-    /// kept result) keeps the channel readable from outside. A member leaves the set when a record of its fails, or
-    /// when the records left do not account for all its `holders`; what depends on it is then checked again (a work
-    /// list, so each record is seen once). What is left is reachable only through its own packets: no capability of
-    /// it is outside them or pinned by a holder outside them.
+    /// found from `start` through the capabilities their packets own; at most `CLOSED_CHANNELS_MEMBERS` (F3: a longer
+    /// walk gives up and closes nothing). Each capability a member's packet owns is a record: it holds its channel
+    /// inside the set while the member that owns it, and every member whose packet pins it, are in the set. A pin by
+    /// anyone else (F1: an unread message of a channel outside, a running child, a kept result) keeps the channel
+    /// readable from outside. A member leaves the set when a record of its fails, or when the records left do not
+    /// account for all its `holders`; what depends on it is then checked again (a work list, so each record is seen
+    /// once). What is left is reachable only through its own packets: no capability of it is outside them or pinned
+    /// by a holder outside them.
     fn closed_channels(&mut self, start: Rc<RefCell<crate::primitives::Channel>>) -> Vec<Word> {
         okkama_devtrace::count!("runtime", "channel: walk for packets holding only each other (#1347)");
         let mut members = vec![start.clone()];
@@ -946,10 +947,12 @@ impl Runtime {
         // holders pinning it).
         let mut records: Vec<(usize, usize, Vec<Word>)> = Vec::new();
         let mut inside = vec![0usize];
+        let mut steps = 0u64;
         let mut at = 0;
         while at < members.len() {
             let packet = members[at].borrow().packet;
             for slot in 0..self.region_len(packet) {
+                steps += 1;
                 let entry = self.region_get(packet, slot);
                 let Some(channel) = self.capability_in(packet, entry) else { continue };
                 let pins: Vec<Word> = if self.heap.header_of(entry) & heap::PINNED == 0 { Vec::new() } else {
@@ -971,6 +974,11 @@ impl Runtime {
                             continue;
                         }
                         drop(candidate);
+                        if members.len() == CLOSED_CHANNELS_MEMBERS {
+                            okkama_devtrace::count!("runtime", "channel: walk gave up, too many channels (#1347)");
+                            self.dev_channel_walk(steps, members.len());
+                            return Vec::new();
+                        }
                         index.insert(Rc::as_ptr(&channel), members.len());
                         members.push(channel);
                         inside.push(0);
@@ -997,6 +1005,7 @@ impl Runtime {
             }
         }
         for (record, (member, owner, pins)) in records.iter().enumerate() {
+            steps += 1;
             if *member != *owner {
                 dependents[*owner].push(record);
             }
@@ -1017,12 +1026,14 @@ impl Runtime {
         }
         while let Some(gone) = work.pop() {
             for &record in &dependents[gone] {
+                steps += 1;
                 if !dead[record] {
                     dead[record] = true;
                     leave(records[record].0, &mut live, &mut work);
                 }
             }
         }
+        self.dev_channel_walk(steps, members.len());
         let mut packets = Vec::new();
         for (member, channel) in members.iter().enumerate() {
             if live[member] {
@@ -1031,6 +1042,15 @@ impl Runtime {
             }
         }
         packets
+    }
+
+    /// #1347 (F3): a channel walk's steps (packet entries, records, dependents) and members, for `SPARROW_CORE_STATS`.
+    fn dev_channel_walk(&mut self, steps: u64, members: usize) {
+        if let Some(stats) = &mut self.stats {
+            *stats.entry(CHANNEL_WALK_STEPS_STAT.to_string()).or_default() += steps;
+            let peak = stats.entry(CHANNEL_WALK_MEMBERS_STAT.to_string()).or_default();
+            *peak = (*peak).max(members as u64);
+        }
     }
 
     /// A send is accepted into the buffer: the channel's packet takes the fresh message from the sender's INPUTS.
@@ -3831,6 +3851,13 @@ mod discarding;
 pub use discarding::{DISCARDED_STAT, LET_GO_STAT};
 pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
+
+/// #1347 (F3): the most channels one walk for packets holding only each other takes; a longer one closes nothing.
+const CLOSED_CHANNELS_MEMBERS: usize = 256;
+/// The `SPARROW_CORE_STATS` line of the steps of those walks (packet entries, records, dependents).
+pub const CHANNEL_WALK_STEPS_STAT: &str = "channel walk steps";
+/// The `SPARROW_CORE_STATS` line of the most channels one of those walks took.
+pub const CHANNEL_WALK_MEMBERS_STAT: &str = "channel walk, most members";
 
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
 pub const PACKET_MIN_MAX: usize = 1 << 20;
