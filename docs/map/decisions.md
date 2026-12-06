@@ -18,6 +18,18 @@ the session's memory; older rulings live in the commits and tickets named.
   inside a message). `in_packets` is a trigger; the walk decides from what the packets hold and `holders`.
 - Visible only where messages were never destroyed: they are destroyed once, where the twin that reads them in the same
   scope destroys them. A receiving end held outside the set keeps it open (`kept`).
+- Fable's review of 13720ee09 (2026-12-06, coordinator's instructions):
+  - F1: a capability a packet owns may still be pinned by another holder (`hand_to_pin_holder` hands it to the first
+    pin holder and leaves the rest): a pin by a holder outside the set's packets keeps its channel readable. In the walk
+    each capability a member's packet owns is a record that holds its channel while the owning member and every member
+    whose packet pins it stay; `holders == 0` closes at once only when no such pin exists (`packet_capability_pinned`).
+    Fixes #1312's one-channel form too (wrong in release/075 since #1312, right on 0.7.4). Not done (a ticket of the
+    coordinator's): when that outside pin goes and nobody took the capability, the messages stay (Fable's a2, as 0.7.4).
+  - F3: members found through an index, the fixpoint a work list (each record once), `CLOSED_CHANNELS_MEMBERS` = 256
+    per walk; a longer walk closes nothing (a chain is no closed set: its cascade closes it).
+  - F2 (#1362, a bound capability that a surviving child borrows dies before the child takes it; capabilities queued
+    after Futures in `region_close_until`'s first loop) comes later, after #1354/#1356 rebuild that loop.
+  - The hidden form (a capability in a Future's inputs inside a message) stays a known limitation.
 ## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
 
 - **Reading** (std/http/internal/http2_reading.ok): `Http2BufferedInput` reads the transport up to 65536 bytes at a

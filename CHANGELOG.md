@@ -44,8 +44,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Unread messages of channels that hold only each other's capabilities (two channels, or a ring of more) are destroyed
   with the last of those channels' capabilities held outside the messages, as one channel's unread message is: each
   message once, where the same program reading the messages in that scope destroys them. A capability held outside,
-  such as a receiving end the caller keeps, keeps the messages until it closes. Before, neither the messages nor what
-  they held were ever destroyed (#1347).
+  such as a receiving end the caller keeps, keeps the messages until it closes, and so does another holder of one of
+  the capabilities inside them (an unread message of a channel outside, a running child). Before, neither the
+  messages nor what they held were ever destroyed (#1347).
 - A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
   it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
   theirs (#1345).
@@ -64,6 +65,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Known limitations
 
+- Unread messages of channels that hold each other's capabilities only through a Future inside a message (in its
+  inputs) are still never destroyed, for one channel and for several; nor are those of a ring of more than 256
+  channels (#1347 hidden form).
 - A Future that a child's keeper took with the child while that Future was still running, and that finished later,
   does not keep what its result borrows (#1354).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
