@@ -15,7 +15,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   failure stays first and keeps the exit status; a failing destroy follows it as a secondary failure, after `main`'s
   and the let-go failures. A destroy that can never complete (or a task it started that cannot settle) is reported as
   "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
-  there is no timeout. Tasks left running from before the end are not resumed (#1367).
+  there is no timeout. By then the program's tasks have ended (the end cancels them first, §20.13): a destroy that
+  awaits one gets its outcome (`Cancelled`), and one that waits for something only such a task could bring cannot
+  complete. So a destroy that was silently lost before (a value carried to the end only by a running task) now runs,
+  and where it fails or cannot complete the program now ends with exit 1 (#1367).
 - A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
   for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
   child's group closes or the program ends (#1314).
