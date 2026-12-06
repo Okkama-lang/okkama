@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth, on release/075 30ad5d072 (2026-12-07)
+
+Found by the independent review of #1391 (r075/review-1391.md; probe r075/p1391/deep). Cause: `of_the_end` (tasks.rs)
+walked waiters recursively with `depth < 64`: an async destroy at the end awaiting a chain deeper than 61 calls was a
+false stall (exit 1). Fix: the walk is exact and iterative (chain without allocation, Brent's cycle check; a set of
+frames seen from a frame with several running waiters). `end_may_be_woken` uses it. No field, `schedule`, `publish`,
+`run_body` machine code identical. Worktree p-0750-1391 (branch switched), target t-0750-1391 (bin/okkama-base1394
+= 30ad5d072, okkama-fix1394 = head); remove after the merge.
+- Probe: depth 61/62/200 base exit 0/1/1, fix 0/0/0. Cost (gate, cage): end 4 000 deep 0.37 s, 16 000 deep 1.83 s
+  (main 0.78 s): each walk linear, the unwinding O(d²) in all; ticket #1396 (Hotfixes TBD).
+- Tests: async_destroy_tests 21 (+2; also `SPARROW_CORE_INTERPRET=1`), tweed_ownership 208 (+1,
+  tests/root_cleanup/deep_chain.ok) with and without `OKKAMA_VERIFY_OWNERSHIP=1`, layout_runtime 2.
+- Mutations: the old recursive walk with `depth < 64` and a chain bound of 64 (unit + integration red); no cycle
+  check on the chain and no set of frames seen (the unit cycle/shared-waiters test hangs, killed by an alarm at 60 s).
+- Differential 30ad5d072 vs head: probes r075/** and rstack/probes 2904 pairs, 7 changed, all f3
+  `leaves_child`/`leaves_group_child` (the known timer race); t/, examples, Bible examples 687 × JIT/interpreter: 0;
+  std/async `run -t`: 0.
+
 ## Integration batch 1 of 0.7.5 — release/075-int-1, from release/075 30ad5d072 (2026-12-10)
 
 One candidate for a single fast-forward into release/075, in this order: #1408 (PR #1409, 2 commits, fast-forward:
