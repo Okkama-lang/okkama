@@ -1,5 +1,36 @@
 # State (update at the end of every task)
 
+## Ownership stack for 0.7.5 — release/075-ownership-stack, from release/075 a5b2aa2f5 (2026-12-06)
+
+One candidate for a single fast-forward into release/075, in this order: #1354 (2 commits), #1356 (4), #1367 (11:
+the lone branch's chain before its rebase, then A2's tests and texts, and its state; #1316's and #1382's entries kept
+in every commit), #1347 (7, the local rebase 49d04ed6a over #1356, the missing `}` in tweed_ownership.rs restored in
+its tests commit), F2 (#1362, new), the stack's texts. Worktree okkama-work/p-0750-stack, target t-0750-stack; base
+binary for the differential: p-0750-stack-base (a5b2aa2f5), t-0750-stack-base. Remove all three after the merge.
+- F2 (#1362): `queue_private` puts a channel's capability in a queue of its own, taken after the Futures in
+  `region_close_until`'s first loop. b2 `group_bound`/`spawn_bound` (one channel) and b1 (the pair) now equal their
+  fresh twins (before: the message destroyed under the child); asyncq `spawn_bound`, `spawn_bound_unread` exit 0 with
+  the async destroy after `main ends` (#1367). Not a twin: asyncq/b2 `group_bound_unread` keep the end until the
+  group closes (lent to the group, Bible 20.9), the fresh twin closes it with the child. Tests: tweed_ownership
+  `a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it` (tests/channel_cycles/
+  one_channel.ok, async_destroy.ok, tasks.ok), unit `a_close_queues_a_channels_capability_after_the_futures_not_with_
+  the_groups`. Mutations: the capability back with the groups (both red), capabilities before the Futures (cli red).
+- Texts: CHANGELOG [Unreleased] (Fixed #1362; #1356's entry with #1367; Known limitations #1363, #1364, #1360/#1356
+  without the "cannot await" sentence, #1367's old paragraph gone), Bible 20.9 EN/RU, decisions (R3 settled).
+- Head checks (debug): tweed_ownership 202/202 and channel_pins 15/15, with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  sparrow-core `--lib` packet_tests 46, channel_cycle_tests 8, async_destroy_tests 17 (also with
+  `SPARROW_CORE_INTERPRET=1` and `SPARROW_CORE_GC_STRESS=1`), layout_runtime 2 (hot part 5920, `PINNED_SIZE` 6248 from
+  #1347's `channel_packets`, unchanged by F2). Every ticket boundary compiles with its tests; `gen.py --check` green
+  at every commit; Bible `build.py --check` 256/256.
+- Differential release/075 a5b2aa2f5 vs the head (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with
+  fr1367 and asyncq (819 shapes × JIT, GC stress, interpreter, `PACKET_MIN=1`): 167 changed: 114 exit 0 both with a
+  new order (the stack's fixes), 23 exit 1 → 0 and 26 exit 1 → 1 (refused "in a synchronous scope" on the base), 2
+  exit 0 → 1 (fr1367 pa, pa2 `root_keeper`: A2), 2 p16 compiler-recursion crashes alike. q3/q5/asyncq/pa3 exit 0.
+  Against the union binary of #1367's check (t-0750-1367/bin/okkama-union-v3) the JIT runs are equal but p16 and f3
+  `leaves_group_child` (two timers race, as noted). Leak counters left: c1 hidden forms (#1363, 8 runs of 2 copies)
+  and a2 (#1364, 4); none new; no double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0
+  changed (servers exit 232 in the cage on both); std/async `run -t` (11 × JIT, interpreter): 0 changed.
+
 ## #1347 channels whose unread messages hold only each other's capabilities — fix/1347-two-channel-cycle (2026-12-06)
 
 Branch from release/075 d60f96c7f; worktree okkama-work/p-0750-1347, target t-0750-1347. Not merged (the coordinator
