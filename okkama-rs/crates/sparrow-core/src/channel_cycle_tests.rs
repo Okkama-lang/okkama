@@ -114,6 +114,19 @@ fn counts(channel: &Rc<RefCell<Channel>>) -> (usize, usize) {
 
 /// Two channels, each with an unread message holding a fresh capability of the other: a capability entering the other
 /// channel's packet is counted in `in_packets`. When the bindings close, both packets close with them, once.
+/// #1362: a close queues a channel's capability apart from the groups, to be handled after the Futures
+/// (`queue_private`), so that a child outliving the close takes a bound capability it borrows before it closes.
+#[test]
+fn a_close_queues_a_channels_capability_after_the_futures_not_with_the_groups() {
+    let mut world = World::new();
+    let channel = world.channel();
+    let capability = world.capability(&channel);
+    let (mut groups, mut futures, mut capabilities) = (Vec::new(), Vec::new(), Vec::new());
+    world.runtime.queue_private(capability, &mut groups, &mut futures, &mut capabilities);
+    world.runtime.queue_private(world.sender, &mut groups, &mut futures, &mut capabilities);
+    assert_eq!((groups, futures, capabilities), (vec![], vec![world.sender], vec![capability]));
+}
+
 #[test]
 fn two_channels_whose_unread_messages_hold_each_other_close_with_their_bindings() {
     let mut world = World::new();

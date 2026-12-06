@@ -1404,11 +1404,18 @@ impl Runtime {
         self.region_push(owned, future);
     }
 
-    fn queue_private(&self, object: Word, groups: &mut Vec<Word>, futures: &mut Vec<Word>) {
+    /// Queues what a close must handle before its destroys: a Future, a group, or a channel's capability (#1362: in
+    /// a queue of their own, after the Futures, so that a child outliving the close takes a capability it borrows
+    /// before the capability closes).
+    fn queue_private(&self, object: Word, groups: &mut Vec<Word>, futures: &mut Vec<Word>, capabilities: &mut Vec<Word>) {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {
             futures.push(object);
-        } else if matches!(self.states.get(&object), Some(crate::primitives::State::Group(_) | crate::primitives::State::Channel(_))) {
-            groups.push(object);
+        } else {
+            match self.states.get(&object) {
+                Some(crate::primitives::State::Group(_)) => groups.push(object),
+                Some(crate::primitives::State::Channel(_)) => capabilities.push(object),
+                _ => {}
+            }
         }
     }
 
@@ -2721,18 +2728,21 @@ impl Runtime {
         let (mut groups, mut futures) = std::mem::take(&mut self.resources.close_lists);
         groups.clear();
         futures.clear();
+        // #1362: a channel's capabilities after the Futures (`queue_private`).
+        let mut capabilities: Vec<Word> = Vec::new();
         for index in 0..self.region_len(region) {
-            self.queue_private(self.region_get(region, index), &mut groups, &mut futures);
+            self.queue_private(self.region_get(region, index), &mut groups, &mut futures, &mut capabilities);
         }
         // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
-        let drained = !groups.is_empty() || !futures.is_empty();
+        let drained = !groups.is_empty() || !futures.is_empty() || !capabilities.is_empty();
         let mut arrived: Vec<Word> = Vec::new();
         loop {
-            // The groups and channels first, then the Futures. #1356: once no group is left, the Futures that came out
-            // of the drained regions and can still run leave, as the loop would send them, with the Futures they reach
-            // of this region: before the loop closes a Future a packet kept for one of them. The groups of this close
-            // have closed by then, as when the loop reached such a Future later (owner, 2026-12-06: the child carries
-            // Futures, not a sibling group).
+            // The groups first, then the Futures, then the channels' capabilities (#1362: a child that outlives this
+            // close takes a bound capability it borrows with it before the capability closes here). #1356: once no
+            // group is left, the Futures that came out of the drained regions and can still run leave, as the loop
+            // would send them, with the Futures they reach of this region: before the loop closes a Future a packet
+            // kept for one of them. The groups of this close have closed by then, as when the loop reached such a
+            // Future later (owner, 2026-12-06: the child carries Futures, not a sibling group).
             let object = match groups.pop() {
                 Some(group) => group,
                 None => {
@@ -2741,8 +2751,8 @@ impl Runtime {
                             self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
                         }
                     }
-                    match futures.pop() {
-                        Some(future) => future,
+                    match futures.pop().or_else(|| capabilities.pop()) {
+                        Some(object) => object,
                         None => break,
                     }
                 }
@@ -2845,7 +2855,7 @@ impl Runtime {
                         self.set_rehomed(child);
                         self.region_push(region, child);
                         self.dev_owned(child, region);
-                        self.queue_private(child, &mut groups, &mut futures);
+                        self.queue_private(child, &mut groups, &mut futures, &mut capabilities);
                         if heap::kind(self.heap.header_of(child)) == heap::FRAME {
                             arrived.push(child);
                         }

@@ -1,0 +1,119 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Job {
+    has mark is Res;
+
+    Job(mark is Res) {
+        self.mark = mark;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Hub {
+    has chan is Channel<Job>;
+
+    Hub(chan is Channel<Job>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Job> {
+        chan;
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(from is Receiving<Job>, gate is Event) is int {
+        await gate.wait();
+        let job = await from.item();
+        Stdout().writeln("task read " + job.label());
+        1;
+    }
+
+    async read_chan(from is Channel<Job>, gate is Event) is int {
+        await gate.wait();
+        let job = await from.receiving().item();
+        Stdout().writeln("task read " + job.label());
+        1;
+    }
+
+    async read_hub(hub is Hub, gate is Event) is int {
+        await gate.wait();
+        let job = await hub.chan().receiving().item();
+        Stdout().writeln("task read " + job.label());
+        1;
+    }
+}
+
+// One channel, no cycle (#1362): an unread message, and a task that still holds a capability when the block closes.
+// `group_bound` and `spawn_bound`: a bound receiving end that a child outliving the block borrows; the `fresh` forms
+// are their twins.
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        let jobs is Channel<Job> = Channel(capacity: 1);
+        await jobs.sending().send(Job(Res("job")));
+        if shape == "group_fresh" {
+            group.start(Reader().read(jobs.receiving(), gate));
+        }
+        if shape == "group_bound" {
+            let rx = jobs.receiving();
+            group.start(Reader().read(rx, gate));
+        }
+        if shape == "group_chan" {
+            group.start(Reader().read_chan(jobs, gate));
+        }
+        if shape == "group_hub" {
+            let hub = Hub(jobs);
+            group.start(Reader().read_hub(hub, gate));
+        }
+        if shape == "spawn_fresh" {
+            spawn Reader().read(jobs.receiving(), gate);
+        }
+        if shape == "spawn_bound" {
+            let rx = jobs.receiving();
+            spawn Reader().read(rx, gate);
+        }
+        if shape == "spawn_chan" {
+            spawn Reader().read_chan(jobs, gate);
+        }
+        if shape == "spawn_hub" {
+            let hub = Hub(jobs);
+            spawn Reader().read_hub(hub, gate);
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("block closed");
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}

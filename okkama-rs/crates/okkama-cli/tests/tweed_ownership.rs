@@ -5936,6 +5936,26 @@ fn a_channel_cycle_a_task_holds_closes_after_the_task() {
     }
 }
 
+/// #1362: a bound receiving end that a child outliving the block borrows (`let rx = ch.receiving()`) closes after the
+/// child has taken it, as its fresh twin does: a group child reads the message, which is destroyed after the read; a
+/// spawned task takes the end to the program's end. Before, the end closed with the block (the region's close handled
+/// channels' capabilities with the groups, before the Futures), and the message was destroyed under the child. One
+/// channel, the #1347 pair, and a message part with an `async destroy` that the end of the program awaits (#1367).
+#[test]
+fn a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it() {
+    for shape in ["group_bound", "group_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\ntask read job\ndestroyed job\nmain ends\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_bound", "spawn_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+    for shape in ["spawn_bound", "spawn_bound_unread", "spawn_fresh", "spawn_fresh_unread"] {
+        channel_cycle_file("async_destroy.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+    }
+}
+
 /// #1347: a capability hidden in the inputs of a Future inside an unread message is not seen as inside the set, so
 /// the cycle is never closed under a reader that reaches the channel through it: main reads through a receiving end
 /// and awaits the Future (`future_read`), or a worker reads through the Future it found in a message.
