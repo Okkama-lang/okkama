@@ -68,6 +68,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   that file, not copied onto the open one, and imports stay with their file. A client that can watch files is asked
   to report changed `.ok` files and `blade.toml`, and the open files are checked again. No directory of more than 64
   `.ok` files, and no file over 1 MiB, is read for siblings.
+- An `async destroy` at the end of the program that awaits a chain of nested async calls deeper than 61 (a recursion,
+  say) completes as it would in `main`. Before, such a chain was not counted as the end's work: the run reported "the
+  end of the program cannot complete" and exited 1. An await cycle is still reported as before (#1394).
 - The report that the end of the program cannot complete no longer waits for the timers and I/O of tasks the end has
   given up and will never resume (a task that a plain `destroy` at the end starts, for one). Before, an `async
   destroy` stuck at the end was reported only after such a task's timer fired (3.5 s instead of at once in the
