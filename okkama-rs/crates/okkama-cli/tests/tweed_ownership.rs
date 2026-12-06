@@ -5585,6 +5585,295 @@ fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_
     ends_cleanly_once("q4.ok", "twin");
 }
 
+// ---- #1347: channels whose unread messages hold each other's capabilities ------------------------------------------
+//
+// A set of channels whose unread messages hold only each other's capabilities closes with the last capability outside
+// it, as #1312's own channel does: each message is destroyed once, where its twin (the same program, the same messages
+// read in the same scope) destroys it. A capability outside the set (a receiving end the caller keeps) keeps it open.
+
+const CHANNEL_CYCLES: &str = r#"module app v1.0.0;
+import "async/channel" take Channel, Sending, Receiving;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+    Ping(mark is Res, back is Sending<Pong>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+    Pong(mark is Res, back is Sending<Ping>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object First {
+    has mark is Res;
+    has onward is Sending<Second>;
+    First(mark is Res, onward is Sending<Second>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Second {
+    has mark is Res;
+    has onward is Sending<Third>;
+    Second(mark is Res, onward is Sending<Third>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Third {
+    has mark is Res;
+    has onward is Sending<First>;
+    Third(mark is Res, onward is Sending<First>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Left {
+    has mark is Res;
+    has right is Sending<Right>;
+    has left is Sending<Left>;
+    Left(mark is Res, right is Sending<Right>, left is Sending<Left>) { self.mark = mark; self.right = right; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Right {
+    has mark is Res;
+    has left is Sending<Left>;
+    Right(mark is Res, left is Sending<Left>) { self.mark = mark; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Backs {
+    has to_pongs is Sending<Pong>;
+    has to_pings is Sending<Ping>;
+    Backs(to_pongs is Sending<Pong>, to_pings is Sending<Ping>) { self.to_pongs = to_pongs; self.to_pings = to_pings; }
+    to_pongs() is Sending<Pong> { to_pongs; }
+    to_pings() is Sending<Ping> { to_pings; }
+}
+object Ends {
+    has backs is Backs;
+    has from_pings is Receiving<Ping>;
+    has from_pongs is Receiving<Pong>;
+    Ends(backs is Backs, from_pings is Receiving<Ping>, from_pongs is Receiving<Pong>) {
+        self.backs = backs; self.from_pings = from_pings; self.from_pongs = from_pongs;
+    }
+    backs() is Backs { backs; }
+    from_pings() is Receiving<Ping> { from_pings; }
+    from_pongs() is Receiving<Pong> { from_pongs; }
+}
+object Maker {
+    Maker();
+    // The cycle of two channels; the caller keeps the receiving end of the second.
+    async kept(read is bool) is Receiving<Pong> {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            Stdout().writeln("read " + ping.label());
+        }
+        pongs.receiving();
+    }
+    // The messages borrow the capabilities the returned Backs holds: they go into the packets when it closes.
+    async wired() is Backs {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let backs = Backs(pongs.sending(), pings.sending());
+        await pings.sending().send(Ping(Res("ping"), backs.to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), backs.to_pings()));
+        backs;
+    }
+    // The twin: the same, and the caller gets both receiving ends too, to read the messages.
+    async wired_read() is Ends {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let ends = Ends(Backs(pongs.sending(), pings.sending()), pings.receiving(), pongs.receiving());
+        await pings.sending().send(Ping(Res("ping"), ends.backs().to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), ends.backs().to_pings()));
+        ends;
+    }
+}
+async main() is int {
+    let shape = "SHAPE";
+    if shape == "kept" || shape == "twin_kept" {
+        let pongs = await Maker().kept(shape == "twin_kept");
+        Stdout().writeln("made");
+        let pong = await pongs.item();
+        Stdout().writeln("kept " + pong.label());
+    }
+    if shape == "kept_unread" || shape == "twin_kept_unread" {
+        let pongs = await Maker().kept(false);
+        Stdout().writeln("made");
+        if shape == "twin_kept_unread" { let pong = await pongs.item(); }
+    }
+    if shape == "backs" {
+        let backs = await Maker().wired();
+        Stdout().writeln("wired");
+    }
+    if shape == "twin_backs" {
+        let ends = await Maker().wired_read();
+        Stdout().writeln("wired");
+        let ping = await ends.from_pings().item();
+        let pong = await ends.from_pongs().item();
+        Stdout().writeln("read " + ping.label() + ", " + pong.label());
+    }
+    {
+        if shape == "two" || shape == "twin_two" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            if shape == "twin_two" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "bound" || shape == "twin_bound" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            let back_pongs = pongs.sending();
+            let back_pings = pings.sending();
+            await pings.sending().send(Ping(Res("ping"), back_pongs));
+            await pongs.sending().send(Pong(Res("pong"), back_pings));
+            if shape == "twin_bound" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "closed" || shape == "twin_closed" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            pings.sending().close();
+            if shape == "twin_closed" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "broken" || shape == "twin_broken" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + pong.label());
+            if shape == "twin_broken" {
+                let ping = await pings.receiving().item();
+                Stdout().writeln("read " + ping.label());
+            }
+        }
+        if shape == "mixed" || shape == "twin_mixed" {
+            let lefts is Channel<Left> = Channel(capacity: 1);
+            let rights is Channel<Right> = Channel(capacity: 1);
+            await lefts.sending().send(Left(Res("left"), rights.sending(), lefts.sending()));
+            await rights.sending().send(Right(Res("right"), lefts.sending()));
+            if shape == "twin_mixed" {
+                let left = await lefts.receiving().item();
+                let right = await rights.receiving().item();
+                Stdout().writeln("read " + left.label() + ", " + right.label());
+            }
+        }
+        if shape == "three" || shape == "twin_three" {
+            let firsts is Channel<First> = Channel(capacity: 1);
+            let seconds is Channel<Second> = Channel(capacity: 1);
+            let thirds is Channel<Third> = Channel(capacity: 1);
+            await firsts.sending().send(First(Res("first"), seconds.sending()));
+            await seconds.sending().send(Second(Res("second"), thirds.sending()));
+            await thirds.sending().send(Third(Res("third"), firsts.sending()));
+            if shape == "twin_three" {
+                let first = await firsts.receiving().item();
+                let second = await seconds.receiving().item();
+                let third = await thirds.receiving().item();
+                Stdout().writeln("read " + first.label() + ", " + second.label() + ", " + third.label());
+            }
+        }
+        Stdout().writeln("block ends");
+    }
+    if shape == "root" || shape == "twin_root" {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if shape == "twin_root" {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// `shape` of `CHANNEL_CYCLES` on the three engines and under `OKKAMA_VERIFY_OWNERSHIP=1`, with the census: exits 0,
+/// prints `expected` and destroys one Res per message.
+fn channel_cycle(shape: &str, expected: &str, messages: usize) {
+    let (status, stdout, stderr, types) = verified_shape("channels", CHANNEL_CYCLES, shape);
+    assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    assert_eq!(types.iter().filter(|name| *name == "Res").count(), messages, "{shape}: {types:?}");
+}
+
+/// #1347: two channels, each with an unread message holding a capability of the other (fresh, bound, one channel closed
+/// explicitly, one message also holding its own channel's capability, or in main's own scope): both messages are
+/// destroyed when the channels' scope closes, newest first, as in the twin that reads both (its `read` line aside).
+#[test]
+fn two_channels_whose_unread_messages_hold_each_other_close_with_their_scope() {
+    let block = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    for (shape, twin, expected) in [("two", "twin_two", block), ("bound", "twin_bound", block),
+        ("closed", "twin_closed", block),
+        ("mixed", "twin_mixed", "destroyed right\ndestroyed left\nblock ends\nmain ends\n"),
+        ("root", "twin_root", "block ends\ndestroyed pong\ndestroyed ping\nmain ends\n")]
+    {
+        channel_cycle(shape, expected, 2);
+        let read = expected.find("destroyed").unwrap();
+        let words: Vec<&str> = expected.lines().filter_map(|line| line.strip_prefix("destroyed ")).collect();
+        let twin_expected = format!("{}read {}, {}\n{}", &expected[..read], words[1], words[0], &expected[read..]);
+        channel_cycle(twin, &twin_expected, 2);
+    }
+}
+
+/// #1347: the capabilities the unread messages hold are borrowed from an object the action returns; when the caller's
+/// scope closes it, its pins hand them into the packets, and the pair closes there, as in the twin, whose caller also
+/// gets both receiving ends and reads the messages.
+#[test]
+fn two_channels_whose_messages_borrowed_each_others_capabilities_close_when_the_lender_does() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("backs", &format!("wired\n{rest}"), 2);
+    channel_cycle("twin_backs", &format!("wired\nread ping, pong\n{rest}"), 2);
+}
+
+/// #1347: three channels in a ring, each unread message holding a capability of the next: all three close with their
+/// scope, newest first, as in the twin that reads all three.
+#[test]
+fn three_channels_in_a_ring_close_with_their_scope() {
+    let closes = "destroyed third\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n";
+    channel_cycle("three", closes, 3);
+    channel_cycle("twin_three", &format!("read first, second, third\n{closes}"), 3);
+}
+
+/// #1347: a cycle one read breaks (the reader holds the capability it received) closes as without the fix: the read
+/// message with the reader's binding, the other with the channel's last capability, the reader's.
+#[test]
+fn a_channel_cycle_one_read_breaks_closes_through_the_reader() {
+    channel_cycle("broken", "read pong\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n", 2);
+}
+
+/// #1347: an action makes the cycle and returns the receiving end of one channel. While the caller keeps it, nothing
+/// closes: the caller reads that channel's message (`kept`, as without the fix), or the cycle closes when the
+/// receiving end does (`kept_unread`), as in its twin, which reads the message there.
+#[test]
+fn a_channel_cycle_a_capability_outside_holds_stays_open_until_it_closes() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("kept", &format!("made\nkept pong\n{rest}"), 2);
+    channel_cycle("kept_unread", &format!("made\n{rest}"), 2);
+    channel_cycle("twin_kept_unread", &format!("made\n{rest}"), 2);
+}
+
 /// #1367 (owner, 2026-12-06): the programs in `tests/root_cleanup`, a value with an `async destroy` that the
 /// program's end keeps (Bible 20.9), with `SHAPE` replaced, on the three engines: exit status, stdout, report and
 /// the destroy trace. Every identity is destroyed at most once and none is left owned at shutdown.
