@@ -51,6 +51,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- The report that the end of the program cannot complete no longer waits for the timers and I/O of tasks the end has
+  given up and will never resume (a task that a plain `destroy` at the end starts, for one). Before, an `async
+  destroy` stuck at the end was reported only after such a task's timer fired (3.5 s instead of at once in the
+  review's probe), and never when that task waited for I/O that did not come: the run hung. The timers and I/O of the
+  end's own work are still awaited; there is no timeout, and what the end cancels and when is unchanged (#1391).
 - An object that owns a `FutureGroup` is destroyed again when a Future that reaches it runs in that group: its own
   action started from outside, an action given the object or a related object, a returned group whose child was given
   it, two objects that start each other's actions, nested groups, and a group a running child of its own borrows when

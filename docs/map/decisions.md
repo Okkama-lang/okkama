@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The end of the program waits only for timers and I/O of its own work (#1391; 2026-12-07, N1 of Fable's #1367 review)
+
+- Within the owner's #1367 constraints (no new timeout, the order and semantics of cancellation unchanged): when no
+  frame is ready, the end's scheduler (`schedule_until::<true>`) waits on `wait_external` only if a pending timer or
+  native request belongs to a RUNNING frame the end would resume (`of_the_end`; `Runtime::end_may_be_woken`, cold).
+  A frame the end gave up (ABANDONED) or one only such a frame awaits is never resumed there, so its timer or I/O
+  cannot make the end progress; with nothing else the stall is reported at once. Nothing is cancelled or removed: the
+  given-up frames' timers and requests stay where they were, as their frames do.
+- `schedule` (CLEANUP false) compiles as before (`!CLEANUP ||` folds away); the `schedule` machine code is identical.
+
 ## Channels whose unread messages hold only each other's capabilities close together (#1347; 2026-12-06, Fable's sketch)
 
 - Fable's review of #1311/#1312 §3.3, implemented without a contract change (ABI 1, SPB, compiler and language

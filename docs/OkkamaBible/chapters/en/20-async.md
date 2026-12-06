@@ -974,7 +974,9 @@ task can make progress`. The lines already printed stay printed. An
 `async destroy` that the end of the program awaits (Section 20.9) and that
 gets stuck the same way ends the run with `RuntimeError: the end of the
 program cannot complete: no task can make progress`, after the run's own
-failure if it had one.
+failure if it had one. There only the end's own work counts: a task the end
+will never resume, such as one that a plain `destroy` at the end starts, does
+not hold that report back with its timer or its I/O (issue #1391).
 
 The check is exact, not a guess. It never fires because something took long:
 a task that waits for a timer an hour away is not stuck, and other tasks can

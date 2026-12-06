@@ -1,5 +1,28 @@
 # State (update at the end of every task)
 
+## #1391 the end's stall report waits only for its own work — fix/1391-end-stall-report, on release/075 8cbfbe8fe (2026-12-07)
+
+N1 of Fable's reviews of #1367 and of the stack. Cause: `schedule_until::<true>` (tasks.rs) called `wait_external` for
+every pending timer and native request when nothing was ready, also those of frames the end gave up (ABANDONED) and
+never resumes. Fix: `Runtime::end_may_be_woken` (cold): wait only when a pending timer or request belongs to a RUNNING
+frame `of_the_end`; else report the stall at once. No timeout, nothing cancelled or removed (#1367 constraints).
+Worktree okkama-work/p-0750-1391, target t-0750-1391 (bin/okkama-base = a70c66fcf, okkama-fix, okkama-fix2 = head,
+gate profile); remove both after the merge.
+- u5 `stall`: 3.5 s → 0.5 s (JIT, GC stress, interpreter), same output and report. given_up_waits.ok `stall`,
+  `watch_stall` on the base: hang (cage timeout 60 s); on the fix: the report at once.
+- Tests: sparrow-core async_destroy_tests 19 (+2: `the_end_waits_only_for_timers_and_io_of_its_own_work`,
+  `a_stall_of_the_end_is_reported_before_a_given_up_tasks_timer_fires`; also with `SPARROW_CORE_INTERPRET=1`,
+  `SPARROW_CORE_GC_STRESS=1`); tweed_ownership 207 (+4, tests/root_cleanup/given_up_waits.ok under a 120 s watchdog,
+  three engines), with and without `OKKAMA_VERIFY_OWNERSHIP=1`; layout_runtime 2 (Runtime unchanged).
+- Mutations: always wait (unit order test + 3 integration red, watchdog), never wait (control red), any running frame
+  wakes (unit + 3 integration red), settled frames count, timers only, requests only (unit red; requests-only also
+  the control).
+- Differential base vs fix (gate, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** and rstack/probes (2868 shape ×
+  switch × JIT/GC stress/interpreter pairs): 0 changed but f3 `leaves_child`/`leaves_group_child` (the known timer
+  race: every order appears on both binaries); wall time moved only on u5 `stall`. t/, examples, Bible examples (687 ×
+  JIT/interpreter): 0 changed; std/async `run -t` (11 × 2): 0 changed. Machine code of `schedule`, `publish`,
+  `run_body` identical to the base. Bible `build.py --check` green.
+
 ## Ownership stack for 0.7.5 — release/075-ownership-stack, from release/075 a5b2aa2f5 (2026-12-06)
 
 One candidate for a single fast-forward into release/075, in this order: #1354 (2 commits), #1356 (4), #1367 (11:
