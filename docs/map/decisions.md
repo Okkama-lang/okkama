@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A child leaving at its group's drain carries Futures, not groups (#1356; 2026-12-06, owner's variant)
+
+- Owner, 2026-12-06: no new failure "an object with an async destroy was released in a synchronous scope"; check the
+  variant where the child carries Futures but not the sibling group (Fable's design 2 §10, question 1, fallback).
+- Runtime: `lent.rs::lend_runnable` (the close loop's survivor paths, its first group or the root while it runs) is
+  also called at once for each Future out of a drained private region (`region_close_until`), before the loop
+  closes a Future the packet kept for it. That call passes `Closing { groups: false }`: `lend` leaves a group or a
+  channel of the close with the close (`queued_as_group`), which closes it as before, and pins nothing for it. `lend`
+  also leaves an identity that owns the keeper with the close (#1311's invariant; defensive here).
+- Visible: k14 `root_keeper`, `then_drained`, `twin_root` (a Future the child's drained keeper held) equal their
+  finished twin. Unchanged: k1 `newer_lent`, k9 `inner_group`, k16 `block_fails_inner` (the newer sibling group
+  closes with the block under the running child: #1356 stays open for groups), k17 `newer` (clean) and `older`
+  (fails as on release/075: the keeper rule of #1311 hands the older group to the root through the child's pin).
+
 ## Futures a keeper takes with a child (#1354; 2026-12-06, Fable's design 2 §3; owner: no new async-destroy failure)
 
 - Owner, 2026-12-06 (via the coordinator, answering the k17 `newer` question): #1356 must not add a new failure
