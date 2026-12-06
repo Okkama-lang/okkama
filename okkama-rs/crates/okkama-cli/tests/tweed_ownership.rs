@@ -5828,3 +5828,32 @@ fn a_cold_future_from_before_the_end_that_a_destroy_starts_runs() {
         assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
     }
 }
+
+/// #1367 A2, owner's ruling (2026-12-06): an unfinished cleanup is an error. The end cancels the program's tasks before
+/// it destroys what they borrowed, so a destroy at the end that needs such a task cannot finish: waiting for its
+/// answer stalls, awaiting its Future gives `Cancelled`. Without an earlier failure that is the run's failure (exit 1),
+/// once; with `main` failing, `main`'s report and code stay, the cleanup's failure follows once. The twin in a scope
+/// (`*_scope`), where the manager still runs, completes the destroy and exits 0.
+#[test]
+fn a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure() {
+    let started = "main ends\nsession asks to return to outer\npool closed: outer\n";
+    for (shape, report) in [
+        ("asks", "RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        ("awaits", "Cancelled: Operation was cancelled\n"),
+    ] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cancelled_dependency.ok", shape);
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(report), "{shape}: {stderr}");
+        assert!(!stderr.contains("Secondary cleanup failure"), "{shape}: {stderr}");
+        assert_eq!(destroyed, ["Session 5", "Pool 4"], "{shape}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_main_fails"));
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(&format!(
+            "Refused: Refused.because(\"main gives up\")\nSecondary cleanup failure:\n  {report}"
+        )), "{shape}: {stderr}");
+        assert_eq!(stderr.matches("Secondary cleanup failure").count(), 1, "{shape}: {stderr}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_scope"));
+        assert_eq!((status, stdout.as_str()), (0, concat!("session asks to return to outer\nmanager answers\n",
+            "session returned to outer\npool closed: outer\nmain ends\n")), "{shape}: {stderr}");
+    }
+}
