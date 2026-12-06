@@ -24,9 +24,10 @@
 //! (`taken_by_keeper`): a holder it has follows it, a finished one pins what its result borrows (#1346), and one that
 //! can still run is kept for `publish` to pin its result's borrows.
 //!
-//! #1356 (owner, 2026-12-06: no new async-destroy failure): a Future that comes out of a drained packet and can still
-//! run leaves at once (`lend_runnable`), with the Futures it reaches, before the close's loop reaches what the packet
-//! kept for it; it takes no group or channel of the close along. `lend` never hands the keeper's owner to the keeper.
+//! #1356 (owner, 2026-12-06: the child carries Futures, not a sibling group): a Future that comes out of a drained
+//! packet and can still run leaves (`lend_runnable`) once the close's groups have closed and before its other Futures,
+//! with the Futures it reaches, so the close does not close a Future the packet kept for it. `lend` never hands the
+//! keeper's owner to the keeper.
 use super::*;
 
 /// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
@@ -34,13 +35,11 @@ pub const PINS_PEAK_STAT: &str = "pins, most held at once";
 /// The stops and container elements a surviving Future's pinning looked at (#1252: bounded per child).
 pub const LENT_STEPS_STAT: &str = "lent pin steps";
 
-/// What the close that runs a `lend` keeps (#1311): the values it returns (`keep`) and what they reach (`kept`); and
-/// whether the child takes the close's groups it reaches along (#1356: not when it leaves at its group's drain).
+/// What the close that runs a `lend` keeps (#1311): the values it returns (`keep`) and what they reach (`kept`).
 #[derive(Clone, Copy)]
 pub(super) struct Closing<'a> {
     pub(super) keep: &'a [Word],
     pub(super) kept: &'a HashSet<Word>,
-    pub(super) groups: bool,
 }
 
 /// The keeper of a lent holder's Future (its group's packet, or the root), the Future, and whether its pins last
@@ -72,9 +71,9 @@ impl Runtime {
 
     /// #1252, §2.4: `object`, a Future the close of `region` holds, outlives that close while it can still run: the
     /// first group that lists it keeps it, or the root while it runs (Bible 20.9), and it takes along what it reaches
-    /// of `region` (`lend_survivor`). False when it has ended, or is cold and in no group: the close decides. #1356: a
-    /// group's drain calls it too, at once, for the Futures that came out of the packet (`region_close_until`), with
-    /// `closing.groups` false.
+    /// of `region` (`lend_survivor`). False when it has ended, or is cold and in no group: the close decides. #1356:
+    /// the close also calls it for the Futures that came out of a drained packet, once its groups have closed and
+    /// before its other Futures (`region_close_until`).
     pub(super) fn lend_runnable(&mut self, object: Word, region: Word, closing: Closing) -> bool {
         let state = crate::tasks::get(object, crate::tasks::STATE);
         if !matches!(state, crate::tasks::COLD | crate::tasks::RUNNING) {
@@ -98,8 +97,7 @@ impl Runtime {
             self.dev_detached(object);
         }
         let root = self.root_region();
-        // The root has no gate (`lend`): only `closing.groups` counts there.
-        self.lend_survivor(object, region, root, false, Some(closing));
+        self.lend_survivor(object, region, root, false, None);
         true
     }
 
@@ -304,7 +302,6 @@ impl Runtime {
         }
         let discarding = self.discarding_packet(keeper);
         let root_keeper = self.resources.root == Some(keeper);
-        let leave_groups = closing.is_some_and(|closing| !closing.groups);
         let mut held = Vec::new();
         let mut taken = Vec::new();
         for child in found {
@@ -318,13 +315,6 @@ impl Runtime {
                 // G1: it stays with the close; G2: pinned below unless it owns the keeper (it closes with its owner).
                 okkama_devtrace::count!("runtime", "lent gate: kept value left with its close (#1311)");
                 held.push(child);
-                continue;
-            }
-            // #1356 (owner, 2026-12-06: no new failure of an async destroy at the program's end): a child that leaves
-            // at its group's drain takes the Futures it reaches, not a group or a channel of the close, which the close
-            // goes on to close as before.
-            if leave_groups && child != future && self.queued_as_group(child) {
-                okkama_devtrace::count!("runtime", "lent at a drain: a group left with its close (#1356)");
                 continue;
             }
             // #1356: a group or a Future that owns the keeper stays with the close, which closes it (#1311's
@@ -419,11 +409,6 @@ impl Runtime {
             }
         }
         opened
-    }
-
-    /// A group or a channel: what a close queues before its Futures (`queue_private`).
-    fn queued_as_group(&self, object: Word) -> bool {
-        matches!(self.states.get(&object), Some(crate::primitives::State::Group(_) | crate::primitives::State::Channel(_)))
     }
 
     /// A Future registered in a group (the group takes it when its lexical owner closes, #914).

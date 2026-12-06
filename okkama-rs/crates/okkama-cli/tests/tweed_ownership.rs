@@ -5559,3 +5559,28 @@ fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block()
         keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
     }
 }
+
+#[test]
+fn a_running_future_in_an_unread_message_keeps_the_group_or_channel_its_close_returns() {
+    // #1356 (Fable's review R1): a running Future inside an unread message of a channel that dies in the close reads
+    // a group (or a channel) that the close returns. It leaves for the program's end only after the close's groups,
+    // so it still takes the returned group along, which is destroyed after `main ends` as in the twin without the
+    // message, not by the receiving block under the task.
+    let kept = "open ends\nblock ends\nafter block\nwatched, active 0\nmain ends\ndestroyed kept by other\n";
+    keeper_shape("q2.ok", "kept_twin", 0, kept);
+    keeper_shape("q2.ok", "kept", 0, kept);
+    let pipe = "open ends\nblock ends\nafter block\nfed\nmain ends\ndestroyed late message\ndestroyed early message\n";
+    keeper_shape("q2.ok", "kept_pipe_twin", 0, pipe);
+    keeper_shape("q2.ok", "kept_pipe", 0, pipe);
+}
+
+#[test]
+fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds() {
+    // #1356 (Fable's review R2), owner's rule (2026-12-06): a Future out of an unread message reads a group that a
+    // sibling group's packet of the same close still holds. It leaves only after the close's groups have closed, so it
+    // pins nothing that would send the group to the program's end: the program ends cleanly, each value once, in either
+    // order of declaration and in the twin without the message.
+    ends_cleanly_once("q4.ok", "message_first");
+    ends_cleanly_once("q4.ok", "group_first");
+    ends_cleanly_once("q4.ok", "twin");
+}

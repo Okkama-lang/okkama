@@ -1803,7 +1803,7 @@ impl Runtime {
         if owner != Owner::Free && owner != Owner::Region(region) {
             return None;
         }
-        if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept, groups: true })).is_some() {
+        if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept })).is_some() {
             return None;
         }
         self.set_owner(object, Owner::Dead);
@@ -2459,7 +2459,26 @@ impl Runtime {
         // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
         let drained = !groups.is_empty() || !futures.is_empty();
         let mut arrived: Vec<Word> = Vec::new();
-        while let Some(object) = groups.pop().or_else(|| futures.pop()) {
+        loop {
+            // The groups and channels first, then the Futures. #1356: once no group is left, the Futures that came out
+            // of the drained regions and can still run leave, as the loop would send them, with the Futures they reach
+            // of this region: before the loop closes a Future a packet kept for one of them. The groups of this close
+            // have closed by then, as when the loop reached such a Future later (owner, 2026-12-06: the child carries
+            // Futures, not a sibling group).
+            let object = match groups.pop() {
+                Some(group) => group,
+                None => {
+                    for child in arrived.drain(..) {
+                        if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
+                            self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                        }
+                    }
+                    match futures.pop() {
+                        Some(future) => future,
+                        None => break,
+                    }
+                }
+            };
             if kept.contains(&object) || !self.owner_of(object)
                 .is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
             {
@@ -2469,13 +2488,13 @@ impl Runtime {
             let frame = heap::kind(self.heap.header_of(object)) == heap::FRAME;
             let group = !frame && matches!(self.states.get(&object), Some(crate::primitives::State::Group(_)));
             // A Future that can still run outlives this close: its group keeps it, or the root (`lend_runnable`).
-            if frame && self.lend_runnable(object, region, lent::Closing { keep, kept: &kept, groups: true }) {
+            if frame && self.lend_runnable(object, region, lent::Closing { keep, kept: &kept }) {
                 continue;
             }
             if !group
                 && let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first())
             {
-                let closing = lent::Closing { keep, kept: &kept, groups: true };
+                let closing = lent::Closing { keep, kept: &kept };
                 // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
                 if !(frame && self.let_go_at_close(object)) {
                     okkama_devtrace::count!("runtime", "walk from: region close child");
@@ -2507,7 +2526,7 @@ impl Runtime {
                 }
             }
             // #915: a pinned Future or capability goes to its pin's holder instead.
-            let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept, groups: true })) {
+            let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })) {
                 // #1312: a capability that went into its own channel's packet, with no capability left outside
                 // it: the packet closes here, into this region, with the capability (queued again from it).
                 Some(holder) => match if frame { None } else { self.packet_held_only_by_itself(object, holder) } {
@@ -2579,15 +2598,6 @@ impl Runtime {
                 self.region_clear(owned);
                 if !keep.is_empty() {
                     kept.extend(self.resource_graph(keep, Some(region)));
-                }
-                // #1356: a Future that came out of it and can still run leaves now, as the loop would send it, with the
-                // Futures it reaches of this region: before the loop closes a Future the packet kept for it. Groups
-                // and channels stay with the close (owner, 2026-12-06: the root cannot await an async destroy). The
-                // loop skips the Future later: its owner is no longer this region.
-                for child in arrived.drain(..) {
-                    if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
-                        self.lend_runnable(child, region, lent::Closing { keep, kept: &kept, groups: false });
-                    }
                 }
             }
         }

@@ -122,8 +122,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 
 ## ownership-runtime — 4 files, 4743 lines
 
-- `sparrow-core/src/failures.rs` 2956 — Failures, resource regions and the text of a failure that reaches the top.
-- `sparrow-core/src/lent.rs` 408 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
+- `sparrow-core/src/failures.rs` 2965 — Failures, resource regions and the text of a failure that reaches the top.
+- `sparrow-core/src/lent.rs` 399 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 347 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1032 — Stackless async: the heap frame of an async call is also its Future.
 
