@@ -16,6 +16,15 @@ decisions.md (#1367 entry), scratchpad r075/d1367-design.md.
   also with `OKKAMA_VERIFY_OWNERSHIP=1`); sparrow-core async_destroy_tests (3, JIT, interpreter, GC stress). Mutations
   (scratchpad r075/d1367/mut.py): awaits = false, no serial rule (unit), destroy failure dropped, no cleanup rounds,
   stall dropped, root closing during the destroy: each turns tests red.
+- Differential release/075 vs this branch (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes scratchpad r075/**
+  and #1347's (748 shapes; JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`): 15 changed, all a value with an
+  async destroy kept to the end (refused before, exit 0 now): q3 twin_root, q5 spawn_finished, k17 older (two copies),
+  the #1367 probes; the p16 compiler-recursion probes crash alike on both (stack, timeout). t/ and examples with the
+  Bible's (419; JIT, interpreter): 0 changed (examples/web/https.ok is a CPU-limit vs wall-clock kill in the cage under
+  load; alone both 232). std/async `run -t` (11): 0 changed. No new leak counter or double destroy. Wave 47637375102
+  green on 74a8a67d3. Union (local, not pushed): tweed_ownership 196/196 with and without verification, channel_cycle
+  and async_destroy unit tests green; fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
+  `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds` (does not compile).
 - Open: a task left running from before the end is not resumed (a destroy waiting for one is reported as a stall);
   cancelling such tasks at the end would be a cancellation change (owner).
 
