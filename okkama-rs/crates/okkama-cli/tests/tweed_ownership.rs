@@ -5440,3 +5440,66 @@ fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended
     result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
         owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
 }
+
+// ---- #1354: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) -----------------------
+
+/// `result_borrows_shape` of one shape of `tests/result_borrows/FILE`, then the same program once more with
+/// `OKKAMA_VERIFY_OWNERSHIP=1`: the same stdout, nothing left owned at shutdown.
+fn keeper_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    result_borrows_shape(file, shape, status, expected);
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (stdout, _, summary) = run_with(&format!("verify-keeper-{}-{shape}", file.trim_end_matches(".ok")), &program,
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// The session's destroy reads the pool, so the pool closes after it: the output of every shape below whose reader
+/// reads the session the keeper took (the twin `k5 taken_finished`: the Future had finished before it was taken).
+const READ_SESSION_KEPT: &str = "inner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+    pool closed: outer\n";
+
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_keeps_the_pool_its_session_borrows() {
+    // #1354: the inner block gives a child of `readers` a Future that has not run yet (made through a receiver that
+    // holds the pool, or with the pool as its argument); the child runs it after the block closed. Its session lives
+    // in the group to the end and reads the pool in its destroy: the pool closes after it, as in the twin.
+    keeper_shape("k5.ok", "taken_finished", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_receiver", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_argument", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_future_two_readers_take_keeps_the_pool_its_session_borrows() {
+    // #1354: two children of one group take the Future; the one that ends first never reads it, the second runs it.
+    keeper_shape("k14.ok", "two_readers", 0, "inner ends\nreader ends\nreads session of outer\nblock ends\nmain ends\n\
+        session returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_future_a_finished_group_child_takes_along_keeps_the_pool_its_session_borrows() {
+    // #1354: a finished child of `readers` was given the Future; its group takes the Future with it at the inner
+    // block's close, finished already or run later by another reader.
+    keeper_shape("k14.ok", "with_finished_child", 0, "inner ends\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n");
+    keeper_shape("k14.ok", "with_finished_child_later", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
+    // #1354, the other side: no session ever exists, so nothing holds the pool past its block.
+    keeper_shape("k14.ok", "never_run", 0, "inner ends\nreader ends\nblock ends\npool closed: outer\nmain ends\n");
+    keeper_shape("k14.ok", "fails", 0, "inner ends\nreads nothing\nblock ends\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_async_destroy() {
+    // #1354 with fix B's async case: the session's async destroy waits while the task that owns the pool ends; the
+    // pool lives through the end of the session's destroy, as in the twin `lent` (the Future had finished; tested
+    // by `a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy`).
+    let expected = "reads session of outer\nblock ends\nsession returning\nowner ends\nowner settled\n\
+        session returns to outer\npool closed: outer\nmain ends\n";
+    keeper_shape("k6.ok", "taken_running", 0, expected);
+}

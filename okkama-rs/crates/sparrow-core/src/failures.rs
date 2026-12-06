@@ -2489,7 +2489,7 @@ impl Runtime {
                         self.lend_survivor(object, region, home, true, Some(closing));
                         continue;
                     }
-                    for child in found {
+                    for &child in &found {
                         self.set_owner(child, Owner::Region(home));
                         self.region_push(home, child);
                         self.dev_owned(child, home);
@@ -2497,6 +2497,12 @@ impl Runtime {
                     // #1346: what its kept result borrows of other owners stays until the child closes.
                     if frame {
                         self.pin_result_borrows(object, home);
+                    }
+                    // #1354: so does what the result of a Future taken with it borrows, now or once it finishes.
+                    for child in found {
+                        if child != object && heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                            self.taken_by_keeper(child, home);
+                        }
                     }
                     continue;
                 }
