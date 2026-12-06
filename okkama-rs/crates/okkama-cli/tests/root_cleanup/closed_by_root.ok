@@ -1,0 +1,104 @@
+module app v1.0.0;
+
+// #1367 f1: a frame the root's synchronous close makes and closes while it still runs (a sync destroy at the root
+// spawns a task that borrows a local), then an async destroy at the root suspends: is that frame resumed?
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Lamp {
+    has name is string;
+
+    Lamp(:name);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Helper {
+    Helper();
+
+    async reads(lamp is Lamp) is int {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Stdout().writeln("helper reads " + lamp.label());
+        1;
+    }
+}
+
+object Quick {
+    has name is string;
+    has shape is string;
+
+    Quick(:name, :shape);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("closing " + name);
+        if shape == "sync_spawns" {
+            let lamp = Lamp(name: "inner");
+            let child = spawn Helper().reads(lamp);
+        }
+        if shape == "sync_group" {
+            let lamp = Lamp(name: "inner");
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(Helper().reads(lamp));
+        }
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Slow {
+    has name is string;
+
+    Slow(:name);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        await SystemClock().wait(Duration(seconds: rat(1, 50)));
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, quick is Quick, gate is Event) is int {
+        await gate.wait();
+        slow.label().length() + quick.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, shape is string) is void {
+        let slow = Slow(name: "slow");
+        let quick = Quick(name: "quick", shape: shape);
+        let child = spawn Reader().quiet(slow, quick, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    await Desk().lend(gate, shape);
+    Stdout().writeln("main ends");
+    0;
+}

@@ -135,14 +135,6 @@ object Reader {
         }
         1;
     }
-
-    // An old task: detached to the root while it waits for the gate, woken as `main` ends but not run before it; the
-    // end closes it and must not resume it.
-    async late(slow is Slow, gate is Event) is int {
-        await gate.wait();
-        Stdout().writeln("late reads " + slow.label());
-        1;
-    }
 }
 
 object Desk {
@@ -150,11 +142,7 @@ object Desk {
 
     async lend(gate is Event, shape is string) is void {
         let slow = Slow(name: "lent", shape: shape);
-        if shape == "old_task" {
-            let group is FutureGroup<int> = FutureGroup();
-            group.start(Reader().late(slow, gate));
-        }
-        else if shape == "child_fails" || shape == "both_fail" {
+        if shape == "child_fails" || shape == "both_fail" {
             let child = spawn Reader().at_shutdown(slow, gate);
         }
         else {
@@ -168,9 +156,6 @@ async main() is int {
     let shape = Environment().text("SHAPE");
     let gate = Event();
     await Desk().lend(gate, shape);
-    if shape == "old_task" {
-        gate.set();
-    }
     Stdout().writeln("main ends");
     if shape == "main_fails" || shape == "both_fail" || shape == "stuck_task" {
         throw Refused.because("main gives up");

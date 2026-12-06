@@ -1,0 +1,71 @@
+module app v1.0.0;
+
+// #1367 f5: a Future made before the program's end and not started yet (cold), which the async destroy of a value
+// the end keeps starts and awaits. In a scope it runs to its end; at the program's end?
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Flusher {
+    Flusher();
+
+    async flush(name is string, shape is string) is int {
+        if shape != "immediate" && shape != "immediate_scope" {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        Stdout().writeln("flushed " + name);
+        1;
+    }
+}
+
+object Slow {
+    has name is string;
+    has pending is Future<int>;
+
+    Slow(name is string, shape is string) {
+        self.name = name;
+        pending = Flusher().flush(name, shape);
+    }
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        await pending;
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, gate is Event) is int {
+        await gate.wait();
+        slow.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, shape is string) is void {
+        let slow = Slow("lent", shape);
+        if shape == "kept" || shape == "immediate" {
+            let child = spawn Reader().quiet(slow, gate);
+        }
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    await Desk().lend(gate, shape);
+    Stdout().writeln("main ends");
+    0;
+}
