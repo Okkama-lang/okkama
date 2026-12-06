@@ -8092,6 +8092,9 @@ talked
 - **It is awaited where the owner's scope ends**, in the same reverse
   order as other `destroy`s, on every exit, a failure included. `talk`
   delivers its result only after the connection has flushed and closed.
+  When the owner is the program itself, which keeps what a task still
+  running at its end borrows (Section 20.9), the end of the program awaits
+  it too, after `main` has returned or failed.
 - **A cancellation does not interrupt it.** A task cancelled while an async
   destroy runs gets `Cancelled` at its next `await`, after the scope has
   closed. Cleanup that can be interrupted halfway is worse than no cleanup.
@@ -18812,6 +18815,19 @@ off: lent
   `main ends`, by the same owner that settles every task left running at the
   end.
 
+The end of the program is that owner's scope, and it closes like any other
+async scope (issue #1367). An `async destroy` of what it keeps is awaited,
+shielded, in the usual reverse order, whether `main` returned or failed, and
+the tasks and I/O such a destroy starts run while it waits. By then every
+task of the program has ended: the end settles the tasks first (Section
+20.13) and closes what they borrowed after them. A destroy that awaits one of
+them gets its outcome, `Cancelled` if the end cancelled it, and a destroy that
+waits for something only such a task could bring cannot complete: the run
+ends as a stuck `async main` does ("When nothing can run", Section 20.13). A
+cleanup that cannot finish is an error: it fails a run that had not failed
+(exit 1), and after an earlier failure it follows that one as a secondary
+failure, once, without changing its report or its exit status.
+
 The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
@@ -18830,7 +18846,10 @@ so the starter keeps what the child borrows. A child bound in an inner block,
 `{ let child = Reader().later(lamp, gate); group.start(child); }`, can borrow
 `lamp` from the action around the block: when that action ends, the child is
 still running, and `lamp` waits for the end of the program as well. Every
-owner the child borrows from keeps the value, not only the one it leaves.
+owner the child borrows from keeps the value, not only the one it leaves. A
+group is not kept this way yet: a group that a running child of another group
+borrows can close with its own block while the child still runs (issues #1356,
+#1360), so wait for such a child before that block ends.
 
 A future that has finished with a result and is then given to a child reads
 its arguments no more, so it keeps nothing alive for that child that only its
@@ -18841,19 +18860,20 @@ reaches is kept for the child like anything else it borrows. The rule covers
 only that case: a finished child that its group keeps, and a future that
 ended with a failure, still keep what their arguments borrow, as before.
 
-What the result of a finished future borrows lives as long as the result
-needs it, through the end of the result's own `destroy` (issue #1346). A
-child's result is kept by its group, or by the program for a detached task,
-until that closes. If the result borrows a value of another owner, an outer
-block's pool for instance, and the block closes first, the pool goes with the
-result and is destroyed after it, so the result's `destroy`, an
-`async destroy` too, can still read it. This holds whether the child finished
-before or after its starter's scope closed, and for a finished future that a
-child was given. Two cases are not covered yet, and there the borrowed value
-can close before the result's `destroy` reads it: a future that a child's
-keeper took with the child while that future was still running, and that
-finished later (issue #1354); and a finished future returned by the action
-that owns the value its result borrows (issue #1357).
+What the result of a finished future borrows lives as long as the result needs
+it, through the end of the result's own `destroy` (issue #1346). A child's
+result is kept by its group, or by the program for a detached task, until that
+closes. If the result borrows a value of another owner, an outer block's pool
+for instance, and the block closes first, the pool goes with the result and is
+destroyed after it, so the result's `destroy`, an `async destroy` too, can
+still read it, also when the program's end keeps the result (issue #1367).
+This holds whether the child finished before or after its starter's scope
+closed, for a finished future that a child was given, and for a future that a
+child was given before that future finished (issue #1354), also when the
+child's group closes while the child still runs (issue #1356). One case is not
+covered yet, and there the borrowed value can close before the result's
+`destroy` reads it: a finished future returned by the action that owns the
+value its result borrows (issue #1357).
 
 ## 20.10 Streams: `for await`
 
@@ -19539,7 +19559,11 @@ exit 1
 Both clerks print their line and wait; `main` waits for the first of them.
 No task is ready and no pending operation can wake one, so the run ends
 with status 1 and, on stderr, `RuntimeError: async main cannot complete: no
-task can make progress`. The lines already printed stay printed.
+task can make progress`. The lines already printed stay printed. An
+`async destroy` that the end of the program awaits (Section 20.9) and that
+gets stuck the same way ends the run with `RuntimeError: the end of the
+program cannot complete: no task can make progress`, after the run's own
+failure if it had one.
 
 The check is exact, not a guess. It never fires because something took long:
 a task that waits for a timer an hour away is not stuck, and other tasks can

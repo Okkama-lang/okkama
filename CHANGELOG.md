@@ -8,6 +8,23 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- The end of the program awaits an `async destroy` of what it keeps to the end (a detached task's result, a value lent
+  to a task that outlived its lender), as an async scope does: shielded from cancellation, on a failing end too, with
+  the tasks and I/O the destroy starts running meanwhile. Before, the end closed what it kept synchronously and refused
+  such a destroy ("an object with an async destroy was released in a synchronous scope", exit 1). The run's own
+  failure stays first and keeps the exit status; a failing destroy follows it as a secondary failure, after `main`'s
+  and the let-go failures. A destroy that can never complete (or a task it started that cannot settle) is reported as
+  "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
+  there is no timeout. By then the program's tasks have ended (the end cancels them first, §20.13): a destroy that
+  awaits one gets its outcome (`Cancelled`), and one that waits for something only such a task could bring cannot
+  complete. An unfinished cleanup is an error (owner, 2026-12-06).
+
+  **Compatibility.** A program whose `async destroy` at the end was refused, or was silently lost (a value carried to
+  the end only by a running task), now runs it. Where that destroy needs a task the end has already cancelled (it
+  awaits the task, or waits for something only the task would bring), it cannot finish, and the run ends with that
+  cleanup failure: exit 1 when there was no failure before; otherwise the earlier failure stays the report and keeps
+  its exit status, and the cleanup failure follows it once as a secondary failure. The order in which the end cancels
+  tasks is unchanged (#1367).
 - A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
   for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
   child's group closes or the program ends (#1314).
@@ -45,6 +62,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - An unread channel message that holds a capability of its own channel (a fresh or a borrowed endpoint, or the channel
   itself) is destroyed with the channel's last capability outside the message, as an unread message without one is.
   Before, neither the message nor what it held was ever destroyed (#1312).
+- Unread messages of channels that hold only each other's capabilities (two channels, or a ring of more) are destroyed
+  with the last of those channels' capabilities held outside the messages, as one channel's unread message is: each
+  message once, where the same program reading the messages in that scope destroys them. A capability held outside,
+  such as a receiving end the caller keeps, keeps the messages until it closes, and so does another holder of one of
+  the capabilities inside them (an unread message of a channel outside, a running child). Before, neither the
+  messages nor what they held were ever destroyed (#1347).
 - A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
   it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
   theirs (#1345).
@@ -66,12 +89,33 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   closed or left its scope, more with every such request (0.7.3 Known limitations). A connection's opening now makes
   its own. The request still leaves by its own deadline, the others still get their answers over that connection, and
   no request is sent again (#1316).
+- A Future given to a child that outlives its starter before that Future finished (not run yet, or still running)
+  now keeps what its result borrows as a finished one does: the value lives through the end of the result's `destroy`.
+  The same holds for a Future that a finished group child was given, which its group takes along. Before, the value
+  was destroyed with its owner and the result's destroy read it afterwards (#1354).
+- A Future given to a running child goes with the child when the child's group closes under it, to the program's
+  end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
+  what the result borrows, an `async destroy` included (#1367).
+  Before, the Future closed with the block: it could still run after its close, and its result's `destroy` never ran
+  or read a value already destroyed (part of #1356).
+- A bound channel end that a child outliving its block borrows (`let rx = ch.receiving(); group.start(read(rx))`, or
+  `spawn`) is no longer destroyed before the child takes it. The block's close now hands its Futures over before it
+  closes its channel capabilities, so the child takes the end with it, as it takes a fresh one, and an unread message
+  is destroyed after the child has read it (a group child) or at the program's end (a spawned task), an `async
+  destroy` of a part included (#1367). A message that a group child leaves unread is destroyed when that child's group
+  closes, later than on 0.7.4, where it went with the block (or with the action that started the child). Before, the
+  end closed with the block and the message was destroyed under the child, which then read it (#1362).
 
 ### Known limitations
 
-- Two channels whose unread messages each hold a capability of the other are still never destroyed (#1347).
-- A Future that a child's keeper took with the child while that Future was still running, and that finished later,
-  does not keep what its result borrows (#1354).
+- Unread messages of channels that hold each other's capabilities only through a Future inside a message (in its
+  inputs) are still never destroyed, for one channel and for several (#1363); nor are those of a ring of more than 256
+  channels (#1347).
+- An unread message holding a channel capability that another holder also pinned is never destroyed when that pin
+  goes and no holder takes the capability: nothing checks the channel again (#1364; the same on 0.7.4).
+- A running child that borrows another group of its block made after its own group (or in an inner block) does not
+  keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
+  child borrows when it was started directly in that group's block (#1360).
 - A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
   with the action, before the result's destroy reads it (#1357).
 

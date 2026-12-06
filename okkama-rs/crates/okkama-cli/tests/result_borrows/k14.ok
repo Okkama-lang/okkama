@@ -1,0 +1,268 @@
+module app v1.0.0;
+
+// k14 (design for #1354): a Future a keeper takes while it can still run, in the forms next to k5 taken_running_*.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Oops is Error = (no);
+
+object Pool {
+    has name is string;
+
+    Pool(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Session {
+    has pool is Pool;
+
+    Session(pool is Pool) {
+        self.pool = pool;
+    }
+
+    label() is string {
+        "session of " + pool.label();
+    }
+
+    destroy {
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+
+object Client {
+    has pool is Pool;
+
+    Client(pool is Pool) {
+        self.pool = pool;
+    }
+
+    async open() is Session {
+        Session(pool);
+    }
+
+    async slow_open(tick is Event) is Session {
+        await tick.wait();
+        Session(pool);
+    }
+
+    async failing(tick is Event) is Session {
+        await tick.wait();
+        throw Oops.no;
+        Session(pool);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(made is Future<Session>, gate is Event) is int {
+        await gate.wait();
+        let session = await made;
+        Stdout().writeln("reads " + session.label());
+        1;
+    }
+
+    async tries(made is Future<Session>, gate is Event) is int {
+        await gate.wait();
+        let got = try {
+            let session = await made;
+            session.label();
+        }
+        catch e is Oops {
+            "nothing";
+        };
+        Stdout().writeln("reads " + got);
+        1;
+    }
+
+    async read_then(made is Future<Session>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let session = await made;
+        Stdout().writeln("reads " + session.label());
+        done.set();
+        1;
+    }
+
+    async ignores(made is Future<Session>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("reader ends");
+        1;
+    }
+
+    // finished before its starter's block closes, given a Future it never awaits
+    async quick(made is Future<Session>) is int {
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let tick = Event();
+    let done = Event();
+    let readers is FutureGroup<int> = FutureGroup();
+    // the taken Future is never run: closed cold with its keeper
+    if shape == "never_run" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).slow_open(tick);
+                readers.start(Reader().ignores(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // the taken Future fails
+    if shape == "fails" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).failing(tick);
+                readers.start(Reader().tries(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // two readers of one group take it; the second awaits it
+    if shape == "two_readers" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).slow_open(tick);
+                readers.start(Reader().ignores(made, gate));
+                readers.start(Reader().read(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // the keeper is the root: the reader's group closes with the inner block, the reader still runs
+    if shape == "root_keeper" {
+        {
+            let pool = Pool("outer");
+            {
+                let local is FutureGroup<int> = FutureGroup();
+                {
+                    let made = Client(pool).slow_open(tick);
+                    local.start(Reader().read_then(made, gate, done));
+                }
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // the group that took it drains in a later close, the reader still runs: the keeper becomes the root
+    if shape == "then_drained" {
+        {
+            let pool = Pool("outer");
+            {
+                let local is FutureGroup<int> = FutureGroup();
+                {
+                    let made = Client(pool).slow_open(tick);
+                    local.start(Reader().read_then(made, gate, done));
+                }
+                Stdout().writeln("innermost ends");
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // twin of the two: the Future finished before the keeper took it
+    if shape == "twin_root" {
+        {
+            let pool = Pool("outer");
+            {
+                let local is FutureGroup<int> = FutureGroup();
+                {
+                    let made = Client(pool).open();
+                    await made;
+                    local.start(Reader().read_then(made, gate, done));
+                }
+                Stdout().writeln("innermost ends");
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // a finished group child that was given a Future: finished already (fix B's neighbour), or finished later by
+    // another reader
+    if shape == "with_finished_child" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).open();
+                await made;
+                let quick = Reader().quick(made);
+                readers.start(quick);
+                await quick;
+            }
+            Stdout().writeln("inner ends");
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "with_finished_child_later" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).slow_open(tick);
+                let quick = Reader().quick(made);
+                readers.start(quick);
+                await quick;
+                readers.start(Reader().read(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            tick.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // twin of every shape above that ends with a session: the Future finished before the keeper took it
+    if shape == "twin_finished" {
+        {
+            let pool = Pool("outer");
+            {
+                let made = Client(pool).open();
+                await made;
+                readers.start(Reader().read(made, gate));
+            }
+            Stdout().writeln("inner ends");
+            gate.set();
+            await readers.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

@@ -1,0 +1,107 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+// A ping that also carries a Future.
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+    has job is Future<int>;
+
+    Ping(mark is Res, back is Sending<Pong>, job is Future<int>) {
+        self.mark = mark;
+        self.back = back;
+        self.job = job;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+
+    Pong(mark is Res, back is Sending<Ping>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Worker {
+    Worker();
+
+    async wait(gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("job done");
+        1;
+    }
+
+    // Holds a capability of the pongs in its inputs until it ends.
+    async holds(end is Sending<Pong>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("holder done");
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        // The Future in the unread ping is a running child of an outer group.
+        if shape == "job_group" {
+            let job = Worker().wait(gate);
+            group.start(job);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending(), job));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        }
+        // The Future in the unread ping is cold and fresh: the packet owns it.
+        if shape == "job_cold" {
+            await pings.sending().send(Ping(Res("ping"), pongs.sending(), Worker().wait(gate)));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        }
+        // A running child of the outer group holds the last capability of the pongs outside the packets: the pair
+        // closes when that child ends.
+        if shape == "holder_group" {
+            let job = Worker().holds(pongs.sending(), gate);
+            group.start(job);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending(), job));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("block closed");
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}

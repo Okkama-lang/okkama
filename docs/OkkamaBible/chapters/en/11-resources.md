@@ -316,6 +316,9 @@ to wait, and Okkama lets it: `async destroy` (#154).
 - **It is awaited where the owner's scope ends**, in the same reverse
   order as other `destroy`s, on every exit, a failure included. `talk`
   delivers its result only after the connection has flushed and closed.
+  When the owner is the program itself, which keeps what a task still
+  running at its end borrows (Section 20.9), the end of the program awaits
+  it too, after `main` has returned or failed.
 - **A cancellation does not interrupt it.** A task cancelled while an async
   destroy runs gets `Cancelled` at its next `await`, after the scope has
   closed. Cleanup that can be interrupted halfway is worse than no cleanup.

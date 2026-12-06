@@ -189,6 +189,10 @@ pub struct Runtime {
     /// #1346: finished children whose result pins (`pin_result_borrows`) a closing region keeps until its destroys,
     /// async ones included, have all run: (that region, the child). Cold: only closes with such children touch it.
     pub(crate) result_pins: Vec<(Word, Word)>,
+    /// #1347: each channel's live packet (the region owning its unread messages) to its channel, so that a capability
+    /// entering or leaving another channel's packet is counted (`Channel::in_packets`). Cold: only capabilities of
+    /// channels that change owner, and packets made or closed, touch it.
+    pub(crate) channel_packets: Box<crate::word::FastMap<Word, std::rc::Weak<std::cell::RefCell<crate::primitives::Channel>>>>,
     /// #1320: the spawned and let-go tasks that failed, by failure record, until the failure is delivered or the
     /// task leaves `spawned` and `let_go_failures` (which keep every word here alive): `delivered` finds the tasks a
     /// record carries without scanning `spawned`.
@@ -514,6 +518,7 @@ impl Runtime {
             running: Vec::new(),
             let_go_failures: Vec::new(),
             result_pins: Vec::new(),
+            channel_packets: Default::default(),
             failed_tasks: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
@@ -1361,24 +1366,24 @@ impl Runtime {
             if ctx.status == OK && !self.resources.discarded.is_empty() {
                 self.drain_discarded(&mut ctx);
             }
-            // #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when
-            // there is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile).
-            // A failure someone awaited since is theirs (handled or rethrown), as for a spawned task (§20.13).
-            self.failed_tasks.clear();
-            for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
-                if ctx.status == OK && !Self::observed(frame) {
-                    primary = Some(match primary {
-                        Some(primary) => self.failure_link(primary, failure, true),
-                        None => failure,
-                    });
-                }
-            }
+            // #1317: a let-go member's failed result destroy, before or at shutdown (`fold_let_go_failures`).
+            primary = self.fold_let_go_failures(primary, ctx.status == OK);
             if !rooted && let Some(failure) = primary {
                 self.roots.push((failure, Repr::Ref));
                 rooted = true;
             }
             // #817: the root closer, after the spawned tasks settled: outcomes of Futures that outlived their owners.
-            let closed = if ctx.status == OK { self.close_root(&mut ctx, primary) } else { primary };
+            // #1367: it awaits their async destroys; what such a destroy left ends as main's work did.
+            let mut closed = primary;
+            if ctx.status == OK {
+                // #1367: the end of the program; what it gives up is never resumed (`tasks::End`, `of_the_end`).
+                let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+                let awaited;
+                (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, &mut end);
+                if awaited {
+                    while self.end_cleanup_round(&mut ctx, &mut closed, &mut end) {}
+                }
+            }
             if rooted {
                 self.roots.pop();
             }
@@ -1759,7 +1764,7 @@ mod layout_tests {
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5920;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6240;
+    const PINNED_SIZE: usize = 6248;
 }
 
 #[cfg(test)]

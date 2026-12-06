@@ -1,0 +1,167 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+
+    Pong(mark is Res, back is Sending<Ping>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// A Pong that holds the pings channel itself.
+object Pung {
+    has mark is Res;
+    has chan is Channel<Ping>;
+
+    Pung(mark is Res, chan is Channel<Ping>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object PingP {
+    has mark is Res;
+    has back is Sending<Pung>;
+
+    PingP(mark is Res, back is Sending<Pung>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Hub {
+    has chan is Channel<Ping>;
+
+    Hub(chan is Channel<Ping>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Ping> {
+        chan;
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(from is Receiving<Ping>, gate is Event) is int {
+        await gate.wait();
+        let ping = await from.item();
+        Stdout().writeln("task read " + ping.label());
+        1;
+    }
+
+    async read_chan(from is Channel<Ping>, gate is Event) is int {
+        await gate.wait();
+        let ping = await from.receiving().item();
+        Stdout().writeln("task read " + ping.label());
+        1;
+    }
+
+    async read_hub(hub is Hub, gate is Event) is int {
+        await gate.wait();
+        let ping = await hub.chan().receiving().item();
+        Stdout().writeln("task read " + ping.label());
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        // `group_bound` and `spawn_bound`: a bound capability that a child outliving the block borrows (#1362).
+        if shape == "group_fresh" {
+            group.start(Reader().read(pings.receiving(), gate));
+        }
+        if shape == "group_bound" {
+            let rx = pings.receiving();
+            group.start(Reader().read(rx, gate));
+        }
+        if shape == "group_chan" {
+            group.start(Reader().read_chan(pings, gate));
+        }
+        if shape == "group_hub" {
+            let hub = Hub(pings);
+            group.start(Reader().read_hub(hub, gate));
+        }
+        if shape == "group_hub_fresh" {
+            group.start(Reader().read_hub(Hub(pings), gate));
+        }
+        if shape == "spawn_fresh" {
+            spawn Reader().read(pings.receiving(), gate);
+        }
+        if shape == "spawn_bound" {
+            let rx = pings.receiving();
+            spawn Reader().read(rx, gate);
+        }
+        if shape == "spawn_chan" {
+            spawn Reader().read_chan(pings, gate);
+        }
+        if shape == "spawn_hub" {
+            let hub = Hub(pings);
+            spawn Reader().read_hub(hub, gate);
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("block closed");
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}

@@ -1,0 +1,220 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Stop is Error = (now(code is int));
+
+object Res {
+    has name is string;
+    has fails is bool;
+
+    Res(name is string, fails is bool) {
+        self.name = name;
+        self.fails = fails;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+        confirm !fails else throw Stop.now(5);
+    }
+}
+
+object Slow {
+    has name is string;
+    has gate is Event;
+
+    Slow(name is string, gate is Event) {
+        self.name = name;
+        self.gate = gate;
+    }
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        await gate.wait();
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+
+    Pong(mark is Res, back is Sending<Ping>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object SPing {
+    has mark is Slow;
+    has back is Sending<SPong>;
+
+    SPing(mark is Slow, back is Sending<SPong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object SPong {
+    has mark is Slow;
+    has back is Sending<SPing>;
+
+    SPong(mark is Slow, back is Sending<SPing>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Work {
+    Work();
+
+    // The cycle in an action's own scope; `read` makes the twin; `stop` fails the action after making it.
+    async cycle(read is bool, fails is bool, stop is bool) is int {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping", fails), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong", false), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+        confirm !stop else throw Stop.now(7);
+        Stdout().writeln("action ends");
+        1;
+    }
+
+    async slow(read is bool, gate is Event) is int {
+        let pings is Channel<SPing> = Channel(capacity: 1);
+        let pongs is Channel<SPong> = Channel(capacity: 1);
+        await pings.sending().send(SPing(Slow("ping", gate), pongs.sending()));
+        await pongs.sending().send(SPong(Slow("pong", gate), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+        Stdout().writeln("action ends");
+        1;
+    }
+
+    async parked(read is bool, gate is Event) is int {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping", false), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong", false), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+        await gate.wait();
+        Stdout().writeln("action ends");
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let read = Environment().text("TWIN") == "1";
+    if shape == "plain" {
+        let n = await Work().cycle(read, false, false);
+        Stdout().writeln("got " + n.string());
+    }
+    if shape == "destroy_fails" {
+        let code = try {
+            await Work().cycle(read, true, false);
+        }
+        catch Stop.now(code) {
+            code;
+        };
+        Stdout().writeln("caught " + code.string());
+    }
+    if shape == "unwind" {
+        let code = try {
+            await Work().cycle(read, false, true);
+        }
+        catch Stop.now(code) {
+            code;
+        };
+        Stdout().writeln("caught " + code.string());
+    }
+    if shape == "unwind_destroy_fails" {
+        let code = try {
+            await Work().cycle(read, true, true);
+        }
+        catch Stop.now(code) {
+            code;
+        };
+        Stdout().writeln("caught " + code.string());
+    }
+    if shape == "async_destroy" {
+        let gate = Event();
+        let task = spawn Work().slow(read, gate);
+        Stdout().writeln("spawned");
+        gate.set();
+        let n = await task;
+        Stdout().writeln("got " + n.string());
+    }
+    if shape == "cancelled" {
+        let gate = Event();
+        let task = spawn Work().parked(read, gate);
+        Stdout().writeln("spawned");
+        task.cancel();
+        try {
+            let n = await task;
+            Stdout().writeln("got " + n.string());
+        }
+        catch e is Cancelled {
+            Stdout().writeln("cancelled");
+        }
+    }
+    if shape == "group_child" {
+        let gate = Event();
+        let group is FutureGroup<int> = FutureGroup();
+        group.start(Work().parked(read, gate));
+        Stdout().writeln("started");
+        gate.set();
+        await group.wait();
+        Stdout().writeln("waited");
+    }
+    Stdout().writeln("main ends");
+    0;
+}

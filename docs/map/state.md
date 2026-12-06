@@ -1,5 +1,158 @@
 # State (update at the end of every task)
 
+## Ownership stack for 0.7.5 — release/075-ownership-stack, from release/075 a5b2aa2f5 (2026-12-06)
+
+One candidate for a single fast-forward into release/075, in this order: #1354 (2 commits), #1356 (4), #1367 (11:
+the lone branch's chain before its rebase, then A2's tests and texts, and its state; #1316's and #1382's entries kept
+in every commit), #1347 (7, the local rebase 49d04ed6a over #1356, the missing `}` in tweed_ownership.rs restored in
+its tests commit), F2 (#1362, new), the stack's texts. Worktree okkama-work/p-0750-stack, target t-0750-stack; base
+binary for the differential: p-0750-stack-base (a5b2aa2f5), t-0750-stack-base. Remove all three after the merge.
+- F2 (#1362): `queue_private` puts a channel's capability in a queue of its own, taken after the Futures in
+  `region_close_until`'s first loop. b2 `group_bound`/`spawn_bound` (one channel) and b1 (the pair) now equal their
+  fresh twins (before: the message destroyed under the child); asyncq `spawn_bound`, `spawn_bound_unread` exit 0 with
+  the async destroy after `main ends` (#1367). Not a twin: asyncq/b2 `group_bound_unread` keep the end until the
+  group closes (lent to the group, Bible 20.9), the fresh twin closes it with the child. Tests: tweed_ownership
+  `a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it` (tests/channel_cycles/
+  one_channel.ok, async_destroy.ok, tasks.ok), unit `a_close_queues_a_channels_capability_after_the_futures_not_with_
+  the_groups`. Mutations: the capability back with the groups (both red), capabilities before the Futures (cli red).
+- Texts: CHANGELOG [Unreleased] (Fixed #1362; #1356's entry with #1367; Known limitations #1363, #1364, #1360/#1356
+  without the "cannot await" sentence, #1367's old paragraph gone), Bible 20.9 EN/RU, decisions (R3 settled).
+- Head checks (debug): tweed_ownership 202/202 and channel_pins 15/15, with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  sparrow-core `--lib` packet_tests 46, channel_cycle_tests 8, async_destroy_tests 17 (also with
+  `SPARROW_CORE_INTERPRET=1` and `SPARROW_CORE_GC_STRESS=1`), layout_runtime 2 (hot part 5920, `PINNED_SIZE` 6248 from
+  #1347's `channel_packets`, unchanged by F2). Every ticket boundary compiles with its tests; `gen.py --check` green
+  at every commit; Bible `build.py --check` 256/256.
+- Differential release/075 a5b2aa2f5 vs the head (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with
+  fr1367 and asyncq (819 shapes × JIT, GC stress, interpreter, `PACKET_MIN=1`): 167 changed: 114 exit 0 both with a
+  new order (the stack's fixes), 23 exit 1 → 0 and 26 exit 1 → 1 (refused "in a synchronous scope" on the base), 2
+  exit 0 → 1 (fr1367 pa, pa2 `root_keeper`: A2), 2 p16 compiler-recursion crashes alike. q3/q5/asyncq/pa3 exit 0.
+  Against the union binary of #1367's check (t-0750-1367/bin/okkama-union-v3) the JIT runs are equal but p16 and f3
+  `leaves_group_child` (two timers race, as noted). Leak counters left: c1 hidden forms (#1363, 8 runs of 2 copies,
+  leaking on the base too) and a2 (#1364, 4). a2 `own_unread`, `own_taken` did not leak on a5b2aa2f5: there #1312's
+  rule C destroyed the message before it was read (#1365); they leak now as on 0.7.4. No double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0
+  changed (servers exit 232 in the cage on both); std/async `run -t` (11 × JIT, interpreter): 0 changed.
+- PR #1390, CI pull_request 47665966858 (Linux "Tests (debug)"): two tweed_ownership tests failed on d35401ffc (push
+  CI 47661758787 green on the same SHA): the destroy trace empty in one engine's run, stdout and exit equal. Cause: the
+  test harness, not the runtime. #1362's and #1347's tests both run tasks.ok's `group_fresh`, and `three_engines` and
+  `run_with` named their directory by the shape and the process only, so one test's `remove_dir_all` took the other's
+  trace (both messages name /tmp/tweed-channel-cycles-tasks-group_fresh-13710; removing the directory 0.2 s into a run
+  gives exit 0, the same stdout and an empty trace). Fix d470160b0: `run_dir` adds a per-call counter; regression test
+  52a4286c2 (mutations red). Linux debug in Docker, whole tweed_ownership: d35401ffc 1 failure in 10 runs (the same
+  message); the fix 0/20 unloaded and 0/20 with six busy loops, the two tests alone 0/25 on 2 CPUs with six busy
+  loops; the head with the regression test 0/5 loaded. Fable's final review of the stack (r075/fable-review-stack.md):
+  merge; T1–T4 applied (CHANGELOG #1362, Bible RU 20.9, a packet_tests comment, this entry).
+
+## #1347 channels whose unread messages hold only each other's capabilities — fix/1347-two-channel-cycle (2026-12-06)
+
+Branch from release/075 d60f96c7f; worktree okkama-work/p-0750-1347, target t-0750-1347. Not merged (the coordinator
+merges). Runtime only (decisions.md, #1347's entry): `Channel::in_packets`, `Runtime::channel_packets` (cold),
+`capability_moved` counts entering/leaving another channel's packet, `take_packet` for every packet taken,
+`closed_channels` (forward walk plus fixpoint) from `channel_released` and `packet_held_only_by_itself`.
+- Layout: hot part unchanged (5920), `PINNED_SIZE` 6240 → 6248 (+8, the boxed map). Micro A/B not run for this ticket:
+  only moves of channel capabilities and packet closes touch the new code; the release's micro A/B covers it.
+- Tests: tweed_ownership `CHANNEL_CYCLES` (two channels: fresh, bound, closed, mixed with an own capability, main's
+  scope; borrowed capabilities handed in by pins, `backs`; three in a ring; a read breaking the cycle; a receiving end
+  kept outside), three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`, expectations from read twins on d60f96c7f; sparrow-core
+  `channel_cycle_tests` (4). tweed_ownership 167/167 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1,
+  packet_tests 40/40, layout_runtime 2/2. Mutations: see the tests commit (the drop on leaving a packet only adds walks
+  that close nothing: caught by a unit test only).
+- Differential d60f96c7f vs the fix (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's probes p/n, joint j1–j11, joint2
+  and joint3 k-probes, 246 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: only n2 `two_channels`
+  changed (now destroys both messages; no leak counter left anywhere); k1 `future_lent` timed out once under load on both,
+  equal when rerun alone. t/ and examples with the Bible's examples, 419 programs × JIT and interpreter: 0 changed
+  (web/login.ok timed out on the base under load, equal alone); std/async `run -t` 11 modules: 0 changed. The #1347
+  counters fire in no corpus program.
+
+### After Fable's review of 13720ee09 (rebased on release/075 4e28cdfa9, 2026-12-06)
+
+Review: scratchpad r075/fable-review-1347.md. Done here: F1 (1ad6d7227), F3 (734294a57), tests (3454a3dfb), the hidden
+form back in Known limitations (#1363). Not here: F2 (#1362, after #1354/#1356; done on the ownership stack, see its
+entry); a2 (an outside pin gone, nobody took the capability: the messages stay, as on 0.7.4; #1364).
+- Visible without F2: a bound receiving end that a group child or a spawned task borrows (`b1 group_bound`,
+  `spawn_bound`) dies before the child takes it; the pair then closes under the child, which reads a destroyed message
+  (on the base the leak hid it). F2 must land before the release.
+- F3, Fable's p1 (median of 5, release, no cage), N = 100/200/400/800: base 0.028/0.027/0.029/0.029 s; before
+  0.028/0.033/0.066/0.309 s; after 0.028/0.029/0.033/0.040 s. Debug after: N=800 0.420 s (before: 4.42 s).
+- Tests: tweed_ownership 174/174 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1, channel_cycle_tests
+  7/7, packet_tests 40/40, layout_runtime 2/2 (Runtime unchanged by the review). Mutations: the tests commit.
+- Differential 4e28cdfa9 vs the head (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's p/n, joint, joint2, joint3 and
+  r1347 probes, 312 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: of the old probes only n2
+  `two_channels` changed; r1347: the former leaks now close, a1 `own_then_outside` and f1 `own_lent` are right again
+  (#1312's form), a2 `own_*` leak instead of destroying early (as 0.7.4), b1 `group_bound`/`spawn_bound` (F2). Leak
+  counters left: a2 (4) and c1's hidden forms (4). t/ and examples with the Bible's examples, 419 programs × JIT and
+  interpreter: 0 changed (web/chat.ok timed out on the base's interpreter, servers time out in the cage on both);
+  std/async `run -t` 11 modules: 0 changed. No #1347 walk in any corpus program.
+
+## #1367 the end of the program awaits an async destroy — fix/1367-root-awaits-async-destroy, from release/075 4e28cdfa9 (2026-12-06)
+
+Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (local, not pushed) in p-0750-1367u / t-0750-1367u:
+fix/1347-two-channel-cycle 49d04ed6a (over #1356 012b90021 over #1354 cce7e3a62) + F2 patch + this fix. Design:
+decisions.md (#1367 entry), scratchpad r075/d1367-design.md; Fable's review r075/fable-review-1367.md (F1–F5, T1).
+- Runtime: `close_root_awaiting` (awaits = true), `await_root_destroy` (shielded, observed destroy Future and the
+  scheduler `schedule_until::<true>`), `end_cleanup_round` (what a destroy left; none after an engine stop, F4),
+  `fold_let_go_failures`. Resumes by state (`tasks::End`, `of_the_end`, ABANDONED bit, `abandon_spawned`), after the
+  review's prototype 2; the first rule (serial above `from`) is gone. No Runtime field.
+- Probes: q3/q5/asyncq on the union exit 0, each destroy once and in order, four configurations with
+  `OKKAMA_VERIFY_OWNERSHIP=1`; fr1367 f1, f2, f3 stuck_rounds, f5, f5b fixed; pa3 root_keeper on the union exit 0.
+  A2, owner 2026-12-06 ("an unfinished cleanup is an error"): pa/pa2 root_keeper (a destroy at the end that needs a
+  task the end cancelled) exit 1 on the union where release/075 lost the destroy (exit 0); with `main` failing, its
+  report and code stay, the cleanup failure follows once (test `cancelled_dependency.ok`).
+- Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup: end, let_go, closed_by_root,
+  stalled_destroy, several, cold_future, cold_future_started; 17 tests, three engines, also with verification);
+  sparrow-core async_destroy_tests (10 for #1367). Mutations (scratchpad r075/d1367/mut.py): every point turns a test
+  red. Union: tweed_ownership 200/200 with and without verification.
+- Differential 4e28cdfa9 vs the final code (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with fr1367
+  (811 shapes; JIT, GC stress, interpreter, `PACKET_MIN=1`): 49 changed, every one refused on the base ("released in a
+  synchronous scope"): 23 now exit 0, 26 still exit 1 with their own report; none from exit 0 to a failure (the p16
+  compiler-recursion probes crash alike); configurations agree but f3 leaves_child (two timers race, as in Fable's
+  run). t/, examples and the Bible's (419; JIT, interpreter): 0 changed; std/async `run -t` (11): 0 changed. No new leak
+  counter or double destroy. Bible `build.py --check` 256/256. Rebased on release/075 0eb49b22b (#1316: std and its
+  tests; documents only conflicted).
+- fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
+  `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds`. Stack texts to replace:
+  scratchpad r075/d1367/stack-texts.md.
+
+## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
+
+On top of fix/1354-keeper-futures (worktree okkama-work/p-0750-1356, target t-0750-1354). The child that leaves at its
+group's drain carries its Futures, not groups or channels (owner: no new async-destroy failure); it leaves once the
+close's groups have closed.
+- Runtime: `lent.rs::lend_runnable`, lend's owner-of-keeper check; `region_close_until` calls `lend_runnable` for
+  the Futures out of drained regions once no group is left in its queue (Fable's review R1/R2 of 5e6af9945, whose
+  `Closing.groups`/`queued_as_group` are gone).
+- Tests: tweed_ownership 172/172 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
+  over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent, q4 message_first/group_first/twin; q2 kept and
+  kept_pipe against their twins; k16 two_groups_own*); packet_tests 46/46.
+- R3 settled by #1367 (the end awaits an async destroy): on the stack q3 `root_keeper`, `then_drained` and q5
+  `spawn_running` end with exit 0, each destroy once.
+- Probes against release/075: changed exactly the five #1354 forms of the branch below plus k14 `root_keeper`,
+  `then_drained`, `twin_root`; k17 `newer` stays clean, `older` fails as on release/075; newer_lent, k9 inner_group,
+  k16 block_fails_inner unchanged (#1356 stays open for groups).
+- Probes j1–j11, p/n unchanged (only n2 `two_channels`, #1347). Differential release/075 vs this branch (debug, cage,
+  JIT and interpreter): t/ 70, the Bible's examples 256, examples/ 342: 0 changed, no double destroy; std/async
+  `run -t` 11 modules: 0 changed (before the R1/R2 fix; the repeat after it is in the coordinator's report). Mutations: drained Futures
+  never leave, they leave before the close's groups (as 5e6af9945 did), the holder stays: each caught by a unit and an
+  integration test; lend's owner check: unit test only (defensive).
+
+## #1354 alone — fix/1354-keeper-futures (2026-12-06)
+
+Owner, 2026-12-06: no new async-destroy failure from #1356, so the joint diff fix/1354-1356-keeper-futures (pushed,
+not merged) is replaced by two branches from release/075 4e28cdfa9: this one (#1354) and fix/1356-carry-futures on
+top of it (worktree okkama-work/p-0750-1356). Worktree okkama-work/p-0750-1354, target t-0750-1354.
+- Runtime: `lent.rs::taken_by_keeper` (holder follows its Future; a finished one pins its result's borrows; one that
+  can still run gets a holder without pins, `publish` pins later), called from `lend`'s `taken` loop and from
+  `region_close_until`'s finished-child branch. No Runtime field (`--lib layout_runtime` green).
+- Tests: tweed_ownership block at the end (`keeper_shape`: three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`; files
+  `tests/result_borrows/k5.ok`, `k14.ok`, k6 `taken_running`), 167/167 with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  channel_pins 15/15; packet_tests 44/44 (four new).
+- Probes against release/075 (debug, cage, JIT/GC stress/interpreter/`PACKET_MIN=1`): changed exactly k5
+  `taken_running_receiver`, `taken_running_argument`; k14 `two_readers`, `with_finished_child`,
+  `with_finished_child_later` (each now equal to its finished twin). k14 `root_keeper`, `then_drained`, `twin_root`
+  stay as on release/075 (they need the drain of fix/1356-carry-futures); nothing got worse.
+- Probes j1–j11, p/n: unchanged (only n2 `two_channels`, #1347, leaks, as on release/075). Differential release/075
+  vs this branch (debug, cage, JIT and interpreter; stdout, exit, report, destroy trace): t/ 70, the Bible's examples
+  256, examples/ 342: 0 changed, no double destroy; std `run -t` std/async (11 modules): 0 changed. Bible --check green.
+
 ## #1382 the editor leaves out `missing-docs` warnings — fix/1382-lsp-missing-docs, from release/075 (2026-12-06)
 
 Worktree okkama-work/p-0750-1382, target t-0750-1382 (remove after merge). The LSP had no diagnostic configuration

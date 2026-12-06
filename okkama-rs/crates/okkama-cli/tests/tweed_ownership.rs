@@ -2803,16 +2803,53 @@ fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, Strin
     three_engines(&format!("lent-at-failure-{child}-{failing}-{}", end.len()), &program)
 }
 
+/// A directory of its own for one call of a helper that runs a program (`three_engines`, `run_with`): `name`, the
+/// process and a counter. The tests run as threads of one process, and two tests may run the same program shape under
+/// the same `name` (#1362's test runs `tasks.ok`'s fresh forms that #1347's test runs too). With `name` and the process
+/// alone they shared one directory, and one call's `remove_dir_all` took the other's destroy trace while its program
+/// ran: an empty trace against the other engines' (CI, Linux "Tests (debug)").
+fn run_dir(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("tweed-{name}-{}-{call}", std::process::id()))
+}
+
+/// `run_dir`: calls under one `name`, from several threads at once, each get a directory of their own; and two
+/// `three_engines` of one program under one `name` running at once each read their own destroy trace (PR #1390's CI:
+/// with the directory named by `name` and the process alone, one call removed the other's trace while it ran).
+#[test]
+fn helper_runs_under_one_name_at_once_keep_their_own_directories() {
+    let dirs: Vec<PathBuf> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..4).map(|_| run_dir("one-name")).collect::<Vec<_>>())).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    let mut distinct = dirs.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), dirs.len(), "a directory given to two calls: {dirs:?}");
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles/tasks.ok"))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", "\"group_fresh\"").replace("Environment().text(\"TWIN\")", "\"0\"");
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| three_engines("one-name-runs", &program));
+        let second = scope.spawn(|| three_engines("one-name-runs", &program));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first.0, 0, "{}", first.2);
+    assert_eq!(first.3.len(), 2, "both messages' parts traced: {:?}", first.3);
+    assert_eq!((second.0, &second.1, &second.2, &second.3), (first.0, &first.1, &first.2, &first.3));
+}
+
 /// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
 /// names its directory.
 fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
     let mut runs = Vec::new();
+    // One directory for the three runs, so that the report's paths agree; its own for this call.
+    let dir = run_dir(name);
     for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
     {
-        // One directory for the three runs, so that the report's paths agree.
-        let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
@@ -4338,7 +4375,7 @@ fn an_unread_message_holding_its_own_channel_is_destroyed_with_the_channels_last
 
 /// Runs `program` once on the JIT with `variables`: stdout, the destroy trace and the devtrace summary.
 fn run_with(name: &str, program: &str, variables: &[(&str, &str)]) -> (String, Vec<String>, String) {
-    let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
+    let dir = run_dir(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("main.ok");
@@ -5439,4 +5476,853 @@ fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended
     // Fix B in `lend`: the finished Future went to the readers' group with its reader; the same suspended destroy.
     result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
         owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
+}
+
+// ---- #1354: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) -----------------------
+
+/// `result_borrows_shape` of one shape of `tests/result_borrows/FILE`, then the same program once more with
+/// `OKKAMA_VERIFY_OWNERSHIP=1`: the same stdout, nothing left owned at shutdown.
+fn keeper_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    result_borrows_shape(file, shape, status, expected);
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (stdout, _, summary) = run_with(&format!("verify-keeper-{}-{shape}", file.trim_end_matches(".ok")), &program,
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// The session's destroy reads the pool, so the pool closes after it: the output of every shape below whose reader
+/// reads the session the keeper took (the twin `k5 taken_finished`: the Future had finished before it was taken).
+const READ_SESSION_KEPT: &str = "inner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+    pool closed: outer\n";
+
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_keeps_the_pool_its_session_borrows() {
+    // #1354: the inner block gives a child of `readers` a Future that has not run yet (made through a receiver that
+    // holds the pool, or with the pool as its argument); the child runs it after the block closed. Its session lives
+    // in the group to the end and reads the pool in its destroy: the pool closes after it, as in the twin.
+    keeper_shape("k5.ok", "taken_finished", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_receiver", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_argument", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_future_two_readers_take_keeps_the_pool_its_session_borrows() {
+    // #1354: two children of one group take the Future; the one that ends first never reads it, the second runs it.
+    keeper_shape("k14.ok", "two_readers", 0, "inner ends\nreader ends\nreads session of outer\nblock ends\nmain ends\n\
+        session returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_future_a_finished_group_child_takes_along_keeps_the_pool_its_session_borrows() {
+    // #1354: a finished child of `readers` was given the Future; its group takes the Future with it at the inner
+    // block's close, finished already or run later by another reader.
+    keeper_shape("k14.ok", "with_finished_child", 0, "inner ends\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n");
+    keeper_shape("k14.ok", "with_finished_child_later", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
+    // #1354, the other side: no session ever exists, so nothing holds the pool past its block.
+    keeper_shape("k14.ok", "never_run", 0, "inner ends\nreader ends\nblock ends\npool closed: outer\nmain ends\n");
+    keeper_shape("k14.ok", "fails", 0, "inner ends\nreads nothing\nblock ends\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_async_destroy() {
+    // #1354 with fix B's async case: the session's async destroy waits while the task that owns the pool ends; the
+    // pool lives through the end of the session's destroy, as in the twin `lent` (the Future had finished; tested
+    // by `a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy`).
+    let expected = "reads session of outer\nblock ends\nsession returning\nowner ends\nowner settled\n\
+        session returns to outer\npool closed: outer\nmain ends\n";
+    keeper_shape("k6.ok", "taken_running", 0, expected);
+}
+
+// ---- #1356: a child leaving at its group's drain carries Futures, not groups (owner, 2026-12-06) ------------------
+
+#[test]
+fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {
+    // #1356 with #1354: the group that took the Future and its reader drains (with the inner block, or a block later)
+    // while the reader still runs: the Future goes to the root with the reader instead of closing with the block, so
+    // it runs once and its session's destroy runs, after `main ends` and before the pool. The twin had finished first
+    // and kept its result's pins (`twin_root`): its holder follows it to the root.
+    keeper_shape("k14.ok", "root_keeper", 0, READ_SESSION_KEPT);
+    let drained = "innermost ends\ninner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n";
+    keeper_shape("k14.ok", "then_drained", 0, drained);
+    keeper_shape("k14.ok", "twin_root", 0, drained);
+}
+
+/// One shape of `tests/result_borrows/FILE` on the three engines and with `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0 with no
+/// report, every traced identity destroyed once, nothing left owned at shutdown, the same stdout in every run.
+fn ends_cleanly_once(file: &str, shape: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let name = format!("clean-{}-{shape}", file.trim_end_matches(".ok"));
+    let (status, stdout, report, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((status, report.trim()), (0, ""), "{shape}: {stdout}");
+    let mut once = destroyed.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("verify-{name}"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, stdout, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+#[test]
+fn a_sibling_group_a_child_leaving_at_a_drain_borrows_closes_once_and_the_program_ends_cleanly() {
+    // #1356, owner's rule (2026-12-06): the child that leaves at its group's drain takes no group along, so the
+    // program's end never has to close a group whose result has an async destroy (k17 `newer`), and every group is
+    // destroyed exactly once, nothing left owned: a newer sibling group, one in an inner block, a failing block.
+    ends_cleanly_once("k17.ok", "newer");
+    ends_cleanly_once("k9.ok", "inner_group");
+    ends_cleanly_once("k16.ok", "block_fails_inner");
+    let (status, _, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "newer_lent");
+    assert_eq!((status, stderr.trim()), (0, ""));
+    assert_eq!(types, ["Res"]);
+}
+
+#[test]
+fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block() {
+    // #1356: the child is listed by both groups of the block and borrows the second, whose packet may be its keeper:
+    // the group is never handed to its own packet, and closes once with the block after the child ended.
+    for shape in ["two_groups_own", "two_groups_own_reversed"] {
+        keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
+    }
+}
+
+#[test]
+fn a_running_future_in_an_unread_message_keeps_the_group_or_channel_its_close_returns() {
+    // #1356 (Fable's review R1): a running Future inside an unread message of a channel that dies in the close reads
+    // a group (or a channel) that the close returns. It leaves for the program's end only after the close's groups,
+    // so it still takes the returned group along, which is destroyed after `main ends` as in the twin without the
+    // message, not by the receiving block under the task.
+    let kept = "open ends\nblock ends\nafter block\nwatched, active 0\nmain ends\ndestroyed kept by other\n";
+    keeper_shape("q2.ok", "kept_twin", 0, kept);
+    keeper_shape("q2.ok", "kept", 0, kept);
+    let pipe = "open ends\nblock ends\nafter block\nfed\nmain ends\ndestroyed late message\ndestroyed early message\n";
+    keeper_shape("q2.ok", "kept_pipe_twin", 0, pipe);
+    keeper_shape("q2.ok", "kept_pipe", 0, pipe);
+}
+
+#[test]
+fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds() {
+    // #1356 (Fable's review R2), owner's rule (2026-12-06): a Future out of an unread message reads a group that a
+    // sibling group's packet of the same close still holds. It leaves only after the close's groups have closed, so it
+    // pins nothing that would send the group to the program's end: the program ends cleanly, each value once, in either
+    // order of declaration and in the twin without the message.
+    ends_cleanly_once("q4.ok", "message_first");
+    ends_cleanly_once("q4.ok", "group_first");
+    ends_cleanly_once("q4.ok", "twin");
+}
+
+// ---- #1347: channels whose unread messages hold each other's capabilities ------------------------------------------
+//
+// A set of channels whose unread messages hold only each other's capabilities closes with the last capability outside
+// it, as #1312's own channel does: each message is destroyed once, where its twin (the same program, the same messages
+// read in the same scope) destroys it. A capability outside the set (a receiving end the caller keeps) keeps it open.
+
+const CHANNEL_CYCLES: &str = r#"module app v1.0.0;
+import "async/channel" take Channel, Sending, Receiving;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+    Ping(mark is Res, back is Sending<Pong>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+    Pong(mark is Res, back is Sending<Ping>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object First {
+    has mark is Res;
+    has onward is Sending<Second>;
+    First(mark is Res, onward is Sending<Second>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Second {
+    has mark is Res;
+    has onward is Sending<Third>;
+    Second(mark is Res, onward is Sending<Third>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Third {
+    has mark is Res;
+    has onward is Sending<First>;
+    Third(mark is Res, onward is Sending<First>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Left {
+    has mark is Res;
+    has right is Sending<Right>;
+    has left is Sending<Left>;
+    Left(mark is Res, right is Sending<Right>, left is Sending<Left>) { self.mark = mark; self.right = right; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Right {
+    has mark is Res;
+    has left is Sending<Left>;
+    Right(mark is Res, left is Sending<Left>) { self.mark = mark; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Backs {
+    has to_pongs is Sending<Pong>;
+    has to_pings is Sending<Ping>;
+    Backs(to_pongs is Sending<Pong>, to_pings is Sending<Ping>) { self.to_pongs = to_pongs; self.to_pings = to_pings; }
+    to_pongs() is Sending<Pong> { to_pongs; }
+    to_pings() is Sending<Ping> { to_pings; }
+}
+object Ends {
+    has backs is Backs;
+    has from_pings is Receiving<Ping>;
+    has from_pongs is Receiving<Pong>;
+    Ends(backs is Backs, from_pings is Receiving<Ping>, from_pongs is Receiving<Pong>) {
+        self.backs = backs; self.from_pings = from_pings; self.from_pongs = from_pongs;
+    }
+    backs() is Backs { backs; }
+    from_pings() is Receiving<Ping> { from_pings; }
+    from_pongs() is Receiving<Pong> { from_pongs; }
+}
+object Maker {
+    Maker();
+    // The cycle of two channels; the caller keeps the receiving end of the second.
+    async kept(read is bool) is Receiving<Pong> {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            Stdout().writeln("read " + ping.label());
+        }
+        pongs.receiving();
+    }
+    // The messages borrow the capabilities the returned Backs holds: they go into the packets when it closes.
+    async wired() is Backs {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let backs = Backs(pongs.sending(), pings.sending());
+        await pings.sending().send(Ping(Res("ping"), backs.to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), backs.to_pings()));
+        backs;
+    }
+    // The twin: the same, and the caller gets both receiving ends too, to read the messages.
+    async wired_read() is Ends {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let ends = Ends(Backs(pongs.sending(), pings.sending()), pings.receiving(), pongs.receiving());
+        await pings.sending().send(Ping(Res("ping"), ends.backs().to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), ends.backs().to_pings()));
+        ends;
+    }
+}
+async main() is int {
+    let shape = "SHAPE";
+    if shape == "kept" || shape == "twin_kept" {
+        let pongs = await Maker().kept(shape == "twin_kept");
+        Stdout().writeln("made");
+        let pong = await pongs.item();
+        Stdout().writeln("kept " + pong.label());
+    }
+    if shape == "kept_unread" || shape == "twin_kept_unread" {
+        let pongs = await Maker().kept(false);
+        Stdout().writeln("made");
+        if shape == "twin_kept_unread" { let pong = await pongs.item(); }
+    }
+    if shape == "backs" {
+        let backs = await Maker().wired();
+        Stdout().writeln("wired");
+    }
+    if shape == "twin_backs" {
+        let ends = await Maker().wired_read();
+        Stdout().writeln("wired");
+        let ping = await ends.from_pings().item();
+        let pong = await ends.from_pongs().item();
+        Stdout().writeln("read " + ping.label() + ", " + pong.label());
+    }
+    {
+        if shape == "two" || shape == "twin_two" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            if shape == "twin_two" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "bound" || shape == "twin_bound" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            let back_pongs = pongs.sending();
+            let back_pings = pings.sending();
+            await pings.sending().send(Ping(Res("ping"), back_pongs));
+            await pongs.sending().send(Pong(Res("pong"), back_pings));
+            if shape == "twin_bound" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "closed" || shape == "twin_closed" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            pings.sending().close();
+            if shape == "twin_closed" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "broken" || shape == "twin_broken" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + pong.label());
+            if shape == "twin_broken" {
+                let ping = await pings.receiving().item();
+                Stdout().writeln("read " + ping.label());
+            }
+        }
+        if shape == "mixed" || shape == "twin_mixed" {
+            let lefts is Channel<Left> = Channel(capacity: 1);
+            let rights is Channel<Right> = Channel(capacity: 1);
+            await lefts.sending().send(Left(Res("left"), rights.sending(), lefts.sending()));
+            await rights.sending().send(Right(Res("right"), lefts.sending()));
+            if shape == "twin_mixed" {
+                let left = await lefts.receiving().item();
+                let right = await rights.receiving().item();
+                Stdout().writeln("read " + left.label() + ", " + right.label());
+            }
+        }
+        if shape == "three" || shape == "twin_three" {
+            let firsts is Channel<First> = Channel(capacity: 1);
+            let seconds is Channel<Second> = Channel(capacity: 1);
+            let thirds is Channel<Third> = Channel(capacity: 1);
+            await firsts.sending().send(First(Res("first"), seconds.sending()));
+            await seconds.sending().send(Second(Res("second"), thirds.sending()));
+            await thirds.sending().send(Third(Res("third"), firsts.sending()));
+            if shape == "twin_three" {
+                let first = await firsts.receiving().item();
+                let second = await seconds.receiving().item();
+                let third = await thirds.receiving().item();
+                Stdout().writeln("read " + first.label() + ", " + second.label() + ", " + third.label());
+            }
+        }
+        Stdout().writeln("block ends");
+    }
+    if shape == "root" || shape == "twin_root" {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if shape == "twin_root" {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// `shape` of `CHANNEL_CYCLES` on the three engines and under `OKKAMA_VERIFY_OWNERSHIP=1`, with the census: exits 0,
+/// prints `expected` and destroys one Res per message.
+fn channel_cycle(shape: &str, expected: &str, messages: usize) {
+    let (status, stdout, stderr, types) = verified_shape("channels", CHANNEL_CYCLES, shape);
+    assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    assert_eq!(types.iter().filter(|name| *name == "Res").count(), messages, "{shape}: {types:?}");
+}
+
+/// #1347: two channels, each with an unread message holding a capability of the other (fresh, bound, one channel closed
+/// explicitly, one message also holding its own channel's capability, or in main's own scope): both messages are
+/// destroyed when the channels' scope closes, newest first, as in the twin that reads both (its `read` line aside).
+#[test]
+fn two_channels_whose_unread_messages_hold_each_other_close_with_their_scope() {
+    let block = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    for (shape, twin, expected) in [("two", "twin_two", block), ("bound", "twin_bound", block),
+        ("closed", "twin_closed", block),
+        ("mixed", "twin_mixed", "destroyed right\ndestroyed left\nblock ends\nmain ends\n"),
+        ("root", "twin_root", "block ends\ndestroyed pong\ndestroyed ping\nmain ends\n")]
+    {
+        channel_cycle(shape, expected, 2);
+        let read = expected.find("destroyed").unwrap();
+        let words: Vec<&str> = expected.lines().filter_map(|line| line.strip_prefix("destroyed ")).collect();
+        let twin_expected = format!("{}read {}, {}\n{}", &expected[..read], words[1], words[0], &expected[read..]);
+        channel_cycle(twin, &twin_expected, 2);
+    }
+}
+
+/// #1347: the capabilities the unread messages hold are borrowed from an object the action returns; when the caller's
+/// scope closes it, its pins hand them into the packets, and the pair closes there, as in the twin, whose caller also
+/// gets both receiving ends and reads the messages.
+#[test]
+fn two_channels_whose_messages_borrowed_each_others_capabilities_close_when_the_lender_does() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("backs", &format!("wired\n{rest}"), 2);
+    channel_cycle("twin_backs", &format!("wired\nread ping, pong\n{rest}"), 2);
+}
+
+/// #1347: three channels in a ring, each unread message holding a capability of the next: all three close with their
+/// scope, newest first, as in the twin that reads all three.
+#[test]
+fn three_channels_in_a_ring_close_with_their_scope() {
+    let closes = "destroyed third\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n";
+    channel_cycle("three", closes, 3);
+    channel_cycle("twin_three", &format!("read first, second, third\n{closes}"), 3);
+}
+
+/// #1347: a cycle one read breaks (the reader holds the capability it received) closes as without the fix: the read
+/// message with the reader's binding, the other with the channel's last capability, the reader's.
+#[test]
+fn a_channel_cycle_one_read_breaks_closes_through_the_reader() {
+    channel_cycle("broken", "read pong\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n", 2);
+}
+
+/// #1347: an action makes the cycle and returns the receiving end of one channel. While the caller keeps it, nothing
+/// closes: the caller reads that channel's message (`kept`, as without the fix), or the cycle closes when the
+/// receiving end does (`kept_unread`), as in its twin, which reads the message there.
+#[test]
+fn a_channel_cycle_a_capability_outside_holds_stays_open_until_it_closes() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("kept", &format!("made\nkept pong\n{rest}"), 2);
+    channel_cycle("kept_unread", &format!("made\n{rest}"), 2);
+    channel_cycle("twin_kept_unread", &format!("made\n{rest}"), 2);
+}
+
+// ---- #1347 after Fable's review (2026-12-06): pins from outside, tasks, depth, failures, structures, Futures ---------
+//
+// Programs in `tests/channel_cycles` (the review's probes). A cycle closes only when nothing outside it can read any of
+// its channels: a holder outside that pins a capability inside its packets (F1), a child, or a capability hidden in a
+// Future of a message keeps it. Expectations: the same program reading the messages (twins), the forms whose order
+// the first holder decides (`outside_then_*`, unchanged since 0.7.4), and Bible 20.9 for children and the root.
+
+/// One shape of a program in `tests/channel_cycles` (`SHAPE` written in, its twin switch `TWIN` off) on the three
+/// engines and under `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0, exactly `expected` on stdout, every traced identity
+/// destroyed once and nothing left owned at shutdown.
+fn channel_cycle_file(file: &str, shape: &str, expected: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""))
+        .replace("Environment().text(\"TWIN\")", "\"0\"");
+    let name = format!("channel-cycles-{}-{shape}", file.trim_end_matches(".ok"));
+    let (code, stdout, stderr, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((code, stdout.as_str()), (0, expected), "{file} {shape}: {stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("{name}-verify"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// #1347 (F1): a channel of the pair (or #1312's channel in its own message) is also in an unread message of a channel
+/// main keeps and reads after the block. Whoever reads that message reads the channel, so nothing closes with the
+/// block: main reads the message, as when the outside message is sent first.
+#[test]
+fn a_channel_another_channels_unread_message_also_holds_stays_readable() {
+    for shape in ["pair_then_outside", "outside_then_pair"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["own_then_outside", "outside_then_own"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread msg\ndestroyed msg\nmain ends\n");
+    }
+}
+
+/// #1347 (F1): the channel is also lent to a child of an outer group that reads it after the block: the child reads
+/// the message, which is destroyed after it, when its last holder closes.
+#[test]
+fn a_channel_a_running_child_also_borrows_stays_readable() {
+    channel_cycle_file("lent.ok", "pair_lent", "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("lent.ok", "own_lent", "block ends\nblock closed\ntask read msg\ndestroyed msg\nmain ends\n");
+}
+
+/// #1347: a task holds a capability of the pair (a fresh receiving end, the channel itself, an object holding it): a
+/// child of an outer group reads before the pair closes with the group's wait; a spawned task keeps the pair until the
+/// program's end (Bible 20.9).
+#[test]
+fn a_channel_cycle_a_task_holds_closes_after_the_task() {
+    for shape in ["group_fresh", "group_chan", "group_hub", "group_hub_fresh"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_fresh", "spawn_chan", "spawn_hub"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+}
+
+/// #1362: a bound receiving end that a child outliving the block borrows (`let rx = ch.receiving()`) closes after the
+/// child has taken it, as its fresh twin does: a group child reads the message, which is destroyed after the read; a
+/// spawned task takes the end to the program's end. Before, the end closed with the block (the region's close handled
+/// channels' capabilities with the groups, before the Futures), and the message was destroyed under the child. One
+/// channel, the #1347 pair, and a message part with an `async destroy` that the end of the program awaits (#1367).
+#[test]
+fn a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it() {
+    for shape in ["group_bound", "group_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\ntask read job\ndestroyed job\nmain ends\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_bound", "spawn_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+    for shape in ["spawn_bound", "spawn_bound_unread", "spawn_fresh", "spawn_fresh_unread"] {
+        channel_cycle_file("async_destroy.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+    }
+}
+
+/// #1347: a capability hidden in the inputs of a Future inside an unread message is not seen as inside the set, so
+/// the cycle is never closed under a reader that reaches the channel through it: main reads through a receiving end
+/// and awaits the Future (`future_read`), or a worker reads through the Future it found in a message.
+#[test]
+fn a_capability_hidden_in_a_future_of_a_message_does_not_close_the_cycle_under_its_reader() {
+    channel_cycle_file("depth.ok", "future_read",
+        "block ends\nblock closed\nread ping\ndestroyed pong\nawaited\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("depth.ok", "hidden_reader",
+        "block ends\nblock closed\nread pung\nworker read pang\ndestroyed pang\nawaited\ndestroyed pung\nmain ends\n");
+}
+
+/// #1347: the cycle in an action's scope on the failure paths. A failing message destroy is delivered to the caller;
+/// on an unwind the action's own failure stays the primary one; an async destroy is awaited; a cancelled task and a
+/// group child destroy the messages once, when their scope closes.
+#[test]
+fn a_channel_cycle_closes_on_the_failure_paths() {
+    for (shape, expected) in [
+        ("plain", "action ends\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("destroy_fails", "action ends\ndestroyed pong\ndestroyed ping\ncaught 5\nmain ends\n"),
+        ("unwind", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("unwind_destroy_fails", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("async_destroy", "action ends\nspawned\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("cancelled", "spawned\ndestroyed pong\ndestroyed ping\ncancelled\nmain ends\n"),
+        ("group_child", "started\naction ends\ndestroyed pong\ndestroyed ping\nwaited\nmain ends\n"),
+    ] {
+        channel_cycle_file("failures.ok", shape, expected);
+    }
+}
+
+/// #1347: structures of a cycle: two messages in each channel, one bound capability in two messages (of one channel,
+/// or of two members of the set), a third channel holding both, a message read and sent again or answered, a cycle
+/// made in each pass of a loop, both channels closed explicitly. Each message once, newest first, as its twin.
+#[test]
+fn channel_cycles_of_several_messages_and_channels_close_once_newest_first() {
+    for (shape, expected) in [
+        ("two_each", "destroyed pong 2\ndestroyed pong 1\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_twice", "destroyed pong\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_in_two_members", "destroyed ping\ndestroyed both\ndestroyed pong\nblock ends\nmain ends\n"),
+        ("third_holds_both", "destroyed both\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_resend", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_answer", "answered ping\ndestroyed answer\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("loop", "destroyed pong 0\ndestroyed ping 0\ndestroyed pong 1\ndestroyed ping 1\ndestroyed pong 2\n\
+            destroyed ping 2\nblock ends\nmain ends\n"),
+        ("closed_explicitly_both", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+    ] {
+        channel_cycle_file("shapes.ok", shape, expected);
+    }
+}
+
+/// #1347: a Future in an unread message of the pair (a running child of an outer group, or cold and owned by the
+/// packet): the pair closes with its block, and the child goes on; a child holding the last outside capability of
+/// one channel keeps the pair until it ends.
+#[test]
+fn a_channel_cycle_whose_message_holds_a_future_closes_with_its_block() {
+    channel_cycle_file("futures.ok", "job_group",
+        "block ends\ndestroyed pong\ndestroyed ping\nblock closed\njob done\nmain ends\n");
+    channel_cycle_file("futures.ok", "job_cold", "block ends\ndestroyed pong\ndestroyed ping\nblock closed\nmain ends\n");
+    channel_cycle_file("futures.ok", "holder_group",
+        "block ends\nblock closed\nholder done\ndestroyed pong\ndestroyed ping\nmain ends\n");
+}
+
+/// #1367 (owner, 2026-12-06): the programs in `tests/root_cleanup`, a value with an `async destroy` that the
+/// program's end keeps (Bible 20.9), with `SHAPE` replaced, on the three engines: exit status, stdout, report and
+/// the destroy trace. Every identity is destroyed at most once and none is left owned at shutdown.
+fn root_cleanup_shape(file: &str, shape: &str) -> (i32, String, String, Vec<String>) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (code, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("root-cleanup-{}-{shape}", file.trim_end_matches(".ok")), &program);
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert!(!summary.contains("left owned at shutdown"), "{summary}");
+    (code, stdout, stderr, destroyed)
+}
+
+/// The lent `Slow`'s async destroy ran to its end exactly once: one trace line (never refused) and its last line.
+fn assert_slow_destroyed_once(destroyed: &[String], stdout: &str) {
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    assert!(!destroyed.iter().any(|line| line.starts_with("destroy refused")), "{destroyed:?}");
+    assert_eq!(stdout.lines().filter(|line| *line == "off: lent").count(), 1, "the destroy ran to its end: {stdout}");
+}
+
+/// #1367: the program's end awaits the async destroy of a value it keeps (lent to a spawned child that outlived its
+/// lender): the destroy suspends on a timer and completes, once, after `main ends`; the run exits 0. Before, the
+/// root closed synchronously and refused it ("released in a synchronous scope", exit 1).
+#[test]
+fn the_end_of_the_program_awaits_a_suspended_async_destroy_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "suspends");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: while the end awaits the destroy, the tasks the destroy starts make progress (two group members, each after
+/// a timer), and the destroy finishes after them.
+#[test]
+fn tasks_an_async_destroy_starts_at_the_end_of_the_program_make_progress() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "helper");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper a runs\nhelper b runs\noff: lent\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a task the destroy spawns and leaves running ends as `main`'s spawned tasks do: cancelled after the
+/// destroy, its cleanup runs, and the run exits 0 (§20.13: a plain cancellation is not a failure).
+#[test]
+fn a_task_an_async_destroy_spawns_at_the_end_is_cancelled_as_mains_are() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "spawns");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper cancelled\n"),
+        "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: when `main` fails, the end still awaits the destroy; the report and the exit status are
+/// `main`'s alone (before, the refusal followed as a secondary).
+#[test]
+fn the_end_awaits_an_async_destroy_when_main_fails_and_keeps_mains_report() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: the same when a spawned child's failure ends the run (§20.13): the child's report, exit 1.
+#[test]
+fn the_end_awaits_an_async_destroy_when_a_tasks_failure_ends_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "child_fails");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"cancelled reading lent\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: an async destroy that fails at the end, with no other failure, fails the run as a synchronous
+/// one does there.
+#[test]
+fn an_async_destroy_failing_at_the_end_fails_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "destroy_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315 and #1318: a task's failure, `main`'s failure and a failing async destroy at the end: the task's
+/// report first, `main`'s as its secondary, then the destroy's, each once; the destroy's failure replaces nothing.
+#[test]
+fn an_async_destroy_failing_at_the_end_follows_the_runs_failures_in_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "both_fail");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"cancelled reading lent\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a destroy that waits for an event nobody can set any more cannot complete; the end reports it as `async
+/// main` reports a stall (Bible 20.13, "When nothing can run"), with no timeout. The destroy ran once (it began).
+#[test]
+fn an_async_destroy_that_cannot_complete_at_the_end_is_reported() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stall");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\n"), "{stderr}");
+    assert!(stderr.starts_with(
+        "RuntimeError: the end of the program cannot complete: no task can make progress"
+    ), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367 with #1317: a let-go member's failing result destroy and a failing async destroy of the root: the let-go
+/// failure first, the root's after it, each once; with `main` failing, `main`'s report leads (#1318's order).
+#[test]
+fn a_let_go_failure_and_a_failing_async_destroy_at_the_end_keep_their_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("let_go.ok", "quiet");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.outcome\nSecondary cleanup failure:\n  Broken: Broken.slow\n"), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    let (status, stdout, stderr, _) = root_cleanup_shape("let_go.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.outcome\n",
+        "Secondary cleanup failure:\n  Broken: Broken.slow\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.slow").count(), 1, "{stderr}");
+}
+
+/// #1367: a child the destroy leaves running when its inner block closes goes to the end with the lamp it borrows,
+/// as any running child does (Bible 20.9): it reads the lamp, the destroy ends, and the lamp is destroyed after it,
+/// once (the end closes the root it made). The root is closing only while its own close runs.
+#[test]
+fn a_child_an_async_destroy_leaves_running_at_the_end_keeps_what_it_borrows() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "leaves");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper reads inner\noff: lent\noff: inner\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367: a task the destroy spawns and that cannot settle when the end cancels it stalls the end; the stall follows
+/// `main`'s failure as a secondary, which stays the report and keeps the exit status.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_follows_mains_failure() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stuck_task");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper stuck\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
+    )), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 (Fable's review, F1): a plain destroy of the root spawns a task (or starts a group member) that borrows a
+/// local of its body; the root's synchronous close closes that task while it runs and destroys the local. While the
+/// end then awaits an async destroy, that task is never resumed: it would read the destroyed lamp ("helper reads
+/// inner" after "off: inner"). The end gives up what the root's own close spawned.
+#[test]
+fn a_task_the_roots_synchronous_close_spawned_is_never_resumed_by_the_end() {
+    for shape in ["sync_spawns", "sync_group"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("closed_by_root.ok", shape);
+        assert_eq!(status, 0, "{shape}: {stderr}");
+        assert_eq!(stdout, "lend ends\nmain ends\nclosing quick\noff: inner\noff: quick\nclosing slow\noff: slow\n",
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 3, "{shape}: {destroyed:?}");
+    }
+}
+
+/// #1367 (Fable's review, F2): a destroy the end reported as stalled is given up: a later destroy of the root that
+/// sets what it waited for does not make it run on and read the pool destroyed meanwhile. The stall is the run's
+/// failure, once; every value is still destroyed once, in reverse order.
+#[test]
+fn a_stalled_destroy_of_the_end_never_runs_on_after_what_it_reads_was_destroyed() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("stalled_destroy.ok", "");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing waiter\nsetter rings\npool closed: outer\nclosing tail\noff: tail\n",
+        "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed, ["Waiter 6", "Setter 5", "Pool 4", "Tail 3"], "{stdout}");
+}
+
+/// #1367 (Fable's review, F3): a task a destroy of the end leaves that cannot settle when the end cancels it is one
+/// stall, reported once, not once per round of the end; the values the end still holds are destroyed after it.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_is_reported_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("several.ok", "stuck_rounds");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "helper stuck with inner\nclosing inner of outer\noff: inner\npool closed: outer\n"), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 5, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review): several values the end keeps, plain and async destroys, are destroyed newest first, one
+/// at a time; with `main` failing, its report leads and each failing destroy follows once.
+#[test]
+fn several_values_the_end_keeps_close_newest_first_and_report_in_order() {
+    let (status, stdout, _, _) = root_cleanup_shape("several.ok", "none");
+    assert_eq!(status, 0);
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "pool closed: outer\n"));
+    let (status, _, stderr, destroyed) = root_cleanup_shape("several.ok", "fail_all");
+    assert_eq!(status, 1);
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"c\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"b\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"a\")\n",
+    )), "{stderr}");
+    assert_eq!(destroyed.len(), 4, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review, F5): a Future made before the end and never started, which a destroy of the end starts and
+/// awaits (a flush made early and run late), runs to its end as it does in an ordinary scope (`immediate` is that
+/// twin): the destroy completes, once, and the run exits 0. The same when the destroy starts it in a group, waits
+/// for the group, or leaves it to the end, which cancels it as it cancels main's tasks.
+#[test]
+fn a_cold_future_from_before_the_end_that_a_destroy_starts_runs() {
+    for shape in ["kept", "immediate"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cold_future.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 1, "{shape}: {destroyed:?}");
+    }
+    for (shape, expected) in [
+        ("grouped", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left_waits", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left", "lend ends\nmain ends\nclosing lent\noff: lent\nflush of lent cancelled\n"),
+    ] {
+        let (status, stdout, stderr, _) = root_cleanup_shape("cold_future_started.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    }
+}
+
+/// #1367 A2, owner's ruling (2026-12-06): an unfinished cleanup is an error. The end cancels the program's tasks before
+/// it destroys what they borrowed, so a destroy at the end that needs such a task cannot finish: waiting for its
+/// answer stalls, awaiting its Future gives `Cancelled`. Without an earlier failure that is the run's failure (exit 1),
+/// once; with `main` failing, `main`'s report and code stay, the cleanup's failure follows once. The twin in a scope
+/// (`*_scope`), where the manager still runs, completes the destroy and exits 0.
+#[test]
+fn a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure() {
+    let started = "main ends\nsession asks to return to outer\npool closed: outer\n";
+    for (shape, report) in [
+        ("asks", "RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        ("awaits", "Cancelled: Operation was cancelled\n"),
+    ] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cancelled_dependency.ok", shape);
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(report), "{shape}: {stderr}");
+        assert!(!stderr.contains("Secondary cleanup failure"), "{shape}: {stderr}");
+        assert_eq!(destroyed, ["Session 5", "Pool 4"], "{shape}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_main_fails"));
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(&format!(
+            "Refused: Refused.because(\"main gives up\")\nSecondary cleanup failure:\n  {report}"
+        )), "{shape}: {stderr}");
+        assert_eq!(stderr.matches("Secondary cleanup failure").count(), 1, "{shape}: {stderr}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_scope"));
+        assert_eq!((status, stdout.as_str()), (0, concat!("session asks to return to outer\nmanager answers\n",
+            "session returned to outer\npool closed: outer\nmain ends\n")), "{shape}: {stderr}");
+    }
 }

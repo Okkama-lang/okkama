@@ -1,0 +1,97 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Slow {
+    has name is string;
+
+    Slow(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Job {
+    has mark is Slow;
+
+    Job(mark is Slow) {
+        self.mark = mark;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(from is Receiving<Job>, gate is Event) is int {
+        await gate.wait();
+        let job = await from.item();
+        Stdout().writeln("task read " + job.label());
+        1;
+    }
+
+    async never(from is Receiving<Job>, gate is Event) is int {
+        await gate.wait();
+        1;
+    }
+}
+
+// #1362 with #1367: an unread message whose part has an `async destroy`, a receiving end a task borrows (bound or
+// fresh). A bound one goes to the root with a spawned task, and the end of the program awaits the destroy.
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        let jobs is Channel<Job> = Channel(capacity: 1);
+        await jobs.sending().send(Job(Slow("job")));
+        if shape == "group_fresh" {
+            group.start(Reader().read(jobs.receiving(), gate));
+        }
+        if shape == "group_bound" {
+            let rx = jobs.receiving();
+            group.start(Reader().read(rx, gate));
+        }
+        if shape == "group_fresh_unread" {
+            group.start(Reader().never(jobs.receiving(), gate));
+        }
+        if shape == "group_bound_unread" {
+            let rx = jobs.receiving();
+            group.start(Reader().never(rx, gate));
+        }
+        if shape == "spawn_fresh" {
+            spawn Reader().read(jobs.receiving(), gate);
+        }
+        if shape == "spawn_bound" {
+            let rx = jobs.receiving();
+            spawn Reader().read(rx, gate);
+        }
+        if shape == "spawn_fresh_unread" {
+            spawn Reader().never(jobs.receiving(), gate);
+        }
+        if shape == "spawn_bound_unread" {
+            let rx = jobs.receiving();
+            spawn Reader().never(rx, gate);
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("block closed");
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
