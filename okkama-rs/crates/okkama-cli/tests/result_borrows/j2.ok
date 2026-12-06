@@ -1,0 +1,123 @@
+module app v1.0.0;
+
+// j2: a child or a detached task that finishes after its starter's scope closed, with a result that borrows a value
+// of an outer block; that block closes before the keeper (the group, the root) does.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Lamp {
+    has name is string;
+
+    Lamp(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    async shade() is Shade {
+        Shade(self);
+    }
+
+    async slow_shade(tick is Event, done is Event) is Shade {
+        await tick.wait();
+        done.set();
+        Shade(self);
+    }
+
+    destroy {
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Shade {
+    has lamp is Lamp;
+
+    Shade(lamp is Lamp) {
+        self.lamp = lamp;
+    }
+
+    label() is string {
+        "shade of " + lamp.label();
+    }
+
+    destroy {
+        Stdout().writeln("shade ends: " + lamp.label());
+    }
+}
+
+object Slow {
+    Slow();
+
+    async shade_of(lamp is Lamp, tick is Event, done is Event) is Shade {
+        await tick.wait();
+        done.set();
+        Shade(lamp);
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let tick = Event();
+    let done = Event();
+    let shades is FutureGroup<Shade> = FutureGroup();
+    // the child still runs when the inner block closes, and finishes before the outer block closes
+    if shape == "late_group" {
+        {
+            let lamp = Lamp("outer");
+            {
+                shades.start(lamp.slow_shade(tick, done));
+            }
+            Stdout().writeln("inner ends");
+            tick.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // the same for a task detached to the root
+    if shape == "late_root" {
+        {
+            let lamp = Lamp("outer");
+            {
+                let t = spawn Slow().shade_of(lamp, tick, done);
+            }
+            Stdout().writeln("inner ends");
+            tick.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // control (#1346's shape): the child has finished when the inner block closes
+    if shape == "early_group" {
+        {
+            let lamp = Lamp("outer");
+            {
+                let f = lamp.shade();
+                shades.start(f);
+                await f;
+            }
+            Stdout().writeln("inner ends");
+            Stdout().writeln("block ends");
+        }
+    }
+    // control: the child still runs when the outer block closes too
+    if shape == "running_group" {
+        {
+            let lamp = Lamp("outer");
+            {
+                shades.start(lamp.slow_shade(tick, done));
+            }
+            Stdout().writeln("inner ends");
+            Stdout().writeln("block ends");
+        }
+        tick.set();
+        await done.wait();
+    }
+    await shades.wait();
+    Stdout().writeln("main ends");
+    0;
+}

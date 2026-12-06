@@ -1,0 +1,113 @@
+module app v1.0.0;
+
+// j10: a finished child's result holds a sibling group of the same block; that group has a finished child of its
+// own, with a result that has a destroy. Both groups close in one close.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Holder {
+    has group is FutureGroup<Res>;
+
+    Holder(group is FutureGroup<Res>) {
+        self.group = group;
+    }
+
+    destroy {
+        Stdout().writeln("holder ends");
+    }
+}
+
+object Maker {
+    Maker();
+
+    async hold(group is FutureGroup<Res>) is Holder {
+        Holder(group);
+    }
+
+    async res(name is string) is Res {
+        Res(name);
+    }
+
+    async slow_res(name is string, tick is Event) is Res {
+        await tick.wait();
+        Res(name);
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let tick = Event();
+    // the sibling group is older than the holders' group
+    if shape == "sibling_older" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<Holder> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            {
+                let f = Maker().hold(other);
+                holders.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the sibling group is newer
+    if shape == "sibling_newer" {
+        {
+            let holders is FutureGroup<Holder> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            {
+                let f = Maker().hold(other);
+                holders.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the sibling's child still runs
+    if shape == "sibling_running" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<Holder> = FutureGroup();
+            {
+                other.start(Maker().slow_res("kept by other", tick));
+            }
+            {
+                let f = Maker().hold(other);
+                holders.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

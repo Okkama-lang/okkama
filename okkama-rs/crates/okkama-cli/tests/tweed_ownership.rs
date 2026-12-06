@@ -5084,3 +5084,105 @@ fn a_finished_group_childs_session_keeps_the_pool_through_its_suspended_async_de
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Pool ")).count(), 1, "{destroyed:?}");
     assert_eq!(devtrace_count(&summary, "finished child: result borrows kept to the end of its close"), 1, "{summary}");
 }
+
+/// #1346 with #1311 (Fable's joint review §5, §9): one shape of a program in `tests/result_borrows`, its `SHAPE`
+/// written in, on the JIT, under collector stress and on the interpreter: the exit status, exactly `expected` on stdout,
+/// every traced identity destroyed once and nothing left owned at shutdown.
+fn result_borrows_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (code, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("result-borrows-{}-{shape}", file.trim_end_matches(".ok")), &program);
+    assert_eq!(code, status, "{stderr}");
+    assert_eq!(stdout, expected, "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert!(!summary.contains("left owned at shutdown"), "{summary}");
+}
+
+#[test]
+fn a_group_child_finishing_after_its_block_keeps_what_its_result_borrows_through_its_destroy() {
+    // Fix B: the child still runs when the inner block closes and finishes before the block owning the lamp closes;
+    // its result (a shade of the lamp) lives in the group to the end, so the lamp goes there too, after the shade.
+    result_borrows_shape("j2.ok", "late_group", 0, "inner ends\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_spawned_task_finishing_after_its_block_keeps_what_its_result_borrows_through_its_destroy() {
+    // Fix B: the same for a task detached to the root.
+    result_borrows_shape("j2.ok", "late_root", 0, "inner ends\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_future_a_group_child_read_keeps_what_its_result_borrows_after_the_child_ends() {
+    // Fix B: the finished Future went to the group with the child; the child ends, the lamp's block closes, and the
+    // Future's shade, kept by the group to the end, still reads the lamp in its destroy.
+    result_borrows_shape("j3.ok", "lent_outer_group", 0,
+        "lend ends\nreads shade of outer\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_future_a_spawned_task_read_keeps_what_its_result_borrows_after_the_task_ends() {
+    // Fix B: the same with the root as the keeper.
+    result_borrows_shape("j3.ok", "lent_outer_root", 0,
+        "lend ends\nreads shade of outer\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_childs_result_holding_its_own_group_closes_with_that_group() {
+    // Result pins with #1311 G3: the Holder borrows its child's own group; no cycle, it ends when the group closes.
+    result_borrows_shape("j5.ok", "own_group", 0, "inner ends\nholder ends mark\nmain ends\ndestroyed mark\n");
+}
+
+#[test]
+fn finished_children_whose_results_hold_each_others_group_close_with_their_block() {
+    // Result pins with G3: two groups, each child's Holder borrows the other group; both end at the block's close.
+    result_borrows_shape("j5.ok", "mutual_groups", 0,
+        "inner ends\nholder ends mark\nholder ends mark\nmain ends\ndestroyed mark\n");
+}
+
+#[test]
+fn a_dropped_pool_a_finished_childs_session_borrows_stays_whole_through_the_sessions_destroy() {
+    // Result pins with #1345 G4 and #1353 (fix A): the pool returned beside the finished child is dropped by the
+    // caller; the Session (kept by the group to the end) borrows it, so it goes to the group whole, after the Session:
+    // the pool, then its parts.
+    result_borrows_shape("j8.ok", "discarded", 0, "block ends\nmain ends\nsession returns to made left, made right\n\
+        pool closed: made left\ndestroyed made right\ndestroyed made left\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_session_borrows_is_not_taken_over_by_an_action_it_is_passed_to() {
+    // Fix A with result pins: the dropped pool passed straight to an action belongs to the caller's scope, not to the
+    // action; the Session still reads it in its destroy.
+    result_borrows_shape("j8.ok", "argument", 0, "block ends\nmain ends\nsession returns to made left, made right\n\
+        pool closed: made left\ndestroyed made right\ndestroyed made left\n");
+}
+
+#[test]
+fn a_finished_childs_result_holding_an_older_sibling_group_closes_once_with_it() {
+    // Result pins with #1311's rehoming (§4.1): the Holder borrows the sibling group that keeps a finished Res; one
+    // close ends both groups, the Holder first, and nothing is destroyed twice or lost.
+    result_borrows_shape("j10.ok", "sibling_older", 0, "block ends\nholder ends\ndestroyed kept by other\nmain ends\n");
+}
+
+#[test]
+fn a_dropped_op_whose_finished_session_borrows_it_closes_as_its_bound_twin() {
+    // G2 with the deferred result pins: the dropped Op closes as when bound (`twin_own_result`), its Session first.
+    result_borrows_shape("j4.ok", "own_result_discarded", 0,
+        "session returns to own\ndestroy of Op own\ndestroyed own\nblock ends\nmain ends\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_session_borrows_outlives_the_session_when_main_fails() {
+    // Result pins on a failing exit (#1315): the root still closes, the Session before the pool.
+    result_borrows_shape("j6.ok", "main_fails", 1, "block ends\nsession returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_result_borrows_outlives_its_failing_destroy() {
+    // Result pins when the result's destroy fails after reading the pool: the pool is destroyed after it, once.
+    result_borrows_shape("j6.ok", "sour_destroy", 1, "block ends\nmain ends\nsour returns to outer\npool closed: outer\n");
+}

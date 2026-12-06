@@ -335,12 +335,18 @@ impl Runtime {
     /// Settle a Future whose outcome is already owned: its waiters see it now.
     fn publish(&mut self, frame: Word, state: u64, value: Word) {
         // #1252: a child that has ended reads nothing it borrowed any more.
+        let mut lent_to = None;
         if !self.resources.lent_holders.is_empty() {
+            lent_to = self.lent_keeper_to_end(frame);
             self.release_lent_ended(frame);
         }
         set(frame, STATE, state);
         if state == DONE {
             set(frame, RESULT, value);
+            // #1346: a lent child's result keeps what it borrows until the child closes, as its pins no longer do.
+            if let Some(keeper) = lent_to {
+                self.pin_result_borrows(frame, keeper);
+            }
         } else {
             set(frame, FAILURE, value);
             // #1320: a spawned task's failure, findable by its record until delivered.

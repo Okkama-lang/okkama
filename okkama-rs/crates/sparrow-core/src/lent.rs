@@ -60,11 +60,13 @@ impl Runtime {
         self.lend(&[future], region, keeper, holder, future, grouped, closing);
     }
 
-    /// #1346 (owner's rule, 2026-12-06): `future`, a finished child that its group `keeper` takes at its starter's close,
-    /// keeps a result whose cache may borrow values of other owners (an outer block's pool). Those are pinned by a holder
-    /// of the child's own, released when the child closes: an owner that closes first hands them to `keeper`, which then
-    /// destroys them after the result (reverse creation order), so the result's destroy still reads them.
-    pub(super) fn pin_result_borrows(&mut self, future: Word, keeper: Word) {
+    /// #1346 (owner's rule, 2026-12-06): `future` has finished with a result whose cache may borrow values of other
+    /// owners (an outer block's pool), and `keeper` keeps it: its group at its starter's close, the keeper of a lent child
+    /// whose pins ended when it published, or a survivor's keeper that takes it. What the result borrows is pinned by a
+    /// holder of the Future's own, released when its close has ended (`defer_result_pins`): an owner that closes first
+    /// hands it to `keeper`, which destroys it after the result (reverse creation order), so the result's destroy still
+    /// reads it.
+    pub(crate) fn pin_result_borrows(&mut self, future: Word, keeper: Word) {
         let cache = self.held(future, crate::tasks::Held::Owned);
         let Some(result) = self.finished_result(future) else { return };
         if cache == UNBOUND || self.resources.lent_holders.contains_key(&future) {
@@ -126,6 +128,13 @@ impl Runtime {
             self.release_pins(holder);
             self.resources.lent_keepers.remove(&holder);
         }
+    }
+
+    /// #1346: the keeper of `future`'s lent holder when its pins end with it (not kept until it closes, #1311 G2): a
+    /// child that publishes a result then keeps what that result borrows on its own (`pin_result_borrows`).
+    pub(crate) fn lent_keeper_to_end(&self, future: Word) -> Option<Word> {
+        let lent = self.resources.lent_holders.get(&future).and_then(|holder| self.resources.lent_keepers.get(holder))?;
+        (!lent.until_closed).then_some(lent.keeper)
     }
 
     /// `future` completed: its pins go (`release_lent`) unless it passed the gate (#1311 G2), whose pins stay until
@@ -229,6 +238,7 @@ impl Runtime {
         }
         let discarding = self.discarding_packet(keeper);
         let mut held = Vec::new();
+        let mut taken = Vec::new();
         for child in found {
             if !futures && child != future && self.held_by_a_group(child) {
                 // It stays with its group, pinned below with the other Futures the walk passes.
@@ -252,6 +262,10 @@ impl Runtime {
             // The keeper owns it now: a pin of this child on it would hand it to the keeper again.
             if self.resources.pins.get(&child).is_some_and(|holders| holders.contains(&holder)) {
                 self.unpin(child, holder);
+            }
+            // #1346: a finished Future the keeper takes keeps what its result borrows until it closes (below).
+            if child != future && heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                taken.push(child);
             }
         }
         for &token in &info.packets {
@@ -282,6 +296,10 @@ impl Runtime {
             }
         }
         self.pin_stops(&stops, keeper, holder, &own);
+        // #1346: the child's pins end with it; a finished Future taken with it keeps its result's borrows on its own.
+        for frame in taken {
+            self.pin_result_borrows(frame, keeper);
+        }
         // G2: what the close keeps of the walk is pinned by the child, until it closes: the close's caller takes it,
         // and when that owner closes in turn the pin hands it to the keeper (or drops, G3, if it owns the keeper).
         let opened = gate.is_some();
