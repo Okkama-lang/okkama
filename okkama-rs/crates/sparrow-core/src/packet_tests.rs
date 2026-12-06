@@ -1179,7 +1179,7 @@ fn the_gate_keeps_a_kept_packet_the_childs_walk_dissolves() {
         let found = side.runtime.walk(&[p], Some(region), None, side.runtime.resources.packets_on.then_some(&mut info));
         let kept: HashSet<Word> = found.into_iter().chain(info.packets.iter().copied()).collect();
         let keeper = side.runtime.frame_inputs(x);
-        side.runtime.lend_survivor(child, region, keeper, true, Some(lent::Closing { keep: &[p], kept: &kept, groups: true }));
+        side.runtime.lend_survivor(child, region, keeper, true, Some(lent::Closing { keep: &[p], kept: &kept }));
     });
     let owners = twin.on.owners();
     assert_eq!(owners[below], "r0", "the chain stays with the close: {owners:?}");

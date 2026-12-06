@@ -1,0 +1,124 @@
+module app v1.0.0;
+
+// q4 (review of #1356): a Future that leaves at a drain pins what other private regions of the same close still own
+// (they have not drained yet). A group among that is then handed to the root by the pin, although the drain passes
+// `groups: false`: on release/075 it closed with the block (its packet had drained before the Future was lent).
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "async/channel" take Channel, Sending, Receiving;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Lease {
+    has name is string;
+
+    Lease(name is string) {
+        self.name = name;
+    }
+
+    async destroy {
+        Stdout().writeln("lease returned: " + name);
+    }
+}
+
+object Maker {
+    Maker();
+
+    async lease(name is string) is Lease {
+        Lease(name);
+    }
+}
+
+object Watcher {
+    Watcher();
+
+    async watch(group is FutureGroup<Lease>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched");
+        1;
+    }
+}
+
+object Job {
+    has task is Future<int>;
+
+    Job(task is Future<int>) {
+        self.task = task;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    // the channel is newer than the group whose packet keeps `other`: it drains first, its Future leaves and pins
+    // `other` in the packet of `keepers`
+    if shape == "message_first" {
+        {
+            let keepers is FutureGroup<int> = FutureGroup();
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            {
+                let other is FutureGroup<Lease> = FutureGroup();
+                {
+                    let r = Maker().lease("kept by other");
+                    other.start(r);
+                    await r;
+                }
+                {
+                    keepers.start(Watcher().watch(other, gate));
+                }
+                {
+                    await jobs.sending().send(Job(spawn Watcher().watch(other, gate)));
+                }
+                Stdout().writeln("inner ends");
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the channel is older: the packet of `keepers` drains first
+    if shape == "group_first" {
+        {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            let keepers is FutureGroup<int> = FutureGroup();
+            {
+                let other is FutureGroup<Lease> = FutureGroup();
+                {
+                    let r = Maker().lease("kept by other");
+                    other.start(r);
+                    await r;
+                }
+                {
+                    keepers.start(Watcher().watch(other, gate));
+                }
+                {
+                    await jobs.sending().send(Job(spawn Watcher().watch(other, gate)));
+                }
+                Stdout().writeln("inner ends");
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // twin: no message, only the child of `keepers`
+    if shape == "twin" {
+        {
+            let keepers is FutureGroup<int> = FutureGroup();
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            {
+                let other is FutureGroup<Lease> = FutureGroup();
+                {
+                    let r = Maker().lease("kept by other");
+                    other.start(r);
+                    await r;
+                }
+                {
+                    keepers.start(Watcher().watch(other, gate));
+                }
+                Stdout().writeln("inner ends");
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
