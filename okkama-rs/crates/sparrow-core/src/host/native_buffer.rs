@@ -114,7 +114,7 @@ impl Heap {
         };
         match native {
             BufferStateRead => {
-                let bytes = buffer.bytes.drain(..count).collect();
+                let bytes = front(&mut buffer.bytes, count);
                 self.native_byte_array(bytes).map(Outcome::Value)
             }
             BufferStateAppend => {
@@ -124,7 +124,7 @@ impl Heap {
                 Ok(Outcome::Value(Slot::small(size as i64)))
             }
             BufferStateBytes => {
-                let bytes = buffer.bytes.iter().copied().collect();
+                let bytes = contents(&buffer.bytes);
                 self.native_byte_array(bytes).map(Outcome::Value)
             }
             BufferStateSize => Ok(Outcome::Value(Slot::small(buffer.bytes.len() as i64))),
@@ -136,6 +136,79 @@ impl Heap {
                 Ok(Outcome::Value(Slot::boolean(changed)))
             }
             _ => Err(Error("invalid buffer provider".into())),
+        }
+    }
+}
+
+/// Every byte of `bytes`, in order: the deque's two slices copied whole
+/// (#1305: collecting its iterator went byte by byte, a quarter of an HTTP/2
+/// upload's time in its body and frame buffers).
+fn contents(bytes: &VecDeque<u8>) -> Vec<u8> {
+    let (first, second) = bytes.as_slices();
+    let mut copied = Vec::with_capacity(first.len() + second.len());
+    copied.extend_from_slice(first);
+    copied.extend_from_slice(second);
+    copied
+}
+
+/// The first `count` bytes of `bytes` (at most its length), removed from it,
+/// copied slice by slice as [`contents`] does.
+fn front(bytes: &mut VecDeque<u8>, count: usize) -> Vec<u8> {
+    let count = count.min(bytes.len());
+    let (first, second) = bytes.as_slices();
+    let mut taken = Vec::with_capacity(count);
+    let head = count.min(first.len());
+    taken.extend_from_slice(&first[..head]);
+    taken.extend_from_slice(&second[..count - head]);
+    bytes.drain(..count);
+    taken
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A deque whose bytes wrap around the end of its storage when `wrapped`.
+    fn deque(size: usize, wrapped: bool) -> VecDeque<u8> {
+        let mut bytes = VecDeque::with_capacity(size + 1);
+        if wrapped {
+            // The head moved past the middle of the storage, so the bytes that
+            // follow run past its end (the capacity is never exceeded). One
+            // filler byte stays while they are added: an emptied deque starts
+            // again at the front of its storage.
+            let gap = bytes.capacity() - size / 2;
+            bytes.extend((0..gap).map(|i| 200u8.wrapping_add(i as u8)));
+            bytes.drain(..gap - 1);
+            bytes.extend((0..size).map(|i| i as u8));
+            bytes.pop_front();
+        } else {
+            bytes.extend((0..size).map(|i| i as u8));
+        }
+        bytes
+    }
+
+    /// #1305: a snapshot and a front read copy slices, and give what the byte
+    /// by byte iterator gave, for deques split across their storage or not,
+    /// at every read size, the rest left in order.
+    #[test]
+    fn buffer_reads_copy_slices_in_order() {
+        for size in [0usize, 1, 7, 64, 1000] {
+            for wrapped in [false, true] {
+                let bytes = deque(size, wrapped);
+                if wrapped && size > 1 {
+                    assert!(!bytes.as_slices().1.is_empty(), "{size}: the deque should wrap");
+                }
+                let expected: Vec<u8> = bytes.iter().copied().collect();
+                assert_eq!(contents(&bytes), expected, "{size} {wrapped}");
+                for count in [0usize, 1, size / 3, size / 2 + 1, size, size + 5] {
+                    // A clone would be contiguous: each read gets a deque of the same shape.
+                    let mut taken = deque(size, wrapped);
+                    let front_bytes = front(&mut taken, count);
+                    let kept = count.min(size);
+                    assert_eq!(front_bytes, expected[..kept], "{size} {wrapped} {count}");
+                    assert_eq!(taken.iter().copied().collect::<Vec<u8>>(), expected[kept..], "{size} {wrapped} {count}");
+                }
+            }
         }
     }
 }
