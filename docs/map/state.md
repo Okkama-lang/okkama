@@ -11,12 +11,20 @@ decisions.md (#1367 entry), scratchpad r075/d1367-design.md; Fable's review r075
   review's prototype 2; the first rule (serial above `from`) is gone. No Runtime field.
 - Probes: q3/q5/asyncq on the union exit 0, each destroy once and in order, four configurations with
   `OKKAMA_VERIFY_OWNERSHIP=1`; fr1367 f1, f2, f3 stuck_rounds, f5, f5b fixed; pa3 root_keeper on the union exit 0.
-  Pending the owner (A2): pa/pa2 root_keeper (a destroy at the end that needs a task the end cancelled) exit 1 on the
-  union where release/075 lost the destroy (exit 0); reported, by Fable's recommendation.
+  A2, owner 2026-12-06 ("an unfinished cleanup is an error"): pa/pa2 root_keeper (a destroy at the end that needs a
+  task the end cancelled) exit 1 on the union where release/075 lost the destroy (exit 0); with `main` failing, its
+  report and code stay, the cleanup failure follows once (test `cancelled_dependency.ok`).
 - Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup: end, let_go, closed_by_root,
   stalled_destroy, several, cold_future, cold_future_started; 17 tests, three engines, also with verification);
   sparrow-core async_destroy_tests (10 for #1367). Mutations (scratchpad r075/d1367/mut.py): every point turns a test
   red. Union: tweed_ownership 200/200 with and without verification.
+- Differential 4e28cdfa9 vs the final code (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with fr1367
+  (811 shapes; JIT, GC stress, interpreter, `PACKET_MIN=1`): 49 changed, every one refused on the base ("released in a
+  synchronous scope"): 23 now exit 0, 26 still exit 1 with their own report; none from exit 0 to a failure (the p16
+  compiler-recursion probes crash alike); configurations agree but f3 leaves_child (two timers race, as in Fable's
+  run). t/, examples and the Bible's (419; JIT, interpreter): 0 changed; std/async `run -t` (11): 0 changed. No new leak
+  counter or double destroy. Bible `build.py --check` 256/256. Rebased on release/075 0eb49b22b (#1316: std and its
+  tests; documents only conflicted).
 - fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
   `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds`. Stack texts to replace:
   scratchpad r075/d1367/stack-texts.md.
