@@ -2803,16 +2803,27 @@ fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, Strin
     three_engines(&format!("lent-at-failure-{child}-{failing}-{}", end.len()), &program)
 }
 
+/// A directory of its own for one call of a helper that runs a program (`three_engines`, `run_with`): `name`, the
+/// process and a counter. The tests run as threads of one process, and two tests may run the same program shape under
+/// the same `name` (#1362's test runs `tasks.ok`'s fresh forms that #1347's test runs too). With `name` and the process
+/// alone they shared one directory, and one call's `remove_dir_all` took the other's destroy trace while its program
+/// ran: an empty trace against the other engines' (CI, Linux "Tests (debug)").
+fn run_dir(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("tweed-{name}-{}-{call}", std::process::id()))
+}
+
 /// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
 /// names its directory.
 fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
     let mut runs = Vec::new();
+    // One directory for the three runs, so that the report's paths agree; its own for this call.
+    let dir = run_dir(name);
     for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
     {
-        // One directory for the three runs, so that the report's paths agree.
-        let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
@@ -4338,7 +4349,7 @@ fn an_unread_message_holding_its_own_channel_is_destroyed_with_the_channels_last
 
 /// Runs `program` once on the JIT with `variables`: stdout, the destroy trace and the devtrace summary.
 fn run_with(name: &str, program: &str, variables: &[(&str, &str)]) -> (String, Vec<String>, String) {
-    let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
+    let dir = run_dir(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("main.ok");
