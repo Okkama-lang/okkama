@@ -71,5 +71,6 @@
   ],
   "dependencies": {
     "vscode-languageclient": "^11.0.0"
-  }
+  },
+  "icon": "icon.png"
 }

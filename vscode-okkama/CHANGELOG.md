@@ -2,6 +2,7 @@
 
 ## 0.11.1
 
+- Show the Okkama logo in the extension listing.
 - Use English for extension settings, startup errors, and bundled documentation.
 - No changes to highlighting, diagnostics, or language-server behavior.
 
