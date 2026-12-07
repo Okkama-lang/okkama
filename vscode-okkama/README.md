@@ -1,92 +1,52 @@
-# Okkama для VS Code
+# Okkama for Visual Studio Code
 
-Локальное расширение `local.okkama-vscode`, версия 0.7.0: подсветка `.ok` и сервер
-языка. Подсветка следует реализованному синтаксису Okkama; семантику проверяет
-сервер.
+Syntax highlighting and language tooling for Okkama (`.ok` files).
 
-## Сервер языка
+## Getting started
 
-Расширение запускает `okkama lsp` — Rust-сборку `okkama-rs`
-(`cargo build --release -p okkama-cli` в `okkama-rs/`). Perl-обёртка `okkama`
-команды `lsp` не знает. Что даёт сервер:
+Install [Okkama](https://okkama-lang.github.io/) and open an `.ok` file. Highlighting
+works out of the box. For diagnostics, completion, navigation, and formatting,
+the extension starts the language server included in the Okkama CLI
+(`okkama lsp`). The legacy Perl launcher does not provide this command.
 
-- ошибки и предупреждения анализа по мере набора (весь файл с импортами
-  проверяется заново, ~0.1 с с полной std) и линтер: `unused-import`,
-  `unused-let`, `unused-hidden`, `unreachable`, `snake-case`,
-  `non-exhaustive-match`, `hidden-error`, `doc-note`, `unresolved-doc-link`,
-  `accessor` (как `okkama lint`; неиспользуемое показывается бледным, заметка
-  `accessor` — как информация). Предупреждение `missing-docs` (публичное
-  объявление без документации) редактор не показывает — его выдаёт
-  `okkama lint`; ошибка `missing-docs` завершённой волны std остаётся (#1382);
-- автодополнение: члены после `.`, локальные, поля, типы, natives, варианты
-  enum, имена в `take`, ключевые слова — и в недописанной строке;
-- подсказка сигнатуры при вводе аргументов;
-- поиск ссылок, подсветка вхождений, переименование (`F2`) локальных и
-  параметров;
-- наведение: типы локальных, сигнатуры действий, конструкторов и natives, поля,
-  варианты enum, у типов — конструкторы и действия; комментарий над
-  объявлением — документация;
-- переход к определению (`F12`, `Cmd+клик`), в том числе в std;
-- структура файла (Outline, `Cmd+Shift+O`);
-- форматирование (**Format Document**, `Shift+Alt+F`) — `okkama fmt`, стиль
-  perlstyle. Форматировать при сохранении: в настройках пользователя
-  `"[okkama]": { "editor.formatOnSave": true }`.
+If VS Code cannot find Okkama, set `okkama.serverPath` to the executable's
+absolute path in the environment where the extension runs. In a Dev Container,
+use a path inside the container. Run **Okkama: Restart Language Server** from the
+Command Palette after changing these settings or replacing the executable.
 
-Файл с тестами проверяется в тестовом режиме: тела `test` и `fake` тоже.
-Пока файл не разбирается, наведение и переход работают по последнему
-разобранному варианту.
+## Editor features
 
-Настройки:
+- Diagnostics and lint warnings as you edit.
+- Completion and signature help, including members after `.` and names in
+  `take` clauses.
+- Hover with types, signatures, and documentation from source comments.
+- Go to Definition, Find References, local and parameter renaming, and Outline.
+- **Format Document** via the language server. To format on save, add
+  `"[okkama]": { "editor.formatOnSave": true }` to VS Code settings.
 
-| настройка | по умолчанию |
+## Settings
+
+| Setting | What it controls |
 | --- | --- |
-| `okkama.serverPath` | `okkama-rs/target/release/okkama` в рабочей области, иначе `okkama` из PATH |
-| `okkama.stdlibPath` | `std/` рабочей области, иначе `OKKAMA_STDLIB_DIR` или `/usr/local/lib/okkama/std` |
-| `okkama.importDirs` | нет (как `OKKAMA_IMPORT_DIRS`) |
+| `okkama.serverPath` | Okkama executable. When unset, the extension checks for a workspace build, then common installation paths and `PATH`. |
+| `okkama.stdlibPath` | Standard library directory. When unset, the extension uses a workspace `std/` if found, otherwise leaves discovery to the server. |
+| `okkama.importDirs` | Additional directories to search for imports. |
 
-После пересборки сервера — **Okkama: Restart Language Server** из палитры команд.
+## Building from source
 
-Поддерживаются внутренние и внешние `cap Owner::Name`, вычисляемые поля,
-`owner::Cap::field`, квалифицированные owner fields и generic cap types, включая
-коллекции и callable signatures. Тела cap учитывают вложенные блоки, closures,
-комментарии, обычные и fenced raw strings. Сохраняются роли, generic bounds,
-constructor shorthand, successor, async/await/spawn, test/fake capabilities,
-проекции, битовые операции и числовые литералы с разделителями.
+From the [Okkama repository](https://github.com/Okkama-lang/okkama) root, run
+`make vscode` to build and install the local extension. If you already use the
+Marketplace extension, avoid enabling both copies in the same VS Code
+environment. After an update, run **Developer: Reload Window** if needed.
 
-Подсвечиваются и новые формы: варианты enum (`Shape.circle`, `DbError.closed`,
-`Maybe<int>.none`, короткие ветки `case Status.paid(amount): …;`), встроенные
-`Maybe`, `Presence` и `Error`, `try?` и `try!` (одиночный `?` по-прежнему
-ошибка), контекстный `hidden` перед `object`/`role`/`enum` (поле `hidden`
-остаётся обычным именем). `Role.fake()` не принимается за вариант.
-
-`view` остаётся обычным идентификатором. `cap` распознаётся контекстно;
-`cap()` не превращается в объявление. Выборка через `::` в выражении отличается
-от имени масочного типа в аннотации `is`.
-
-## Локальная установка
-
-Установка — из корня репозитория `make vscode`: собирается
-`okkama-vscode.vsix` (`npm install --omit=dev`, `vsce package`) и ставится
-командой `code --install-extension`. Расширение находит сервер само:
-`okkama.serverPath`, иначе сборка `okkama-rs/target/release/okkama` в рабочей
-области, затем установленный `okkama` (`make install`: `~/.local/bin`) — первый,
-кто отвечает на `okkama env`.
-
-После обновления файлов выполните **Developer: Reload Window** из палитры команд
-VS Code (`Cmd+Shift+P` на macOS). Повторно открывать рабочие файлы не требуется.
-
-## Проверки
-
-Из папки расширения:
+To test the grammar from the extension directory:
 
 ```sh
 npm test
 npm run test:tokens
 ```
 
-Первый набор проверяет JSON/регулярные выражения и синтаксические конструкции через
-Perl. Второй использует настоящий движок `vscode-textmate` + `vscode-oniguruma`:
-они должны быть доступны обычному Node.js через module resolution / `NODE_PATH`.
-Зависимости не включаются в установленное runtime-расширение. Можно использовать
-уже имеющиеся локальные пакеты редактора или другого расширения; путь передаётся
-только для теста и не записывается в пользовательский shell profile.
+The first command runs Perl grammar checks. The second exercises real TextMate
+tokenization and requires `vscode-textmate` and `vscode-oniguruma` to be
+available to Node.js, for example through `NODE_PATH`. These two libraries are
+needed for the tests, not by the installed extension.

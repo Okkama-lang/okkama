@@ -1,10 +1,4 @@
-// Клиент сервера языка Okkama: запускает `okkama lsp` и подключает его к VS Code.
-//
-// Сервер — Rust-реализация (`okkama-rs`); Perl-обёртка `okkama` из PATH
-// команды `lsp` не знает. Путь берётся из `okkama.serverPath`, иначе ищется
-// сборка `okkama-rs/target/release/okkama` в рабочей области, затем места
-// установки (`~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`) и PATH —
-// первый, кто отвечает на `okkama env`.
+// Launches the Rust Okkama language server and connects it to VS Code.
 
 const childProcess = require("child_process");
 const fs = require("fs");
@@ -15,7 +9,7 @@ const { LanguageClient } = require("vscode-languageclient/node");
 
 let client;
 
-/** Rust-сборка `okkama`: отвечает на `okkama env` (у Perl-версии такой команды нет). */
+/** The Rust CLI supports okkama env; the legacy Perl launcher does not. */
 function isRustOkkama(candidate) {
   try {
     const out = childProcess.execFileSync(candidate, ["env"], { timeout: 3000, encoding: "utf8" });
@@ -34,7 +28,7 @@ function serverPath(config) {
   for (const folder of vscode.workspace.workspaceFolders || []) {
     candidates.push(path.join(folder.uri.fsPath, "okkama-rs", "target", "release", "okkama"));
   }
-  // Приложение из Dock видит не тот PATH, что терминал: известные места установки.
+  // VS Code launched from the Dock may have a different PATH than the terminal.
   candidates.push(
     path.join(os.homedir(), ".local", "bin", "okkama"),
     "/usr/local/bin/okkama",
@@ -82,8 +76,8 @@ async function start() {
     await client.start();
   } catch (error) {
     vscode.window.showErrorMessage(
-      `Okkama: не удалось запустить сервер языка (${command} lsp): ${error.message}. ` +
-        "Укажите путь к Rust-сборке в настройке okkama.serverPath."
+      `Okkama: Could not start the language server (${command} lsp): ${error.message}. ` +
+        "Set okkama.serverPath to the Okkama executable that provides the language server."
     );
   }
 }
