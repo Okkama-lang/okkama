@@ -1,95 +1,56 @@
-# Изменения
+# Changelog
 
-## 0.11.0 — не выпущено (Okkama 0.6.1)
+## 0.11.1
 
-- Компактный `if` (#921, `if c: a else: b`): `if` и `else` подсвечиваются как
-  ключевые слова условия, двоеточия — как разделители, условие и ветки —
-  обычными правилами; `else:` не путается с fallback `value else other`.
-  Правила грамматики не менялись, поведение закреплено тестами токенизации.
+- Use English for extension settings, startup errors, and bundled documentation.
+- No changes to highlighting, diagnostics, or language-server behavior.
 
-## 0.10.0 — не выпущено (Okkama 0.6.0)
+## 0.11.0
 
-- Выбор `?? … !!` удалён из языка (#893): `??` подсвечивается как удалённый
-  оператор, правило для ведущей точки (`.some(v):`) убрано. Короткие ветки
-  `match` (`case Maybe.some(v): v;`) подсвечиваются обычными правилами.
+- Added tokenization tests for compact conditionals (`if c: a else: b`),
+  distinguishing the branch separator from the fallback in `value else other` (#921).
 
-## 0.9.0 — не выпущено (Okkama 0.5.5)
+## 0.10.0
 
-- `test.close`, `test.text` и `test.bytes` (#187) подсвечиваются как
-  утверждения, а с ними и `test.throws`, которого в списке не было.
+- Marked the removed `?? … !!` operator as obsolete and removed the former
+  leading-dot branch rule. Compact `match` branches use the regular rules (#893).
 
-## 0.8.0 — не выпущено (Okkama 0.5.4)
+## 0.9.0
 
-- Литералы с экспонентой (`1e5`, `1.5E-3`, `2e+10`, `1_000e1_0`)
-  подсвечиваются как `float` (#57).
-- `hidden` подсвечивается и перед `const` (#153), и перед действием,
-  в том числе `async` (#365): `hidden secret() is int`. Действие с именем
-  `hidden()`, поле и локальная `hidden` модификатором не считаются.
-- `once` перед `let` подсвечивается как модификатор (#491):
-  `once let kept = source.items();`. Переменная `once` модификатором не
-  считается.
-- `private` больше не ключевое слово. Автодополнение предлагает `hidden`,
-  правило линтера называется `unused-hidden`.
-- Расширение ставится вместе с Okkama: `make install` и `make install-pgo`
-  обновляют его, если есть VS Code и npm.
-- Проверка «нет незакрытых контекстов» идёт по модулям std: прежние
-  `examples/*.ok` ушли из репозитория.
+- Highlighted `test.close`, `test.text`, `test.bytes`, and `test.throws` as assertions (#187).
 
-## 0.7.0 — 2026-11-04
+## 0.8.0
 
-- Подсветка вариантов enum: `Type.case`, `Type<T>.case` и `.case` в компактном
-  выборе `?? / !!` и образцах `catch` (`catch DbError.closed, NetError.reset`).
-  `Role.fake()` вариантом не считается.
-- Встроенные типы `Maybe`, `Presence`, `Error` выделяются отдельно
-  (`support.type.builtin`).
-- `try?` и `try!`: ключевое слово и метка; одиночный `?` остаётся ошибкой.
-- Контекстный `hidden` перед `object`, `role`, `enum`
-  (`storage.modifier.hidden`); как имя поля или локальной не подсвечивается.
-- Линтер сервера: новые правила `non-exhaustive-match` и `hidden-error`.
-- Тесты токенизации: 76 проверок, включая отсутствие незакрытых контекстов в
-  `examples/showcase/*.ok`.
+- Highlighted float literals with exponents (#57), contextual `hidden` modifiers
+  before constants and actions (#153, #365), and `once let` (#491).
+- Removed `private` from keyword highlighting; completion suggests `hidden`.
+- Added local extension updates to the source install workflows when VS Code and
+  npm are present. Grammar tests now check standard library modules.
 
-## 0.6.0 — 2026-10-23
+## 0.7.0
 
-- Автодополнение: члены после `.` (методы объектов и ролей, встроенные действия
-  строк, массивов, словарей, чисел, `Future`), локальные, поля, типы и natives
-  модуля, варианты enum после `Enum.`, имена из модуля в `take`, ключевые слова.
-  Работает и пока строка не дописана: типы берутся из последней успешной
-  проверки, только что набранный получатель — по имени и цепочке вызовов.
-- Подсказка сигнатуры при вводе аргументов (`(` и `,`), с текущим параметром.
-- Линтер в диагностиках: `unused-import`, `unused-let`, `unused-private`,
-  `unreachable` (неиспользуемое показывается бледным), `snake-case`.
-- Поиск ссылок (`Shift+F12`), подсветка вхождений, переименование (`F2`)
-  локальных и параметров.
+- Highlighted enum variants, built-in `Maybe`, `Presence`, and `Error`, and the
+  `try?` / `try!` forms.
+- Highlighted contextual `hidden` before objects, roles, and enums.
+- Added the `non-exhaustive-match` and `hidden-error` lint rules to editor diagnostics.
 
-## 0.5.0 — 2026-10-23
+## 0.6.0
 
-- Форматирование (**Format Document**, `Shift+Alt+F`): `okkama fmt` через сервер
-  языка — стиль perlstyle, каждый оператор на своей строке, `else`/`catch` на
-  новой строке, пробелы вокруг операторов, длинные списки по элементу на строку.
-  Меняются только пробелы и переводы строк; файл с синтаксической ошибкой не
-  форматируется.
+- Added completion, signature help, reference search, occurrence highlighting,
+  and renaming for locals and parameters.
+- Included lint warnings in editor diagnostics.
 
-## 0.4.0 — 2026-10-23
+## 0.5.0
 
-- Сервер языка: расширение запускает `okkama lsp` (Rust-сборка `okkama-rs`).
-- Ошибки и предупреждения анализа прямо в редакторе, при каждом изменении;
-  ошибки импортированных модулей — на строке импорта.
-- Наведение: тип локальной, сигнатура действия, конструктора, native, поля,
-  варианта enum; для типов — список конструкторов и действий; комментарий над
-  объявлением показывается как документация.
-- Переход к определению, в том числе в std и соседние модули.
-- Структура файла (Outline, `Cmd+Shift+O`).
-- Команда **Okkama: Restart Language Server**, настройки `okkama.serverPath`,
-  `okkama.stdlibPath`, `okkama.importDirs`.
+- Added formatting through the language server. It changes whitespace only
+  and leaves files with syntax errors unchanged.
 
-## 0.3.0 — 2026-10-17
+## 0.4.0
 
-- Контекстная подсветка внутренних/внешних масок и их вычисляемых полей.
-- Масочные типы в generic/collection/callable и многострочных аннотациях.
-- Вложенные блоки и closures больше не обрывают масочную область подсветки;
-  скобки внутри комментариев и строк не влияют на границы.
-- Добавлены spawn, rat/void и десятичные целые и дробные числа с разделителями разрядов.
-- Return/spawn перед конструктором не принимаются за имена проекций.
-- Successor assignment/return различаются с бинарным XOR.
-- Проверки реальной TextMate-токенизации наряду с прежними Perl-проверками.
+- Added the language server client, with diagnostics, hover, definition
+  navigation, Outline, and the server-restart command.
+
+## 0.3.0
+
+- Extended highlighting for caps, async syntax, numeric literals, and successors.
+- Added tests using the TextMate tokenizer.
