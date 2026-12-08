@@ -1,0 +1,23 @@
+module startup_cli;
+
+import "cli/arguments" take ProcessArguments;
+import "cli/command" take CliCommand, Option;
+import "fs/file" take File;
+import "fs/path" take Path;
+import "io/stdout" take Stdout;
+import "json" take ParsedJson;
+
+main() is int {
+    let cli = CliCommand(name: "startup", options: [
+        Option(name: "interface"),
+        Option(name: "mode"),
+    ]);
+    let call = cli.invocation(ProcessArguments().strings());
+    let mode = call.text("mode") else "dev";
+    let interface = call.text("interface") else "cli";
+    let file = File(path: Path("config-" + mode + ".json"));
+    defer file.close();
+    let config = ParsedJson(origin: file.text().content()).root();
+    Stdout().writeln(interface + " app v" + config.get("application").text("version") + " is running");
+    0;
+}
