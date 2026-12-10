@@ -5622,6 +5622,112 @@ fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_
     ends_cleanly_once("q4.ok", "twin");
 }
 
+// ---- #1357: a finished Future returned by the action that owns what its result borrows (owner, 2026-12-06) --------
+//
+// Owner's rule: a value a result borrows lives as long as the result needs it, through the end of the result's own
+// destroy. Every expectation is the twin's: the same program returning the session itself (`k10 session`, `k15
+// twin_*`), or giving the pool as the Future's argument and passing the Future straight on (`passed_argument`).
+
+/// The session's destroy reads the pool, so the pool closes after it: `k10 session`, the twin that returns the session.
+const RETURNED_SESSION: &str = "got session of local\nblock ends\nsession returns to local\npool closed: local\nmain ends\n";
+
+/// The same with `k15`'s pool, which has two parts of its own.
+const RETURNED_SESSION_PARTS: &str = "got session of local\nblock ends\nsession returns to local\npool closed: local\n\
+    part closed: local right\npart closed: local left\nmain ends\n";
+
+#[test]
+fn a_finished_future_returned_by_the_owner_of_its_results_borrow_keeps_it_through_the_results_destroy() {
+    // #1357: the action returns a finished Future whose session borrows the action's pool: through the Future's fresh
+    // receiver (released when it finished), through its argument, from a block of the action, inside an object, two
+    // actions up, as the winner of a race. The pool goes with the Future and closes after the session.
+    keeper_shape("k10.ok", "session", 0, RETURNED_SESSION);
+    keeper_shape("k5.ok", "returned_through_receiver", 0, RETURNED_SESSION);
+    for shape in ["through_receiver", "through_argument", "wrapped", "raced"] {
+        keeper_shape("k10.ok", shape, 0, RETURNED_SESSION);
+    }
+    keeper_shape("k10.ok", "through_block", 0, &format!("block of the maker ends\n{RETURNED_SESSION}"));
+    keeper_shape("k10.ok", "twice", 0, &format!("first level ends\n{RETURNED_SESSION}"));
+    keeper_shape("k15.ok", "twin_bound", 0, RETURNED_SESSION_PARTS);
+    keeper_shape("k15.ok", "bound", 0, RETURNED_SESSION_PARTS);
+}
+
+#[test]
+fn a_returned_finished_future_taken_or_dropped_by_its_caller_keeps_the_pool_through_the_sessions_destroy() {
+    // #1357: the caller takes the result out of the returned Future (the pool goes with it), or drops the Future (the
+    // pool closes with it, after the session), whether the pool reached the session through the receiver or as the
+    // Future's argument (before the fix the argument's pool was destroyed before the read, or inside the session's
+    // destroy, by a call that took it as a fresh argument).
+    for shape in ["taken", "taken_argument"] {
+        keeper_shape("k10.ok", shape, 0, RETURNED_SESSION);
+    }
+    for shape in ["dropped", "dropped_argument"] {
+        keeper_shape("k10.ok", shape, 0, "block ends\nsession returns to local\npool closed: local\nmain ends\n");
+    }
+}
+
+#[test]
+fn a_returned_finished_future_passed_on_or_lent_keeps_the_pool_through_the_sessions_destroy() {
+    // #1357: the Future goes straight to an action (as the twin whose pool is the Future's argument), or to a child of
+    // an outer group that reads it after the block: the pool goes with it and closes after the session.
+    let passed = "consumer got session of local\nsession returns to local\npool closed: local\npart closed: local right\n\
+        part closed: local left\nconsumer returned\nblock ends\nmain ends\n";
+    keeper_shape("k15.ok", "passed_argument", 0, passed);
+    keeper_shape("k15.ok", "passed", 0, passed);
+    keeper_shape("k15.ok", "lent_to_child", 0, "block ends\nreads session of local\nmain ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\n");
+}
+
+#[test]
+fn a_returned_finished_futures_session_with_a_failing_or_async_destroy_reads_the_pool_in_it() {
+    // #1357: a session whose destroy fails (the failure is reported, the pool still closes after it), a session whose
+    // async destroy waits, `main` failing with the Future bound, and the maker's own close resuming after an async
+    // destroy of its own (the walk runs again and finds the pool in the Future): as the twins.
+    let sour = "got sour of local\nblock ends\nsour returns to local\npool closed: local\npart closed: local right\n\
+        part closed: local left\n";
+    keeper_shape("k15.ok", "twin_sour", 1, sour);
+    keeper_shape("k15.ok", "sour", 1, sour);
+    let slow = "got slow of local\nblock ends\nslow returning\nslow returns to local\npool closed: local\n\
+        part closed: local right\npart closed: local left\nmain ends\n";
+    keeper_shape("k15.ok", "twin_slow", 0, slow);
+    keeper_shape("k15.ok", "slow", 0, slow);
+    keeper_shape("k15.ok", "main_fails", 1, "got session of local\nsession returns to local\npool closed: local\n\
+        part closed: local right\npart closed: local left\n");
+    let lit = format!("lamp off\n{RETURNED_SESSION_PARTS}");
+    keeper_shape("k15.ok", "twin_lit", 0, &lit);
+    keeper_shape("k15.ok", "lit", 0, &lit);
+}
+
+#[test]
+fn a_pool_a_finished_child_read_closes_with_the_callers_scope_as_in_the_twins() {
+    // #1357: a child of the caller's group read the pool and finished before the block closed: the pool goes with the
+    // returned Future and closes with the caller's block, after the session, as in both twins (the session returned
+    // itself; the pool as the Future's argument). Before, the child's pin sent it to the group, after `main ends`.
+    let waited = "maker ends\ngot session of local\nchild reads local\nblock ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\nmain ends\n";
+    keeper_shape("k15.ok", "twin_read_by_child_waited", 0, waited);
+    keeper_shape("k15.ok", "argument_read_by_child_waited", 0, waited);
+    keeper_shape("k15.ok", "read_by_child_waited", 0, waited);
+}
+
+#[test]
+fn what_a_returned_finished_future_does_not_borrow_of_its_maker_keeps_its_owner() {
+    // #1357, the other side: the pool is the caller's (`of_callers`), returned beside the Future (`pair`, and
+    // `pair_split`, where the Future closes in the receiver of the pair and the pool goes on), the Future failed
+    // (`refused`), or a child still reads the pool when the caller's block ends (`read_by_child`: its group keeps it).
+    keeper_shape("k10.ok", "of_callers", 0, "got session of outer\nblock ends\nsession returns to outer\n\
+        pool closed: outer\nmain ends\n");
+    keeper_shape("k15.ok", "pair", 0, "got session of local, pool local\nblock ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\nmain ends\n");
+    keeper_shape("k15.ok", "pair_split", 0, "got session of local\nsession returns to local\npool still local\n\
+        block ends\npool closed: local\npart closed: local right\npart closed: local left\nmain ends\n");
+    keeper_shape("k15.ok", "refused", 0, "refused\npool closed: local\npart closed: local right\npart closed: local left\n\
+        refused again\nblock ends\nmain ends\n");
+    let read = "maker ends\ngot session of local\nblock ends\nsession returns to local\nchild reads local\nmain ends\n\
+        pool closed: local\npart closed: local right\npart closed: local left\n";
+    keeper_shape("k15.ok", "twin_read_by_child", 0, read);
+    keeper_shape("k15.ok", "read_by_child", 0, read);
+}
+
 // ---- #1347: channels whose unread messages hold each other's capabilities ------------------------------------------
 //
 // A set of channels whose unread messages hold only each other's capabilities closes with the last capability outside
