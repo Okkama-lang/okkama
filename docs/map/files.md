@@ -128,7 +128,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1330 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 80 files, 43267 lines
+## sparrow — 80 files, 43273 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -145,7 +145,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/jit.rs` 3911 — Whole-function compilation to machine code (Cranelift), lazily on first call.
 - `sparrow-core/src/lib.rs` 876 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
-- `sparrow-core/src/natives.rs` 347 — The natives the core serves itself, and the dispatch to the host's
+- `sparrow-core/src/natives.rs` 353 — The natives the core serves itself, and the dispatch to the host's
 - `sparrow-core/src/ops.rs` 2173 — Exact semantics of value instructions, where machine code has no inline
 - `sparrow-core/src/pointer_free.rs` 351 — Whole-register proofs for GC root omission (#535/#539), after SPB verification.
 - `sparrow-core/src/primitives.rs` 412 — State of the async primitives (Atomic, Event and Cancellation, Lock and
@@ -231,7 +231,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 105 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 88 files, 28406 lines
+## other — 88 files, 28466 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 322 — Core library for the Blade command-line tool.
@@ -280,7 +280,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/lib.rs` 138 — Shared runtime values; no source syntax, IR, or execution-engine dependency.
 - `okkama-runtime-core/src/lines.rs` 89 — The longest common subsequence of two lists of lines (Algorithm::Diff `LCSidx`): `runtime/diff` and
 - `okkama-runtime-core/src/log.rs` 490 — Process-wide, best-effort stderr logging (#1180).
-- `okkama-runtime-core/src/native.rs` 232 — Native providers Sparrow does not implement itself. The only entry is
+- `okkama-runtime-core/src/native.rs` 235 — Native providers Sparrow does not implement itself. The only entry is
 - `okkama-runtime-core/src/ops.rs` 510 — Операции над значениями для констант компилятора и native-провайдеров:
 - `okkama-runtime-core/src/range.rs` 29 — Immutable range bounds; iteration counters and inclusive ends are exact.
 - `okkama-runtime-core/src/rat.rs` 375 — Точное рациональное `rat` (OIR-1 §16.2): несократимая дробь с
@@ -303,7 +303,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/native/inspect.rs` 185 — `runtime/debug`: описание одного значения для `debug/dumper` — вид, тип,
 - `okkama-runtime-core/src/native/json.rs` 49 — `runtime/json`: the stream splitter natives (#136), the part of
 - `okkama-runtime-core/src/native/json_split.rs` 256 — JSON items cut from a stream (#136): the elements of one top-level array,
-- `okkama-runtime-core/src/native/math.rs` 846 — Числовые natives: `runtime/format::sprintf_values`
+- `okkama-runtime-core/src/native/math.rs` 903 — Числовые natives: `runtime/format::sprintf_values`
 - `okkama-runtime-core/src/native/misc.rs` 407 — Small std natives Sparrow routes here (`host/native_origin.rs`):
 - `okkama-runtime-core/src/native/net.rs` 120 — Numeric IP address text (`inet_pton`/`inet_ntop`) for the name checks of
 - `okkama-runtime-core/src/native/regex.rs` 46 — The regex input limit Sparrow's `runtime/regex` provider
