@@ -67,7 +67,7 @@ first, set `okkama.serverPath` to that release's executable, for example
 ## Building from source
 
 From the [Okkama repository](https://github.com/Okkama-lang/okkama) root, run
-`make vscode` to build and install the local extension (Node.js 22 or later
+`make vscode` to build and install the local extension (Node.js 22.12 or later
 and npm; the packages come from the lockfiles). If you already use the
 Marketplace extension, avoid enabling both copies in the same VS Code
 environment. After an update, run **Developer: Reload Window** if needed.
