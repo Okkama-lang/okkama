@@ -1,0 +1,9 @@
+{
+  "name": "okkama-vscode-build",
+  "private": true,
+  "description": "Pinned tools that package vscode-okkama as a VSIX (tools/vscode/build-vsix.sh, #1398).",
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}

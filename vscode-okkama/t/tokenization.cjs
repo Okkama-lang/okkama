@@ -1,4 +1,4 @@
-// Run with vscode-textmate and vscode-oniguruma available through NODE_PATH.
+// Real TextMate tokenization of the grammar; `npm ci` installs vscode-textmate and vscode-oniguruma (dev).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -59,6 +59,11 @@ let checks = 0;
   check('test.close(a, b, 0.001)', 0, 'close', 'support.function.assertion.okkama');
   check('test.text(a, b)', 0, 'text', 'support.function.assertion.okkama');
   check('test.bytes(a, b)', 0, 'bytes', 'support.function.assertion.okkama');
+  // A named sub-case (#809): `case` after `test.` is the capability's action, not a match case.
+  check('test.case("empty") {\n  test.ok(true);\n}', 0, 'case', 'support.function.assertion.okkama');
+  check('test.case("empty") {\n  test.ok(true);\n}', 0, 'test', 'variable.language.test.okkama');
+  check('test.case("empty") {\n  test.ok(true);\n}', 0, 'case', 'keyword.control.conditional.okkama', true);
+  check('match s { case Shape.dot: 0; }', 0, 'case', 'keyword.control.conditional.okkama');
   for (const declaration of ['cap Card {', 'cap Customer::Card {', 'cap Box::lowercase {', 'cap\nCustomer::Card\n{']) {
     const source = declaration + '\n label is string { "}"; }\n}';
     check(source, 0, 'cap', 'keyword.declaration.cap.okkama');

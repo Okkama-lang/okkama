@@ -2,8 +2,14 @@
   "name": "okkama-vscode",
   "displayName": "Okkama",
   "description": "Okkama: syntax highlighting and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "publisher": "local",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Okkama-lang/okkama.git",
+    "directory": "vscode-okkama"
+  },
   "engines": {
     "vscode": "^1.91.0"
   },
@@ -72,5 +78,9 @@
   "dependencies": {
     "vscode-languageclient": "^11.0.0"
   },
-  "icon": "icon.png"
+  "icon": "icon.png",
+  "devDependencies": {
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.3.2"
+  }
 }
