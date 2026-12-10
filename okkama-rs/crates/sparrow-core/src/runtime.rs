@@ -1383,6 +1383,10 @@ impl Runtime {
                 if awaited {
                     while self.end_cleanup_round(&mut ctx, &mut closed, &mut end) {}
                 }
+                // #1395: what the end gave up never runs again, in a later run of this runtime either.
+                if end.awaited {
+                    self.forget_abandoned();
+                }
             }
             if rooted {
                 self.roots.pop();

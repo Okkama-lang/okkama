@@ -914,6 +914,56 @@ impl Runtime {
         queued
     }
 
+    /// #1395: a run's end is over and gave something up. What it gave up is never resumed, but the runtime may run again
+    /// (the REPL's next cell, an embedding): a frame that only given-up frames await (a given-up task's timer, its
+    /// native request, a wake still queued) is given up too, and its timer, its request and its place in the ready
+    /// queue go, so that the next run neither resumes it nor waits for it. A driver forgotten so is no longer parked:
+    /// a late wake of a request already sent finds it so and is dropped (`wake`). Nothing on the scheduler's path.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn forget_abandoned(&mut self) {
+        let mut waits: Vec<Word> = self.timers.iter().map(|&(_, frame)| frame).collect();
+        waits.extend(self.io.requests.keys().copied());
+        waits.extend(self.ready.iter().copied());
+        let mut forgotten = 0u64;
+        for frame in waits {
+            if get(frame, FLAGS) & ABANDONED == 0 && get(frame, STATE) == RUNNING && self.only_given_up_await(frame) {
+                set(frame, FLAGS, get(frame, FLAGS) | ABANDONED);
+                forgotten += 1;
+            }
+            if get(frame, FLAGS) & ABANDONED != 0 && self.is_driver(frame) {
+                set(frame, FLAGS, get(frame, FLAGS) & !PARKED);
+            }
+        }
+        let given_up = |frame: Word| get(frame, FLAGS) & ABANDONED != 0;
+        self.timers.retain(|&(_, frame)| !given_up(frame));
+        self.io.requests.retain(|&frame, _| !given_up(frame));
+        self.io.off_reactor.retain(|&frame| !given_up(frame));
+        self.ready.retain(|&frame| !given_up(frame));
+        okkama_devtrace::count!("runtime", "end over: frames only given-up frames await, given up (#1395)", forgotten);
+    }
+
+    /// #1395: every path of running waiters from `frame` ends at a frame given up (`ABANDONED`), or in a cycle: no work
+    /// that is not given up awaits it, now or later through them.
+    fn only_given_up_await(&self, frame: Word) -> bool {
+        let mut pending = vec![frame];
+        let mut seen = std::collections::HashSet::from([frame]);
+        while let Some(current) = pending.pop() {
+            if get(current, FLAGS) & ABANDONED != 0 {
+                continue;
+            }
+            if self.running_waiters(current).0 == 0 {
+                return false;
+            }
+            for &waiter in self.waiters_of(current) {
+                if get(waiter, STATE) == RUNNING && seen.insert(waiter) {
+                    pending.push(waiter);
+                }
+            }
+        }
+        true
+    }
+
     /// #1367: the tasks listed from `mark` on are not the end's (they ran when it
     /// began, or the root's synchronous close spawned them): given up and unlisted, as before #1367, when nothing
     /// ran after the root closed and nothing reported them.
