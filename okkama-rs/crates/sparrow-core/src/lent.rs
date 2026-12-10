@@ -28,6 +28,12 @@
 //! packet and can still run leaves (`lend_runnable`) once the close's groups have closed and before its other Futures,
 //! with the Futures it reaches, so the close does not close a Future the packet kept for it. `lend` never hands the
 //! keeper's owner to the keeper.
+//!
+//! #1357 (owner's rule, 2026-12-06): a close that keeps a finished Future (an action returning `Client(pool).open()`
+//! after awaiting it) moves what the Future's result borrows of the closing region into the Future's own regions
+//! (`finished_keep`), unless the close keeps it beside the Future: it then lives as long as the result. The walk that
+//! finds it is the pins' walk (`holdings_walk`, one rule for both: `pin_stops` pins where it stops, `result_borrows`
+//! collects).
 use super::*;
 
 /// The `SPARROW_CORE_STATS` line of the most pins held at once (#1252: repeated children must not pile them up).
@@ -248,6 +254,88 @@ impl Runtime {
         kept.contains(&object)
             || matches!(self.raw_owner(object), Some(Owner::Packet(token)) if kept.contains(&token))
             || self.kept_by_dissolved(object, kept)
+    }
+
+    /// #1357 (owner's rule, 2026-12-06: a value a result borrows lives as long as the result needs it, through the end
+    /// of the result's own destroy): the close of `region` keeps finished Futures (those among `candidates` it owns or
+    /// tracks free), whose results may borrow values of `region` (`Client(pool).open()` returned by the action that
+    /// owns `pool`). Such a value, with what it reaches of `region`, goes into the Future's own regions, as an async
+    /// body's outcome takes what it reaches of its inputs (`own_outcome`): it then lives as long as the result and is
+    /// destroyed after it (it is older). It goes where it was reached (`holdings_walk`'s `via`): the cache for the
+    /// result, the INPUTS for what a driver's inputs reach (they close with the driver, while its outcome can be taken
+    /// alone, #845). What the close keeps beside its finished Futures, not only through their arguments or results
+    /// (a walk from `keep` that stops at them), stays beside them, and nothing goes into a region it owns (#1311). A
+    /// static resource is not taken (its scope's `resource.leave` closes it). True when it walked what the results
+    /// borrow: values may have moved, and that walk dissolves a packet it meets (P4), one the close keeps too, so the
+    /// close walks what it keeps again.
+    pub(super) fn finished_keep(&mut self, region: Word, keep: &[Word], candidates: &[Word]) -> bool {
+        let mut borrowed: Vec<(Word, Word)> = Vec::new();
+        for &frame in candidates {
+            if heap::kind(self.heap.header_of(frame)) == heap::FRAME
+                && self.owner_of(frame).is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
+            {
+                self.result_borrows(frame, region, &mut borrowed);
+            }
+        }
+        if borrowed.is_empty() {
+            return false;
+        }
+        okkama_devtrace::count!("runtime", "walk from: region close keep, beside its finished Futures (#1357)");
+        let mut info = packets::WalkInfo::measuring(Vec::new());
+        info.beside_finished = true;
+        let direct = self.walk(keep, Some(region), None, Some(&mut info));
+        let mut direct: HashSet<Word> = direct.into_iter().chain(info.packets.iter().copied()).collect();
+        // A packet kept whole, by its members too: the walk below dissolves a packet it meets, and a member must still
+        // be known as kept then (outside a destroy loop a dissolve is not recorded, `kept_by_dissolved`).
+        for &token in &info.packets {
+            if let Some(packet) = self.packet(token) {
+                direct.extend(packet.entries.iter().copied());
+            }
+        }
+        // The borrowed values by the region of a Future they go to (nearly always one: the cache).
+        let mut targets: Vec<(Word, Vec<Word>)> = Vec::new();
+        for (object, via) in borrowed {
+            let target = if heap::kind(self.heap.header_of(via)) == heap::FRAME { self.frame_region(via) } else { via };
+            match targets.iter_mut().find(|(region, _)| *region == target) {
+                Some((_, roots)) => roots.push(object),
+                None => targets.push((target, vec![object])),
+            }
+        }
+        for (target, roots) in targets {
+            okkama_devtrace::count!("runtime", "walk from: a kept finished Future takes what its result borrows (#1357)");
+            for object in self.walk(&roots, Some(region), None, None) {
+                if self.kept_by_close(object, &direct) || self.owns_region(object, target) {
+                    continue;
+                }
+                okkama_devtrace::count!("runtime", "kept finished Future: a value its result borrows goes into it (#1357)");
+                self.set_owner(object, Owner::Region(target));
+                self.region_push(target, object);
+                self.dev_owned(object, target);
+            }
+        }
+        true
+    }
+
+    /// #1357: what finished `future`'s result borrows of `region` or of nobody, reached through the result and what
+    /// the Future owns itself (its regions' entries), into `borrowed` with where each was reached.
+    fn result_borrows(&mut self, future: Word, region: Word, borrowed: &mut Vec<(Word, Word)>) {
+        let Some((result, repr)) = self.finished_result(future) else { return };
+        let mut own = Vec::new();
+        for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+            let owned = self.held(future, held);
+            if owned != UNBOUND {
+                own.push(owned);
+            }
+        }
+        // A plain result of a Future that owns nothing borrows nothing (a Future of an int).
+        if own.is_empty() && repr.pointer(result).is_none() {
+            return;
+        }
+        okkama_devtrace::count!("runtime", "walk from: what a kept finished Future's result borrows (#1357)");
+        let mut pending = Vec::new();
+        self.finished_holdings_each(future, |entry, region| pending.push((entry, Repr::Ref, region)));
+        pending.push((result, repr, future));
+        self.holdings_walk(pending, &own, &mut ResultBorrows { region, borrowed });
     }
 
     /// Take to `keeper` what `roots` reach of `region` (free or its own), and pin with `holder` the identities other
@@ -598,5 +686,30 @@ impl AtHolding for Pins {
         if lent {
             self.pin(runtime, object);
         }
+    }
+}
+
+/// `result_borrows`: what `region` owns, or nobody does, with where it was reached. A static resource is not among
+/// them, nor what another region owns.
+struct ResultBorrows<'a> {
+    region: Word,
+    borrowed: &'a mut Vec<(Word, Word)>,
+}
+
+impl ResultBorrows<'_> {
+    fn found(&mut self, object: Word, owner: Option<Owner>, via: Word) {
+        if owner == Some(Owner::Free) || owner == Some(Owner::Region(self.region)) {
+            self.borrowed.push((object, via));
+        }
+    }
+}
+
+impl AtHolding for ResultBorrows<'_> {
+    fn identity(&mut self, _: &mut Runtime, object: Word, owner: Option<Owner>, via: Word) {
+        self.found(object, owner, via);
+    }
+
+    fn future(&mut self, _: &mut Runtime, object: Word, owner: Option<Owner>, via: Word) {
+        self.found(object, owner, via);
     }
 }

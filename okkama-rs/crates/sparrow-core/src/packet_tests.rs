@@ -1527,3 +1527,180 @@ fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() 
     assert_eq!(holder_of(&twin.on, made), Some((root, false)), "kept for its result, at the root");
     assert_eq!(owner(other), Some(Owner::Dead), "the group closed with the scope: {:?}", twin.on.owners());
 }
+
+// ---- #1357: a kept finished Future takes what its result borrows (owner's rule, 2026-12-06) ----------------------
+
+/// A Future of `made` (f6) that has finished with `result`, a Node: made through a receiver that is gone (an async
+/// body's INPUTS are released when it completes), so its retained argument reaches nothing.
+fn finished_made(twin: &mut Twin, result: usize) -> usize {
+    twin.both(|side| {
+        let frame = side.runtime.future_new(6, &[side.end]);
+        side.runtime.settle(frame, crate::tasks::DONE, side.objects[result]);
+        side.keep(frame)
+    })
+}
+
+/// The owner of `object` is region `region` of Future `future` (its cache or its inputs).
+fn owned_by(side: &Side, object: usize, future: usize, region: crate::tasks::Held) -> bool {
+    let region = side.runtime.held(side.objects[future], region);
+    region != UNBOUND && side.runtime.owner_of(side.objects[object]) == Some(Owner::Region(region))
+}
+
+/// #1357: the action's scope keeps the finished Future it returns, whose session borrows the scope's pool: the pool
+/// goes into the Future's cache instead of closing with the scope under the session, and closes once, with the Future,
+/// after the session. A value of another owner the session reaches stays with that owner.
+#[test]
+fn a_kept_finished_future_takes_what_its_result_borrows_of_the_closing_scope() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pool = twin.res();
+    twin.adopt(scope, pool);
+    let lender = twin.region();
+    let other = twin.res();
+    twin.adopt(lender, other);
+    let theirs = twin.node(other, None, None);
+    let session = twin.node(pool, Some(theirs), None);
+    let made = finished_made(&mut twin, session);
+    twin.adopt(scope, made);
+    twin.close(scope, &[made]);
+    assert_eq!(twin.on.destroys(), "", "nothing destroyed under the session");
+    assert!(owned_by(&twin.on, pool, made, crate::tasks::Held::Owned), "the pool is in the cache: {:?}", twin.on.owners());
+    assert_eq!(twin.on.owners()[other], "r1", "another owner's value stays with it");
+    let caller = twin.region();
+    twin.track(caller, made);
+    twin.close(caller, &[]);
+    assert_eq!(twin.on.destroys().lines().count(), 1, "the pool, once, with the Future: {}", twin.on.destroys());
+    assert_eq!(twin.on.owners()[other], "r1");
+}
+
+/// #1357, the other side: what the close keeps beside the finished Future (a pair of the Future and the pool) stays
+/// beside it, the caller's to own; only what the close would destroy goes into the Future.
+#[test]
+fn what_the_close_keeps_beside_a_finished_future_stays_beside_it() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pool = twin.res();
+    twin.adopt(scope, pool);
+    let session = twin.node(pool, None, None);
+    let made = finished_made(&mut twin, session);
+    twin.adopt(scope, made);
+    let pair = twin.node(pool, Some(made), None);
+    twin.adopt(scope, pair);
+    twin.close(scope, &[pair]);
+    assert_eq!(twin.on.destroys(), "");
+    assert_eq!(twin.on.owners()[pool], "Free", "kept beside the Future, as returned");
+}
+
+/// #1357 with #1250: the pool is a returned chain, one packet, that the finished Future's session borrows. Given as
+/// the Future's argument, it goes into the cache (the walk that takes it dissolves the packet); kept beside the Future
+/// in a pair that the scope does not list (so the close drains no Future and walks what it keeps once), it stays with
+/// the close whole, member by member, though that walk dissolved its packet: the close walks what it keeps again.
+/// Packets on and off agree on owners and destroys at every step, and on the destroys when the Future closes.
+#[test]
+fn a_borrowed_chain_goes_into_the_future_or_stays_beside_it_with_packets_on_and_off() {
+    for beside in [false, true] {
+        let mut twin = Twin::new();
+        let scope = twin.region();
+        let head = twin.returned_chain(10, None);
+        twin.adopt(scope, head);
+        assert!(twin.packets() > 0, "a packet formed");
+        let mark = twin.res();
+        let session = twin.node(mark, Some(head), None);
+        let made = twin.both(|side| {
+            let frame = side.runtime.future_new(6, &[side.objects[head]]);
+            side.runtime.settle(frame, crate::tasks::DONE, side.objects[session]);
+            side.keep(frame)
+        });
+        let keep = if beside {
+            twin.node(mark, Some(head), Some(made))
+        } else {
+            twin.adopt(scope, made);
+            made
+        };
+        twin.close(scope, &[keep]);
+        assert_eq!(twin.on.destroys(), "", "beside {beside}");
+        let below = head - 2;
+        if beside {
+            assert_eq!((twin.on.owners()[head].as_str(), twin.on.owners()[below].as_str()), ("Free", "Free"),
+                "the chain stays beside: {:?}", twin.on.owners());
+        } else {
+            assert!(owned_by(&twin.on, head, made, crate::tasks::Held::Owned), "{:?}", twin.on.owners());
+            assert!(owned_by(&twin.on, below, made, crate::tasks::Held::Owned), "{:?}", twin.on.owners());
+        }
+        let caller = twin.region();
+        twin.track(caller, keep);
+        twin.close(caller, &[]);
+        assert_eq!(twin.on.destroys().lines().count(), 11, "beside {beside}: {}", twin.on.destroys());
+    }
+}
+
+/// #1357: a borrowed value goes where it was reached: through what the Future's INPUTS hold (a driver keeps them
+/// until it closes, and its outcome can be taken alone, #845) into the INPUTS; through the result of a Future its
+/// cache holds into that Future's cache; through a result that is a container (an array) into the cache.
+#[test]
+fn a_value_a_finished_future_borrows_goes_into_the_region_it_was_reached_through() {
+    // Through the INPUTS.
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pool = twin.res();
+    twin.adopt(scope, pool);
+    let receiver = twin.node(pool, None, None);
+    let made = twin.both(|side| {
+        let frame = side.runtime.future_new(5, &[side.end]);
+        let inputs = side.runtime.frame_inputs(frame);
+        side.runtime.region_add(inputs, side.objects[receiver], true);
+        side.runtime.settle(frame, crate::tasks::DONE, 3);
+        side.keep(frame)
+    });
+    twin.adopt(scope, made);
+    twin.close(scope, &[made]);
+    assert_eq!(twin.on.destroys(), "");
+    assert!(owned_by(&twin.on, pool, made, crate::tasks::Held::Inputs), "{:?}", twin.on.owners());
+
+    // Through the result of a Future its cache holds.
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pool = twin.res();
+    twin.adopt(scope, pool);
+    let inner_session = twin.node(pool, None, None);
+    let inner = finished_made(&mut twin, inner_session);
+    let mark = twin.res();
+    let wrap = twin.node(mark, Some(inner), None);
+    let made = finished_made(&mut twin, wrap);
+    assert!(owned_by(&twin.on, inner, made, crate::tasks::Held::Owned), "the outer cache holds the inner Future");
+    twin.adopt(scope, made);
+    twin.close(scope, &[made]);
+    assert_eq!(twin.on.destroys(), "");
+    assert!(owned_by(&twin.on, pool, inner, crate::tasks::Held::Owned), "{:?}", twin.on.owners());
+
+    // Through a result that is a container.
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let pool = twin.res();
+    twin.adopt(scope, pool);
+    let made = twin.both(|side| {
+        let array = side.runtime.heap.allocate_array(Repr::Ref, &[side.objects[pool]]);
+        let frame = side.runtime.future_new(6, &[side.end]);
+        side.runtime.settle(frame, crate::tasks::DONE, array);
+        side.keep(frame)
+    });
+    twin.adopt(scope, made);
+    twin.close(scope, &[made]);
+    assert_eq!(twin.on.destroys(), "");
+    assert!(owned_by(&twin.on, pool, made, crate::tasks::Held::Owned), "{:?}", twin.on.owners());
+}
+
+/// #1357: a static resource (#909 2b) a finished result reaches is not taken: its scope's `resource.leave` closes it.
+#[test]
+fn a_static_resource_a_finished_result_borrows_stays_static() {
+    let mut twin = Twin::new();
+    let scope = twin.region();
+    let lamp = twin.res();
+    twin.both(|side| side.runtime.resource_pin(side.objects[lamp]));
+    let session = twin.node(lamp, None, None);
+    let made = finished_made(&mut twin, session);
+    twin.adopt(scope, made);
+    twin.close(scope, &[made]);
+    assert_eq!(twin.on.owners()[lamp], "Static");
+    assert_eq!(twin.on.destroys(), "");
+}

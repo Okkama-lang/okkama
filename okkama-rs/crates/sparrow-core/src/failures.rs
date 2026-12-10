@@ -1620,12 +1620,14 @@ impl Runtime {
                     // #1313: a child lent a finished Future reads its result, which may reach what only its
                     // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it. #1314 (owner's
                     // rule, 2026-12-06): and only into it and its own regions, never its retained arguments, which it
-                    // reads no more: what only they reach is not kept for the child.
-                    if whole.as_ref().is_some_and(|info| info.lent)
-                        && let Some(result) = self.finished_result(object)
-                    {
-                        self.finished_holdings(object, &mut pending);
-                        pending.push(result);
+                    // reads no more: what only they reach is not kept for the child. #1357: a walk for what a close
+                    // keeps beside its finished Futures stops at one.
+                    let (lent, beside) = whole.as_ref().map_or((false, false), |info| (info.lent, info.beside_finished));
+                    if (lent || beside) && let Some(result) = self.finished_result(object) {
+                        if lent {
+                            self.finished_holdings(object, &mut pending);
+                            pending.push(result);
+                        }
                         continue;
                     }
                     // Retained inputs keep the #578 transfer rules even when
@@ -2725,7 +2727,18 @@ impl Runtime {
         let mut kept: HashSet<Word> =
             if keep.is_empty() { HashSet::default() } else {
                 okkama_devtrace::count!("runtime", "walk from: region close keep");
-                let found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                let mut found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                // #1357: a kept finished Future takes what its result borrows of this region (`finished_keep`; the
+                // Futures a measuring walk passed, else those it found). The keep walk is then repeated: values may
+                // have changed owner, and a kept packet may have dissolved.
+                if self.finished_keep(region, keep, if whole && info.measure { &info.frames } else { &found }) {
+                    info = if info.measure {
+                        packets::WalkInfo::measuring(std::mem::take(&mut info.stops))
+                    } else {
+                        packets::WalkInfo::default()
+                    };
+                    found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                }
                 found.into_iter().chain(info.packets.iter().copied()).collect()
             };
         // Groups add ownership edges, including to bound Futures. Drain
