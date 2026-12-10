@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A channel is checked again when the last pin of its capability goes (#1364; 2026-12-11, Fable's #1347 review F1 follow-up)
+
+- #1347 (F1) keeps a channel readable while a holder outside it pins a capability of it inside a packet. When that
+  pin goes and nobody took the capability, the channel is checked as when a capability dies (`channel_released`):
+  `unpinned_capabilities` in failures.rs, for an unpinned identity that is a capability in a live channel packet.
+- Where the pins go, and where the packets that close then drain: (1) the closing region's own pins
+  (`release_pins_keeping`, which now returns what it released and did not carry): into that region
+  (`close_unpinned_into`), before its destroys; (2) a packet drained in a close (`release_pins(owned)` in the loop):
+  into `others`, drained into the closing region with the rest; (3) a lent child that dies in a close
+  (`release_lent` returns its unpinned identities): into `others` too; (4) a lent child that ends on its own
+  (`release_lent_ended`): into its keeper (the group's packet or the root), which holds the child and is open; the
+  message is destroyed when the group closes (Bible 20.9: a group keeps what its children borrowed). Not done for
+  `release_result_pins` (its keeper, the region whose close just ended, is closed): a known gap, no form found.
+- The PINNED early exit in `unpinned_capabilities` is a shortcut only (`packet_capability_pinned` and
+  `closed_channels` see the remaining pin anyway): a mutation removing it changes nothing.
+
 ## The end's walk of waiters has no depth bound (#1394; 2026-12-07, the independent review of #1391)
 
 - `of_the_end` decides by a path of running waiters (none given up) to a frame nobody awaits that the end started or

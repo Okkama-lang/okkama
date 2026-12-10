@@ -149,6 +149,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   child of the caller's group read the value and finished before the caller's scope closed, the value is now destroyed
   with that scope, after the result, as when the action returns the result itself, instead of when the group closes
   (#1357).
+- An unread message holding a channel capability that a holder outside the channel also kept (an unread message of
+  another channel, a value taken out of one, a child the capability was lent to) is now destroyed once that holder
+  goes without anybody having read the channel: with the closing region that held it, or, for a child that ended
+  without reading it, when the child's group closes. Before, nothing checked the channel again, and its messages
+  (with what they held, a pair of channels holding each other included) were never destroyed (#1364).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).
@@ -174,8 +179,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Unread messages of channels that hold each other's capabilities only through a Future inside a message (in its
   inputs) are still never destroyed, for one channel and for several (#1363); nor are those of a ring of more than 256
   channels (#1347).
-- An unread message holding a channel capability that another holder also pinned is never destroyed when that pin
-  goes and no holder takes the capability: nothing checks the channel again (#1364; the same on 0.7.4).
 - A running child that borrows another group of its block made after its own group (or in an inner block) does not
   keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
   child borrows when it was started directly in that group's block (#1360).

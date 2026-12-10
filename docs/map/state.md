@@ -1,5 +1,27 @@
 # State (update at the end of every task)
 
+## #1364 a channel is checked again when the last pin of its capability goes — fix/1364-unpinned-capability, on release/075-int-4 a0f9bd268 (2026-12-11)
+
+Follow-up of #1347 F1 (Fable's review; probe a2, recovered from the review's transcript into
+r075b/probes1363/a2.ok). Worktree okkama-work/p-0750-1357 (the #1357 one), target t-0750-1357
+(bin/okkama-int4 = a0f9bd268, okkama-fix1364 = the fix, debug); remove both after the merge.
+- Fix (failures.rs, lent.rs): `unpinned_capabilities` checks the channel of a capability in a live packet whose last pin
+  went, as `channel_released` does; `close_unpinned_into` drains what closes. Four places: the closing region's own
+  pins (`release_pins_keeping` returns them), a packet drained in a close, a lent child dying in a close
+  (`release_lent` returns its unpinned identities), a lent child ending on its own (`release_lent_ended`: into its
+  keeper). Not `release_result_pins` (decisions.md).
+- Tests: sparrow-core channel_cycle_tests 11 (+3: the region holding the pin closes, the packet holding it closes, a
+  pair); packet_tests 51 (4 calls adapted to `release_lent`'s result); tweed_ownership
+  `a_channel_whose_last_outside_holder_goes_closes_with_it` (tests/channel_cycles/unpinned.ok, 12 shapes: unread,
+  taken, lent in a block of its own or in the channels' block, pairs and one channel, outside message first or
+  second; three engines and `OKKAMA_VERIFY_OWNERSHIP=1`), `channel` filter 15, channel_pins 15.
+- Mutations (r075b/m1364/mutate.py): no re-check of the closing region's pins (2 unit + integration red), of a drained
+  packet's (1 unit + integration), of a lent child's end (integration), only the own-packet case (1 unit +
+  integration). The PINNED early exit removed: no change (a shortcut; the walk sees the other pin).
+- Differential int4 vs fix (debug, `OKKAMA_VERIFY_OWNERSHIP=1`): tests/channel_cycles, result_borrows, root_cleanup and
+  c1 (235 cases): 6 changed, the #1364 forms, each now without leaks; leaks left only #1363's hidden forms (depth.ok
+  and c1 `future_*`, `both_hidden`), as on the base. t/ and examples (419): 0 changed, the rule never fires.
+
 ## Integration batch 3 of 0.7.5 — release/075-int-3, from release/075 15c7ed0c0 (2026-12-11)
 
 One item: #1398 (fix/1398-vsix-release 4fd22fd07, made on 995ec712d) cherry-picked onto batch 2. Conflicts only in
