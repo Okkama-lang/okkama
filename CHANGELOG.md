@@ -172,6 +172,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   builds the text (`%500000000d` reached 1.5 GB under `--max-memory 64M`), `characters()` measures its array before it
   builds it, and `repeat`, `characters()` and a byte array a builder finishes are written in place, with no host copy
   of the whole result; a large precision pads its zeros at once (1.6 million digits took 23 s) (#1234).
+- An unfinished Future returned by an action whose fresh receiver holds a value of that action (`let pool =
+  Pool("local"); Client(pool).count()`) now keeps the value until its task finishes: the body reads it, and it is
+  destroyed, once, when the body is done with it, or with the Future when the caller drops it unawaited. Before, the
+  value was destroyed with the action, before the body read it (also on 0.7.4). With the value as an argument
+  (`Opener().count(pool)`) it stays with the caller's scope, as before (#1359).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).

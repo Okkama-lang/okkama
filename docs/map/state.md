@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1359 an unfinished Future keeps what its inputs borrow until the task finishes — fix/1359-cold-future-takes-inputs, on fix/1234 8429fb010 (2026-12-11)
+
+Probe tests/result_borrows/k10.ok `cold_receiver` (+ `cold_receiver_dropped`); base: pool closed before
+"maker returned"; fix: after "counts in local" (the task finished), JIT, interpreter, GC stress, verify on.
+- Fix: `input_borrows` in `finished_keep` (lent.rs); decisions.md. Bible 20.9 EN/RU.
+- Tests: tweed_ownership `an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes`
+  (cold_receiver, cold_receiver_dropped, cold_argument), with and without `OKKAMA_VERIFY_OWNERSHIP=1`; regression
+  packet_tests 51, tweed_ownership `result` 29. Mutation: no `input_borrows` → the new test red.
+
 ## #1234 unbounded allocation candidates verified — fix/1234-unbounded-allocations, on fix/1395 94508eebd (2026-12-11)
 
 Each candidate run with bounded inputs first (probes r075b/p1234/c1..c5.ok); results and choices in decisions.md.

@@ -18876,7 +18876,11 @@ well for a finished future returned by the action that owns the value its
 result borrows, a pool the action made for instance (issue #1357): the pool
 goes with the future, whether the caller binds it, takes its result or drops
 it, and is destroyed after the result. A value the action returns beside the
-future, in a pair, stays the caller's like any other returned value.
+future, in a pair, stays the caller's like any other returned value. An
+unfinished future returned by such an action, whose fresh receiver holds the
+pool (`Client(pool).count()`), keeps the pool until its task finishes: the pool
+is destroyed when the body is done with it, or with the future when the caller
+drops it unawaited (issue #1359).
 
 ## 20.10 Streams: `for await`
 

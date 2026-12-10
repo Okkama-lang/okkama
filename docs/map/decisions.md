@@ -4,7 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## Unbounded allocation candidates of #1233's review, verified (#1234; 2026-12-11)
+## An unfinished Future keeps what its own inputs borrow until its task finishes (#1359; owner's decision 2026-12-10)
+
+- Owner: the value is destroyed when the task finishes (the body is done with it), not before the body reads it; no
+  change to `walk`. Cause: `own_inputs` gives a fresh receiver (`Client(pool)`) to the Future's INPUTS, so the close's
+  walk stops at it (owned elsewhere) and the pool it holds closed with the action.
+- `finished_keep` (lent.rs) now also handles kept unfinished Futures: `input_borrows` walks what their INPUTS own
+  (`holdings_walk` with the INPUTS as `own`, `ResultBorrows`) and moves what it reaches of the closing region (or
+  nobody's) into those INPUTS, which close when the task finishes, or with the Future when it is dropped. A Future
+  that owns no inputs is untouched: its retained arguments are the walk's (`cold_argument` stays the caller's).
+- Bible 20.9 EN/RU: one sentence after #1357's.
+
+; 2026-12-11)
 
 - 1 constant ranges: confirmed (compiler panic at the `int` edges, also on 0.7.4); the length is counted in i128.
 - 2 `sprintf_values`: confirmed (1.5 GB RSS under `--max-memory 64M`; a precision of 1.6 million digits 23 s, quadratic);
