@@ -731,9 +731,12 @@ so the starter keeps what the child borrows. A child bound in an inner block,
 `lamp` from the action around the block: when that action ends, the child is
 still running, and `lamp` waits for the end of the program as well. Every
 owner the child borrows from keeps the value, not only the one it leaves. A
-group is not kept this way yet: a group that a running child of another group
-borrows can close with its own block while the child still runs (issues #1356,
-#1360), so wait for such a child before that block ends.
+group is kept this way too: a group that a running task borrows, a child of
+another group of the block, one started directly in the block or a spawned
+task, goes with the task when its block closes, whatever the order in which
+the groups were made, and closes after the task has finished (issues #1356,
+#1360). If it reaches the end of the program, the end awaits its `async
+destroy` (Section 20.13).
 
 A future that has finished with a result and is then given to a child reads
 its arguments no more, so it keeps nothing alive for that child that only its

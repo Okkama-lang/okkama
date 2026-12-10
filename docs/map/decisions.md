@@ -4,7 +4,24 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A gated child's pins end with it: variant C (#1358; owner's decision 2026-12-10; Fable's design 2 §6)
+## A group a running task borrows goes with the task (#1356, #1360; owner's decision 2026-12-10)
+
+- Owner: the borrowed group goes with the running child in every form (older, newer, inner, flat), lives until the
+  child finishes; at the end the end awaits its async destroy (#1367); tests that expected the opposite are rewritten.
+- `region_close_until`: (1) before any group of the close closes, a Future of the region that can still run and whose
+  walk reaches a non-discarding group of this close leaves (`lend_runnable`) with what it reaches: the flat forms
+  (Fable's design 2 §5.6 prototype, narrowed); (2) the Futures that come out of a drained region leave at once, before
+  the next group closes (§5.2 a; before: only once no group was left, the owner's 2026-12-06 variant).
+- Narrowed against the prototype: not a member a discarding group holds, and not a Future that borrows no group of
+  the close (the prototype lent every runnable Future first: a spawned reader of a let-go member then took that
+  member to the root before its group let it go, "await of a consumed Future", the two #1317 tests; they stay green
+  here, unchanged). A mutation without the "borrows a group" filter changes no test; kept as the rule's own scope.
+- Rewritten (owner): the four tests with an async destroy waiting for a gate a spawned task sets
+  (`RESULT_BORROWS_ASYNC`, k6 `late`, `lent`, `taken_running`): the group goes with the task that borrows it, the end
+  cancels that task first, the destroy cannot complete: exit 1 with "the end of the program cannot complete", the pool
+  destroyed once (#1367's documented outcome; no "released in a synchronous scope").
+
+; owner's decision 2026-12-10; Fable's design 2 §6)
 
 - #1311 G2 pinned what a close kept for a child that passed the gate until the child closed (`until_closed`). Now the
   pins end when the child ends, as any lent child's; what its cached result borrows is pinned then (`publish`, #1346

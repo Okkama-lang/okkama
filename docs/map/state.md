@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1356, #1360 a group a running task borrows goes with the task — fix/1356-1360-group-goes-with-child, on fix/1358 8d7b804f3 (2026-12-11)
+
+Owner's decision 2026-12-10 (both issues). Fable's design 2 §5 (a) and the §5.6 flat prototype (recovered from the
+design agent's transcript, r075b/p1356/flat.diff), narrowed (decisions.md).
+- Fix: `region_close_until` (failures.rs): early pass for runnable Futures that borrow a non-discarding group of the
+  close; survivors of a drained region leave at once.
+- Tests: tweed_ownership `a_group_a_running_child_borrows_goes_with_the_child_in_every_form` (k9 flat_older,
+  flat_newer, flat_outer, inner_group; k16 block_fails, block_fails_inner, with_async_destroy; k17 older/newer and
+  twins); four async-destroy tests rewritten (owner) and renamed; the two #1317 let-go tests stay green unchanged;
+  tweed_ownership 220/220.
+- Mutations (r075b/m1356/mutate.py): no early pass → red; survivors only once no group is left → red; the "borrows a
+  group" filter removed → no test tells (kept as the rule's scope).
+- Differential fix1358 vs fix1356 (662): 17 changed (+2 fs/file parallel-run noise): k9/k16/k17 forms, k6 early/late/
+  lent/taken_running (exit 1, the end reports the destroy waiting for a cancelled task), q2 dies_*, q4 * (the group at
+  the end); no leaks. Bible `build.py --check` green.
+- Old PR #1366 (fix/1356-carry-futures) is superseded: close it.
+
 ## #1358 variant C: a gated child's pins end with it — fix/1358-variant-c, on fix/1359 fea88a04c (2026-12-11)
 
 Owner's decision 2026-12-10 (variant C), Fable's design 2 §6 (recovered from the design agent's transcript into
