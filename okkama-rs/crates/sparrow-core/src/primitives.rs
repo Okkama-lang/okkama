@@ -121,6 +121,19 @@ pub struct Channel {
     /// all of `holders` are such, the channel may be one of a set whose unread messages only hold each other's
     /// capabilities (`Runtime::closed_channels`).
     pub in_packets: usize,
+    /// #1363: of `holders`, the capabilities hidden in a Future that a channel's live packet owns (in its inputs or its
+    /// cache, as `Worker().holds(pongs.sending())` in an unread message): a hint, kept as such a Future enters or
+    /// leaves a packet. `closed_channels` finds them itself; this only tells it a channel may be closed with them.
+    pub hidden: usize,
+}
+
+impl Channel {
+    /// #1347, #1363: every capability counted in `holders` may sit in packets (another channel's, or hidden in a Future
+    /// there): the channel may be one of a set whose unread messages hold only each other, which `closed_channels`
+    /// decides by walking them.
+    pub fn may_be_inside(&self) -> bool {
+        self.holders <= self.in_packets + self.hidden
+    }
 }
 
 /// Persistent configuration and one active request. Endpoints are ordinary

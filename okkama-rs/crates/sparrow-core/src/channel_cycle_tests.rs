@@ -6,9 +6,11 @@ use super::*;
 use crate::primitives::{Channel, State};
 
 const PROGRAM: &str = "sparrow 19\nmodule \"channels\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
+    type t3 future t0\n\
     object obj0 \"Res\" {\n field \"n\" t0\n destroy f1\n}\n\
     object obj1 \"Cap\" {\n destroy f2\n}\n\
     object obj2 \"Msg\" {\n field \"r\" t1\n field \"cap\" t2\n}\n\
+    object obj3 \"Note\" {\n field \"r\" t1\n field \"later\" t3\n}\n\
     function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
     function f1 \"Res.destroy\" {\n registers [t1]\n params [r0]\n result void\n 0: ret _\n}\n\
     function f2 \"Cap.destroy\" {\n registers [t2]\n params [r0]\n result void\n 0: ret _\n}\n\
@@ -48,7 +50,7 @@ impl World {
     fn channel(&mut self) -> Rc<RefCell<Channel>> {
         Rc::new(RefCell::new(Channel {
             capacity: 4, closed: false, repr: None, messages: Default::default(), senders: Default::default(),
-            receivers: Default::default(), packet: UNBOUND, holders: 0, in_packets: 0,
+            receivers: Default::default(), packet: UNBOUND, holders: 0, in_packets: 0, hidden: 0,
         }))
     }
 
@@ -348,4 +350,43 @@ fn a_cycle_closes_when_its_outside_pin_goes() {
     world.close(outside);
     assert_eq!(world.res_destroyed(), 2);
     assert_eq!((x.borrow().packet, y.borrow().packet), (UNBOUND, UNBOUND));
+}
+
+/// #1363: a channel whose own capability is hidden in the inputs of a Future its unread message holds (`Note(Res,
+/// Worker().holds(notes.sending()))`) closes with its binding, as when the message holds the capability: only the
+/// reader of the message can await that Future. Not when the Future runs (it can read the channel itself), nor when
+/// somebody pins it (whoever holds the pin can await it): a missed close there, never a wrong one.
+#[test]
+fn a_capability_hidden_in_a_cold_future_of_an_unread_message_counts_inside() {
+    for case in ["cold", "running", "pinned"] {
+        let mut world = World::new();
+        let scope = world.region();
+        let outside = world.region();
+        let x = world.channel();
+        world.bound(scope, &x);
+        let future = world.runtime.future_new(3, &[]);
+        world.runtime.roots.push((future, Repr::Ref));
+        let cap = world.capability(&x);
+        let inputs = world.runtime.frame_inputs(future);
+        world.runtime.set_owner(cap, Owner::Region(inputs));
+        world.runtime.region_push(inputs, cap);
+        match case {
+            "running" => crate::tasks::set(future, crate::tasks::STATE, crate::tasks::RUNNING),
+            "pinned" => world.runtime.pin(future, outside),
+            _ => {}
+        }
+        let res = world.runtime.heap.object_new(0, &[7]);
+        world.runtime.created(0, res);
+        let message = world.runtime.heap.object_new(3, &[res, future]);
+        world.runtime.created(3, message);
+        world.runtime.roots.push((message, Repr::Ref));
+        x.borrow_mut().messages.push_back(message);
+        let sender = world.sender;
+        world.runtime.message_accept(sender, &x, message, Repr::Ref);
+        assert_eq!(world.runtime.owner_of(future), Some(Owner::Region(x.borrow().packet)), "{case}: the packet owns it");
+        assert_eq!(counts(&x), (2, 0), "{case}: the binding and the hidden capability");
+        world.close(scope);
+        assert_eq!(world.res_destroyed(), usize::from(case == "cold"), "{case}");
+        assert_eq!(x.borrow().packet == UNBOUND, case == "cold", "{case}");
+    }
 }

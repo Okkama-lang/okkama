@@ -6122,15 +6122,39 @@ fn a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_
     }
 }
 
-/// #1347: a capability hidden in the inputs of a Future inside an unread message is not seen as inside the set, so
-/// the cycle is never closed under a reader that reaches the channel through it: main reads through a receiving end
-/// and awaits the Future (`future_read`), or a worker reads through the Future it found in a message.
+/// #1347: the cycle is never closed under a reader that reaches the channel through a capability hidden in the inputs
+/// of a Future inside an unread message: main reads through a receiving end and awaits the Future (`future_read`), or a
+/// worker reads through the Future it found in a message.
 #[test]
 fn a_capability_hidden_in_a_future_of_a_message_does_not_close_the_cycle_under_its_reader() {
     channel_cycle_file("depth.ok", "future_read",
         "block ends\nblock closed\nread ping\ndestroyed pong\nawaited\ndestroyed ping\nmain ends\n");
     channel_cycle_file("depth.ok", "hidden_reader",
         "block ends\nblock closed\nread pung\nworker read pang\ndestroyed pang\nawaited\ndestroyed pung\nmain ends\n");
+}
+
+/// #1363: a capability hidden in a Future inside an unread message (its inputs own it, or those of a Future it owns; a
+/// Future that does not run and nobody pins) counts as inside the set: nobody but the message's reader can await the
+/// Future. The cycle closes as one whose messages hold the capabilities themselves: with the receiving end main keeps
+/// (`future_unread`, `future_none`), or with the block when nothing outside holds a capability (`future_cycle`,
+/// `both_hidden`, and a channel hidden in its own message, `own`, `nested`), each message once. Its twins read the
+/// message and await the Future (`*_read`), and a Future that already runs reads the channel itself (`started`): nothing
+/// closes under them.
+#[test]
+fn a_capability_hidden_in_a_future_of_a_message_counts_inside_the_cycle() {
+    for shape in ["future_unread", "future_none"] {
+        channel_cycle_file("depth.ok", shape, "block ends\nblock closed\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    channel_cycle_file("depth.ok", "future_cycle", "block ends\ndestroyed pong\ndestroyed ping\nblock closed\nmain ends\n");
+    channel_cycle_file("depth.ok", "both_hidden", "block ends\ndestroyed pung\ndestroyed pang\nblock closed\nmain ends\n");
+    for shape in ["own", "nested"] {
+        channel_cycle_file("hidden.ok", shape, "block ends\ndestroyed note\nblock closed\nmain ends\n");
+    }
+    channel_cycle_file("hidden.ok", "own_read", "block ends\nblock closed\nread note\nheld\nawaited\ndestroyed note\nmain ends\n");
+    channel_cycle_file("hidden.ok", "nested_read",
+        "block ends\nblock closed\nread note\nheld\nouter\nawaited\ndestroyed note\nmain ends\n");
+    channel_cycle_file("hidden.ok", "started",
+        "block ends\nblock closed\nworker read note\ndestroyed note\ngroup waited\nmain ends\n");
 }
 
 /// #1347: the cycle in an action's scope on the failure paths. A failing message destroy is delivered to the caller;

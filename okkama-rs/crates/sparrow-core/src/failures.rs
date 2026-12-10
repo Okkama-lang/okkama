@@ -808,7 +808,17 @@ impl Runtime {
     /// #1347: one entering or leaving another channel's packet still holds its own packet open, and is counted in
     /// `in_packets` as well.
     fn capability_moved(&mut self, object: Word, was: Owner, now: Owner) {
-        if heap::kind(self.heap.header_of(object)) != heap::OBJECT {
+        let kind = heap::kind(self.heap.header_of(object));
+        if kind == heap::FRAME {
+            // #1363: a Future entering or leaving a channel's live packet takes the capabilities hidden in it along.
+            let in_packet = |runtime: &Self, owner: Owner| matches!(owner, Owner::Region(region) if runtime.channel_packet(region));
+            let (left, entered) = (in_packet(self, was), in_packet(self, now));
+            if left != entered {
+                self.hidden_moved(object, entered);
+            }
+            return;
+        }
+        if kind != heap::OBJECT {
             return;
         }
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return };
@@ -852,6 +862,53 @@ impl Runtime {
         self.channel_packets.get(&region).and_then(std::rc::Weak::upgrade).is_some_and(|channel| channel.borrow().packet == region)
     }
 
+    /// #1363: the channel capabilities hidden in `future`: what its own regions (its inputs, its cache) own and, through
+    /// the Futures they own, theirs. Only through a Future that cannot read them now: not running (a cold one, or one
+    /// that has settled, whose result only the reader of the message reaches) and pinned by nobody (nobody outside can
+    /// await it). What a walk through anything else would find stays unseen: a missed close, never a wrong one.
+    fn hidden_capabilities(&self, future: Word, found: &mut Vec<Word>) {
+        let mut pending = vec![future];
+        while let Some(frame) = pending.pop() {
+            if crate::tasks::get(frame, crate::tasks::STATE) == crate::tasks::RUNNING
+                || self.heap.header_of(frame) & heap::PINNED != 0
+            {
+                continue;
+            }
+            for held in [crate::tasks::Held::Owned, crate::tasks::Held::Inputs] {
+                let region = self.held(frame, held);
+                if region == UNBOUND {
+                    continue;
+                }
+                for index in 0..self.region_len(region) {
+                    let entry = self.region_get(region, index);
+                    if self.owner_of(entry) != Some(Owner::Region(region)) {
+                        continue;
+                    }
+                    match heap::kind(self.heap.header_of(entry)) {
+                        heap::FRAME => pending.push(entry),
+                        heap::OBJECT if matches!(self.states.get(&entry), Some(crate::primitives::State::Channel(_))) => {
+                            found.push(entry);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// #1363: `future` entered a channel's live packet (`entered`) or left one: the capabilities hidden in it count in
+    /// their channels' `hidden` hint, or no longer.
+    fn hidden_moved(&mut self, future: Word, entered: bool) {
+        let mut found = Vec::new();
+        self.hidden_capabilities(future, &mut found);
+        for capability in found {
+            if let Some(crate::primitives::State::Channel(channel)) = self.states.get(&capability) {
+                let mut channel = channel.borrow_mut();
+                channel.hidden = if entered { channel.hidden + 1 } else { channel.hidden.saturating_sub(1) };
+            }
+        }
+    }
+
     /// #1312: `object`, a capability a pin just handed to `holder`, went into its own channel's packet, and no
     /// capability outside the packet is left: only its own messages hold it, so it closes now (the packet, taken
     /// from the channel, to drain into the closing region). #1347: the capability went into a packet and every
@@ -860,9 +917,9 @@ impl Runtime {
     fn packet_held_only_by_itself(&mut self, object: Word, holder: Word, others: &mut Vec<Word>) -> Option<Word> {
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
         let channel = channel.clone();
-        let (packet, holders, in_packets) = {
+        let (packet, holders, inside) = {
             let channel = channel.borrow();
-            (channel.packet, channel.holders, channel.in_packets)
+            (channel.packet, channel.holders, channel.may_be_inside())
         };
         if packet == UNBOUND {
             return None;
@@ -874,7 +931,7 @@ impl Runtime {
                 return Some(self.take_packet(&channel));
             }
             others.extend(self.closed_channels(channel));
-        } else if holders > 0 && holders == in_packets {
+        } else if holders > 0 && inside {
             others.extend(self.closed_channels(channel));
         }
         None
@@ -891,6 +948,11 @@ impl Runtime {
         let mut seen = crate::word::FastSet::default();
         for index in 0..self.region_len(packet) {
             let entry = self.region_get(packet, index);
+            // #1363: a Future of its messages no longer hides its capabilities in a live packet.
+            if heap::kind(self.heap.header_of(entry)) == heap::FRAME && self.owner_of(entry) == Some(Owner::Region(packet)) {
+                self.hidden_moved(entry, false);
+                continue;
+            }
             if let Some(other) = self.capability_in(packet, entry)
                 && !Rc::ptr_eq(&other, channel)
                 && seen.insert(entry)
@@ -938,6 +1000,10 @@ impl Runtime {
     /// account for all its `holders`; what depends on it is then checked again (a work list, so each record is seen
     /// once). What is left is reachable only through its own packets: no capability of it is outside them or pinned
     /// by a holder outside them.
+    ///
+    /// #1363: a capability hidden in a Future a member's packet owns (`hidden_capabilities`: not running, not pinned)
+    /// is a record of that member as well, and counts in `inside` even for its own channel (it is in `holders`). A
+    /// candidate is admitted by `Channel::may_be_inside`, which counts the `hidden` hint.
     fn closed_channels(&mut self, start: Rc<RefCell<crate::primitives::Channel>>) -> Vec<Word> {
         okkama_devtrace::count!("runtime", "channel: walk for packets holding only each other (#1347)");
         let mut members = vec![start.clone()];
@@ -948,47 +1014,65 @@ impl Runtime {
         let mut records: Vec<(usize, usize, Vec<Word>)> = Vec::new();
         let mut inside = vec![0usize];
         let mut steps = 0u64;
+        // #1363: the capabilities of one entry: itself, or those hidden in a Future (`hidden_capabilities`).
+        let mut found: Vec<Word> = Vec::new();
         let mut at = 0;
         while at < members.len() {
             let packet = members[at].borrow().packet;
             for slot in 0..self.region_len(packet) {
                 steps += 1;
                 let entry = self.region_get(packet, slot);
-                let Some(channel) = self.capability_in(packet, entry) else { continue };
-                let pins: Vec<Word> = if self.heap.header_of(entry) & heap::PINNED == 0 { Vec::new() } else {
-                    self.resources.pins.get(&entry)
-                        .map(|holders| holders.iter().copied().filter(|&holder| holder != packet).collect())
-                        .unwrap_or_default()
-                };
-                let own = Rc::ptr_eq(&channel, &members[at]);
-                if own && pins.is_empty() {
-                    // Not in `holders`, and only its own packet holds it.
-                    continue;
-                }
-                let member = match index.get(&Rc::as_ptr(&channel)) {
-                    Some(&member) => member,
-                    None => {
-                        let candidate = channel.borrow();
-                        if candidate.packet == UNBOUND || candidate.holders != candidate.in_packets {
-                            // Nothing to close, or held from outside: what it holds is no concern of this set.
-                            continue;
-                        }
-                        drop(candidate);
-                        if members.len() == CLOSED_CHANNELS_MEMBERS {
-                            okkama_devtrace::count!("runtime", "channel: walk gave up, too many channels (#1347)");
-                            self.dev_channel_walk(steps, members.len());
-                            return Vec::new();
-                        }
-                        index.insert(Rc::as_ptr(&channel), members.len());
-                        members.push(channel);
-                        inside.push(0);
-                        members.len() - 1
+                found.clear();
+                let hidden = heap::kind(self.heap.header_of(entry)) == heap::FRAME
+                    && self.owner_of(entry) == Some(Owner::Region(packet));
+                if hidden {
+                    self.hidden_capabilities(entry, &mut found);
+                    if !found.is_empty() {
+                        okkama_devtrace::count!("runtime", "channel: walk found capabilities hidden in a Future (#1363)");
                     }
-                };
-                if !own {
-                    inside[member] += 1;
+                } else if self.capability_in(packet, entry).is_some() {
+                    found.push(entry);
                 }
-                records.push((member, at, pins));
+                for &capability in &found {
+                    steps += 1;
+                    let Some(crate::primitives::State::Channel(channel)) = self.states.get(&capability) else { continue };
+                    let channel = channel.clone();
+                    let pins: Vec<Word> = if self.heap.header_of(capability) & heap::PINNED == 0 { Vec::new() } else {
+                        self.resources.pins.get(&capability)
+                            .map(|holders| holders.iter().copied().filter(|&holder| holder != packet).collect())
+                            .unwrap_or_default()
+                    };
+                    let own = Rc::ptr_eq(&channel, &members[at]);
+                    if own && !hidden && pins.is_empty() {
+                        // Not in `holders`, and only its own packet holds it.
+                        continue;
+                    }
+                    let member = match index.get(&Rc::as_ptr(&channel)) {
+                        Some(&member) => member,
+                        None => {
+                            let candidate = channel.borrow();
+                            if candidate.packet == UNBOUND || !candidate.may_be_inside() {
+                                // Nothing to close, or held from outside: what it holds is no concern of this set.
+                                continue;
+                            }
+                            drop(candidate);
+                            if members.len() == CLOSED_CHANNELS_MEMBERS {
+                                okkama_devtrace::count!("runtime", "channel: walk gave up, too many channels (#1347)");
+                                self.dev_channel_walk(steps, members.len());
+                                return Vec::new();
+                            }
+                            index.insert(Rc::as_ptr(&channel), members.len());
+                            members.push(channel);
+                            inside.push(0);
+                            members.len() - 1
+                        }
+                    };
+                    // A hidden capability, even of this very channel, counts in `holders`: its owner is the Future's.
+                    if !own || hidden {
+                        inside[member] += 1;
+                    }
+                    records.push((member, at, pins));
+                }
             }
             at += 1;
         }
@@ -1255,9 +1339,9 @@ impl Runtime {
                 continue;
             }
             let channel = channel.clone();
-            let (packet, holders, in_packets) = {
+            let (packet, holders, inside) = {
                 let channel = channel.borrow();
-                (channel.packet, channel.holders, channel.in_packets)
+                (channel.packet, channel.holders, channel.may_be_inside())
             };
             if packet == UNBOUND {
                 continue;
@@ -1265,7 +1349,7 @@ impl Runtime {
             if holders == 0 && (self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel)) {
                 okkama_devtrace::count!("runtime", "channel: packet closed, its capability's last pin gone (#1364)");
                 packets.push(self.take_packet(&channel));
-            } else if holders == 0 || holders == in_packets {
+            } else if holders == 0 || inside {
                 okkama_devtrace::count!("runtime", "channel: checked again, its capability's last pin gone (#1364)");
                 packets.extend(self.closed_channels(channel));
             }
@@ -1421,12 +1505,12 @@ impl Runtime {
     /// only each other (`closed_channels`) go into `others`, to close with it.
     fn channel_released(&mut self, object: Word, others: &mut Vec<Word>) -> Option<Word> {
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
-        let (packet, holders, in_packets) = {
+        let (packet, holders, inside) = {
             let mut channel = channel.borrow_mut();
             channel.holders = channel.holders.saturating_sub(1);
-            (channel.packet, channel.holders, channel.in_packets)
+            (channel.packet, channel.holders, channel.may_be_inside())
         };
-        if packet == UNBOUND || (holders > 0 && holders != in_packets) {
+        if packet == UNBOUND || (holders > 0 && !inside) {
             return None;
         }
         let channel = channel.clone();

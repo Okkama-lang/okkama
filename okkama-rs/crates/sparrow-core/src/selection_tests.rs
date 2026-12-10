@@ -48,7 +48,7 @@ fn runtime() -> Box<Runtime> {
 fn endpoint(r: &mut Runtime, capacity: usize) -> (Word, Rc<RefCell<Channel>>) {
     let channel = Rc::new(RefCell::new(Channel {
         capacity, closed: false, repr: None, messages: VecDeque::new(),
-        senders: VecDeque::new(), receivers: VecDeque::new(), packet: UNBOUND, holders: 0, in_packets: 0,
+        senders: VecDeque::new(), receivers: VecDeque::new(), packet: UNBOUND, holders: 0, in_packets: 0, hidden: 0,
     }));
     let object = r.heap.object_new(0, &[]);
     r.state_new(object, State::Channel(channel.clone()));
