@@ -286,7 +286,11 @@ impl Runtime {
             if heap::kind(self.heap.header_of(frame)) == heap::FRAME
                 && self.owner_of(frame).is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
             {
-                self.result_borrows(frame, region, &mut borrowed);
+                if crate::tasks::get(frame, crate::tasks::STATE) == crate::tasks::DONE {
+                    self.result_borrows(frame, region, &mut borrowed);
+                } else {
+                    self.input_borrows(frame, region, &mut borrowed);
+                }
             }
         }
         if borrowed.is_empty() {
@@ -326,6 +330,24 @@ impl Runtime {
             }
         }
         true
+    }
+
+    /// #1359 (owner's decision, 2026-12-10: the value lives until the task finishes): what unfinished `future`'s own
+    /// inputs borrow of `region` or of nobody, reached through what its INPUTS own (a fresh receiver, `Client(pool)
+    /// .count()` returned by the action that owns `pool`, which the close's walk stops at: it is the Future's). It goes
+    /// into those INPUTS (reached via them), which close when the task finishes. Nothing when the Future owns no
+    /// inputs: its retained arguments are the close's own walk's (`cold_argument` keeps its pool with the Future).
+    fn input_borrows(&mut self, future: Word, region: Word, borrowed: &mut Vec<(Word, Word)>) {
+        let inputs = self.held(future, crate::tasks::Held::Inputs);
+        if inputs == UNBOUND || self.region_len(inputs) == 0 {
+            return;
+        }
+        okkama_devtrace::count!("runtime", "walk from: what a kept unfinished Future's inputs borrow (#1359)");
+        let mut pending = Vec::new();
+        for index in 0..self.region_len(inputs) {
+            pending.push((self.region_get(inputs, index), Repr::Ref, inputs));
+        }
+        self.holdings_walk(pending, &[inputs], &mut ResultBorrows { region, borrowed });
     }
 
     /// #1357: what finished `future`'s result borrows of `region` or of nobody, reached through the result and what

@@ -5140,6 +5140,19 @@ fn result_borrows_shape(file: &str, shape: &str, status: i32, expected: &str) {
     assert!(!summary.contains("left owned at shutdown"), "{summary}");
 }
 
+/// #1359 (owner's decision, 2026-12-10): an action returns an unfinished Future whose fresh receiver holds a value of
+/// the action (`Client(pool).count()`): the value lives until the task finishes (its body is done with it), once, and
+/// not before the body reads it; dropped unawaited, it goes with the Future. Its twin with the value as an argument
+/// keeps it with the caller's scope, as before. Before, the value closed with the action, before the body read it.
+#[test]
+fn an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes() {
+    result_borrows_shape("k10.ok", "cold_receiver", 0,
+        "maker returned\ncounts in local\npool closed: local\ngot 7\nblock ends\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_receiver_dropped", 0, "maker returned\nblock ends\npool closed: local\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_argument", 0,
+        "maker returned\ncounts in local\ngot 7\nblock ends\npool closed: local\nmain ends\n");
+}
+
 #[test]
 fn a_group_child_finishing_after_its_block_keeps_what_its_result_borrows_through_its_destroy() {
     // Fix B: the child still runs when the inner block closes and finishes before the block owning the lamp closes;
