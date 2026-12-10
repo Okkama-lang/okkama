@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## Integration batch 3 of 0.7.5 — release/075-int-3, from release/075 15c7ed0c0 (2026-12-11)
+
+One item: #1398 (fix/1398-vsix-release 4fd22fd07, made on 995ec712d) cherry-picked onto batch 2. Conflicts only in
+text: CHANGELOG.md, docs/map/state.md, docs/map/decisions.md (both entries kept) and vscode-okkama/README.md (the
+#1399 sentence about a module's other files joined to #1398's "Diagnostics" point). Code maps current, std inventory
+current, no Bible chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into
+release/075, Wave on wave/075-int-3 (incl. the VSIX job), all at the exact candidate SHA. Differential: none (#1398
+is tooling, no runtime or compiler change).
+
 ## Integration batch 2 of 0.7.5 — release/075-int-2, from release/075 995ec712d (2026-12-10)
 
 One item: #1399 (fix/1399-lsp-source-set a8285b517, made on 30ad5d072) cherry-picked onto batch 1. Conflicts only in
