@@ -422,16 +422,41 @@ impl Runtime {
     /// (#1313: `Reader(lamp).later()` reaches `lamp` only through the receiver its INPUTS own; a Future such a value
     /// holds, `Wrap(Reader(lamp).later())`, is owned there too, and its own inputs are looked at in turn).
     fn pin_stops(&mut self, stops: &[(Word, Repr)], keeper: Word, holder: Word, own: &[Word]) {
+        let pending = stops.iter().map(|&(word, repr)| (word, repr, UNBOUND)).collect();
+        let steps = self.holdings_walk(pending, own, &mut Pins { keeper, holder });
+        if self.stats.is_some() {
+            let held = self.resources.pins.values().map(Vec::len).sum::<usize>() as u64;
+            if let Some(stats) = &mut self.stats {
+                let peak = stats.entry(PINS_PEAK_STAT.to_string()).or_default();
+                *peak = (*peak).max(held);
+                *stats.entry(LENT_STEPS_STAT.to_string()).or_default() += steps;
+            }
+        }
+    }
+
+    /// The walk of what a Future holds, shared by its two uses (#1357: one rule in one place): from `pending` (a
+    /// value, its representation, and where it was reached), through summarized containers and through what the
+    /// regions in `own` own, to the identities and Futures owned elsewhere or by nobody, where `at` decides. An
+    /// identity `own` owns is looked into (its fields); so is a Future `own` owns (its regions join `own`; its
+    /// retained arguments, or once it has finished its regions' entries and its result, #1314). A Future owned
+    /// elsewhere is looked into too once it has finished: its cache joins `own` and its result is walked (a child that
+    /// awaits it reads that result). Each step carries `via`: the region of `own` that owns the object it was reached
+    /// through, or the Future whose result it was reached through (that Future's cache); `pending`'s own `via`s for
+    /// the first values. Returns the steps taken.
+    pub(super) fn holdings_walk(
+        &mut self,
+        mut pending: Vec<(Word, Repr, Word)>,
+        own: &[Word],
+        at: &mut impl AtHolding,
+    ) -> u64 {
         let mut own = own.to_vec();
-        let mut pending: Vec<(Word, Repr)> = stops.to_vec();
         let mut seen = Vec::new();
         let mut steps = 0u64;
-        while let Some((word, repr)) = pending.pop() {
+        while let Some((word, repr, via)) = pending.pop() {
             steps += 1;
             let Some(object) = repr.pointer(word) else { continue };
             let header = self.heap.header_of(object);
             if heap::kind(header) == heap::OBJECT && header & heap::IDENTITY != 0 {
-                let pinned = self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder));
                 match self.owner_of(object) {
                     // #1313: what a Future owns itself (a fresh receiver or argument in its INPUTS) ends with it and
                     // is not pinned, but the child reads what it holds: its fields are looked at like any stop.
@@ -441,36 +466,25 @@ impl Runtime {
                             seen.push(object);
                             let layout = &self.heap.layouts().objects[descriptor];
                             for (index, &field) in layout.iter().enumerate() {
-                                pending.push((self.heap.field(object, index), field));
+                                pending.push((self.heap.field(object, index), field, owner));
                             }
                         }
                     }
-                    Some(Owner::Region(owner)) if owner != keeper && owner != holder && !own.contains(&owner) && !pinned => {
-                        self.pin(object, holder);
-                    }
-                    Some(Owner::Static) if !pinned => self.pin(object, holder),
-                    _ => {}
+                    owner => at.identity(self, object, owner, via),
                 }
                 continue;
             }
             if heap::kind(header) == heap::FRAME {
                 // #1313: a Future reached through what the survivor owns, and owned there too, runs as part of it.
                 let owner = self.owner_of(object);
-                let owned = matches!(owner, Some(Owner::Region(owner)) if own.contains(&owner));
-                if !owned {
-                    // A Future another owner keeps (one made earlier, cold or finished, held by a fresh receiver) is
-                    // lent like the Futures the walk passes (`lend`'s frames loop, #1252 m2): its owner's close hands
-                    // it, with its outcome, to the keeper while the child can still await it.
-                    let lent = match owner {
-                        Some(Owner::Region(owner)) => owner != keeper && owner != holder,
-                        Some(Owner::Free) => self.held_by_a_group(object),
-                        _ => false,
-                    };
-                    if lent && !self.resources.pins.get(&object).is_some_and(|holders| holders.contains(&holder)) {
-                        self.pin(object, holder);
-                    }
+                let owned = match owner {
+                    Some(Owner::Region(owner)) if own.contains(&owner) => owner,
+                    _ => UNBOUND,
+                };
+                if owned == UNBOUND {
+                    at.future(self, object, owner, via);
                     // Its result once it has finished is read by the child, as when the walk passes the Future: its
-                    // cache stays with it, and what the result reaches of other owners is pinned (an inner block's
+                    // cache stays with it, and what the result reaches of other owners is looked at (an inner block's
                     // value in the result of a Future an outer group holds closes before that Future's owner).
                     if self.heap.visit(object) {
                         seen.push(object);
@@ -478,7 +492,7 @@ impl Runtime {
                         if cache != UNBOUND && !own.contains(&cache) {
                             own.push(cache);
                         }
-                        pending.extend(self.finished_result(object));
+                        pending.extend(self.finished_result(object).map(|(word, repr)| (word, repr, object)));
                     }
                     continue;
                 }
@@ -492,14 +506,14 @@ impl Runtime {
                     }
                     // Its retained arguments, as the walk reads them; once it has finished, its own regions'
                     // entries and its result instead (#1314).
-                    if let Some(result) = self.finished_result(object) {
-                        self.finished_holdings(object, &mut pending);
-                        pending.push(result);
+                    if let Some((result, repr)) = self.finished_result(object) {
+                        self.finished_holdings_each(object, |entry, region| pending.push((entry, Repr::Ref, region)));
+                        pending.push((result, repr, object));
                     } else {
                         let function = heap::payload(header) as usize;
                         let layout = &self.heap.layouts().frames[function];
                         for index in self.retained_arguments(function) {
-                            pending.push((self.heap.field(object, index), layout[index]));
+                            pending.push((self.heap.field(object, index), layout[index], owned));
                         }
                     }
                 }
@@ -517,19 +531,19 @@ impl Runtime {
             seen.push(object);
             match heap::kind(header) {
                 heap::ARRAY => {
-                    pending.extend(self.heap.elements(object).iter().map(|&element| (element, Repr::Ref)));
+                    pending.extend(self.heap.elements(object).iter().map(|&element| (element, Repr::Ref, via)));
                 }
                 heap::CLOSURE => {
                     let layout = &self.heap.layouts().closures[heap::payload(header) as usize];
                     for (index, &field) in layout.iter().enumerate() {
-                        pending.push((self.heap.field(object, index), field));
+                        pending.push((self.heap.field(object, index), field, via));
                     }
                 }
                 _ => {
                     if let Some(map) = self.heap.payload::<crate::ops::MapValue>(object) {
-                        pending.extend(map.entries.values().map(|(_, value)| (*value, map.value)));
+                        pending.extend(map.entries.values().map(|(_, value)| (*value, map.value, via)));
                     } else if let Some(boxed) = self.heap.payload::<crate::ops::AnyBox>(object) {
-                        pending.push((boxed.value, boxed.repr));
+                        pending.push((boxed.value, boxed.repr, via));
                     }
                 }
             }
@@ -537,13 +551,52 @@ impl Runtime {
         for object in seen {
             self.heap.unvisit(object);
         }
-        if self.stats.is_some() {
-            let held = self.resources.pins.values().map(Vec::len).sum::<usize>() as u64;
-            if let Some(stats) = &mut self.stats {
-                let peak = stats.entry(PINS_PEAK_STAT.to_string()).or_default();
-                *peak = (*peak).max(held);
-                *stats.entry(LENT_STEPS_STAT.to_string()).or_default() += steps;
-            }
+        steps
+    }
+}
+
+/// What `holdings_walk` does where it meets an identity or a Future that no region of its own owns (`owner`, maybe
+/// none), reached through `via`.
+pub(super) trait AtHolding {
+    fn identity(&mut self, runtime: &mut Runtime, object: Word, owner: Option<Owner>, via: Word);
+    /// The walk then reads its result if it has finished.
+    fn future(&mut self, runtime: &mut Runtime, object: Word, owner: Option<Owner>, via: Word);
+}
+
+/// `pin_stops`: a lent holder pins what other owners keep.
+struct Pins {
+    keeper: Word,
+    holder: Word,
+}
+
+impl Pins {
+    fn pin(&self, runtime: &mut Runtime, object: Word) {
+        if !runtime.resources.pins.get(&object).is_some_and(|holders| holders.contains(&self.holder)) {
+            runtime.pin(object, self.holder);
+        }
+    }
+}
+
+impl AtHolding for Pins {
+    fn identity(&mut self, runtime: &mut Runtime, object: Word, owner: Option<Owner>, _via: Word) {
+        match owner {
+            Some(Owner::Region(owner)) if owner != self.keeper && owner != self.holder => self.pin(runtime, object),
+            Some(Owner::Static) => self.pin(runtime, object),
+            _ => {}
+        }
+    }
+
+    fn future(&mut self, runtime: &mut Runtime, object: Word, owner: Option<Owner>, _via: Word) {
+        // A Future another owner keeps (one made earlier, cold or finished, held by a fresh receiver) is lent like the
+        // Futures the walk passes (`lend`'s frames loop, #1252 m2): its owner's close hands it, with its outcome, to
+        // the keeper while the child can still await it.
+        let lent = match owner {
+            Some(Owner::Region(owner)) => owner != self.keeper && owner != self.holder,
+            Some(Owner::Free) => runtime.held_by_a_group(object),
+            _ => false,
+        };
+        if lent {
+            self.pin(runtime, object);
         }
     }
 }
