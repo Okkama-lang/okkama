@@ -7567,11 +7567,13 @@ identities, not names.
   returns, unless the action returns it. A value a running task still reads
   (Section 20.9) is never fresh: an action that returns it hands it to the
   caller's scope, even when the caller does not bind the result, and no
-  action it is passed to adopts it. When the caller's scope closes, it
-  destroys the value if nothing else still holds it. Finishing the task
-  does not necessarily release the last hold: its group can keep the value
-  even after the caller's scope closes (Section 20.9). Destruction runs
-  exactly once, after the last hold is released.
+  action it is passed to adopts it. The caller's scope destroys it when it
+  closes, unless something still holds the value for the task: the task
+  while it runs, or, once the task has finished, its result when the result
+  borrows the value and the task's group or the program keeps that result
+  (Section 20.9). A value still held goes to whoever keeps it for the task,
+  the task's group or the program, and is destroyed when that closes.
+  Either way it is destroyed exactly once.
 - **A returned object moves to the caller.** When an action ends, the
   resources reachable from its result are released from its ownership and
   taken over by the caller. In the opening example, `kept` closes

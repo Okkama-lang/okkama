@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1358 variant C: a gated child's pins end with it — fix/1358-variant-c, on fix/1359 fea88a04c (2026-12-11)
+
+Owner's decision 2026-12-10 (variant C), Fable's design 2 §6 (recovered from the design agent's transcript into
+r075b/p1358/fable-design-2.md; prototype: drop `until_closed = true` in the gate). Probe k8 + twins as
+tests/result_borrows/k18.ok (`finished`, `twin_finished`, `running`, `twin_running`, `whole`).
+- Fix: lent.rs gate (G2 pins end with the child); comments on `Lent`, `release_lent_ended`, the header. Texts: Bible
+  11.5 EN/RU (variant C wording), CHANGELOG #1353's line, decisions.md.
+- Tests: tweed_ownership `a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes`
+  (with and without verify); packet_tests 51 (`pins_marked_until_closed_last_past_the_childs_end`, renamed: the
+  mechanism stays for result pins); tweed_ownership `lent` 8. Mutation: `until_closed = true` back → the new test red.
+- Differential fix1359 vs fix1358 (662 cases): 1 changed, k18 `finished` (now as its twin); no leaks. Bible
+  `build.py --check` green with the fix.
+
 ## #1359 an unfinished Future keeps what its inputs borrow until the task finishes — fix/1359-cold-future-takes-inputs, on fix/1234 8429fb010 (2026-12-11)
 
 Probe tests/result_borrows/k10.ok `cold_receiver` (+ `cold_receiver_dropped`); base: pool closed before

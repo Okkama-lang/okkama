@@ -4,7 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## An unfinished Future keeps what its own inputs borrow until its task finishes (#1359; owner's decision 2026-12-10)
+## A gated child's pins end with it: variant C (#1358; owner's decision 2026-12-10; Fable's design 2 §6)
+
+- #1311 G2 pinned what a close kept for a child that passed the gate until the child closed (`until_closed`). Now the
+  pins end when the child ends, as any lent child's; what its cached result borrows is pinned then (`publish`, #1346
+  fix B), which covers the reason G2 had for "until it closes". `until_closed` stays only on result pins' holders.
+- So the scope that received the value destroys it when it closes if the child has finished, as its twin does (k18
+  `finished` = `twin_finished`; before, the object went with the group returned up). Bible 11.5 EN/RU and the
+  CHANGELOG line of #1353 are back to this reading (the text merged in #1392 described the old behaviour).
+
+; owner's decision 2026-12-10)
 
 - Owner: the value is destroyed when the task finishes (the body is done with it), not before the body reads it; no
   change to `walk`. Cause: `own_inputs` gives a fresh receiver (`Client(pool)`) to the Future's INPUTS, so the close's
