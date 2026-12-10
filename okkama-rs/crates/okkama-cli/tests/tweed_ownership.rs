@@ -5140,6 +5140,22 @@ fn result_borrows_shape(file: &str, shape: &str, status: i32, expected: &str) {
     assert!(!summary.contains("left owned at shutdown"), "{summary}");
 }
 
+/// #1358 (owner's decision, 2026-12-10, variant C; Bible 11.5): a scope receives an object whose own child runs in the
+/// object's own group, waits for the child and returns only the group (`finished`): the scope destroys the object when
+/// it closes, the child having finished, as its twin that binds the object where it is made (`twin_finished`) and one
+/// that keeps the whole object (`whole`). Before, the object went with the group, after `inner ends`. With the child
+/// still running (`running`, `twin_running`), the object goes with the group, at the end.
+#[test]
+fn a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes() {
+    let at_close = "pump reads running\nreceiver ends\ndestroy of Op running\ndestroyed running\ninner ends\nblock ends\nmain ends\n";
+    for shape in ["finished", "twin_finished", "whole"] {
+        result_borrows_shape("k18.ok", shape, 0, at_close);
+    }
+    for shape in ["running", "twin_running"] {
+        result_borrows_shape("k18.ok", shape, 0, "receiver ends\ninner ends\nblock ends\nmain ends\ndestroy of Op running\ndestroyed running\n");
+    }
+}
+
 /// #1359 (owner's decision, 2026-12-10): an action returns an unfinished Future whose fresh receiver holds a value of
 /// the action (`Client(pool).count()`): the value lives until the task finishes (its body is done with it), once, and
 /// not before the body reads it; dropped unawaited, it goes with the Future. Its twin with the value as an argument

@@ -1102,10 +1102,11 @@ fn a_lent_pin_whose_keeper_the_identity_owns_is_dropped() {
     assert_eq!(twin.on.runtime.owner_of(twin.on.objects[owner]), Some(Owner::Dead), "closed with its owner");
 }
 
-/// #1311 (G2): a child that passed the gate keeps its pins when it ends, until it closes: its cached result may read,
-/// in its destroy, what the close that kept it returned. Any other child's pins go when it ends (#1252).
+/// Pins marked to last until the child closes (`until_closed`: a finished child's result pins, #1346) stay when it
+/// ends and go when it closes. Any other child's pins go when it ends (#1252), since #1358 (variant C) also those of a
+/// child that passed #1311's gate.
 #[test]
-fn a_gated_childs_pins_last_until_it_closes() {
+fn pins_marked_until_closed_last_past_the_childs_end() {
     let mut twin = Twin::new();
     let lender = twin.region();
     let lent = twin.res();

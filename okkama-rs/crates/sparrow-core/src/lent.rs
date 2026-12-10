@@ -16,7 +16,8 @@
 //! #1311 (option B′, Fable's design G1–G4): an identity is never handed to a region it owns itself, directly or
 //! through its private regions (`owns_region`). A child whose walk finds, among what its close keeps, the owner of
 //! its keeper (its own group, or a value whose group or Future holds that group) leaves what the close keeps with
-//! the close (G1) and pins it instead (G2), until the child closes, not only until it ends; a lent pin whose keeper
+//! the close (G1) and pins it instead (G2), until the child ends (#1358, variant C: no longer until it closes; what
+//! its result borrows is pinned when it publishes, #1346 fix B); a lent pin whose keeper
 //! the identity owns is dropped, so the identity closes with its owner (G3, in `hand_to_pin_holder`); a free pinned
 //! identity goes to the keeper with what it reaches (G4, #1345). Without such an owner nothing changes.
 //!
@@ -49,7 +50,8 @@ pub(super) struct Closing<'a> {
 }
 
 /// The keeper of a lent holder's Future (its group's packet, or the root), the Future, and whether its pins last
-/// until the Future closes rather than until it ends (#1311 G2: a child that passed the gate).
+/// until the Future closes rather than until it ends: a finished child's result pins (#1346; since #1358, variant C,
+/// not a child that passed #1311's gate any more).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lent {
     pub(super) keeper: Word,
@@ -202,15 +204,16 @@ impl Runtime {
         Vec::new()
     }
 
-    /// #1346: the keeper of `future`'s lent holder when its pins end with it (not kept until it closes, #1311 G2): a
+    /// #1346: the keeper of `future`'s lent holder when its pins end with it (not kept until it closes): a
     /// child that publishes a result then keeps what that result borrows on its own (`pin_result_borrows`).
     pub(crate) fn lent_keeper_to_end(&self, future: Word) -> Option<Word> {
         let lent = self.resources.lent_holders.get(&future).and_then(|holder| self.resources.lent_keepers.get(holder))?;
         (!lent.until_closed).then_some(lent.keeper)
     }
 
-    /// `future` completed: its pins go (`release_lent`) unless it passed the gate (#1311 G2), whose pins stay until
-    /// it closes: its cached result may reach, in its destroy, what the close that kept it returned.
+    /// `future` completed: its pins go (`release_lent`) unless they last until it closes (`until_closed`, a finished
+    /// child's result pins). #1358 (variant C): a child that passed #1311's gate is not such; what its cached result
+    /// reaches in its destroy is pinned when it publishes (#1346 fix B).
     pub(crate) fn release_lent_ended(&mut self, future: Word) {
         let until_closed = self.resources.lent_holders.get(&future)
             .and_then(|holder| self.resources.lent_keepers.get(holder))
@@ -494,8 +497,11 @@ impl Runtime {
         for frame in taken {
             self.taken_by_keeper(frame, keeper);
         }
-        // G2: what the close keeps of the walk is pinned by the child, until it closes: the close's caller takes it,
-        // and when that owner closes in turn the pin hands it to the keeper (or drops, G3, if it owns the keeper).
+        // G2: what the close keeps of the walk is pinned by the child: the close's caller takes it, and when that owner
+        // closes in turn the pin hands it to the keeper (or drops, G3, if it owns the keeper). #1358 (owner's decision,
+        // 2026-12-10, variant C): the pins end with the child, as any lent child's (no longer until it closes); what
+        // its result borrows is pinned then (`publish`, #1346 fix B). So the scope that received the value destroys it
+        // when it closes if the child has finished by then, as its twin does (Bible 11.5).
         let opened = gate.is_some();
         if opened {
             for object in held {
@@ -505,9 +511,6 @@ impl Runtime {
                     continue;
                 }
                 self.pin(object, holder);
-            }
-            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
-                lent.until_closed = true;
             }
         }
         // The Futures the walk passed through that another owner keeps (an outer scope, a group, or this region for
