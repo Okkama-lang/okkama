@@ -1,6 +1,6 @@
 # State (update at the end of every task)
 
-## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth, on release/075 30ad5d072 (2026-12-07)
+## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth-2, on release/075 995ec712d (2026-12-10)
 
 Found by the independent review of #1391 (r075/review-1391.md; probe r075/p1391/deep). Cause: `of_the_end` (tasks.rs)
 walked waiters recursively with `depth < 64`: an async destroy at the end awaiting a chain deeper than 61 calls was a
@@ -10,10 +10,18 @@ frames seen from a frame with several running waiters). `end_may_be_woken` uses 
 = 30ad5d072, okkama-fix1394 = head); remove after the merge.
 - Probe: depth 61/62/200 base exit 0/1/1, fix 0/0/0. Cost (gate, cage): end 4 000 deep 0.37 s, 16 000 deep 1.83 s
   (main 0.78 s): each walk linear, the unwinding O(d²) in all; ticket #1396 (Hotfixes TBD).
-- Tests: async_destroy_tests 21 (+2; also `SPARROW_CORE_INTERPRET=1`), tweed_ownership 208 (+1,
+- Tests: async_destroy_tests 23 (+4; also `SPARROW_CORE_INTERPRET=1`), tweed_ownership 208 (+1,
   tests/root_cleanup/deep_chain.ok) with and without `OKKAMA_VERIFY_OWNERSHIP=1`, layout_runtime 2.
 - Mutations: the old recursive walk with `depth < 64` and a chain bound of 64 (unit + integration red); no cycle
   check on the chain and no set of frames seen (the unit cycle/shared-waiters test hangs, killed by an alarm at 60 s).
+  After Fable's review (fix_then_merge, r075b/fable-review-1394.md): +2 unit tests from the review,
+  `the_ends_walk_ends_on_a_tail_into_an_await_cycle` and `the_ends_walk_counts_running_waiters_only_and_tries_every_path`
+  (`SPAWNED` is now `pub(crate)` in tasks.rs for them). Mutations they catch, all green on the 15 earlier tests: Brent's
+  tortoise never moves (the tail test hangs), waiters counted in any state, the branching walk queues settled waiters,
+  it returns the first root's verdict without trying the other paths, a SPAWNED frame is the end's even when a
+  given-up frame awaits it (the last four: the rules test red).
+- Rebased from 30ad5d072 onto release/075 995ec712d (integration batch 1; only state.md conflicted). The first branch
+  fix/1394-end-chain-depth (d84123668) is superseded; this one is a fast-forward of release/075.
 - Differential 30ad5d072 vs head: probes r075/** and rstack/probes 2904 pairs, 7 changed, all f3
   `leaves_child`/`leaves_group_child` (the known timer race); t/, examples, Bible examples 687 × JIT/interpreter: 0;
   std/async `run -t`: 0.

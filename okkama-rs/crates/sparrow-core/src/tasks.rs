@@ -125,7 +125,7 @@ impl Records {
     }
 }
 
-const SPAWNED: u64 = 1;
+pub(crate) const SPAWNED: u64 = 1;
 /// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
 /// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
 /// leaves the failure to report.
