@@ -285,3 +285,67 @@ fn a_walk_along_a_chain_of_channels_is_bounded() {
     let bound = 4 * links * CLOSED_CHANNELS_MEMBERS;
     assert!(stat(CHANNEL_WALK_STEPS_STAT) as usize <= bound, "{} steps, bound {bound}", stat(CHANNEL_WALK_STEPS_STAT));
 }
+
+/// #1364: a channel whose own unread message holds its capability, pinned by a holder outside (F1), stays open when its
+/// binding closes. When the region holding that pin closes, nothing can read the channel any more: its packet closes
+/// into that region, with its message, once.
+#[test]
+fn a_channel_closes_when_the_region_holding_the_last_pin_closes() {
+    let mut world = World::new();
+    let scope = world.region();
+    let outside = world.region();
+    let x = world.channel();
+    world.bound(scope, &x);
+    let message = world.send(&x, &x);
+    let cap = capability_of(&world, message);
+    world.runtime.pin(cap, outside);
+    world.close(scope);
+    assert_eq!(world.res_destroyed(), 0, "the pin keeps it readable");
+    world.close(outside);
+    assert_eq!(world.res_destroyed(), 1, "the message, once");
+    assert_eq!(x.borrow().packet, UNBOUND);
+}
+
+/// #1364: the same pin held by another channel's packet (an unread message of `z`, as `Own(msgs)` sent into it). When
+/// `z` closes with its binding, its packet drains into the closing region and its pins go: `x` closes there too.
+#[test]
+fn a_channel_closes_when_the_packet_holding_the_last_pin_closes() {
+    let mut world = World::new();
+    let scope = world.region();
+    let outer = world.region();
+    let (x, z, w) = (world.channel(), world.channel(), world.channel());
+    world.bound(scope, &x);
+    world.bound(outer, &z);
+    world.bound(outer, &w);
+    let message = world.send(&x, &x);
+    world.send(&z, &w);
+    let cap = capability_of(&world, message);
+    let holder = z.borrow().packet;
+    world.runtime.pin(cap, holder);
+    world.close(scope);
+    assert_eq!(world.res_destroyed(), 0, "z's unread message can still read x");
+    world.close(outer);
+    assert_eq!(world.res_destroyed(), 2, "z's message, then x's, once each");
+    assert_eq!((x.borrow().packet, z.borrow().packet), (UNBOUND, UNBOUND));
+}
+
+/// #1364: a pair of channels holding each other, `x`'s capability in `y`'s packet pinned by an outside holder (F1).
+/// When that holder closes, the pair is checked again and closes, both messages once.
+#[test]
+fn a_cycle_closes_when_its_outside_pin_goes() {
+    let mut world = World::new();
+    let scope = world.region();
+    let outside = world.region();
+    let (x, y) = (world.channel(), world.channel());
+    world.bound(scope, &x);
+    world.bound(scope, &y);
+    world.send(&x, &y);
+    let message = world.send(&y, &x);
+    let cap = capability_of(&world, message);
+    world.runtime.pin(cap, outside);
+    world.close(scope);
+    assert_eq!(world.res_destroyed(), 0);
+    world.close(outside);
+    assert_eq!(world.res_destroyed(), 2);
+    assert_eq!((x.borrow().packet, y.borrow().packet), (UNBOUND, UNBOUND));
+}

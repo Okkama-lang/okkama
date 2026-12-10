@@ -191,13 +191,15 @@ impl Runtime {
     }
 
     /// #1252: `future` completed or closed: it reads nothing more, so its owners keep what it borrowed no longer (what
-    /// was already handed to its keeper stays there).
-    pub(crate) fn release_lent(&mut self, future: Word) {
+    /// was already handed to its keeper stays there). #1364: the identities its pins held, for the caller to check.
+    pub(crate) fn release_lent(&mut self, future: Word) -> Vec<Word> {
         if let Some(holder) = self.resources.lent_holders.remove(&future) {
             okkama_devtrace::count!("runtime", "lent pins released: the child ended");
-            self.release_pins(holder);
+            let unpinned = self.release_pins(holder);
             self.resources.lent_keepers.remove(&holder);
+            return unpinned;
         }
+        Vec::new()
     }
 
     /// #1346: the keeper of `future`'s lent holder when its pins end with it (not kept until it closes, #1311 G2): a
@@ -217,7 +219,17 @@ impl Runtime {
             okkama_devtrace::count!("runtime", "lent pins kept past the end: until the child closes (#1311)");
             return;
         }
-        self.release_lent(future);
+        // #1364: a channel only the child's pins kept readable closes into its keeper, which holds the child: it is
+        // still open.
+        let keeper = self.resources.lent_holders.get(&future)
+            .and_then(|holder| self.resources.lent_keepers.get(holder))
+            .map(|lent| lent.keeper);
+        let unpinned = self.release_lent(future);
+        if let Some(keeper) = keeper
+            && !unpinned.is_empty()
+        {
+            self.close_unpinned_into(keeper, &unpinned);
+        }
     }
 
     /// #1311: does `identity` own `target`, through its private regions (a group's packet, a Future's cache and

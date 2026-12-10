@@ -1121,7 +1121,7 @@ fn a_gated_childs_pins_last_until_it_closes() {
         side.runtime.release_lent_ended(side.objects[child]);
     });
     assert!(twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "kept past its end");
-    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| { side.runtime.release_lent(side.objects[child]); });
     assert!(!twin.on.runtime.resources.pins.contains_key(&twin.on.objects[lent]), "released when it closes");
 }
 
@@ -1348,7 +1348,7 @@ fn a_future_a_keeper_takes_before_it_runs_pins_what_its_result_borrows_when_it_p
     assert_eq!(holder_of(&twin.on, made), Some((root, false)), "a holder of its own, the root its keeper");
     assert!(!pins(&twin.on, made, res) && pins(&twin.on, child, res), "the child pins what it reads, not the Future");
     // The child ends; the Future publishes a Node of `res`.
-    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| { side.runtime.release_lent(side.objects[child]); });
     let node = twin.node(res, None, None);
     twin.both(|side| side.runtime.settle(side.objects[made], crate::tasks::DONE, side.objects[node]));
     assert!(pins(&twin.on, made, res), "the result's borrow is pinned");
@@ -1364,7 +1364,7 @@ fn a_future_a_keeper_takes_before_it_runs_pins_what_its_result_borrows_when_it_p
 fn a_taken_future_that_never_runs_or_fails_keeps_nothing() {
     let mut twin = Twin::new();
     let (lender, _, made, child) = a_child_taking_a_cold_future(&mut twin);
-    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| { side.runtime.release_lent(side.objects[child]); });
     twin.both(|side| side.close_root());
     assert_eq!(holder_of(&twin.on, made), None, "closed with the root: its holder went");
     twin.close(lender, &[]);
@@ -1372,7 +1372,7 @@ fn a_taken_future_that_never_runs_or_fails_keeps_nothing() {
 
     let mut twin = Twin::new();
     let (lender, res, made, child) = a_child_taking_a_cold_future(&mut twin);
-    twin.both(|side| side.runtime.release_lent(side.objects[child]));
+    twin.both(|side| { side.runtime.release_lent(side.objects[child]); });
     twin.both(|side| {
         let failure = side.runtime.failure_new(crate::runtime::FailureKind::Panic("failed".into()));
         side.runtime.settle(side.objects[made], crate::tasks::FAILURE_STATE, failure);

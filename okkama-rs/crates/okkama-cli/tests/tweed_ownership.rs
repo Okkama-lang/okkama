@@ -6058,6 +6058,29 @@ fn a_channel_another_channels_unread_message_also_holds_stays_readable() {
     }
 }
 
+/// #1364: as above, but nobody reads the channel through the outside holder: its message stays unread, main takes it
+/// and never reads the channel inside, or the child it is lent to ends without reading it (in a block of its own or
+/// in the channels' block). Once that last outside holder goes, nothing can read the channel: it closes with that
+/// holder, before the end of the program, each message once (`outside_then_*`: the outside message sent first).
+#[test]
+fn a_channel_whose_last_outside_holder_goes_closes_with_it() {
+    for shape in ["pair_unread", "outside_then_pair_unread"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    channel_cycle_file("unpinned.ok", "pair_taken", "block ends\nblock closed\ntaken\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    for shape in ["own_unread", "outside_then_own_unread"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ndestroyed msg\nmain ends\n");
+    }
+    channel_cycle_file("unpinned.ok", "own_taken", "block ends\nblock closed\ntaken\ndestroyed msg\nmain ends\n");
+    for shape in ["pair_lent", "pair_lent_direct"] {
+        channel_cycle_file("unpinned.ok", shape,
+            "block ends\nblock closed\ntask done\ngroup waited\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["own_lent", "own_lent_direct"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ntask done\ngroup waited\ndestroyed msg\nmain ends\n");
+    }
+}
+
 /// #1347 (F1): the channel is also lent to a child of an outer group that reads it after the block: the child reads
 /// the message, which is destroyed after it, when its last holder closes.
 #[test]

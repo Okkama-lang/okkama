@@ -1222,18 +1222,79 @@ impl Runtime {
     }
 
     /// A closing `region` that keeps `kept`: its pins on what `kept` reaches wait for the next region that takes
-    /// `kept` (a returned value carries its pins); the rest go.
-    fn release_pins_keeping(&mut self, region: Word, kept: &[Word]) {
-        let released = self.release_pins(region);
+    /// `kept` (a returned value carries its pins); the rest go, and are returned (#1364).
+    fn release_pins_keeping(&mut self, region: Word, kept: &[Word]) -> Vec<Word> {
+        let mut released = self.release_pins(region);
         if released.is_empty() {
-            return;
+            return released;
         }
         if let [value] = kept {
             let reached = self.message_identities(*value);
-            let carried: Vec<Word> = released.into_iter().filter(|identity| reached.contains(identity)).collect();
+            let (carried, gone): (Vec<Word>, Vec<Word>) =
+                released.into_iter().partition(|identity| reached.contains(identity));
+            released = gone;
             if !carried.is_empty() {
                 self.resources.pending_pins = Some((*value, carried));
             }
+        }
+        released
+    }
+
+    /// #1364: pins on `unpinned` went. A channel's capability among them that sits in a channel's live packet may have
+    /// been held readable only by such a pin (#1347 F1: an unread message of another channel, a kept value): with no
+    /// pin left, its channel is checked again as when a capability dies (`channel_released`). The packets that close
+    /// now go into `packets`, to drain into the closing region with the rest.
+    fn unpinned_capabilities(&mut self, unpinned: &[Word], packets: &mut Vec<Word>) {
+        for &identity in unpinned {
+            let Some(crate::primitives::State::Channel(channel)) = self.states.get(&identity) else { continue };
+            if self.heap.header_of(identity) & heap::PINNED != 0 {
+                continue;
+            }
+            let Some(Owner::Region(owner)) = self.owner_of(identity) else { continue };
+            if !self.channel_packet(owner) {
+                continue;
+            }
+            let channel = channel.clone();
+            let (packet, holders, in_packets) = {
+                let channel = channel.borrow();
+                (channel.packet, channel.holders, channel.in_packets)
+            };
+            if packet == UNBOUND {
+                continue;
+            }
+            if holders == 0 && (self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel)) {
+                okkama_devtrace::count!("runtime", "channel: packet closed, its capability's last pin gone (#1364)");
+                packets.push(self.take_packet(&channel));
+            } else if holders == 0 || holders == in_packets {
+                okkama_devtrace::count!("runtime", "channel: checked again, its capability's last pin gone (#1364)");
+                packets.extend(self.closed_channels(channel));
+            }
+        }
+    }
+
+    /// #1364: the packets that `unpinned`'s last pins going closes drain into `region`: a region that is closing (its
+    /// own pins went), whose destroys take them with the rest, or the keeper of a child that ended (its pins went),
+    /// which closes them when it closes. What their own pins held is checked in turn.
+    fn close_unpinned_into(&mut self, region: Word, unpinned: &[Word]) {
+        let mut packets = Vec::new();
+        self.unpinned_capabilities(unpinned, &mut packets);
+        let mut at = 0;
+        while at < packets.len() {
+            let packet = packets[at];
+            at += 1;
+            let unpinned = self.release_pins(packet);
+            self.unpinned_capabilities(&unpinned, &mut packets);
+            self.expand_packets(packet);
+            for index in 0..self.region_len(packet) {
+                let child = self.region_get(packet, index);
+                if self.owner_of(child) == Some(Owner::Region(packet)) {
+                    self.set_owner(child, Owner::Region(region));
+                    self.set_rehomed(child);
+                    self.region_push(region, child);
+                    self.dev_owned(child, region);
+                }
+            }
+            self.region_clear(packet);
         }
     }
 
@@ -2666,9 +2727,13 @@ impl Runtime {
     ) -> Closed {
         okkama_devtrace::count!("cleanup-count", "region_close_until");
         let _cost = okkama_devtrace::span!("cleanup-time", "region_close_until");
-        // #915: a closing region drops its pins, except those a kept value carries on.
+        // #915: a closing region drops its pins, except those a kept value carries on. #1364: a channel only they kept
+        // readable closes into this region.
         if !self.resources.pinned_by.is_empty() {
-            self.release_pins_keeping(region, keep);
+            let unpinned = self.release_pins_keeping(region, keep);
+            if !unpinned.is_empty() {
+                self.close_unpinned_into(region, &unpinned);
+            }
         }
         let length = self.region_len(region);
         if length == 0 {
@@ -2845,7 +2910,11 @@ impl Runtime {
                     }
                     self.set_owner(object, Owner::Dead);
                     if frame && !self.resources.lent_holders.is_empty() && !self.defer_result_pins(object, region) {
-                        self.release_lent(object);
+                        // #1364: a channel only this child's pins kept readable closes here, with the rest.
+                        let unpinned = self.release_lent(object);
+                        if !unpinned.is_empty() {
+                            self.unpinned_capabilities(&unpinned, &mut others);
+                        }
                     }
                     // A channel's last capability closes its unread messages with it (#587).
                     match if frame { None } else { self.channel_released(object, &mut others) } {
@@ -2857,8 +2926,24 @@ impl Runtime {
             // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
             let lingering = group && matches!(self.states.get(&object),
                 Some(crate::primitives::State::Group(g)) if g.discarding && g.cancelled);
-            for owned in regions.into_iter().flatten().chain(others) {
-                self.release_pins(owned);
+            // #1364: a packet that a pin dropped here leaves held by nothing comes after them, into `others`.
+            let mut regions = regions.into_iter().flatten();
+            let mut next = 0;
+            loop {
+                let owned = match regions.next() {
+                    Some(owned) => owned,
+                    None => match others.get(next) {
+                        Some(&owned) => {
+                            next += 1;
+                            owned
+                        }
+                        None => break,
+                    },
+                };
+                let unpinned = self.release_pins(owned);
+                if !unpinned.is_empty() {
+                    self.unpinned_capabilities(&unpinned, &mut others);
+                }
                 // Rehomed identities are no packet members (P1): its packets dissolve into it first.
                 self.expand_packets(owned);
                 for index in 0..self.region_len(owned) {
