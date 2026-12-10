@@ -4,7 +4,23 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## What a run's end gave up is forgotten when the run is over (#1395; 2026-12-11, the #1391 review's hypothesis, confirmed)
+## Unbounded allocation candidates of #1233's review, verified (#1234; 2026-12-11)
+
+- 1 constant ranges: confirmed (compiler panic at the `int` edges, also on 0.7.4); the length is counted in i128.
+- 2 `sprintf_values`: confirmed (1.5 GB RSS under `--max-memory 64M`; a precision of 1.6 million digits 23 s, quadratic);
+  `okkama_runtime_core::native::sprintf_field_bytes` measures a pattern's widths and precisions, `natives::call` checks
+  it against the budget first (`Exhausted::Memory`); the zeros are padded at once.
+- 3 `characters()`: confirmed (174 MB RSS under `--max-memory 40M` for 6 million characters); measured in
+  `result_bytes`, the array written in place (`Heap::allocate_array_filled`).
+- 4 `builder.push`'s doubling: bounded, not fixed. Measured on 0.7.4: a `map` of up to 20 million elements under
+  `--max-memory 64M` stops with a peak RSS of 86 MB (about 20 MB of it the process): one growth step past the budget
+  at most, which the next safepoint stops. A check before the growth would need a status check after a hot helper
+  called from machine code in every push loop.
+- 5 `repeat`: the transient was twice the measured result; now written in place (`allocate_text_filled`,
+  `strings::repeat_times` keeps the checks and texts).
+- 6 a byte array a builder finishes: staged in a host vector; now written in place (`allocate_zeroed_bytes`).
+
+; 2026-12-11, the #1391 review's hypothesis, confirmed)
 
 - A REPL session (or an embedding) runs the runtime again after a run whose end gave something up. `forget_abandoned`
   (tasks.rs), called after the end when it awaited a destroy (`end.awaited`): a frame in the timers, the native

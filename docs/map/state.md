@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1234 unbounded allocation candidates verified — fix/1234-unbounded-allocations, on fix/1395 94508eebd (2026-12-11)
+
+Each candidate run with bounded inputs first (probes r075b/p1234/c1..c5.ok); results and choices in decisions.md.
+Tests: okkama-compiler analysis `constants_are_computed_by_the_compiler` (+3 errors, +3 accepted edges);
+okkama-runtime-core `field_bytes_tests` (2); budgets `every_budget_stops_sparrow` (+WIDE); sparrow-core
+builders_1171 `a_packed_finish_writes_the_bytes_from_the_buffer`. `characters()`/`repeat` checked against the base on
+small and large inputs (same output; under `--max-memory 40M` the base reached 174 MB RSS, the fix stops at 40 MB).
+
 ## #1395 what a run's end gave up is forgotten when the run is over — fix/1395-forget-abandoned, on fix/1411 45372421b (2026-12-11)
 
 Hypothesis of the #1391 review, confirmed in the REPL: a cell whose end awaits an async destroy gives up a task a plain

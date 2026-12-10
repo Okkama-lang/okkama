@@ -166,6 +166,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   destroy`) no longer runs on in a later cell, after the cell's values were destroyed, and a later cell no longer
   waits for its timer before it reports that it cannot complete. A task a cell spawns otherwise still runs on in the
   next cell, as before (#1395).
+- A constant range whose endpoints are at the edges of `int` (`const W = [-9223372036854775807 - 1 ..=
+  9223372036854775807]`) is reported as a range of more than 1048576 elements; before, the compiler crashed (also on
+  0.7.4). Under a memory budget, `runtime/format::sprintf_values` measures a pattern's widths and precisions before it
+  builds the text (`%500000000d` reached 1.5 GB under `--max-memory 64M`), `characters()` measures its array before it
+  builds it, and `repeat`, `characters()` and a byte array a builder finishes are written in place, with no host copy
+  of the whole result; a large precision pads its zeros at once (1.6 million digits took 23 s) (#1234).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).
