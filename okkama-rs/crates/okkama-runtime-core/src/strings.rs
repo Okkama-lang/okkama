@@ -45,13 +45,19 @@ pub const REPEAT_LIMIT: usize = 1 << 30;
 /// `text` `count` times; a negative count or a result over [`REPEAT_LIMIT`]
 /// is an error.
 pub fn repeat(text: &str, count: &IntValue) -> Result<String, &'static str> {
+    Ok(text.repeat(repeat_times(text.len(), count)?))
+}
+
+/// How many times `repeat` repeats a text of `bytes` bytes `count` times: its checks, for an engine that writes the
+/// result in place (#1234).
+pub fn repeat_times(bytes: usize, count: &IntValue) -> Result<usize, &'static str> {
     let count = integer::word(count)
         .ok()
         .filter(|count| *count >= 0)
         .ok_or("repeat needs a non-negative count")?;
-    let size = usize::try_from(count).ok().and_then(|count| text.len().checked_mul(count));
+    let size = usize::try_from(count).ok().and_then(|count| bytes.checked_mul(count));
     match size {
-        Some(size) if size <= REPEAT_LIMIT => Ok(text.repeat(count as usize)),
+        Some(size) if size <= REPEAT_LIMIT => Ok(count as usize),
         _ => Err("repeat result is too large"),
     }
 }
