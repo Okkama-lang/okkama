@@ -73,8 +73,16 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Checker tests
         run: python3 tools/vscode/test_check_vsix.py
-      - name: Build, test and check
-        run: tools/vscode/build-vsix.sh "dist/okkama-vscode-${{ steps.version.outputs.version }}.vsix" --test
+      # The editor tests: the grammar checks (t/grammar.t says `use v5.42`; the runner's Perl is older, so the
+      # official Perl image runs them) and TextMate tokenization (the pinned devDependencies).
+      - name: Editor tests
+        working-directory: vscode-okkama
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+          docker run --rm -v "$PWD:/extension:ro" -w /extension perl:5.42-slim perl t/grammar.t
+          npm run test:tokens
+      - name: Build and check
+        run: tools/vscode/build-vsix.sh "dist/okkama-vscode-${{ steps.version.outputs.version }}.vsix"
       - name: Upgrade from ${{ steps.previous.outputs.tag || 'the previous release' }}
         if: steps.previous.outputs.tag
         run: >
