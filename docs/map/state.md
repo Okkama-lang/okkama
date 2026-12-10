@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1411 the end keeps the wakes of frames it skips — fix/1411-end-keeps-skipped-wakes, on fix/1363 aca815e77 (2026-12-11)
+
+From the independent review of #1394 (Fable); defect of the unpublished #1367. Same worktree and target
+(bin/okkama-fix1411 = the fix).
+- Fix (tasks.rs): `schedule_until::<true>` keeps the frames it skips (`skipped`, rooted) and `requeue_skipped` queues
+  again those that are the end's now when nothing is ready; decisions.md.
+- Probe from the ticket as tests/root_cleanup/shared_wake.ok (`early_end`, `late_end`, twins `early_scope`,
+  `late_scope`); base `late_end` exit 1 five times out of five ("cannot complete"), the fix exit 0 five times, on the
+  JIT, under GC stress and on the interpreter. Under `OKKAMA_DEV` the base passes too (the timers shift): measure
+  without it.
+- Tests: tweed_ownership `the_end_keeps_the_wake_of_a_future_that_becomes_its_own`; regression async_destroy_tests 23,
+  `the_end` with `SPARROW_CORE_INTERPRET=1` 17, tweed_ownership `end` 58. Mutation: no requeue → the new test red.
+- Differential fix1363 vs fix1411 (tests/root_cleanup, channel_cycles, t/, examples; 527 cases): 1 changed,
+  `shared_wake late_end`; the requeue fired in 13 (output unchanged), no leaks.
+
 ## #1363 a capability hidden in a Future of a message counts inside the packet — fix/1363-hidden-capabilities, on fix/1364 e34ed482e (2026-12-11)
 
 Fable's #1347 review (probe c1, recovered from the review's transcript into r075b/probes1363/c1.ok; the same shapes are

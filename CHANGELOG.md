@@ -43,7 +43,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
   there is no timeout. By then the program's tasks have ended (the end cancels them first, §20.13): a destroy that
   awaits one gets its outcome (`Cancelled`), and one that waits for something only such a task could bring cannot
-  complete. An unfinished cleanup is an error (owner, 2026-12-06).
+  complete. An unfinished cleanup is an error (owner, 2026-12-06). A Future such a destroy awaits completes for it
+  even when a task the end gave up started it first and its timer or I/O came while only that task awaited it
+  (#1411).
 
   **Compatibility.** A program whose `async destroy` at the end was refused, or was silently lost (a value carried to
   the end only by a running task), now runs it. Where that destroy needs a task the end has already cancelled (it

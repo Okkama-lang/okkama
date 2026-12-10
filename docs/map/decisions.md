@@ -4,7 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A capability hidden in a Future of a message counts inside the packet (#1363; 2026-12-11, Fable's #1347 review)
+## The end keeps the wakes of frames it skips (#1411; 2026-12-11, the ticket's direction, from the review of #1394)
+
+- `schedule_until::<true>` keeps, in a list local to the end, each frame it does not resume when woken (not
+  `of_the_end` then: a shared Future only a given-up task awaits), rooted with the end's other values
+  (`self.roots`, truncated by `await_root_destroy`). When nothing is ready, before it waits for timers and I/O or
+  reports a stall, it queues again those that are its own now (`requeue_skipped`, in the order skipped); one that
+  settled or was given up is forgotten, one that is still not the end's stays. A frame the end resumes leaves the list.
+- Only when nothing is ready (not after each step): the wake already happened, so running the frame later changes no
+  order a program can rely on, and the end's loop does not walk the list at every resume (#1396's cost stays as it
+  is). The plain `schedule` loop has the empty list only (no field, no hot-path work). Stall reports stay exact: a
+  skipped frame that never becomes the end's is still not waited for.
+
+; 2026-12-11, Fable's #1347 review)
 
 - `closed_channels` walks into a Future a member's packet owns (`hidden_capabilities`): the capabilities its own
   regions (inputs, cache) own, and through the Futures they own, theirs. Such a capability is a record of the member
