@@ -18,7 +18,15 @@ Worktree okkama-work/p-0750-1398, target t-0750-1398 (gate okkama; vsix-old = v0
 - VS Code 1.147.0, isolated profile (--user-data-dir/--extensions-dir): v0.7.4's extension 0.11.0 installed, user
   settings written, `--install-extension 0.12.0 --force`: listed 0.12.0, settings.json byte-identical; app.ok opens as
   okkama, `test.case` scoped support.function.assertion, diagnostics (the type error only, no missing-docs), hover on
-  Stdout from std, symbols Box/main/test — with the tree's okkama (gate profile).
+  Stdout from std, symbols Box/main/test — with the tree's okkama (gate profile), and again with the CI-built VSIX
+  (Packages dispatch 48617655603 at b9c859a5) and that run's packaged macos-aarch64 tar.gz CLI as `okkama.serverPath`
+  (both .sha256 verified after download): the same results.
+- CI: Packages dispatch 48617655603 (b9c859a5; publish skipped, workflow_dispatch): VS Code job green (previous tag
+  v0.7.4, extension 0.11.0, changed: 0.12.0 accepted), lsp-smoke OK on linux-x86_64, macos-aarch64, macos-x86_64
+  (Rosetta). Found on the way, fixed here: the runner's Perl 5.38 vs `use v5.42` (grammar checks now in perl:5.42-slim),
+  vsce 4 on Node 22.11.0 (ERR_REQUIRE_ESM; Node 24.11.0), a relative executable path in lsp-smoke.
+- Not done here: publication. After the authorized v0.7.5 tag, download the VSIX and .sha256 from the release, check
+  them and record it on #1398 (LLM-GUIDE §10 step 5).
 
 ## Integration batch 1 of 0.7.5 — release/075-int-1, from release/075 30ad5d072 (2026-12-10)
 
