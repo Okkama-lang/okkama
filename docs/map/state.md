@@ -1,5 +1,25 @@
 # State (update at the end of every task)
 
+## #1398 the VS Code VSIX as a release asset — fix/1398-vsix-release, from release/075 995ec712d (2026-12-10)
+
+Worktree okkama-work/p-0750-1398, target t-0750-1398 (gate okkama; vsix-old = v0.7.4's extension tree; vsc-profile-*
+= isolated VS Code profiles); remove both after the merge. No runtime or compiler change: no differential.
+- New: .github/workflows/vscode.yml (called by packages.yml and the Wave), tools/vscode/{build-vsix.sh,
+  check-vsix.py, test_check_vsix.py, lsp-smoke.py, release-notes.md, package.json + lock (vsce 4.1.1)};
+  packages.yml: `vscode` job, the LSP smoke in each platform's smoke test, publish needs it, verifies every .sha256,
+  release body = VS Code section + generated notes; Makefile `$(VSIX)` through build-vsix.sh.
+- Extension 0.12.0: grammar `test.case` (was highlighted as the `match` keyword), license GPL-3.0-only + LICENSE copy,
+  repository field, devDependencies vscode-textmate 9.3.2/vscode-oniguruma 2.0.1, README (release install, server
+  selection, the editor's diagnostics after #1382), CHANGELOG.
+- Local checks: `npm test` 232/232, `npm run test:tokens` 97/97; mutation (grammar without `case`): 1 + 3 red.
+  test_check_vsix 7/7; mutations of check-vsix (licence text, downgrade, bytes, unexpected file, dev packages) each
+  red. build-vsix.sh --test: check OK (392 files). lsp-smoke on the tree's gate okkama in an installed layout: OK;
+  without std or with a wrong version: red. lint on the smoke program reports 3 missing-docs, the LSP none.
+- VS Code 1.147.0, isolated profile (--user-data-dir/--extensions-dir): v0.7.4's extension 0.11.0 installed, user
+  settings written, `--install-extension 0.12.0 --force`: listed 0.12.0, settings.json byte-identical; app.ok opens as
+  okkama, `test.case` scoped support.function.assertion, diagnostics (the type error only, no missing-docs), hover on
+  Stdout from std, symbols Box/main/test — with the tree's okkama (gate profile).
+
 ## Integration batch 1 of 0.7.5 — release/075-int-1, from release/075 30ad5d072 (2026-12-10)
 
 One candidate for a single fast-forward into release/075, in this order: #1408 (PR #1409, 2 commits, fast-forward:

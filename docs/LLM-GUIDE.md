@@ -172,7 +172,7 @@ okkama-new/
 ├── tools/                      gate/ (gate.sh, docker.sh, std-tests.py, known-failures.txt),
 │                               docker/Dockerfile, package.sh, CLDR/IANA/ICU generators
 ├── docs/                       the Book (EN/RU), SparrowBook/ (EN/RU), this guide
-├── vscode-okkama/              VS Code extension
+├── vscode-okkama/              VS Code extension (VSIX: tools/vscode, #1398)
 ├── Makefile, install.sh, CHANGELOG.md, README.md
 └── .github/workflows/          ci.yml (tests, conformance per engine), packages.yml (release)
 ```
@@ -796,7 +796,10 @@ Steps:
    when its checks pass.
 5. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "Okkama X.Y.Z"` (must
    match Cargo.toml); the owner pushes the tag. `.github/workflows/packages.yml`
-   runs the gate and builds tar.gz/.pkg/.deb/.rpm and the GitHub Release.
+   runs the gate and builds tar.gz/.pkg/.deb/.rpm, the VS Code VSIX
+   (`vscode.yml`, #1398) and the GitHub Release. After publication, download
+   `okkama-vscode-X.Y.Z.vsix` and its `.sha256` from the release and check them
+   (`shasum -a 256 -c`); record it on the release ticket.
 6. Merge `main` into `develop` so the sandbox carries the release.
 7. Install locally: `./install.sh` (or `make install-pgo`).
 8. Delete merged branches locally and on GitHub.
