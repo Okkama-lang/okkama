@@ -99,6 +99,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   now keeps what its result borrows as a finished one does: the value lives through the end of the result's `destroy`.
   The same holds for a Future that a finished group child was given, which its group takes along. Before, the value
   was destroyed with its owner and the result's destroy read it afterwards (#1354).
+- A finished Future returned by the action that owns a value its result borrows (`let pool = Pool("local"); let f =
+  Client(pool).open(); await f; f;`) now takes that value with it: the value lives through the end of the result's
+  `destroy`, an `async destroy` included, and is destroyed after the result, whether the caller binds the Future, takes
+  its result, drops it or passes it on, and whether the value reached the result through the Future's receiver or its
+  argument. A value the action returns beside the Future stays the caller's. Before, the value was destroyed with the
+  action, and the result read it afterwards, in its `destroy` and even before. One working program changes: when a
+  child of the caller's group read the value and finished before the caller's scope closed, the value is now destroyed
+  with that scope, after the result, as when the action returns the result itself, instead of when the group closes
+  (#1357).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).
@@ -122,8 +131,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A running child that borrows another group of its block made after its own group (or in an inner block) does not
   keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
   child borrows when it was started directly in that group's block (#1360).
-- A finished Future returned by the action that owns the value its result borrows does not keep that value: it closes
-  with the action, before the result's destroy reads it (#1357).
 
 ## [0.7.4] — 2026-12-05
 

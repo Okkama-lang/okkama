@@ -18871,10 +18871,12 @@ still read it, also when the program's end keeps the result (issue #1367).
 This holds whether the child finished before or after its starter's scope
 closed, for a finished future that a child was given, and for a future that a
 child was given before that future finished (issue #1354), also when the
-child's group closes while the child still runs (issue #1356). One case is not
-covered yet, and there the borrowed value can close before the result's
-`destroy` reads it: a finished future returned by the action that owns the
-value its result borrows (issue #1357).
+child's group closes while the child still runs (issue #1356). It holds as
+well for a finished future returned by the action that owns the value its
+result borrows, a pool the action made for instance (issue #1357): the pool
+goes with the future, whether the caller binds it, takes its result or drops
+it, and is destroyed after the result. A value the action returns beside the
+future, in a pair, stays the caller's like any other returned value.
 
 ## 20.10 Streams: `for await`
 
