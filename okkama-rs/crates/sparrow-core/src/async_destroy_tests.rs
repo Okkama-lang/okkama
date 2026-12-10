@@ -682,3 +682,81 @@ fn the_ends_walk_stops_at_await_cycles_and_visits_shared_waiters_once() {
         Ok(())
     }).unwrap();
 }
+
+/// #1394: a tail of frames that leads into an await cycle (the walk starts outside the cycle): the walk ends, and
+/// the frames are the end's only when a frame of the end also awaits one of the cycle.
+#[test]
+fn the_ends_walk_ends_on_a_tail_into_an_await_cycle() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        for (tail, cycle) in [(1, 1), (1, 2), (5, 3), (3, 5), (100, 7), (7, 100), (63, 64), (64, 63), (1000, 1000)] {
+            let ring: Vec<Word> = (0..cycle).map(|_| running_frame(&mut r, gate)).collect();
+            for index in 0..cycle {
+                r.listen(ring[index], ring[(index + 1) % cycle]);
+            }
+            let mut leaf = ring[0];
+            for _ in 0..tail {
+                let below = running_frame(&mut r, gate);
+                r.listen(below, leaf);
+                leaf = below;
+            }
+            assert!(!r.of_the_end(leaf, &end), "tail {tail}, cycle {cycle}: a closed cycle");
+            let destroy = running_frame(&mut r, gate);
+            r.listen(ring[cycle / 2], destroy);
+            assert!(r.of_the_end(leaf, &end), "tail {tail}, cycle {cycle}: the end's work awaits the cycle");
+            tasks::set(destroy, FLAGS, tasks::get(destroy, FLAGS) | ABANDONED);
+            assert!(!r.of_the_end(leaf, &end), "tail {tail}, cycle {cycle}: that waiter given up");
+        }
+        Ok(())
+    }).unwrap();
+}
+
+/// #1394: the rules the walk keeps from #1367. Only running waiters count (a settled one, such as a race's driver
+/// that has its winner, is no path, on the chain and among several waiters); every path is tried, whatever the order
+/// of the waiters; a task is the end's by itself only when no running frame awaits it.
+#[test]
+fn the_ends_walk_counts_running_waiters_only_and_tries_every_path() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        // Frames from before the end.
+        let lone = running_frame(&mut r, gate);
+        let shared = running_frame(&mut r, gate);
+        let first = running_frame(&mut r, gate);
+        let second = running_frame(&mut r, gate);
+        let old_root = running_frame(&mut r, gate);
+        let task = running_frame(&mut r, gate);
+        let two_waiters_task = running_frame(&mut r, gate);
+        let end = End { from: r.serial_now(), awaited: true };
+        let settled = running_frame(&mut r, gate);
+        tasks::set(settled, STATE, DONE);
+        r.listen(lone, settled);
+        assert!(!r.of_the_end(lone, &end), "only a settled waiter: as a frame from before that nobody awaits");
+        let given_up = given_up_frame(&mut r, gate);
+        let given_up_too = given_up_frame(&mut r, gate);
+        r.listen(shared, given_up);
+        r.listen(shared, given_up_too);
+        r.listen(shared, settled);
+        assert!(!r.of_the_end(shared, &end), "two given-up waiters and a settled one the end made");
+        let destroy = running_frame(&mut r, gate);
+        r.listen(first, destroy);
+        r.listen(first, old_root);
+        assert!(r.of_the_end(first, &end), "a frame of the end, then a frame from before that nobody awaits");
+        r.listen(second, old_root);
+        r.listen(second, destroy);
+        assert!(r.of_the_end(second, &end), "a frame from before that nobody awaits, then a frame of the end");
+        tasks::set(task, FLAGS, tasks::get(task, FLAGS) | SPAWNED);
+        assert!(r.of_the_end(task, &end), "a task nobody awaits");
+        r.listen(task, given_up);
+        assert!(!r.of_the_end(task, &end), "a task only a given-up frame awaits");
+        tasks::set(two_waiters_task, FLAGS, tasks::get(two_waiters_task, FLAGS) | SPAWNED);
+        r.listen(two_waiters_task, given_up);
+        r.listen(two_waiters_task, given_up_too);
+        assert!(!r.of_the_end(two_waiters_task, &end), "a task only two given-up frames await");
+        Ok(())
+    }).unwrap();
+}
