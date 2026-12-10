@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## Integration batch 2 of 0.7.5 — release/075-int-2, from release/075 995ec712d (2026-12-10)
+
+One item: #1399 (fix/1399-lsp-source-set a8285b517, made on 30ad5d072) cherry-picked onto batch 1. Conflicts only in
+text: docs/map/state.md (both entries kept) and vscode-okkama/README.md (batch 1 rewrote it in English; the #1399
+paragraph became part of the "Diagnostics" point in English). Code maps current, std inventory current, no Bible
+chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into release/075, Wave on
+wave/075-int-2, all at the exact candidate SHA. Differential: the one from #1399 (LSP only, no runtime change).
+
 ## #1399 the editor analyses a file with its module's other files — fix/1399-lsp-source-set, on release/075 30ad5d072 (2026-12-10)
 
 `okkama lsp` checked each open file as a lone root, so a module split over files (the payment pilot: main.ok,
