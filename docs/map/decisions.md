@@ -23,6 +23,29 @@ the session's memory; older rulings live in the commits and tickets named.
   imported files). A client with dynamic registration is asked to watch `**/*.ok` and `**/blade.toml`; a change
   re-checks every open file.
 
+## The VS Code extension as a release asset (#1398; 2026-12-10, the ticket's scope, choices by me)
+
+- One platform-independent VSIX per release, built once by `.github/workflows/vscode.yml` (called by packages.yml and
+  the Wave), named after the Okkama release: `okkama-vscode-<release version>.vsix` + `.sha256` (tools/package.sh's
+  format), published by the same `publish` job as the packages, nightlies included. No Marketplace, no installer
+  touches VS Code.
+- The extension keeps its own version (0.12.0 for 0.7.5) and ID `local.okkama-vscode`. Rule, enforced by
+  check-vsix.py against the latest release tag not after the build's version: the version never goes down, and goes
+  up whenever `vscode-okkama/` changed since that tag. Grammar/feature changes bump the minor, as before.
+- Pinning: Node 22.11.0 (setup-node), the extension's runtime and test packages by `vscode-okkama/package-lock.json`
+  (tests: vscode-textmate 9.3.2, vscode-oniguruma 2.0.1 as devDependencies, so `npm ci` replaces NODE_PATH), vsce 4.1.1
+  by `tools/vscode/package-lock.json` (kept out of the extension's lock). `npm ci --ignore-scripts` everywhere. One
+  build path: tools/vscode/build-vsix.sh, used by `make vscode` too. vsce's issue linking is off, so README and
+  CHANGELOG ship byte for byte.
+- Licence: the extension is part of the repository and states GPL-3.0-only (`license`, a byte copy of the root
+  LICENSE in vscode-okkama/, checked). The bundled npm packages ship their own licence files inside the VSIX; the
+  checker allows MIT, ISC, BlueOak-1.0.0, Apache-2.0, BSD-2/3-Clause and fails on anything else.
+- Release notes: the tag's release body is tools/vscode/release-notes.md filled in (download, checksum, install or
+  update, no Okkama inside, tested-with version, `okkama.serverPath`), followed by GitHub's generated notes.
+- The packaged server is checked per platform by tools/vscode/lsp-smoke.py in packages.yml's smoke test (no
+  OKKAMA_STDLIB_DIR, serverInfo version = the release's). A real VS Code is not run in CI; install/upgrade in an
+  isolated profile is checked by hand per release (state.md records it).
+
 ## The end of the program waits only for timers and I/O of its own work (#1391; 2026-12-07, N1 of Fable's #1367 review)
 
 - Within the owner's #1367 constraints (no new timeout, the order and semantics of cancellation unchanged): when no

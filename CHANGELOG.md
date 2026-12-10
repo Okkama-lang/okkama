@@ -6,6 +6,25 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- **The VS Code extension ships with the release (#1398).** Each release (and nightly) carries one
+  platform-independent `okkama-vscode-<version>.vsix` with its `.sha256`, built once in `packages.yml` from the
+  release's commit (`.github/workflows/vscode.yml`, also run by the Wave): Node 22.11.0 and every npm package pinned by
+  lockfile, vsce 4.1.1 in `tools/vscode`, install scripts off. Before publication the job runs the editor tests
+  (grammar checks and TextMate tokenization), checks the package (`tools/vscode/check-vsix.py`: identity
+  `local.okkama-vscode`, version, the grammar, client and licence bytes, exactly the locked production packages each
+  with its licence text, no tests), requires a higher extension version whenever the extension changed since the
+  previous release tag, and writes and verifies the checksum; the publish job verifies every asset's checksum again.
+  The release notes open with a VS Code section: download, install or update (**Extensions: Install from VSIX…** or
+  `code --install-extension … --force`), that the VSIX does not include Okkama, the Okkama version it was tested
+  with, and how `okkama.serverPath` selects the packaged server. The package smoke test drives each packaged CLI's
+  `okkama lsp` as the extension does (`tools/vscode/lsp-smoke.py`: the installation's own std, the release's version,
+  diagnostics without `missing-docs`, hover, symbols, formatting). `make vscode` builds through the same script. The
+  installers do not install the extension or change VS Code settings. Extension 0.12.0: it states its licence
+  (GPL-3.0-only) and carries `LICENSE` and the bundled language-client libraries' licence texts; the README covers
+  release installs, which Okkama runs the server and the diagnostics the editor shows.
+
 ### Changed
 
 - The VS Code extension speaks English: its settings, the message shown when the language server fails to start,
@@ -68,6 +87,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   that file, not copied onto the open one, and imports stay with their file. A client that can watch files is asked
   to report changed `.ok` files and `blade.toml`, and the open files are checked again. No directory of more than 64
   `.ok` files, and no file over 1 MiB, is read for siblings.
+- VS Code highlighting: `test.case(name) { … }` (a named sub-case, #809) is highlighted as a test action, not as a
+  `match` case keyword (#1398, extension 0.12.0).
 - The report that the end of the program cannot complete no longer waits for the timers and I/O of tasks the end has
   given up and will never resume (a task that a plain `destroy` at the end starts, for one). Before, an `async
   destroy` stuck at the end was reported only after such a task's timer fired (3.5 s instead of at once in the
