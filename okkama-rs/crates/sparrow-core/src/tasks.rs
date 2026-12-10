@@ -891,6 +891,29 @@ impl Runtime {
         woken
     }
 
+    /// #1411: the frames the end skipped (`schedule_until`) that are its own now are queued again, in the order they were
+    /// skipped; one that has settled or that the end gave up is forgotten. True when one was queued.
+    #[cold]
+    #[inline(never)]
+    fn requeue_skipped(&mut self, skipped: &mut Vec<Word>, end: &End) -> bool {
+        let mut queued = false;
+        let mut at = 0;
+        while at < skipped.len() {
+            let frame = skipped[at];
+            if get(frame, STATE) != RUNNING || get(frame, FLAGS) & ABANDONED != 0 {
+                skipped.remove(at);
+            } else if self.of_the_end(frame, end) {
+                okkama_devtrace::count!("runtime", "end: a frame it skipped is its own now, queued again (#1411)");
+                skipped.remove(at);
+                self.ready.push_back(frame);
+                queued = true;
+            } else {
+                at += 1;
+            }
+        }
+        queued
+    }
+
     /// #1367: the tasks listed from `mark` on are not the end's (they ran when it
     /// began, or the root's synchronous close spawned them): given up and unlisted, as before #1367, when nothing
     /// ran after the root closed and nothing reported them.
@@ -908,8 +931,14 @@ impl Runtime {
     /// kept. Only the end's own work is resumed (`of_the_end`): what the end gave up stays where it was, as when
     /// nothing ran after the root closed (the root closer may have destroyed what it reads). A stall is worded for that
     /// end. `schedule` compiles to the loop it always was.
+    ///
+    /// #1411: a frame the end does not resume when it is woken may become the end's later (a shared Future only a
+    /// given-up task awaited, which a destroy of the end awaits afterwards): its wake, consumed meanwhile, would be
+    /// lost. The end keeps such frames (`skipped`, local to it, rooted with the end's other values) and, when nothing
+    /// is ready, queues again those that have become its own, before it waits for timers and I/O or reports a stall.
     #[inline(always)]
     fn schedule_until<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, end: &End) {
+        let mut skipped: Vec<Word> = Vec::new();
         while get(root, STATE) == RUNNING || get(root, STATE) == COLD {
             if (self.limits.interrupt.is_some() || self.limits.memory.is_some())
                 && let Some(what) = self.over_budget() {
@@ -925,6 +954,9 @@ impl Runtime {
                 }
             }
             let Some(frame) = self.ready.pop_front() else {
+                if CLEANUP && !skipped.is_empty() && self.requeue_skipped(&mut skipped, end) {
+                    continue;
+                }
                 // #1391: the end waits only for timers and I/O that can wake its own work.
                 if (!CLEANUP || self.end_may_be_woken(end)) && self.wait_external() {
                     continue;
@@ -944,9 +976,18 @@ impl Runtime {
             if get(frame, STATE) != RUNNING {
                 continue;
             }
-            if CLEANUP && !self.of_the_end(frame, end) {
-                okkama_devtrace::count!("runtime", "end: a frame it gave up is not resumed");
-                continue;
+            if CLEANUP {
+                if !self.of_the_end(frame, end) {
+                    okkama_devtrace::count!("runtime", "end: a frame it gave up is not resumed");
+                    if !skipped.contains(&frame) {
+                        skipped.push(frame);
+                        self.roots.push((frame, Repr::Ref));
+                    }
+                    continue;
+                }
+                if !skipped.is_empty() {
+                    skipped.retain(|&kept| kept != frame);
+                }
             }
             self.run_body(ctx, frame);
             if unsafe { (*ctx).status } != OK {

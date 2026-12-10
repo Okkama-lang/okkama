@@ -6609,6 +6609,28 @@ fn the_end_still_waits_for_the_timers_of_its_own_work_beside_a_given_up_task() {
     }
 }
 
+/// #1411: a plain destroy at the end starts a task the end gives up, which awaits a shared Future and so starts it (a
+/// timer); an older value's async destroy awaits the same Future before its timer fires (`early_end`) or after
+/// (`late_end`). Either way the Future completes for the destroy and the run exits 0, as its twins in a scope of
+/// `main` do; the given-up task is never resumed. Before, the end consumed the timer's wake of a frame that was not
+/// its own then and dropped it: `late_end` was a false "the end of the program cannot complete", exit 1.
+#[test]
+fn the_end_keeps_the_wake_of_a_future_that_becomes_its_own() {
+    for shape in ["early_end", "late_end"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("shared_wake.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0,
+            "lend ends\nmain ends\nclosing quick\nclosing slow\nshared work done\nasync destroy joined 7\noff: slow 7\nhub off\n"),
+            "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{shape}: {destroyed:?}");
+    }
+    for shape in ["early_scope", "late_scope"] {
+        let (status, stdout, stderr, _) = root_cleanup_shape("shared_wake.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, "lend ends\nclosing quick\nclosing slow\nshared work done\n\
+            task of the plain destroy joined 7\nasync destroy joined 7\noff: slow 7\nhub off\nmain ends\n"), "{shape}: {stderr}");
+    }
+}
+
 /// #1394: an async destroy at the end of the program awaits a recursion of async calls 200 deep with a timer at the
 /// bottom, as `main` may: it completes, once, and the run exits 0 (before, a chain deeper than 61 calls was not the
 /// end's work: a false "the end of the program cannot complete", exit 1). With `main` failing, `main`'s report and

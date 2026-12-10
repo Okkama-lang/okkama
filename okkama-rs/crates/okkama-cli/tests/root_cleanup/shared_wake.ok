@@ -1,0 +1,118 @@
+module app v1.0.0;
+
+// #1411: a plain destroy at the program's end starts a task (the end gives it up) that awaits the hub's shared Future
+// and so starts it: a timer of 10 ms. An older value's async destroy awaits the same Future:
+//   early_*  at once (before the Future's timer fires)
+//   late_*   after its own timer of 100 ms (the Future's timer has fired meanwhile)
+// *_end: the root keeps the values. *_scope: the twin, the values die in a scope of main.
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Worker {
+    Worker();
+
+    async work() is int {
+        await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        Stdout().writeln("shared work done");
+        7;
+    }
+}
+
+object Hub {
+    has pending is Future<int>;
+
+    Hub() {
+        pending = Worker().work();
+    }
+
+    async join(who is string) is int {
+        let got = await pending;
+        Stdout().writeln(who + " joined " + got.string());
+        got;
+    }
+
+    destroy {
+        Stdout().writeln("hub off");
+    }
+}
+
+object Left {
+    Left();
+
+    async runs(hub is Hub) is int {
+        let got = await hub.join("task of the plain destroy");
+        got;
+    }
+}
+
+object Quick {
+    has name is string;
+    has hub is Hub;
+
+    Quick(:name, :hub);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("closing " + name);
+        let left = spawn Left().runs(hub);
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+    has hub is Hub;
+
+    Slow(:name, :shape, :hub);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        if shape == "late_end" || shape == "late_scope" {
+            await SystemClock().wait(Duration(seconds: rat(1, 10)));
+        }
+        let got = await hub.join("async destroy");
+        Stdout().writeln("off: " + name + " " + got.string());
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(hub is Hub, slow is Slow, quick is Quick, never is Event) is int {
+        await never.wait();
+        slow.label().length() + quick.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(never is Event, shape is string) is void {
+        let hub = Hub();
+        let slow = Slow(name: "slow", shape: shape, hub: hub);
+        let quick = Quick(name: "quick", hub: hub);
+        if shape == "early_end" || shape == "late_end" {
+            let child = spawn Reader().quiet(hub, slow, quick, never);
+        }
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let never = Event();
+    await Desk().lend(never, shape);
+    Stdout().writeln("main ends");
+    0;
+}
