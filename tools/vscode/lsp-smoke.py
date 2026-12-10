@@ -165,7 +165,9 @@ def main():
     parser.add_argument("--expect-version")
     parser.add_argument("command", nargs="+")
     args = parser.parse_args()
-    failures = run(args.command, args.expect_version)
+    # The server runs in a temporary directory: a relative path to the executable is made absolute first.
+    command = [str(Path(arg).resolve()) if "/" in arg and Path(arg).exists() else arg for arg in args.command]
+    failures = run(command, args.expect_version)
     for failure in failures:
         print(f"lsp-smoke: {failure}", file=sys.stderr)
     if failures:
