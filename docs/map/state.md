@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## Release 0.7.5 — rel075-final on release/075 5d9772a1d (2026-12-11)
+
+Board v0.7.5 complete (29 Done; #1396 moved to Hotfixes TBD by the owner). Version 0.7.5 (569b86b75: workspace and fuzz
+lockfiles), CHANGELOG [0.7.5] with a summary and the compare links, the Bible rebuilt with okkama 0.7.5 (native release
+build of 569b86b75; HTML and PDF, EN and RU).
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.5/micro.html): v0.7.4 (tc-0740-rc, 1816c63b0) against
+  tc-0750-rc (569b86b75), A1 B1 B2 A2, 66 cells: 16 reliable pairs, all noise, geomean −0.59%; recheck of 8 suspicious
+  cells clears all but `cancel-async-cleanup` (+4.8% and +7.7%, below the 10% threshold; #1421, Hotfixes TBD).
+- Native cold start (bench/startup, #1405): published v0.7.4 macos-aarch64 against the native release build: empty
+  +1.5% JIT / +1.2% interpreter, CLI with a JSON config −0.4% / −0.4%: noise (startup-ab.json beside the report).
+- Next: Gate on release/075, PR release/075 → main (merge commit), tag v0.7.5 (pushed by me, standing permission),
+  Packages, then install-pgo and cleanup (worktrees p-0750-1357, rel075; targets t-0750-1357, t-rel075-native; Docker
+  volumes okkama-gate-target-rel075-seed{1,2}).
+
 ## #1356, #1360 a group a running task borrows goes with the task — fix/1356-1360-group-goes-with-child, on fix/1358 8d7b804f3 (2026-12-11)
 
 Owner's decision 2026-12-10 (both issues). Fable's design 2 §5 (a) and the §5.6 flat prototype (recovered from the

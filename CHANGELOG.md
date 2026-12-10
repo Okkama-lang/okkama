@@ -6,6 +6,35 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.5] — 2026-12-11
+
+Okkama 0.7.5 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224). Its theme
+is async and HTTP reliability.
+
+**The end of the program.** It awaits an `async destroy` of what it keeps to the end, as an async scope does, instead
+of refusing it (#1367); it waits only for timers and I/O of its own work (#1391), at any await depth (#1394), and keeps
+the wakes of Futures that become its own (#1411). In the REPL, what a cell's end gave up never runs again (#1395).
+
+**Ownership of what tasks borrow.** A value, a Future or a group that a running task still reads is no longer destroyed
+under it, whatever the declaration order, the form of the block or the way the task was started (#1311, #1345,
+#1353, #1354, #1356, #1360); what a result borrows lives through the end of that result's `destroy` (#1346, #1357),
+and an unfinished Future keeps what its inputs borrow until its task finishes (#1359). A value whose task has finished
+is destroyed when the scope that received it closes (#1358).
+
+**Channels.** Unread messages that hold their own channel, or channels that hold only each other (also through a
+Future in a message, or once the last outside holder has gone), are destroyed once nothing can read them (#1312,
+#1347, #1362, #1363, #1364, #1365).
+
+**HTTP.** HTTP/2 costs much less per frame (#1305), and the shared HTTP client no longer keeps what a request that gave
+up used to connect (#1316).
+
+**Tooling.** The editor analyses a file with the other files of its module (#1399) and no longer warns about missing
+documentation while editing (#1382); the VS Code extension speaks English and ships with the release as a checked
+VSIX (#1398, #1401). Release checks include a native cold-start A/B (#1405).
+
+**Security and robustness.** `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, #1408); constant ranges, format widths,
+`repeat` and `characters()` keep to their bounds and the memory budget (#1234).
+
 ### Added
 
 - **The VS Code extension ships with the release (#1398).** Each release (and nightly) carries one
@@ -10612,7 +10641,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2

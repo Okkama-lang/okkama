@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Release 0.7.5: the micro A/B passes; cancel-async-cleanup's 5–8% left to the owner (2026-12-11)
+
+- No cell past the band (16 reliable pairs in the noise, geomean −0.59%; 8 suspicious cells rechecked). The one steady
+  slowdown, `cancel-async-cleanup` (+4.8%, +7.7%, below the 10% threshold, seed 2 much worse than seed 1), is recorded
+  as #1421 in Hotfixes TBD rather than tuned before the release (no-over-tuning rule). Native cold start in the noise.
+
 ## A group a running task borrows goes with the task (#1356, #1360; owner's decision 2026-12-10)
 
 - Owner: the borrowed group goes with the running child in every form (older, newer, inner, flat), lives until the
