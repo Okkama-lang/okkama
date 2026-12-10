@@ -1486,11 +1486,12 @@ fn lend_leaves_a_group_owning_the_keeper_with_the_close() {
 
 /// #1356: a running child lent to `holders`' packet reads a node holding `made`, a cold Future taken to the packet
 /// with it, and `other`, a newer group of the outer scope (pinned by the child, so its close hands it to the packet).
-/// When the outer scope drains `holders`, the child leaves for the root with the node and `made` once the close's
-/// groups have closed (Fable's review R1, R2) and before the loop would close `made`; `other` stays with the close,
-/// which closes it (owner, 2026-12-06: the child carries Futures, not a sibling group; #1360 for groups).
+/// When the outer scope drains `holders`, the child leaves for the root with the node and `made` at once, before the
+/// loop would close `made` (Fable's review R1, R2), and with `other`: since #1356/#1360 (owner, 2026-12-10) a group a
+/// running child borrows goes with it, in every declaration order (before, owner 2026-12-06, `other` stayed with the
+/// close, which closed it under the child).
 #[test]
-fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() {
+fn a_child_leaving_at_a_drain_takes_its_futures_and_its_borrowed_group() {
     let mut twin = Twin::new();
     let lender = twin.region();
     let res = twin.res();
@@ -1526,7 +1527,7 @@ fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() 
     assert_eq!(owner(child), Some(Owner::Region(root)), "{:?}", twin.on.owners());
     assert_eq!(owner(made), Some(Owner::Region(root)), "the Future went with the child: {:?}", twin.on.owners());
     assert_eq!(holder_of(&twin.on, made), Some((root, false)), "kept for its result, at the root");
-    assert_eq!(owner(other), Some(Owner::Dead), "the group closed with the scope: {:?}", twin.on.owners());
+    assert_eq!(owner(other), Some(Owner::Region(root)), "the group went with the child: {:?}", twin.on.owners());
 }
 
 // ---- #1357: a kept finished Future takes what its result borrows (owner's rule, 2026-12-06) ----------------------

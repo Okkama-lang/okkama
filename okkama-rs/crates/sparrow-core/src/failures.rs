@@ -2913,8 +2913,7 @@ impl Runtime {
             .filter(|group| !matches!(self.states.get(group), Some(crate::primitives::State::Group(g)) if g.discarding))
             .collect();
         if !borrowed.is_empty() {
-            for at in 0..futures.len() {
-                let child = futures[at];
+            for &child in &futures {
                 if kept.contains(&child)
                     || !matches!(crate::tasks::get(child, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING)
                     || self.held_by_discarding_group(child)
