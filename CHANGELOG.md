@@ -8,6 +8,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- The VS Code extension speaks English: its settings, the message shown when the language server fails to start,
+  and its README and changelog. Version 0.11.1; the language server, the syntax rules and the dependencies are
+  unchanged (#1401).
+- Release checks: before a tag, a native cold-start A/B against the previous release is required
+  (`bench/startup/run.py`: an empty program and a short CLI that parses its options, reads a JSON config and prints
+  one line; default JIT and interpreter measured apart, fresh processes, outputs checked). Shared CI timings do not
+  replace it (#1405, related to #1404).
 - The end of the program awaits an `async destroy` of what it keeps to the end (a detached task's result, a value lent
   to a task that outlived its lender), as an async scope does: shielded from cancellation, on a failing end too, with
   the tasks and I/O the destroy starts running meanwhile. Before, the end closed what it kept synchronously and refused
@@ -111,6 +118,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   destroy` of a part included (#1367). A message that a group child leaves unread is destroyed when that child's group
   closes, later than on 0.7.4, where it went with the block (or with the action that started the child). Before, the
   end closed with the block and the message was destroyed under the child, which then read it (#1362).
+
+### Security
+
+- `serde_json` 1.0.157 in both lockfiles (`okkama-rs`, `okkama-rs/fuzz`), the first release patched for
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650; with it `serde` 1.0.230, and the yanked `ecdsa` 0.17.0,
+  `elliptic-curve` 0.14.1 and `p521` 0.14.0 move to 0.17.1, 0.14.3 and 0.14.1. No advisory is suppressed; the
+  third-party notices follow (#1408).
 
 ### Known limitations
 

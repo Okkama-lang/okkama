@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## Integration batch 1 of 0.7.5 — release/075-int-1, from release/075 30ad5d072 (2026-12-10)
+
+One candidate for a single fast-forward into release/075, in this order: #1408 (PR #1409, 2 commits, fast-forward:
+serde_json 1.0.157 and the other RustSec/yanked updates in both lockfiles, notices), PR #1401 (2 commits
+cherry-picked: VS Code extension in English, 0.11.1, brand icon), PR #1405 (1 commit cherry-picked: native
+cold-start A/B `bench/startup/` required by tools/gate/gate.sh before a tag, related to #1404). No conflicts; this
+commit adds their CHANGELOG entries. Worktree okkama-work/p-0750-int. Checks: CI, Audit (RustSec both lockfiles),
+Miri on the PR into release/075, Wave on wave/075-int-1, all at the exact candidate SHA. No runtime code changes:
+no differential needed.
+
 ## #1391 the end's stall report waits only for its own work — fix/1391-end-stall-report, on release/075 8cbfbe8fe (2026-12-07)
 
 N1 of Fable's reviews of #1367 and of the stack. Cause: `schedule_until::<true>` (tasks.rs) called `wait_external` for
