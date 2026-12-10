@@ -24,6 +24,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 
+# vsce 4 loads ES modules with require(), which Node has without a flag since 22.12.
+node -e 'const [a, b] = process.versions.node.split(".").map(Number);
+  if (a < 22 || (a === 22 && b < 12)) { console.error(`Node ${process.versions.node}: 22.12 or later needed`); process.exit(1); }'
 npm_ci() { (cd "$1" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error); }
 npm_ci "$root/tools/vscode"
 npm_ci "$root/vscode-okkama"

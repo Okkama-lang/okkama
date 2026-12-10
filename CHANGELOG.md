@@ -10,7 +10,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - **The VS Code extension ships with the release (#1398).** Each release (and nightly) carries one
   platform-independent `okkama-vscode-<version>.vsix` with its `.sha256`, built once in `packages.yml` from the
-  release's commit (`.github/workflows/vscode.yml`, also run by the Wave): Node 22.11.0 and every npm package pinned by
+  release's commit (`.github/workflows/vscode.yml`, also run by the Wave): Node 24.11.0 and every npm package pinned by
   lockfile, vsce 4.1.1 in `tools/vscode`, install scripts off. Before publication the job runs the editor tests
   (grammar checks and TextMate tokenization), checks the package (`tools/vscode/check-vsix.py`: identity
   `local.okkama-vscode`, version, the grammar, client and licence bytes, exactly the locked production packages each

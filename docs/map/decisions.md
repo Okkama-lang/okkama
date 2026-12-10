@@ -32,11 +32,13 @@ the session's memory; older rulings live in the commits and tickets named.
 - The extension keeps its own version (0.12.0 for 0.7.5) and ID `local.okkama-vscode`. Rule, enforced by
   check-vsix.py against the latest release tag not after the build's version: the version never goes down, and goes
   up whenever `vscode-okkama/` changed since that tag. Grammar/feature changes bump the minor, as before.
-- Pinning: Node 22.11.0 (setup-node), the extension's runtime and test packages by `vscode-okkama/package-lock.json`
-  (tests: vscode-textmate 9.3.2, vscode-oniguruma 2.0.1 as devDependencies, so `npm ci` replaces NODE_PATH), vsce 4.1.1
-  by `tools/vscode/package-lock.json` (kept out of the extension's lock). `npm ci --ignore-scripts` everywhere. One
-  build path: tools/vscode/build-vsix.sh, used by `make vscode` too. vsce's issue linking is off, so README and
-  CHANGELOG ship byte for byte.
+- Pinning: Node 24.11.0 (setup-node; vsce 4 `require`s ES modules, Node 22.12 or later: the first Wave run on
+  22.11.0 failed there, and build-vsix.sh now refuses an older Node), the extension's runtime and test packages by
+  `vscode-okkama/package-lock.json` (tests: vscode-textmate 9.3.2, vscode-oniguruma 2.0.1 as devDependencies, so
+  `npm ci` replaces NODE_PATH), vsce 4.1.1 by `tools/vscode/package-lock.json` (kept out of the extension's lock).
+  `npm ci --ignore-scripts` everywhere. One build path: tools/vscode/build-vsix.sh, used by `make vscode` too. vsce's
+  issue linking is off, so README and CHANGELOG ship byte for byte. The grammar checks (`use v5.42`) run in CI in the
+  official perl:5.42-slim image (the runner has 5.38).
 - Licence: the extension is part of the repository and states GPL-3.0-only (`license`, a byte copy of the root
   LICENSE in vscode-okkama/, checked). The bundled npm packages ship their own licence files inside the VSIX; the
   checker allows MIT, ISC, BlueOak-1.0.0, Apache-2.0, BSD-2/3-Clause and fails on anything else.

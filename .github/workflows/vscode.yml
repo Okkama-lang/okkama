@@ -27,7 +27,7 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.11.0
+          node-version: 24.11.0
       # The release's version, as packages.yml names its packages: X.Y.Z on a tag (which must match Cargo.toml),
       # X.Y.Z-nightly.DATE.SHA otherwise.
       - name: Version
