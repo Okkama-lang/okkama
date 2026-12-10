@@ -1,5 +1,26 @@
 # State (update at the end of every task)
 
+## #1363 a capability hidden in a Future of a message counts inside the packet — fix/1363-hidden-capabilities, on fix/1364 e34ed482e (2026-12-11)
+
+Fable's #1347 review (probe c1, recovered from the review's transcript into r075b/probes1363/c1.ok; the same shapes are
+tests/channel_cycles/depth.ok). Same worktree and target (bin/okkama-fix1363 = the fix).
+- Fix (failures.rs, primitives.rs): `hidden_capabilities` (a Future's own regions, and the Futures they own; only
+  through a Future not RUNNING and not PINNED), records in `closed_channels`; `Channel::hidden`, a hint kept by
+  `hidden_moved` (`capability_moved` for a FRAME, `take_packet`); `Channel::may_be_inside` in the four tests that start
+  or admit a walk (`channel_released`, `packet_held_only_by_itself`, `unpinned_capabilities`, admission).
+- Tests: channel_cycle_tests 12 (+1: cold, running, pinned Future; `Note` with a Future field in the test program);
+  tweed_ownership `a_capability_hidden_in_a_future_of_a_message_counts_inside_the_cycle` (depth.ok `future_unread`,
+  `future_none`, `future_cycle`, `both_hidden`; new tests/channel_cycles/hidden.ok `own`, `nested`, twins `own_read`,
+  `nested_read`, `started`), `channel` filter 15, channel_pins 15, packet_tests 51; selection_tests' Channel literal.
+- Mutations (r075b/m1363/mutate.py): no walk into Futures (unit + integration red), no hint (integration), a running
+  Future looked into (unit), a pinned one (unit), its own channel's hidden capability not counted (integration), one
+  level only (integration), admission without the hint (integration). The hint not taken back at `take_packet`: no
+  change (a hint too high costs a walk only).
+- Differential fix1364 vs fix1363 (debug, `OKKAMA_VERIFY_OWNERSHIP=1`): tests/channel_cycles, result_borrows,
+  root_cleanup and c1 (240 cases): 10 changed, the hidden forms (depth.ok and c1 `future_unread`, `future_none`,
+  `future_cycle`, `both_hidden`; hidden.ok `own`, `nested`), each now without leaks; no leak left anywhere; the walk
+  found hidden capabilities in 6 more (twins, output unchanged). t/ and examples (419): 0 changed, never fires.
+
 ## #1364 a channel is checked again when the last pin of its capability goes — fix/1364-unpinned-capability, on release/075-int-4 a0f9bd268 (2026-12-11)
 
 Follow-up of #1347 F1 (Fable's review; probe a2, recovered from the review's transcript into

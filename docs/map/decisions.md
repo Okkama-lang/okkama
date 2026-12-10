@@ -4,7 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## A channel is checked again when the last pin of its capability goes (#1364; 2026-12-11, Fable's #1347 review F1 follow-up)
+## A capability hidden in a Future of a message counts inside the packet (#1363; 2026-12-11, Fable's #1347 review)
+
+- `closed_channels` walks into a Future a member's packet owns (`hidden_capabilities`): the capabilities its own
+  regions (inputs, cache) own, and through the Futures they own, theirs. Such a capability is a record of the member
+  that owns the Future and counts in `inside`, of its own channel too (it is in `holders`: its owner is the Future's
+  region, not the packet). Only a Future that is not RUNNING (cold or settled) and not PINNED: nobody but the reader of
+  the message can await it, so nobody else can reach the capability. A running Future or one somebody pins is not
+  looked into: a missed close, never a wrong one (the walk's verdict stays exact: a channel stays in the set only when
+  every capability counted in `holders` was found inside the set's packets).
+- `Channel::hidden` is a hint: the capabilities hidden in Futures that live packets own, kept as such a Future enters
+  or leaves a packet (`capability_moved` for a FRAME, `take_packet`). The tests that start or admit a walk use
+  `Channel::may_be_inside` (`holders <= in_packets + hidden`) instead of `holders == in_packets`. A hint too high only
+  costs a walk; too low, a missed close.
+
+; 2026-12-11, Fable's #1347 review F1 follow-up)
 
 - #1347 (F1) keeps a channel readable while a holder outside it pins a capability of it inside a packet. When that
   pin goes and nobody took the capability, the channel is checked as when a capability dies (`channel_released`):
