@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1395 what a run's end gave up is forgotten when the run is over — fix/1395-forget-abandoned, on fix/1411 45372421b (2026-12-11)
+
+Hypothesis of the #1391 review, confirmed in the REPL: a cell whose end awaits an async destroy gives up a task a plain
+destroy started (sleeps 50 ms); the next cell (`await d.wait(z)`) printed "sleeper woke". With the task sleeping 3 s
+and the next cell awaiting an Event never set, that cell waited 3 s, woke the task, then reported the stall.
+Probes r075b/p1395/cells*.txt (in the REPL `Event()` must be made before the cell declares objects: layouts).
+- Fix: `forget_abandoned`, `only_given_up_await` (tasks.rs), called in `run_function_with` after the end; decisions.md.
+- Test: repl `a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell` (never resumed; not waited for: < 6 s with a
+  10 s timer; a sync cell's spawned task still runs on). Regression: repl 11, tweed_ownership `end` 58.
+- Mutations: no `forget_abandoned` → the test red (it waited 10.8 s). A check of ABANDONED in the ordinary scheduler
+  was tried and dropped: no form reaches it (the session keeps no Event a given-up task waits on), hot path.
+- Differential fix1411 vs fix1395 (tests/root_cleanup, channel_cycles, t/, examples; 527): 0 changed (examples
+  fs/file read_lines and read_whole differed in the parallel run only: shared files; equal alone).
+
 ## #1411 the end keeps the wakes of frames it skips — fix/1411-end-keeps-skipped-wakes, on fix/1363 aca815e77 (2026-12-11)
 
 From the independent review of #1394 (Fable); defect of the unpublished #1367. Same worktree and target

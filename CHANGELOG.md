@@ -162,6 +162,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   and for several. Such a Future is one that does not run and that nobody else holds: only the reader of the message
   can await it. A Future that already runs can read the channel, which stays open. Before, these messages were
   never destroyed (#1363).
+- In the REPL, a task that a cell's end gave up (a task a plain `destroy` started while that end awaited an `async
+  destroy`) no longer runs on in a later cell, after the cell's values were destroyed, and a later cell no longer
+  waits for its timer before it reports that it cannot complete. A task a cell spawns otherwise still runs on in the
+  next cell, as before (#1395).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).

@@ -4,7 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
-## The end keeps the wakes of frames it skips (#1411; 2026-12-11, the ticket's direction, from the review of #1394)
+## What a run's end gave up is forgotten when the run is over (#1395; 2026-12-11, the #1391 review's hypothesis, confirmed)
+
+- A REPL session (or an embedding) runs the runtime again after a run whose end gave something up. `forget_abandoned`
+  (tasks.rs), called after the end when it awaited a destroy (`end.awaited`): a frame in the timers, the native
+  requests or the ready queue that only given-up frames await (`only_given_up_await`, every running waiter path ends
+  at an ABANDONED frame or in a cycle) is given up too, and leaves the timers, the requests and the ready queue; a
+  driver among them is unparked, so a late wake of a request already sent is dropped by `wake`.
+- Not a check in the ordinary scheduler's loop (no hot-path cost): a given-up frame can be woken only by its timer,
+  its request or a Future it awaits; the first two are forgotten here, and what it awaits is awaited only by given-up
+  frames (a session keeps no value a given-up task could share with a later cell: `not kept between inputs`).
+- A task a cell spawns (not given up by an end) still runs on in the next cell, as before.
+
+; 2026-12-11, the ticket's direction, from the review of #1394)
 
 - `schedule_until::<true>` keeps, in a list local to the end, each frame it does not resume when woken (not
   `of_the_end` then: a shared Future only a given-up task awaits), rooted with the end's other values
