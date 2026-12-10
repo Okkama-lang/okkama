@@ -1945,10 +1945,17 @@ impl Runtime {
     /// #1314: what finished Future `frame` holds besides its result, for a lent walk: the entries of its own regions
     /// (its cache, and the INPUTS a driver keeps until it closes). Its retained arguments are not among them.
     pub(super) fn finished_holdings(&self, frame: Word, pending: &mut Vec<(Word, Repr)>) {
+        self.finished_holdings_each(frame, |entry, _| pending.push((entry, Repr::Ref)));
+    }
+
+    /// `finished_holdings`, each entry with the region of `frame` that lists it (lent's `holdings_walk`).
+    pub(super) fn finished_holdings_each(&self, frame: Word, mut each: impl FnMut(Word, Word)) {
         for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
             let region = self.held(frame, held);
             if region != UNBOUND {
-                pending.extend((0..self.region_len(region)).map(|index| (self.region_get(region, index), Repr::Ref)));
+                for index in 0..self.region_len(region) {
+                    each(self.region_get(region, index), region);
+                }
             }
         }
     }
