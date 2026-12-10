@@ -16,7 +16,11 @@ Command Palette after changing these settings or replacing the executable.
 
 ## Editor features
 
-- Diagnostics and lint warnings as you edit.
+- Diagnostics and lint warnings as you edit. A file of a module split over
+  several files is checked together with the module's other files: in a blade
+  project with the files listed in `[build] entry`, outside a project with the
+  files of the same directory and `module` that it needs; open files are read
+  from their unsaved text.
 - Completion and signature help, including members after `.` and names in
   `take` clauses.
 - Hover with types, signatures, and documentation from source comments.

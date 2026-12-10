@@ -42,7 +42,6 @@ use blade::manifest;
 use okkama_compiler::codegen;
 use okkama_compiler::commands;
 use okkama_compiler::diagnostics::render_all;
-use okkama_compiler::ide::Inspection;
 use okkama_compiler::ir;
 use okkama_compiler::lowering::{
     self, LinkError, LoadedModule, ModuleLoader, RootFile,
@@ -873,6 +872,13 @@ are checked from the editor's buffers; std comes from OKKAMA_STDLIB_DIR or the
 except the missing-docs warning (an undocumented public declaration), left
 out while editing; `okkama lint` still reports it, and a completed std
 documentation wave's missing-docs error still shows.
+
+A file is checked with the other files of its module, as `okkama check`
+takes them: in a blade project, the files `[build] entry` lists (a file it
+does not list is checked alone); outside a project, the files of its
+directory that declare the same module and a name the module's files use,
+unless two of them declare it or one brings a second `main()`. A sibling's
+error is shown in the sibling.
 ";
 
 const FMT_HELP: &str = "okkama fmt — format Okkama source files
@@ -982,11 +988,6 @@ fn lint_command(args: &[String]) -> Outcome {
     }
 }
 
-
-/// Диагностики файла для `okkama lint` и `okkama lsp` (`commands::inspect`).
-fn inspect_file(source: &SourceFile, loader_for: impl Fn(bool) -> FileLoader) -> Inspection {
-    commands::inspect(source, &mut |test_mode| loader_for(test_mode))
-}
 
 fn fmt_command(args: &[String]) -> Outcome {
     let mut write = false;

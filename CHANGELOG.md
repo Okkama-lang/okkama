@@ -58,6 +58,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- The editor (`okkama lsp`) analyses an open file with the other files of its module, as `okkama check` takes them
+  (#1399). A file shown alone no longer reports a sibling's declarations as unknown, and hover, go to definition and
+  completion reach them. In a blade project the module is the files `[build] entry` lists; a file the project does
+  not list is analysed alone. Outside a project, a file of the same directory joins when it declares the same module
+  (name and version) and a module-level name the module's files use that no other such file declares; a file with a
+  second `main()` does not join, so a directory of separate programs stays apart, and nothing is taken from other
+  directories. The sibling's unsaved text is used when it is open, its file otherwise; a sibling's error is shown in
+  that file, not copied onto the open one, and imports stay with their file. A client that can watch files is asked
+  to report changed `.ok` files and `blade.toml`, and the open files are checked again. No directory of more than 64
+  `.ok` files, and no file over 1 MiB, is read for siblings.
 - The report that the end of the program cannot complete no longer waits for the timers and I/O of tasks the end has
   given up and will never resume (a task that a plain `destroy` at the end starts, for one). Before, an `async
   destroy` stuck at the end was reported only after such a task's timer fired (3.5 s instead of at once in the

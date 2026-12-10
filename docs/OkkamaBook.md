@@ -4789,6 +4789,14 @@ warning: it would flag every public declaration while it is being written
 (#1382). Run `okkama lint` to see it; a completed std wave's `missing-docs`
 error still shows in the editor.
 
+A file of a module that spans several files is analysed with its other files,
+as `okkama check` takes them (#1399): in a blade project, the files `[build]
+entry` lists (a file it does not list is analysed alone); outside a project,
+the files of the same directory that declare the same module and a name the
+module's files use, unless two of them declare that name or one would bring a
+second `main()`. An open file's unsaved text counts, and a sibling's error is
+shown in that file.
+
 ### 28.4 `okkama man`
 
 A module documents itself in ordinary `//` comments, and `okkama man` reads
