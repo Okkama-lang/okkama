@@ -14,6 +14,30 @@ the session's memory; older rulings live in the commits and tickets named.
   destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
   a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
 
+## A finished Future a close keeps takes what its result borrows of that close (#1357; 2026-12-10, owner's rule of 2026-12-06, Fable's design 2 §4)
+
+- Owner's rule (2026-12-06, #1314/#1346): a value a result borrows lives as long as the result needs it, through the end
+  of the result's own destroy. The accepted shift (coordinator's brief, Fable's design 2 §4.4): k15
+  `read_by_child_waited` destroys the pool at its twins' moment (with the caller's scope, after the session), not when
+  the caller's group closes.
+- Runtime only (`lent.rs::finished_keep`, `result_borrows`; `region_close_until` right after the keep walk). When a close
+  keeps a finished Future (DONE, owned by the closing region or free; candidates: the Futures a measuring keep walk
+  passed, else those it found), what its result and the entries of its own regions borrow of the closing region (or of
+  nobody), with what that reaches there, moves into the Future's regions, as `own_outcome` takes what an outcome
+  reaches of the inputs. Where it was reached decides the region (`holdings_walk`'s `via`): the cache for the result,
+  the INPUTS for what a driver's inputs reach (a driver keeps them until it closes, while its outcome can be taken
+  alone, #845), a nested Future's cache for that Future's result. Not moved: what the close keeps beside its finished
+  Futures, a static resource (#909 2b), a value that owns the target region (#1311). The keep walk then runs again.
+- "Beside" is a walk from `keep` that stops at a finished Future, its arguments and its result alike
+  (`WalkInfo::beside_finished`). Not Fable's lent walk (#1314), which goes into a finished Future's result: a result
+  that is a container holding the pool kept the pool "beside" in that walk, yet the close destroyed it (unit test, the
+  array case). A packet that walk takes whole counts by its members: the moving walk dissolves packets (P4), and outside
+  a destroy loop a dissolve is not recorded (`kept_by_dissolved`).
+- One walk, one rule: `holdings_walk` with a visitor (`AtHolding`) is `pin_stops`'s walk; `pin_stops` pins (`Pins`),
+  `result_borrows` collects (`ResultBorrows`). The pins' behaviour is unchanged (its own commit; differential 0).
+- Not here: an unfinished Future returned by an action whose fresh receiver holds the value (#1359; owner 2026-12-10:
+  destroyed when the task finishes).
+
 ## The editor analyses a file with the other files of its module (#1399, 2026-12-10; ticket's Expected, Bible 19.1)
 
 - `okkama lsp` checks an open file as one root of its module (`commands::inspect_module`, multi-root

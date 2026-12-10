@@ -36,6 +36,37 @@ frames seen from a frame with several running waiters). `end_may_be_woken` uses 
   `leaves_child`/`leaves_group_child` (the known timer race); t/, examples, Bible examples 687 × JIT/interpreter: 0;
   std/async `run -t`: 0.
 
+## #1357 a finished Future a close keeps takes what its result borrows — fix/1357-finished-future-takes-borrowed, on release/075 15c7ed0c0 (2026-12-10; made on 30ad5d072)
+
+Fable's design 2 §4 (step 2), prototype ported onto release/075 (its #1354/#1356 parts were merged in another form).
+Worktree okkama-work/p-0750-1357, target t-0750-1357 (bin/okkama-base = 30ad5d072, okkama-refactor = e053d4887,
+okkama-final = 5ac1cac8d, debug); remove both after the merge.
+- e053d4887: `pin_stops`'s walk as `holdings_walk` with a visitor (`AtHolding`, `Pins`), each step carrying `via`; no
+  behaviour change. 5ac1cac8d: `finished_keep`/`result_borrows` (lent.rs) after the keep walk in `region_close_until`;
+  `WalkInfo::beside_finished` (a walk that stops at a finished Future) for what stays beside; the keep walk again after
+  the move. Not Fable's lent walk for "beside" (it keeps a pool a container result reaches, which the close then
+  destroyed), and a kept packet counted by its members (decisions.md, #1357).
+- Tests: sparrow-core packet_tests 51 (+5, packets on and off agreeing), async_destroy_tests 19, channel_cycle_tests
+  8, held_tests 3; tweed_ownership 213 (+6 over tests/result_borrows k5, k10, k15; k15 gains the shapes `lit`,
+  `twin_lit`: the maker's close resumes after an async destroy) and channel_pins 15, with and without
+  `OKKAMA_VERIFY_OWNERSHIP=1`. Mutations (scratchpad r075b/1357/mutate.py): no fix (3 unit + 5 integration red), no
+  beside check (2 unit), no packet members in it (1), no repeated keep walk (1, the pair the close does not list), one
+  `via` (1), the lent walk as beside (1). Not caught by a mutation: a static resource collected (the moving walk takes
+  only free or region-owned identities anyway).
+- Differential 30ad5d072 vs the fix (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** and rstack (879 shapes ×
+  JIT, GC stress, interpreter, `PACKET_MIN=1`): 35 changed, all #1357's forms in their copies (k5
+  `returned_through_receiver`; k10 `through_receiver`, `through_block`, `wrapped`, `twice`, `raced`, `taken`,
+  `taken_argument`, `dropped`, `dropped_argument`; k15 `bound`, `lent_to_child`, `passed`, `sour`, `slow`,
+  `main_fails`, `read_by_child_waited`), each now its twin's output; noise as on the base (p16 stack-overflow crashes,
+  f3 timer race; k4 `opened_again`/`opened_passed` timed out under load and are equal alone). The rule also fires,
+  output unchanged, in `through_argument`, `passed_argument`, `argument_read_by_child*`, `read_by_child`,
+  `returned_through_argument`. Refactor alone vs base: 0 changed (same noise). Leak counters only c1 (#1363) and a2
+  (#1364), as on the base; no double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0 changed, the
+  rule never fires; std/async `run -t` (11 × JIT, interpreter): 0 changed, never fires. Bible `build.py --check`
+  256/256 (24-notes-tests hit the cage's CPU limit once on the debug build, passes alone on base and fix).
+- Wave on 5ac1cac8d: 48605986465 green. Micro A/B not run (the release's covers it): the common close pays one walk
+  over the Futures its keep walk passed (none usually); a walk of a kept finished Future's result when there is one.
+
 ## Integration batch 2 of 0.7.5 — release/075-int-2, from release/075 995ec712d (2026-12-10)
 
 One item: #1399 (fix/1399-lsp-source-set a8285b517, made on 30ad5d072) cherry-picked onto batch 1. Conflicts only in
