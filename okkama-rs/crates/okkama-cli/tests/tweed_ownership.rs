@@ -5108,18 +5108,23 @@ async main() is int {
 }
 "#;
 
+/// #1356/#1360 (owner's decision, 2026-12-10): the spawned `owner` borrows the block's group, so the group goes with it
+/// when the block closes, and the program's end awaits the session's async destroy (#1367). That destroy waits for the
+/// `gate` only `releaser` sets, and the end has cancelled `releaser` first (Bible 20.13): it cannot complete, the run
+/// reports it (exit 1), and the pool is destroyed once, after the destroy was given up. Before, the group closed with
+/// the block, under `owner`.
 #[test]
-fn a_finished_group_childs_session_keeps_the_pool_through_its_suspended_async_destroy() {
-    let (status, stdout, stderr, destroyed, summary) = three_engines("result-borrows-async", RESULT_BORROWS_ASYNC);
-    assert_eq!(status, 0, "{stderr}");
-    assert_eq!(stdout, "block ends\nsession returning\nowner ends\nowner settled\nsession returns to outer\n\
-        pool closed: outer\nmain ends\n", "{stderr}");
+fn a_group_a_running_task_borrows_goes_with_it_and_its_session_destroy_is_awaited_at_the_end() {
+    let (status, stdout, stderr, destroyed, _) = three_engines("result-borrows-async", RESULT_BORROWS_ASYNC);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.contains("the end of the program cannot complete: no task can make progress"), "{stderr}");
+    assert!(!stderr.contains("released in a synchronous scope"), "{stderr}");
+    assert_eq!(stdout, "block ends\nmain ends\nsession returning\npool closed: outer\n", "{stderr}");
     let mut identities = destroyed.clone();
     identities.sort();
     identities.dedup();
     assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Pool ")).count(), 1, "{destroyed:?}");
-    assert_eq!(devtrace_count(&summary, "finished child: result borrows kept to the end of its close"), 1, "{summary}");
 }
 
 /// #1346 with #1311 (Fable's joint review §5, §9): one shape of a program in `tests/result_borrows`, its `SHAPE`
@@ -5138,6 +5143,35 @@ fn result_borrows_shape(file: &str, shape: &str, status: i32, expected: &str) {
     identities.dedup();
     assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
     assert!(!summary.contains("left owned at shutdown"), "{summary}");
+}
+
+/// #1358 (owner's decision, 2026-12-10, variant C; Bible 11.5): a scope receives an object whose own child runs in the
+/// object's own group, waits for the child and returns only the group (`finished`): the scope destroys the object when
+/// it closes, the child having finished, as its twin that binds the object where it is made (`twin_finished`) and one
+/// that keeps the whole object (`whole`). Before, the object went with the group, after `inner ends`. With the child
+/// still running (`running`, `twin_running`), the object goes with the group, at the end.
+#[test]
+fn a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes() {
+    let at_close = "pump reads running\nreceiver ends\ndestroy of Op running\ndestroyed running\ninner ends\nblock ends\nmain ends\n";
+    for shape in ["finished", "twin_finished", "whole"] {
+        result_borrows_shape("k18.ok", shape, 0, at_close);
+    }
+    for shape in ["running", "twin_running"] {
+        result_borrows_shape("k18.ok", shape, 0, "receiver ends\ninner ends\nblock ends\nmain ends\ndestroy of Op running\ndestroyed running\n");
+    }
+}
+
+/// #1359 (owner's decision, 2026-12-10): an action returns an unfinished Future whose fresh receiver holds a value of
+/// the action (`Client(pool).count()`): the value lives until the task finishes (its body is done with it), once, and
+/// not before the body reads it; dropped unawaited, it goes with the Future. Its twin with the value as an argument
+/// keeps it with the caller's scope, as before. Before, the value closed with the action, before the body read it.
+#[test]
+fn an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes() {
+    result_borrows_shape("k10.ok", "cold_receiver", 0,
+        "maker returned\ncounts in local\npool closed: local\ngot 7\nblock ends\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_receiver_dropped", 0, "maker returned\nblock ends\npool closed: local\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_argument", 0,
+        "maker returned\ncounts in local\ngot 7\nblock ends\npool closed: local\nmain ends\n");
 }
 
 #[test]
@@ -5464,18 +5498,18 @@ fn a_child_in_two_groups_keeps_its_borrowed_group_with_it() {
 }
 
 #[test]
-fn a_late_finishing_childs_session_keeps_the_pool_through_its_suspended_async_destroy() {
-    // Fix B in `publish`: the child finishes after its block closed; the Session's async destroy waits while the task
-    // that owns the pool ends; the pool lives through the end of the Session's destroy, then closes once.
-    result_borrows_shape("k6.ok", "late", 0, "block ends\nsession returning\nowner ends\nowner settled\n\
-        session returns to outer\npool closed: outer\nmain ends\n");
+fn a_late_finishing_childs_session_goes_with_the_task_that_borrows_its_group() {
+    // #1356/#1360 (owner, 2026-12-10): the group goes with the spawned task that borrows it; at the end its session's
+    // async destroy waits for a task the end cancelled: reported (exit 1), the pool destroyed once (as
+    // `a_group_a_running_task_borrows_goes_with_it_and_its_session_destroy_is_awaited_at_the_end`).
+    result_borrows_shape("k6.ok", "late", 1, "block ends\nmain ends\nsession returning\npool closed: outer\n");
 }
 
 #[test]
-fn a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy() {
-    // Fix B in `lend`: the finished Future went to the readers' group with its reader; the same suspended destroy.
-    result_borrows_shape("k6.ok", "lent", 0, "reads session of outer\nblock ends\nsession returning\nowner ends\n\
-        owner settled\nsession returns to outer\npool closed: outer\nmain ends\n");
+fn a_finished_futures_session_a_keeper_took_goes_with_the_task_that_borrows_its_group() {
+    // The same with the finished Future taken to the readers' group with its reader (fix B in `lend`).
+    result_borrows_shape("k6.ok", "lent", 1, "reads session of outer\nblock ends\nmain ends\nsession returning\n\
+        pool closed: outer\n");
 }
 
 // ---- #1354: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) -----------------------
@@ -5532,16 +5566,40 @@ fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
 }
 
 #[test]
-fn a_future_a_keeper_took_before_it_ran_keeps_the_pool_through_its_suspended_async_destroy() {
-    // #1354 with fix B's async case: the session's async destroy waits while the task that owns the pool ends; the
-    // pool lives through the end of the session's destroy, as in the twin `lent` (the Future had finished; tested
-    // by `a_finished_futures_session_a_keeper_took_keeps_the_pool_through_its_suspended_async_destroy`).
-    let expected = "reads session of outer\nblock ends\nsession returning\nowner ends\nowner settled\n\
-        session returns to outer\npool closed: outer\nmain ends\n";
-    keeper_shape("k6.ok", "taken_running", 0, expected);
+fn a_future_a_keeper_took_before_it_ran_goes_with_the_task_that_borrows_its_group() {
+    // #1354 with fix B's async case, as its twin `lent` (the Future had finished): since #1356/#1360 the group goes
+    // with the task that borrows it, and the end reports the session's destroy that waits for a cancelled task.
+    keeper_shape("k6.ok", "taken_running", 1, "reads session of outer\nblock ends\nmain ends\nsession returning\n\
+        pool closed: outer\n");
 }
 
-// ---- #1356: a child leaving at its group's drain carries Futures, not groups (owner, 2026-12-06) ------------------
+// ---- #1356, #1360: a group a running task borrows goes with the task (owner, 2026-12-10) ----------------------------
+
+/// #1356/#1360 (owner's decision, 2026-12-10): a sibling group a running child borrows goes with the child, in every
+/// declaration order (older, newer, inner) and when the child was started directly in the block (`flat_*`): it lives
+/// until the child finishes, then closes once, after `main ends` here (the child runs to the end). With an async
+/// destroy the end awaits it (#1367): no "released in a synchronous scope". A block that fails delivers its failure,
+/// the group still going with the child. The twins whose group was awaited close it with their block, as before.
+#[test]
+fn a_group_a_running_child_borrows_goes_with_the_child_in_every_form() {
+    let at_end = "block ends\nmain ends\ndestroyed kept by other\n";
+    for shape in ["flat_older", "flat_newer", "inner_group"] {
+        result_borrows_shape("k9.ok", shape, 0, at_end);
+    }
+    result_borrows_shape("k9.ok", "flat_outer", 0, "block ends\nwatched, active 0\nouter waited\nmain ends\ndestroyed kept by other\n");
+    for shape in ["block_fails", "block_fails_inner"] {
+        result_borrows_shape("k16.ok", shape, 0, "block fails\ncaught\nmain ends\ndestroyed kept by other\n");
+    }
+    result_borrows_shape("k16.ok", "with_async_destroy", 0, "block ends\nslow closing\nslow closed\nmain ends\ndestroyed kept by other\n");
+    for shape in ["older", "newer"] {
+        result_borrows_shape("k17.ok", shape, 0, "block ends\nmain ends\nlease returned: kept by other\n");
+    }
+    for shape in ["older_twin", "newer_twin"] {
+        result_borrows_shape("k17.ok", shape, 0, "block ends\nlease returned: kept by other\nmain ends\n");
+    }
+}
+
+// ---- #1356: a child leaving at its group's drain carries Futures (owner, 2026-12-06), and groups (2026-12-10) -----
 
 #[test]
 fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {

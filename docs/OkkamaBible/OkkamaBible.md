@@ -7567,11 +7567,13 @@ identities, not names.
   returns, unless the action returns it. A value a running task still reads
   (Section 20.9) is never fresh: an action that returns it hands it to the
   caller's scope, even when the caller does not bind the result, and no
-  action it is passed to adopts it. When the caller's scope closes, it
-  destroys the value if nothing else still holds it. Finishing the task
-  does not necessarily release the last hold: its group can keep the value
-  even after the caller's scope closes (Section 20.9). Destruction runs
-  exactly once, after the last hold is released.
+  action it is passed to adopts it. The caller's scope destroys it when it
+  closes, unless something still holds the value for the task: the task
+  while it runs, or, once the task has finished, its result when the result
+  borrows the value and the task's group or the program keeps that result
+  (Section 20.9). A value still held goes to whoever keeps it for the task,
+  the task's group or the program, and is destroyed when that closes.
+  Either way it is destroyed exactly once.
 - **A returned object moves to the caller.** When an action ends, the
   resources reachable from its result are released from its ownership and
   taken over by the caller. In the opening example, `kept` closes
@@ -18848,9 +18850,12 @@ so the starter keeps what the child borrows. A child bound in an inner block,
 `lamp` from the action around the block: when that action ends, the child is
 still running, and `lamp` waits for the end of the program as well. Every
 owner the child borrows from keeps the value, not only the one it leaves. A
-group is not kept this way yet: a group that a running child of another group
-borrows can close with its own block while the child still runs (issues #1356,
-#1360), so wait for such a child before that block ends.
+group is kept this way too: a group that a running task borrows, a child of
+another group of the block, one started directly in the block or a spawned
+task, goes with the task when its block closes, whatever the order in which
+the groups were made, and closes after the task has finished (issues #1356,
+#1360). If it reaches the end of the program, the end awaits its `async
+destroy` (Section 20.13).
 
 A future that has finished with a result and is then given to a child reads
 its arguments no more, so it keeps nothing alive for that child that only its
@@ -18876,7 +18881,11 @@ well for a finished future returned by the action that owns the value its
 result borrows, a pool the action made for instance (issue #1357): the pool
 goes with the future, whether the caller binds it, takes its result or drops
 it, and is destroyed after the result. A value the action returns beside the
-future, in a pair, stays the caller's like any other returned value.
+future, in a pair, stays the caller's like any other returned value. An
+unfinished future returned by such an action, whose fresh receiver holds the
+pool (`Client(pool).count()`), keeps the pool until its task finishes: the pool
+is destroyed when the body is done with it, or with the future when the caller
+drops it unawaited (issue #1359).
 
 ## 20.10 Streams: `for await`
 

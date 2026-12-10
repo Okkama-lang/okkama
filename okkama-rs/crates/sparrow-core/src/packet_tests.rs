@@ -1102,10 +1102,11 @@ fn a_lent_pin_whose_keeper_the_identity_owns_is_dropped() {
     assert_eq!(twin.on.runtime.owner_of(twin.on.objects[owner]), Some(Owner::Dead), "closed with its owner");
 }
 
-/// #1311 (G2): a child that passed the gate keeps its pins when it ends, until it closes: its cached result may read,
-/// in its destroy, what the close that kept it returned. Any other child's pins go when it ends (#1252).
+/// Pins marked to last until the child closes (`until_closed`: a finished child's result pins, #1346) stay when it
+/// ends and go when it closes. Any other child's pins go when it ends (#1252), since #1358 (variant C) also those of a
+/// child that passed #1311's gate.
 #[test]
-fn a_gated_childs_pins_last_until_it_closes() {
+fn pins_marked_until_closed_last_past_the_childs_end() {
     let mut twin = Twin::new();
     let lender = twin.region();
     let lent = twin.res();
@@ -1485,11 +1486,12 @@ fn lend_leaves_a_group_owning_the_keeper_with_the_close() {
 
 /// #1356: a running child lent to `holders`' packet reads a node holding `made`, a cold Future taken to the packet
 /// with it, and `other`, a newer group of the outer scope (pinned by the child, so its close hands it to the packet).
-/// When the outer scope drains `holders`, the child leaves for the root with the node and `made` once the close's
-/// groups have closed (Fable's review R1, R2) and before the loop would close `made`; `other` stays with the close,
-/// which closes it (owner, 2026-12-06: the child carries Futures, not a sibling group; #1360 for groups).
+/// When the outer scope drains `holders`, the child leaves for the root with the node and `made` at once, before the
+/// loop would close `made` (Fable's review R1, R2), and with `other`: since #1356/#1360 (owner, 2026-12-10) a group a
+/// running child borrows goes with it, in every declaration order (before, owner 2026-12-06, `other` stayed with the
+/// close, which closed it under the child).
 #[test]
-fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() {
+fn a_child_leaving_at_a_drain_takes_its_futures_and_its_borrowed_group() {
     let mut twin = Twin::new();
     let lender = twin.region();
     let res = twin.res();
@@ -1525,7 +1527,7 @@ fn a_child_leaving_at_a_drain_takes_its_futures_and_leaves_its_borrowed_group() 
     assert_eq!(owner(child), Some(Owner::Region(root)), "{:?}", twin.on.owners());
     assert_eq!(owner(made), Some(Owner::Region(root)), "the Future went with the child: {:?}", twin.on.owners());
     assert_eq!(holder_of(&twin.on, made), Some((root, false)), "kept for its result, at the root");
-    assert_eq!(owner(other), Some(Owner::Dead), "the group closed with the scope: {:?}", twin.on.owners());
+    assert_eq!(owner(other), Some(Owner::Region(root)), "the group went with the child: {:?}", twin.on.owners());
 }
 
 // ---- #1357: a kept finished Future takes what its result borrows (owner's rule, 2026-12-06) ----------------------

@@ -1,0 +1,88 @@
+module app v1.0.0;
+
+// k18 (k8 of the 0.7.5 review, with twins): Bible 11.5's "that scope destroys it when it closes if the task has finished by then", for an object whose
+// own child passed #1311's gate: the scope that received the object returns only its group, after the child ended.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Op {
+    has mark is Res;
+    has group is FutureGroup<int>;
+    Op(name is string) { mark = Res(name); group = FutureGroup(); }
+    group() is FutureGroup<int> { group; }
+    label() is string { mark.label(); }
+    async pump(gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("pump reads " + mark.label());
+        2;
+    }
+    destroy { Stdout().writeln("destroy of Op " + mark.label()); }
+}
+
+object Factory {
+    Factory();
+    async running(gate is Event) is Op { let op = Op("running"); op.group().start(op.pump(gate)); op; }
+    // receives the object, lets its child finish, and returns only the group
+    async group_bound(gate is Event) is FutureGroup<int> {
+        let op = await self.running(gate);
+        gate.set();
+        await op.group().wait();
+        Stdout().writeln("receiver ends");
+        op.group();
+    }
+    // twin: the object bound where it is made, starting its own action
+    async twin_bound(gate is Event) is FutureGroup<int> {
+        let op = Op("running");
+        op.group().start(op.pump(gate));
+        gate.set();
+        await op.group().wait();
+        Stdout().writeln("receiver ends");
+        op.group();
+    }
+    async twin_running(gate is Event) is FutureGroup<int> {
+        let op = Op("running");
+        op.group().start(op.pump(gate));
+        Stdout().writeln("receiver ends");
+        op.group();
+    }
+    // the receiver keeps the object and the group inside it: nothing leaves on its own
+    async whole(gate is Event) is int {
+        let op = await self.running(gate);
+        gate.set();
+        await op.group().wait();
+        Stdout().writeln("receiver ends");
+        1;
+    }
+    // the same, the child still running when the receiver ends
+    async group_running(gate is Event) is FutureGroup<int> {
+        let op = await self.running(gate);
+        Stdout().writeln("receiver ends");
+        op.group();
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    {
+        if shape == "finished" { let group = await Factory().group_bound(gate); Stdout().writeln("inner ends"); }
+        if shape == "twin_finished" { let group = await Factory().twin_bound(gate); Stdout().writeln("inner ends"); }
+        if shape == "twin_running" { let group = await Factory().twin_running(gate); Stdout().writeln("inner ends"); }
+        if shape == "whole" { let n = await Factory().whole(gate); Stdout().writeln("inner ends"); }
+        if shape == "running" { let group = await Factory().group_running(gate); Stdout().writeln("inner ends"); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}

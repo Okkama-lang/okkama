@@ -91,6 +91,7 @@ async main() is int {
     if shape == "dropped" { { await Maker().through_receiver(); Stdout().writeln("block ends"); } }
     if shape == "dropped_argument" { { await Maker().through_argument(); Stdout().writeln("block ends"); } }
     if shape == "cold_receiver" { { let f = Maker().cold_receiver(); Stdout().writeln("maker returned"); let n = await f; Stdout().writeln("got " + n.string()); Stdout().writeln("block ends"); } }
+    if shape == "cold_receiver_dropped" { { let f = Maker().cold_receiver(); Stdout().writeln("maker returned"); Stdout().writeln("block ends"); } }
     if shape == "cold_argument" { { let f = Maker().cold_argument(); Stdout().writeln("maker returned"); let n = await f; Stdout().writeln("got " + n.string()); Stdout().writeln("block ends"); } }
     if shape == "of_callers" { { let pool = Pool("outer"); let f = await Maker().of_callers(pool); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
     if shape == "raced" { { let f = await Maker().raced(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }

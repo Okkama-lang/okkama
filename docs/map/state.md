@@ -1,5 +1,44 @@
 # State (update at the end of every task)
 
+## #1356, #1360 a group a running task borrows goes with the task — fix/1356-1360-group-goes-with-child, on fix/1358 8d7b804f3 (2026-12-11)
+
+Owner's decision 2026-12-10 (both issues). Fable's design 2 §5 (a) and the §5.6 flat prototype (recovered from the
+design agent's transcript, r075b/p1356/flat.diff), narrowed (decisions.md).
+- Fix: `region_close_until` (failures.rs): early pass for runnable Futures that borrow a non-discarding group of the
+  close; survivors of a drained region leave at once.
+- Tests: tweed_ownership `a_group_a_running_child_borrows_goes_with_the_child_in_every_form` (k9 flat_older,
+  flat_newer, flat_outer, inner_group; k16 block_fails, block_fails_inner, with_async_destroy; k17 older/newer and
+  twins); four async-destroy tests rewritten (owner) and renamed; the two #1317 let-go tests stay green unchanged;
+  tweed_ownership 220/220.
+- Mutations (r075b/m1356/mutate.py): no early pass → red; survivors only once no group is left → red; the "borrows a
+  group" filter removed → no test tells (kept as the rule's scope).
+- Differential fix1358 vs fix1356 (662): 17 changed (+2 fs/file parallel-run noise): k9/k16/k17 forms, k6 early/late/
+  lent/taken_running (exit 1, the end reports the destroy waiting for a cancelled task), q2 dies_*, q4 * (the group at
+  the end); no leaks. Bible `build.py --check` green.
+- Old PR #1366 (fix/1356-carry-futures) is superseded: close it.
+
+## #1358 variant C: a gated child's pins end with it — fix/1358-variant-c, on fix/1359 fea88a04c (2026-12-11)
+
+Owner's decision 2026-12-10 (variant C), Fable's design 2 §6 (recovered from the design agent's transcript into
+r075b/p1358/fable-design-2.md; prototype: drop `until_closed = true` in the gate). Probe k8 + twins as
+tests/result_borrows/k18.ok (`finished`, `twin_finished`, `running`, `twin_running`, `whole`).
+- Fix: lent.rs gate (G2 pins end with the child); comments on `Lent`, `release_lent_ended`, the header. Texts: Bible
+  11.5 EN/RU (variant C wording), CHANGELOG #1353's line, decisions.md.
+- Tests: tweed_ownership `a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes`
+  (with and without verify); packet_tests 51 (`pins_marked_until_closed_last_past_the_childs_end`, renamed: the
+  mechanism stays for result pins); tweed_ownership `lent` 8. Mutation: `until_closed = true` back → the new test red.
+- Differential fix1359 vs fix1358 (662 cases): 1 changed, k18 `finished` (now as its twin); no leaks. Bible
+  `build.py --check` green with the fix.
+
+## #1359 an unfinished Future keeps what its inputs borrow until the task finishes — fix/1359-cold-future-takes-inputs, on fix/1234 8429fb010 (2026-12-11)
+
+Probe tests/result_borrows/k10.ok `cold_receiver` (+ `cold_receiver_dropped`); base: pool closed before
+"maker returned"; fix: after "counts in local" (the task finished), JIT, interpreter, GC stress, verify on.
+- Fix: `input_borrows` in `finished_keep` (lent.rs); decisions.md. Bible 20.9 EN/RU.
+- Tests: tweed_ownership `an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes`
+  (cold_receiver, cold_receiver_dropped, cold_argument), with and without `OKKAMA_VERIFY_OWNERSHIP=1`; regression
+  packet_tests 51, tweed_ownership `result` 29. Mutation: no `input_borrows` → the new test red.
+
 ## #1234 unbounded allocation candidates verified — fix/1234-unbounded-allocations, on fix/1395 94508eebd (2026-12-11)
 
 Each candidate run with bounded inputs first (probes r075b/p1234/c1..c5.ok); results and choices in decisions.md.

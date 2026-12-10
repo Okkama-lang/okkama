@@ -2904,27 +2904,46 @@ impl Runtime {
         }
         // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
         let drained = !groups.is_empty() || !futures.is_empty() || !capabilities.is_empty();
+        // #1356, #1360 (owner, 2026-12-10): a Future of this region that can still run and borrows a group of this close
+        // leaves before any group closes, as the loop would send it (its first group, or the root), with what it reaches
+        // of this region: the group goes with it, in every declaration order, also when it was started directly in the
+        // block or spawned. At the end of the program the end awaits such a group's async destroy (#1367). A discarding
+        // group is not such (a member it lets go keeps its path, #1291, #1309), nor is a member a discarding group holds.
+        let borrowed: Vec<Word> = groups.iter().copied()
+            .filter(|group| !matches!(self.states.get(group), Some(crate::primitives::State::Group(g)) if g.discarding))
+            .collect();
+        if !borrowed.is_empty() {
+            for &child in &futures {
+                if kept.contains(&child)
+                    || !matches!(crate::tasks::get(child, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING)
+                    || self.held_by_discarding_group(child)
+                {
+                    continue;
+                }
+                okkama_devtrace::count!("runtime", "walk from: a runnable Future of a close with groups (#1356)");
+                if self.resource_graph(&[child], Some(region)).iter().any(|object| borrowed.contains(object)) {
+                    okkama_devtrace::count!("runtime", "a runnable Future takes a group it borrows with it (#1356, #1360)");
+                    self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                }
+            }
+        }
         let mut arrived: Vec<Word> = Vec::new();
         loop {
             // The groups first, then the Futures, then the channels' capabilities (#1362: a child that outlives this
-            // close takes a bound capability it borrows with it before the capability closes here). #1356: once no
-            // group is left, the Futures that came out of the drained regions and can still run leave, as the loop
-            // would send them, with the Futures they reach of this region: before the loop closes a Future a packet
-            // kept for one of them. The groups of this close have closed by then, as when the loop reached such a
-            // Future later (owner, 2026-12-06: the child carries Futures, not a sibling group).
+            // close takes a bound capability it borrows with it before the capability closes here). #1356: the Futures
+            // that came out of a drained region and can still run leave at once, before the next group closes, with
+            // what they reach of this region (a sibling group, a Future a packet kept for them).
+            for child in arrived.drain(..) {
+                if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
+                    self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                }
+            }
             let object = match groups.pop() {
                 Some(group) => group,
-                None => {
-                    for child in arrived.drain(..) {
-                        if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
-                            self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
-                        }
-                    }
-                    match futures.pop().or_else(|| capabilities.pop()) {
-                        Some(object) => object,
-                        None => break,
-                    }
-                }
+                None => match futures.pop().or_else(|| capabilities.pop()) {
+                    Some(object) => object,
+                    None => break,
+                },
             };
             if kept.contains(&object) || !self.owner_of(object)
                 .is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))

@@ -121,10 +121,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   theirs (#1345).
 - A value a running child still reads is no longer destroyed under it when the caller drops it and calls an action on
   it (or on a part of it) in the same block, a Future the child awaits included. The value belongs to the caller's
-  scope (Bible 11.5): it is destroyed once, at scope close if nothing else holds it, or after the last hold is released.
-  A finished child can still keep a hold through its group, so the value may outlive the caller's scope (#1358).
-  Before, the first action called on
-  it took it over as a fresh argument and destroyed it on return. The same rule moves a destroy later for a value that
+  scope (Bible 11.5): it is destroyed once, when that scope closes if nothing holds it for the child any more (a child
+  that has finished holds it only through a result that borrows it, #1358), otherwise when what keeps it for the child
+  closes. Before, the first action called on it took it over as a fresh argument and destroyed it on return. The same rule moves a destroy later for a value that
   an unread channel message or a result a group keeps also borrows, when it is passed to a new child as an argument:
   the child borrows it instead of owning it, and it is destroyed once, when the child's group closes, not at the end of
   the child's body (#1353).
@@ -172,6 +171,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   builds the text (`%500000000d` reached 1.5 GB under `--max-memory 64M`), `characters()` measures its array before it
   builds it, and `repeat`, `characters()` and a byte array a builder finishes are written in place, with no host copy
   of the whole result; a large precision pads its zeros at once (1.6 million digits took 23 s) (#1234).
+- An unfinished Future returned by an action whose fresh receiver holds a value of that action (`let pool =
+  Pool("local"); Client(pool).count()`) now keeps the value until its task finishes: the body reads it, and it is
+  destroyed, once, when the body is done with it, or with the Future when the caller drops it unawaited. Before, the
+  value was destroyed with the action, before the body read it (also on 0.7.4). With the value as an argument
+  (`Opener().count(pool)`) it stays with the caller's scope, as before (#1359).
+- A group that a running task borrows goes with that task when the block that made the group closes, in every
+  declaration order (made before or after the task's own group, or in an inner block), when the task was started
+  directly in the block, and when it was spawned: the group lives until the task finishes and is never closed under
+  it. Carried to the end of the program, the end awaits its `async destroy` (Bible 20.13); one that waits for a task
+  the end has cancelled first cannot complete and is reported (exit 1), as #1367 describes. Before, the group closed
+  with the block while the task still ran, and the task read it afterwards (#1356, #1360, also on 0.7.4).
 - A Future given to a running child goes with the child when the child's group closes under it, to the program's
   end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
   what the result borrows, an `async destroy` included (#1367).
@@ -196,9 +206,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - Unread messages of a ring of more than 256 channels that hold each other's capabilities are never destroyed
   (#1347).
-- A running child that borrows another group of its block made after its own group (or in an inner block) does not
-  keep it: when the block closes, the group closes with it under the child, as before (#1356); so does a group the
-  child borrows when it was started directly in that group's block (#1360).
 
 ## [0.7.4] — 2026-12-05
 
