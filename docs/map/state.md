@@ -1,5 +1,32 @@
 # State (update at the end of every task)
 
+## #1399 the editor analyses a file with its module's other files — fix/1399-lsp-source-set, on release/075 30ad5d072 (2026-12-10)
+
+`okkama lsp` checked each open file as a lone root, so a module split over files (the payment pilot: main.ok,
+ledger.ok, wire.ok, `module payment_pilot;`) reported its siblings' declarations as unknown. Now `Server::check` takes
+the file's source set (`lsp/source_set.rs`: blade.toml `[build] entry`, else same-directory same-module files joined
+by need, `ide::needed_siblings`) and runs `commands::inspect_module` (multi-root `lowering::inspect_module`, the roots
+`check` takes). A sibling's error is published on the sibling, not copied onto the first import; watched-file
+registration (`**/*.ok`, `**/blade.toml`) re-checks the open files. LSP/IDE only; no language change.
+Worktree okkama-work/p-0750-1399, target t-0750-1399 (okkama-base = 30ad5d072, okkama-fix2 = the fix); remove both
+after the merge.
+- Reproduction (protocol, only main.ok open): base `Undefined action "Helper"` (issue's sample) and 20+ false errors
+  on the pilot's main.ok, wire.ok 'Type "PaymentState" is not declared'; fix: no diagnostics on main.ok/wire.ok,
+  hover and definition reach wire.ok/helper.ok. `okkama check` of the pilot passes on both.
+- Tests: okkama-compiler `--lib module_files` 4 (header, joining by need, multi-root inspection with hover,
+  definition, sibling error/warning in the sibling, imports file-local, duplicates in both files; a sibling that
+  does not parse; test mode from any file); okkama-cli `--test lsp_modules` 4 over stdio (closed siblings;
+  open/edit/revert/close and add/remove through didChangeWatchedFiles with versions and definition targets; other
+  directories, modules, versions, sibling imports, separate programs, blade listing; watcher registration).
+  Unchanged: `--lib ide::` 60, `--lib commands::` 19, `--test cli lsp` 8 and `lint` 6.
+- Mutations (all red): set always alone, listing ignored, sibling errors copied onto the import line, sibling
+  warnings dropped, any module joins, two mains join, no watcher registration, watched changes ignored, test mode
+  from the checked file only.
+- Differential base vs fix (protocol, each .ok of the 54 directories whose files share a module, plus bench/micro/std (709 files, over the bound), opened alone then closed, own-file diagnostics):
+  1 changed of 1619: conformance L06 multifile.shared-declarations/main.ok loses its false `Undefined action
+  "Greeter"` (part.ok joins). The duplicate-declaration and imports-are-file-local cases, t/, Bible examples, cli
+  test directories of separate programs: unchanged.
+
 ## #1391 the end's stall report waits only for its own work — fix/1391-end-stall-report, on release/075 8cbfbe8fe (2026-12-07)
 
 N1 of Fable's reviews of #1367 and of the stack. Cause: `schedule_until::<true>` (tasks.rs) called `wait_external` for

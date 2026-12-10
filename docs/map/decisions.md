@@ -4,6 +4,25 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The editor analyses a file with the other files of its module (#1399, 2026-12-10; ticket's Expected, Bible 19.1)
+
+- `okkama lsp` checks an open file as one root of its module (`commands::inspect_module`, multi-root
+  `lowering::inspect_module`, the same roots `okkama check` takes, in name order). Symbols, outline and lint are the
+  file's; diagnostics are every root's, each in its file. A root that does not parse stops the analysis, as a broken
+  import does. The module is in test mode when any root has tests (as `check`).
+- Which files (`lsp/source_set.rs`): Bible 19.1 keeps "listed, not discovered" for the language, so a blade project's
+  `[build] entry` decides (nearest `blade.toml`; a file it does not list is analysed alone). Outside a project the
+  editor has no listing, so it joins by need (`ide::needed_siblings`): a file of the same directory, same module name
+  and version, joins when the set uses a module-level name only it declares (lexer identifiers not after a `.`, minus
+  the file's own names and imports), never bringing a second `main()`. A plain "same directory, same module" rule was
+  rejected: the repository has 54 directories whose files share a module, nearly all of them separate programs
+  (bench/micro/std 709 files, t/lang, cli tests), and merging them would publish false duplicate-declaration errors. Bounds: 64 `.ok` files per directory, 1 MiB per
+  file, 256 listed files; closed files' headers are cached by size and mtime. No language change: the compiler
+  still takes only the files it is given.
+- A sibling's error is published on the sibling, not copied onto the open file's first import (copies stay for
+  imported files). A client with dynamic registration is asked to watch `**/*.ok` and `**/blade.toml`; a change
+  re-checks every open file.
+
 ## The end of the program waits only for timers and I/O of its own work (#1391; 2026-12-07, N1 of Fable's #1367 review)
 
 - Within the owner's #1367 constraints (no new timeout, the order and semantics of cancellation unchanged): when no

@@ -1,0 +1,315 @@
+//! #1399: `okkama lsp` analyses an open file with the other files of its module, over the real protocol (stdio):
+//! the files `blade.toml` lists, or, outside a project, the files of its directory that declare the same module
+//! and that it needs. Unrelated directories, other modules, other versions, separate programs and files a project
+//! does not list stay apart; imports stay with their file.
+
+mod tree;
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tree::okkama;
+
+/// A protocol client that keeps the last diagnostics published for each URI.
+struct Lsp {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    messages: Receiver<Value>,
+    next: u32,
+    /// URI → (version, diagnostics) last published.
+    published: HashMap<String, (Value, Vec<Value>)>,
+    /// The server's requests to the client.
+    asked: Vec<Value>,
+}
+
+impl Lsp {
+    fn new() -> Self {
+        Self::with(json!({}))
+    }
+
+    /// A client with `capabilities`.
+    fn with(capabilities: Value) -> Self {
+        let mut child = okkama()
+            .arg("lsp")
+            .env_remove("OKKAMA_IMPORT_DIRS")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = child.stdin.take().unwrap();
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let (sender, messages) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            while let Ok(Some(message)) = lsp_server::Message::read(&mut output) {
+                if sender.send(serde_json::to_value(message).unwrap()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut client = Self { child, input, messages, next: 0, published: HashMap::new(), asked: Vec::new() };
+        client.request("initialize", json!({"capabilities": capabilities}));
+        client.notify("initialized", json!({}));
+        client
+    }
+
+    fn send(&mut self, message: Value) {
+        let text = message.to_string();
+        write!(self.input, "Content-Length: {}\r\n\r\n{}", text.len(), text).unwrap();
+        self.input.flush().unwrap();
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    /// The result of a request; what was published before it is recorded.
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let message = self.messages.recv_timeout(Duration::from_secs(30)).expect("an LSP response within 30 seconds");
+            if message["method"] == "textDocument/publishDiagnostics" {
+                let params = &message["params"];
+                let diagnostics = params["diagnostics"].as_array().cloned().unwrap_or_default();
+                self.published.insert(params["uri"].as_str().unwrap().to_string(), (params["version"].clone(), diagnostics));
+            }
+            if message.get("method").is_some() && message.get("id").is_some() {
+                self.asked.push(message);
+                continue;
+            }
+            if message.get("id") == Some(&json!(id)) {
+                assert!(message.get("error").is_none(), "{message}");
+                return message["result"].clone();
+            }
+        }
+    }
+
+    fn open(&mut self, uri: &str, text: &str) {
+        self.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "version": 1, "languageId": "okkama", "text": text}}));
+    }
+
+    fn change(&mut self, uri: &str, version: i32, text: &str) {
+        self.notify("textDocument/didChange", json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}));
+    }
+
+    /// Wait until every pending check has run (a request runs them first).
+    fn settle(&mut self, uri: &str) {
+        self.request("textDocument/documentSymbol", json!({"textDocument": {"uri": uri}}));
+    }
+
+    /// The last diagnostics of `uri`: (line, severity, message); `None` when none were published.
+    fn diagnostics(&self, uri: &str) -> Option<Vec<(u64, u64, String)>> {
+        self.published.get(uri).map(|(_, found)| {
+            found
+                .iter()
+                .map(|d| (d["range"]["start"]["line"].as_u64().unwrap(), d["severity"].as_u64().unwrap(), d["message"].as_str().unwrap().to_string()))
+                .collect()
+        })
+    }
+
+    fn version(&self, uri: &str) -> Value {
+        self.published.get(uri).map(|(version, _)| version.clone()).unwrap_or(Value::Null)
+    }
+
+    fn at(&mut self, method: &str, uri: &str, line: u32, character: u32) -> Value {
+        self.request(method, json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}}))
+    }
+}
+
+impl Drop for Lsp {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A fresh directory for `name`, canonical (diagnostics carry canonical paths).
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-modules-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+fn write(dir: &Path, file: &str, text: &str) -> String {
+    let path = dir.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    uri(&path)
+}
+
+fn uri(path: &Path) -> String {
+    format!("file://{}", path.display())
+}
+
+fn errors(found: &[(u64, u64, String)]) -> Vec<(u64, String)> {
+    found.iter().filter(|d| d.1 == 1).map(|d| (d.0, d.2.clone())).collect()
+}
+
+const MAIN: &str = "module sample;\nmain() is int { Helper().number(); }\n";
+const HELPER: &str = "module sample;\nobject Helper {\n    Helper();\n    number() is int { 42; }\n}\n";
+
+/// #1399, the issue's reproduction: with only `main.ok` open and its sibling closed, nothing is unknown; hover
+/// and definition reach the sibling's declaration; the sibling's own error is published on the sibling, not
+/// copied onto `main.ok`; its undocumented declarations publish no `missing-docs` (#1382).
+#[test]
+fn lsp_a_file_is_analysed_with_the_closed_files_of_its_module() {
+    let dir = scratch("closed");
+    let main = write(&dir, "main.ok", MAIN);
+    let helper = write(&dir, "helper.ok", HELPER);
+    let mut client = Lsp::new();
+    client.open(&main, MAIN);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]), "{:?}", client.published);
+    let hover = client.at("textDocument/hover", &main, 1, 17);
+    assert!(hover["contents"]["value"].as_str().unwrap().contains("object Helper"), "{hover}");
+    let definition = client.at("textDocument/definition", &main, 1, 17);
+    assert_eq!(definition["uri"], json!(helper), "{definition}");
+    assert_eq!(definition["range"]["start"]["line"], json!(2), "{definition}");
+
+    // The sibling breaks on disk: its error is its own, main.ok stays clean (at its new version).
+    write(&dir, "helper.ok", &HELPER.replace("number() is int { 42; }", "number() is int { \"text\"; }"));
+    client.change(&main, 2, MAIN);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]), "{:?}", client.published);
+    assert_eq!(client.version(&main), json!(2));
+    let own = client.diagnostics(&helper).expect("the sibling's diagnostics");
+    assert!(!errors(&own).is_empty() && errors(&own).iter().all(|(line, _)| *line == 3), "{own:?}");
+    for found in client.published.values().flat_map(|(_, found)| found) {
+        assert_ne!(found["code"], json!("missing-docs"), "{found}");
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1399: open, edit (unsaved), revert and close a sibling; add and remove one on disk. The open file's
+/// diagnostics (with its own version) and its definition targets follow the sibling's current text; true
+/// errors stay.
+#[test]
+fn lsp_a_module_follows_its_files_opened_edited_closed_added_and_removed() {
+    let dir = scratch("follow");
+    let main = write(&dir, "main.ok", MAIN);
+    let helper = write(&dir, "helper.ok", HELPER);
+    let mut client = Lsp::new();
+    client.open(&main, MAIN);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+
+    // The sibling opened and changed, unsaved: its type changes and its declaration moves down a line.
+    client.open(&helper, HELPER);
+    let changed = HELPER.replace("object Helper {", "\nobject Helper {").replace("number() is int { 42; }", "number() is string { \"x\"; }");
+    client.change(&helper, 2, &changed);
+    client.settle(&main);
+    let found = client.diagnostics(&main).unwrap();
+    assert!(errors(&found).iter().any(|(line, _)| *line == 1), "{found:?}");
+    assert_eq!(client.version(&main), json!(1));
+    assert_eq!(client.version(&helper), json!(2));
+    let definition = client.at("textDocument/definition", &main, 1, 17);
+    assert_eq!((definition["uri"].clone(), definition["range"]["start"]["line"].clone()), (json!(helper), json!(3)), "{definition}");
+
+    // Reverted: clean, the declaration back where it was.
+    client.change(&helper, 3, HELPER);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+    assert_eq!(client.at("textDocument/definition", &main, 1, 17)["range"]["start"]["line"], json!(2));
+
+    // Changed again, then closed without saving: the file on disk counts again.
+    client.change(&helper, 4, &changed);
+    client.notify("textDocument/didClose", json!({"textDocument": {"uri": helper}}));
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]), "{:?}", client.published);
+    assert_eq!(client.at("textDocument/definition", &main, 1, 17)["range"]["start"]["line"], json!(2));
+
+    // A use of a file that is not there yet is a true error, until the file is added.
+    let uses = "module sample;\nmain() is int { Helper().number() + Extra().n(); }\n";
+    client.change(&main, 2, uses);
+    client.settle(&main);
+    let found = client.diagnostics(&main).unwrap();
+    assert!(errors(&found).iter().any(|(line, message)| *line == 1 && message.contains("Extra")), "{found:?}");
+    let extra = write(&dir, "extra.ok", "module sample;\nobject Extra { Extra(); n() is int { 1; } }\n");
+    client.notify("workspace/didChangeWatchedFiles", json!({"changes": [{"uri": extra, "type": 1}]}));
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]), "{:?}", client.published);
+    assert_eq!(client.version(&main), json!(2));
+    std::fs::remove_file(dir.join("extra.ok")).unwrap();
+    client.notify("workspace/didChangeWatchedFiles", json!({"changes": [{"uri": extra, "type": 3}]}));
+    client.settle(&main);
+    let found = client.diagnostics(&main).unwrap();
+    assert!(errors(&found).iter().any(|(line, message)| *line == 1 && message.contains("Extra")), "{found:?}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1399: what is not the file's module stays out. Another directory with the same module, another module or
+/// version in the same directory, a sibling's imports (`Gadget`), separate programs that share a module name,
+/// and a file a blade project does not list. A listed file joins even when nothing uses it, and its error is
+/// its own.
+#[test]
+fn lsp_keeps_other_directories_modules_versions_programs_and_unlisted_files_apart() {
+    let dir = scratch("apart");
+    write(&dir, "b/helper.ok", "module sample;\nobject Helper { Helper(); n() is int { 1; } }\n");
+    write(&dir, "a/other.ok", "module other;\nobject Helper { Helper(); n() is int { 1; } }\n");
+    write(&dir, "a/versioned.ok", "module sample v1.0.0;\nobject Helper { Helper(); n() is int { 1; } }\n");
+    write(&dir, "a/lib.ok", "module lib;\nobject Gadget { Gadget(); n() is int { 1; } }\n");
+    write(&dir, "a/tool.ok", "module sample;\nimport \"lib\" take Gadget;\nobject Tool { Tool(); n() is int { Gadget().n(); } }\n");
+    let text = "module sample;\nmain() is int {\n    Tool().n();\n    Gadget().n();\n    Helper().n();\n}\n";
+    let main = write(&dir, "a/main.ok", text);
+    let one_text = "module app;\nobject Box { Box(); n() is int { 1; } }\nmain() is int { Box().n(); }\n";
+    let one = write(&dir, "c/one.ok", one_text);
+    write(&dir, "c/two.ok", "module app;\nobject Box { Box(); n() is int { 2; } }\nmain() is int { Box().n(); }\n");
+    write(&dir, "p/blade.toml", "[module]\nname = \"app\"\n\n[build]\nentry = [\"src/main.ok\", \"src/part.ok\"]\n");
+    let project_text = "module app;\nmain() is int {\n    Part().n();\n    Extra().n();\n}\n";
+    let project = write(&dir, "p/src/main.ok", project_text);
+    let part = write(&dir, "p/src/part.ok", "module app;\nobject Part { Part(); n() is int { 1; } }\nobject Spare { Spare(); n() is int { \"x\"; } }\n");
+    let extra_text = "module app;\nobject Extra { Extra(); n() is int { Part().n(); } }\n";
+    let extra = write(&dir, "p/src/extra.ok", extra_text);
+
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    let found = errors(&client.diagnostics(&main).unwrap());
+    assert!(found.iter().any(|(line, message)| *line == 3 && message.contains("Gadget")), "{found:?}");
+    assert!(found.iter().any(|(line, message)| *line == 4 && message.contains("Helper")), "{found:?}");
+    assert!(found.iter().all(|(line, _)| *line != 2), "Tool joins: {found:?}");
+
+    client.open(&one, one_text);
+    client.settle(&one);
+    assert_eq!(client.diagnostics(&one), Some(vec![]), "{:?}", client.published);
+
+    client.open(&project, project_text);
+    client.settle(&project);
+    let found = errors(&client.diagnostics(&project).unwrap());
+    assert!(found.iter().any(|(line, message)| *line == 3 && message.contains("Extra")), "{found:?}");
+    assert!(found.iter().all(|(line, _)| *line != 2), "Part is listed: {found:?}");
+    let spare = errors(&client.diagnostics(&part).expect("the listed file's diagnostics"));
+    assert!(!spare.is_empty() && spare.iter().all(|(line, _)| *line == 2), "{spare:?}");
+    client.open(&extra, extra_text);
+    client.settle(&extra);
+    let found = errors(&client.diagnostics(&extra).unwrap());
+    assert!(found.iter().any(|(line, message)| *line == 1 && message.contains("Part")), "{found:?}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1399: a client that can register file watchers is asked to report changed `.ok` files and `blade.toml`;
+/// one that cannot is not asked.
+#[test]
+fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
+    let mut client = Lsp::with(json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}));
+    client.request("shutdown", Value::Null);
+    let registrations: Vec<&Value> = client.asked.iter().filter(|asked| asked["method"] == "client/registerCapability").collect();
+    assert_eq!(registrations.len(), 1, "{:?}", client.asked);
+    let registration = &registrations[0]["params"]["registrations"][0];
+    assert_eq!(registration["method"], json!("workspace/didChangeWatchedFiles"));
+    assert_eq!(registration["registerOptions"]["watchers"], json!([{"globPattern": "**/*.ok"}, {"globPattern": "**/blade.toml"}]));
+    let mut plain = Lsp::new();
+    plain.request("shutdown", Value::Null);
+    assert!(plain.asked.is_empty(), "{:?}", plain.asked);
+}

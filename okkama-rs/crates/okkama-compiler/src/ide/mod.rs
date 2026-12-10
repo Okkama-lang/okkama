@@ -14,6 +14,7 @@
 mod complete;
 mod index;
 pub(crate) mod lint;
+mod module_files;
 pub(crate) mod outline;
 mod std_paths;
 pub use std_paths::{Stamp, StdCompletion, StdKind, StdTree, std_completions};
@@ -25,6 +26,7 @@ pub use std_disk::{DiskStd, Overlay};
 pub use complete::{Context, builtin_members, keywords, renamable_to};
 pub use index::build;
 pub use lint::lint;
+pub use module_files::{FileHeader, file_header, needed_siblings};
 pub use outline::outline;
 
 use crate::source::{SourceFile, Span};

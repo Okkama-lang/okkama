@@ -680,7 +680,7 @@ pub fn inspect_parsed(
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
 ) -> crate::ide::Inspection {
-    inspect_stages(source, parsed, loader, test_mode, None)
+    inspect_stages(std::slice::from_ref(source), 0, vec![parsed], loader, test_mode, None)
 }
 
 /// [`inspect_parsed`] for `okkama lint` (#1337): when the analysis has no error, the stages `okkama check` runs
@@ -694,12 +694,28 @@ pub fn inspect_checked(
     test_mode: bool,
     late: &mut Inspect<'_>,
 ) -> crate::ide::Inspection {
-    inspect_stages(source, parsed, loader, test_mode, Some(late))
+    inspect_stages(std::slice::from_ref(source), 0, vec![parsed], loader, test_mode, Some(late))
+}
+
+/// [`inspect_parsed`] of file `checked` of a module that spans the files `sources` (§5.1, #1399), as `okkama
+/// check` takes them: one declaration space, each file with its own imports. `parsed` has one entry per file
+/// (`None`: parse it here). Symbols, outline and lint are the checked file's; diagnostics are every file's, each
+/// in its file. A file of the module that does not parse stops the analysis, as an import that does not parse
+/// does: its errors are in it.
+pub fn inspect_module(
+    sources: &[SourceFile],
+    checked: usize,
+    parsed: Vec<Option<crate::syntax::ast::Program>>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+) -> crate::ide::Inspection {
+    inspect_stages(sources, checked, parsed, loader, test_mode, None)
 }
 
 fn inspect_stages(
-    source: &SourceFile,
-    parsed: Option<crate::syntax::ast::Program>,
+    sources: &[SourceFile],
+    checked: usize,
+    mut parsed: Vec<Option<crate::syntax::ast::Program>>,
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
     late: Option<&mut Inspect<'_>>,
@@ -707,6 +723,8 @@ fn inspect_stages(
     use crate::ide::{Diagnostic, Inspection, LineIndex, Severity};
     use crate::syntax::{self, ParseMode, ParseOptions, prune};
 
+    let source = &sources[checked];
+    parsed.resize_with(sources.len(), || None);
     let lines = LineIndex::new(source.text());
     let options = ParseOptions {
         mode: if test_mode {
@@ -716,7 +734,23 @@ fn inspect_stages(
         },
         ..ParseOptions::default()
     };
-    let parsed = match parsed.map_or_else(|| syntax::parse(source, &options).ok(), Some) {
+    // Every syntax error at once (#47): the file's own, as diagnostics in it.
+    let syntax_errors = |file: &SourceFile, recovered: &crate::syntax::parser::Recovered| -> Vec<Diagnostic> {
+        let lines = LineIndex::new(file.text());
+        recovered
+            .diagnostics
+            .iter()
+            .map(|found| Diagnostic {
+                path: file.name().to_string(),
+                range: lines.range(found.span),
+                severity: Severity::Error,
+                message: found.message.clone(),
+                code: Some(found.kind.as_str().to_string()),
+                unnecessary: false,
+            })
+            .collect()
+    };
+    let parsed_checked = match parsed[checked].take().map_or_else(|| syntax::parse(source, &options).ok(), Some) {
         Some(program) => program,
         None => {
             // Every syntax error at once, and the outline of the declarations
@@ -728,45 +762,59 @@ fn inspect_stages(
                     .as_ref()
                     .map(|program| crate::ide::outline(program, &lines))
                     .unwrap_or_default(),
-                diagnostics: recovered
-                    .diagnostics
-                    .iter()
-                    .map(|found| Diagnostic {
-                        path: source.name().to_string(),
-                        range: lines.range(found.span),
-                        severity: Severity::Error,
-                        message: found.message.clone(),
-                        code: Some(found.kind.as_str().to_string()),
-                        unnecessary: false,
-                    })
-                    .collect(),
+                diagnostics: syntax_errors(source, &recovered),
                 ..Inspection::default()
             };
         }
     };
-    let outline = crate::ide::outline(&parsed, &lines);
-    let mut program = if test_mode {
-        prune::desugar_test_items(parsed)
-    } else {
-        prune::strip_test_items(parsed)
-    };
+    let outline = crate::ide::outline(&parsed_checked, &lines);
     let mut inspection = Inspection {
         outline,
         parsed: true,
         ..Inspection::default()
     };
-    if let Err(error) = std_paths::desugar(&mut program) {
-        inspection.diagnostics.push(Diagnostic {
-            path: source.name().to_string(),
-            range: lines.range(error.span()),
-            severity: Severity::Error,
-            message: error.message().to_string(),
-            code: None,
-            unnecessary: false,
-        });
+    // The module's other files (#1399): one that does not parse stops here.
+    let mut parsed_checked = Some(parsed_checked);
+    let mut programs = Vec::with_capacity(sources.len());
+    for (index, file) in sources.iter().enumerate() {
+        let program = if index == checked {
+            parsed_checked.take()
+        } else {
+            parsed[index].take().map_or_else(|| syntax::parse(file, &options).ok(), Some)
+        };
+        match program {
+            Some(program) => programs.push(if test_mode {
+                prune::desugar_test_items(program)
+            } else {
+                prune::strip_test_items(program)
+            }),
+            None => inspection.diagnostics.extend(syntax_errors(file, &syntax::parse_recovering(file, &options))),
+        }
+    }
+    if programs.len() < sources.len() {
         return inspection;
     }
-    let roots: [modules::Root<'_>; 1] = [(&program, source.name(), Some(source))];
+    for (program, file) in programs.iter_mut().zip(sources) {
+        if let Err(error) = std_paths::desugar(program) {
+            inspection.diagnostics.push(Diagnostic {
+                path: file.name().to_string(),
+                range: LineIndex::new(file.text()).range(error.span()),
+                severity: Severity::Error,
+                message: error.message().to_string(),
+                code: None,
+                unnecessary: false,
+            });
+        }
+    }
+    if !inspection.diagnostics.is_empty() {
+        return inspection;
+    }
+    let program = &programs[checked];
+    let roots: Vec<modules::Root<'_>> = programs
+        .iter()
+        .zip(sources)
+        .map(|(program, file)| (program, file.name(), Some(file)))
+        .collect();
     let graph = match modules::load_graph(&roots, loader) {
         Ok(graph) => graph,
         Err(LinkError::Load(text)) => {
@@ -804,11 +852,13 @@ fn inspect_stages(
         .loaded
         .iter()
         .map(|loaded| loaded.source.clone())
-        .chain(std::iter::once(source.clone()))
+        .chain(sources.iter().cloned())
         .collect();
-    let root = files.len() - 1;
-    let sources = modules::source_modules(&graph, &roots);
-    let (registry, bodies) = crate::analysis::analyze_lenient(sources, 1, test_mode);
+    // The module's files come last, in the order given; warnings are theirs.
+    let first_root = graph.loaded.len();
+    let root = first_root + checked;
+    let modules = modules::source_modules(&graph, &roots);
+    let (registry, bodies) = crate::analysis::analyze_lenient(modules, sources.len(), test_mode);
     let mut indexes: std::collections::HashMap<usize, LineIndex<'_>> =
         std::collections::HashMap::new();
     let mut report = |error: &crate::analysis::SemanticError, severity: Severity| {
@@ -839,7 +889,7 @@ fn inspect_stages(
     for warning in registry
         .warnings
         .iter()
-        .filter(|warning| warning.module == root)
+        .filter(|warning| warning.module >= first_root)
     {
         report(warning, Severity::Warning);
     }
@@ -847,11 +897,11 @@ fn inspect_stages(
     let (registry, bodies) = match late {
         Some(late) if registry.errors.is_empty() => {
             let analysis = crate::analysis::Analysis { registry, bodies, warnings: Vec::new() };
-            match lower_analyzed(&analysis, &program, Vec::new(), test_mode, false) {
+            match lower_analyzed(&analysis, program, Vec::new(), test_mode, false) {
                 Err((module, error)) => report(&checked_lowering_error(module, &error), Severity::Error),
                 Ok(_) => {
-                    let found = late(&analysis, root, &|module| files.get(module).cloned(), loader);
-                    for warning in found.iter().filter(|warning| warning.module == root) {
+                    let found = late(&analysis, first_root, &|module| files.get(module).cloned(), loader);
+                    for warning in found.iter().filter(|warning| warning.module >= first_root) {
                         report(warning, Severity::Warning);
                     }
                 }
