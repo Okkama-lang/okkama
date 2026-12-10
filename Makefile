@@ -67,9 +67,10 @@ dist:
 reference: build
 	OKKAMA_STDLIB_DIR="$(CURDIR)/std" "$(DOC_BIN)" man --all --format html --output "$(DOC_OUTPUT)"
 
-$(VSIX): vscode-okkama/package.json vscode-okkama/extension.js vscode-okkama/syntaxes/okkama.tmLanguage.json vscode-okkama/language-configuration.json
-	cd vscode-okkama && npm install --omit=dev --no-audit --no-fund
-	cd vscode-okkama && npx --yes @vscode/vsce@3 package --skip-license --allow-missing-repository -o okkama-vscode.vsix < /dev/null
+# One build path for the local install and the release asset (packages.yml): pinned Node packages from the
+# lockfiles, vsce from tools/vscode, the VSIX checked by tools/vscode/check-vsix.py (#1398).
+$(VSIX): vscode-okkama/package.json vscode-okkama/package-lock.json vscode-okkama/extension.js vscode-okkama/syntaxes/okkama.tmLanguage.json vscode-okkama/language-configuration.json vscode-okkama/README.md vscode-okkama/CHANGELOG.md vscode-okkama/LICENSE tools/vscode/package-lock.json tools/vscode/build-vsix.sh tools/vscode/check-vsix.py
+	tools/vscode/build-vsix.sh $(VSIX)
 
 vscode: $(VSIX)
 	@code="$$(command -v code || echo '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code')"; \

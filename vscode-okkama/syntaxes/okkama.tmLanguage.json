@@ -466,7 +466,7 @@
     "contextualCapabilities": {
       "patterns": [
         {
-          "match": "\\b(test)\\s*(\\.)\\s*(ok|is|isnt|close|text|bytes|throws|fail|skip)\\b",
+          "match": "\\b(test)\\s*(\\.)\\s*(ok|is|isnt|close|text|bytes|throws|fail|skip|case)\\b",
           "captures": {
             "1": {
               "name": "variable.language.test.okkama"

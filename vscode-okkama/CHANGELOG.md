@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+
+- Highlighted `test.case(name) { … }`, a named sub-case of a test, as a test
+  action instead of a `match` case (#809, #1398).
+- Released as an installable VSIX with each Okkama release; the extension keeps
+  its own version (#1398).
+- The package states its licence (GPL-3.0-only) and carries the licence texts
+  of the bundled language-client libraries.
+- The README lists which diagnostics the editor shows; the `missing-docs`
+  warning is left to `okkama lint` (#1382).
+
 ## 0.11.1
 
 - Show the Okkama logo in the extension listing.
