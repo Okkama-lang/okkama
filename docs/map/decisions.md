@@ -238,6 +238,9 @@ Choices the owner's specification left open, settled in the implementation:
 - A case that imports a std module outside DEC-09 only because of an unused prelude is cleaned, not twinned
   (L08.shutdown.outstanding-task-cleanup); where std is really used, a pure twin with async/event takes its
   place as evidence and the original stays in the release gate.
+- Equality (#1348) is its own contract family, EQ.*, citing #1348 and the decisions of #1349-#1352; the lane's
+  cases are mapped onto it, not duplicated. A tag test is never refused, so EQ.CONSTRUCTOR-TAG has no invalid
+  aspect; the refusals of explicit payload constructors are EQ.CONSTRUCTOR-PAYLOAD.
 - The builtin registry `contracts/builtins.json` is written from Bible appendix B; the compiler's `NAMES` table
   is checked against it, so a builtin cannot be added without a row and a language contract.
 - Contracts whose accepted rule the implementation does not meet yet keep their old cases with a note naming

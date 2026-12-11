@@ -1,0 +1,3 @@
+module ocs/equality v1.0.0;
+enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string));
+object Maker { Maker(); value() is PaymentResult { PaymentResult.pending; } } main() is int { let p = PaymentResult.pending; p == PaymentResult.pending; 0; }

@@ -11,6 +11,12 @@
         "invalid",
         "interaction"
       ]
+    },
+    {
+      "contract": "EQ.GENERIC-OBLIGATION",
+      "aspects": [
+        "invalid"
+      ]
     }
   ],
   "mode": "check",
@@ -26,13 +32,18 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [
     "docs/agents/language.md#4",
     "docs/OkkamaBible/chapters/en/04-types.md#4.7",
-    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30
@@ -42,5 +53,6 @@
     "expected_basis": "Accepted #1349 structural query rejects any/caps at every statically visible depth; constructor exception applies only to binary operators."
   },
   "status": "mandatory",
-  "notes": "Run with both Sparrow adapters; no constructor exception for collections."
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections.",
+  "control_of": "L02.equality.static-mutual-generic.control"
 }

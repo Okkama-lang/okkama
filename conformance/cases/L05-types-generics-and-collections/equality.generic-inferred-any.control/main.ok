@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } main() is int { let opaque is any = 1; Box(value: 1); 0; }

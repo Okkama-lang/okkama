@@ -194,7 +194,7 @@
         "invalid": "required",
         "interaction": "n/a: a based literal is an int; its use in bit operations is VAL.BITWISE"
       },
-      "notes": "Owner ruling A05 (#1400, 2026-12-07): no INT64_MAX literal cap. v0.7.8 still rejects 0x8000_0000_0000_0000 (IMPL-01, #1433); L01.lex.based.above-int64-max asserts the old cap and is converted to exact-value acceptance with #1433 (slice 4).",
+      "notes": "Owner ruling A05 (#1400, 2026-12-07), implemented by #1433 (0.7.9): no INT64_MAX literal cap.",
       "family": "Lexical structure"
     },
     {

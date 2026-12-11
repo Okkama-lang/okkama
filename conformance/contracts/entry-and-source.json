@@ -53,7 +53,7 @@
         "invalid": "required",
         "interaction": "n/a: imported mains are covered by MOD.IMPORT-MAIN-NOT-RUN"
       },
-      "notes": "Owner ruling DEC-07 (2026-12-12): run on a module without main is a rejection before execution. `okkama run` still reports a RuntimeError (#1436); the case keeps both stages until #1436 lands.",
+      "notes": "Owner ruling DEC-07 (2026-12-12), implemented by #1436 (0.7.9): run on a module without main is a rejection before execution.",
       "family": "Entry point and source shape"
     },
     {

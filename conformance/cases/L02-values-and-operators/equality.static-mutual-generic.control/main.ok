@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+object Node<T> { has kids is @Branch<T>; Node(:kids); } object Branch<U> { has parents is %string:Node<U>; has tag is U; Branch(:parents, :tag); } main() is int { let n is Node<int> = Node(kids: []); n == n; 0; }

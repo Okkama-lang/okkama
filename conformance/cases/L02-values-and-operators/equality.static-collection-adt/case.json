@@ -11,6 +11,12 @@
         "invalid",
         "interaction"
       ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "invalid"
+      ]
     }
   ],
   "mode": "check",
@@ -26,12 +32,17 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
     "docs/agents/language.md#4",
-    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30
@@ -41,5 +52,6 @@
     "expected_basis": "The accepted #1348 constructor rule and #1349 opaque-leaf rule; any stands in for the role boundary deferred to #1352."
   },
   "status": "mandatory",
-  "notes": "Run with both Sparrow adapters; no constructor exception for collections."
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections.",
+  "control_of": "L02.equality.static-collection-adt.control"
 }

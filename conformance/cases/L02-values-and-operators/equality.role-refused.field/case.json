@@ -10,6 +10,18 @@
       "aspects": [
         "invalid"
       ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "OBJ.EQUALITY",
+      "aspects": [
+        "interaction"
+      ]
     }
   ],
   "mode": "check",
@@ -34,7 +46,8 @@
   },
   "spec_refs": [
     "docs/agents/language.md#4",
-    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30

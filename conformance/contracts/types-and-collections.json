@@ -214,7 +214,7 @@
         "invalid": "required",
         "interaction": "required"
       },
-      "notes": "The accepted #1348 contract: `[m].contains(Maybe.none)` for `m is Maybe<Pricing>` is a check error; the pin comes with #1352 (MECH-17, slice 8).",
+      "notes": "The accepted #1348 contract: searches have no constructor exception and refuse elements that cannot compare (#1349-#1352, 0.7.9).",
       "family": "Types, generics and collections"
     },
     {
