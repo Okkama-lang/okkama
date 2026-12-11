@@ -1627,6 +1627,7 @@ impl Checker<'_, '_> {
             }
         };
         let (method, shape) = shapes[chosen].clone();
+        self.check_atomic_comparison(object, &type_args, &name.text, span);
         let info = &self.reg.objects[object.0].methods[method];
         if info.hidden && !(on_self && self.object == Some(object)) {
             let message = format!(
@@ -2103,6 +2104,7 @@ impl Checker<'_, '_> {
             self.error(name.span, message);
             return Some(Self::poisoned(span));
         }
+        self.check_atomic_comparison(object, &type_args, &name.text, span);
         Some(Self::typed(
             ExprKind::BoundAction {
                 receiver: Box::new(Self::consume(target)),

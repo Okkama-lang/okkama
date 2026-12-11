@@ -1,9 +1,60 @@
 # State (update at the end of every task)
 
+## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
+
+Compiler scope implemented in p-0790-1349, uncommitted, on #1349's 34e4170e4.
+
+- [x] Design 1–2: ParamInfo.compared retains the first action, module/span, short
+  comparison description and structural path; symbolic bodies mark their own parameters.
+- [x] Design 3: nested objects, collections and selected ADT payloads reuse #1349's
+  registry-cached structural summaries; action/Future identity leaves add no payload duty.
+- [x] Design 4: a finite parameter fixpoint follows written/inferred specializations.
+  Dedicated equality_uses supplements key_uses: body annotations without construction,
+  expected-type inference, enum payloads and role signatures must also be covered.
+- [x] Design 5: semantic refusals name the parameter, declaration and first comparison,
+  and report at the specialization with the structural refusal path.
+- [x] Design 6: Atomic CAS calls and bound CAS extraction check the payload; generic
+  wrappers inherit the obligation. Atomic<any> value/replace remain legal.
+- [x] Design 7: first witnesses are immutable and the parameter lattice is finite;
+  recursive and mutually recursive generic positive/negative cases terminate.
+- [x] Characterization tests preceded implementation (four new groups rejected the old
+  acceptance); equality now passes 25/25, including std collection/CAS JIT+interpreter
+  and existing constructor semantics with passes none/all. First-use diagnostic spans
+  and selected payload paths are asserted. Roles remain Allowed until #1352.
+- [x] Offline compiler cargo check, clippy, --lib growing_comparability_summary (1/1),
+  --test analysis generic_map_keys_take_key_types (1/1); target t-0790-1349, -j 4.
+- [x] 34 equality.generic-* conformance cases PASS on JIT and interpreter
+  (SPARROW_CORE_INTERPRET=1, timeout-scale 4); ./ocs validate passes, 1139 cases total.
+  Selection uses --case L05.equality (OCS prefixes end at a dot); the 1105 unrelated
+  cases are NOT_RUN, so the full-release runner exits 1 without a selected-case failure.
+  Reports: t-0790-1349/ocs-1350/{jit,interpreter}.
+
+Std inventory: all 506 production modules statically analyzed in one import graph.
+16 generic object declarations have compared T (12 public, 4 hidden); temporary test
+and eprintln instrumentation were removed. With #1352 role refusal these instantiations
+would exclude role arguments, even when their comparing action is unused:
+
+- collections/frequencies: Frequencies; hidden FrequencyTally, FrequencyBuilding,
+  FrequencyRevision.
+- collections/set: OrderedSet, Union, Intersection, Difference, SymmetricDifference,
+  SetWith, SetWithout, DifferentFrom, DistinctList.
+- testing/check: SequenceEquals.
+- statistics: Modes; hidden ModeValues.
+
+Migration finding, left for #1351: the full std graph has one semantic refusal in
+os/port's PortWaiter.settle CAS. Minimal consumer: `import "os/port"; main() is int { 0; }`.
+Its path is `@PortOutcome → PortOutcome.answered(reply) → PortReply.json_payload →
+Json.node → JsonNodeState` (opaque handle). Merely importing the module checks that body.
+This is an existing equality-dependent std consumer exposed by the new CAS check;
+no std API/model or runtime change was made. Targeted std set/frequency/Atomic execution
+passes on both engines; the full std release gate is not claimed. No commits, push,
+CHANGELOG edits, new syntax/opcodes, SPB or runtime changes.
+
+
 ## #1349 equality — feature/1349-equality, release/079 (2026-12-12)
 
-Worktree p-0790-1349; compiler implementation complete, uncommitted. Static equality now
-uses one per-checker declaration-summary fixpoint: nested any/caps/handles are semantic
+Worktree p-0790-1349; compiler implementation committed as 34e4170e4. Static equality now
+uses one registry-cached declaration-summary fixpoint: nested any/caps/handles are semantic
 refusals with field/payload paths; roles stay Allowed (#1352 changes one policy constant),
 Param obligations stay in #1350. Binary AST constructors select tag/one case only; bindings,
 calls, collections, searches, array difference, test assertions and value patterns use the

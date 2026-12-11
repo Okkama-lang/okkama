@@ -289,3 +289,174 @@ fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
         }
     }
 }
+
+
+// #1350: the declaration owes equality even if its comparing action is unused.
+const COMPARED: &str = "object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } }";
+
+#[test]
+fn generic_direct_obligations_are_checked_at_written_and_inferred_instances() {
+    for construction in ["let b is Box<any> = Box(value: opaque);", "let b = Box(value: opaque);"] {
+        refuses(&format!("{COMPARED} main() is int {{ let opaque is any = 1; {construction} 0; }}"), "Generic parameter \"T\" for object \"Box\" is compared");
+    }
+    refuses(&format!("{COMPARED} object Holder {{ has hidden is any; Holder(:hidden); }} main() is int {{ let b = Box(value: Holder(hidden: 1)); 0; }}"), "Holder.hidden → any");
+    refuses(&format!("{COMPARED} object Owner {{ Owner(); cap View {{ number is int {{ 1; }} }} }} main() is int {{ let b = Box(value: Owner()::View); 0; }}"), "Owner::View");
+    accepts(&format!("{COMPARED} object Value {{ has n is int; Value(:n); }} main() is int {{ Box(value: 1); Box(value: Maybe.some(1)); Box(value: Value(n: 1)); 0; }}"));
+    accepts(&format!("{COMPARED} role R {{ n() is int; }} object V does R {{ V(); n() is int {{ 1; }} }} main() is int {{ let r is R = V(); Box(value: r); 0; }}"));
+}
+
+#[test]
+fn generic_obligations_cover_comparison_consumers_and_selected_payloads() {
+    for expression in ["a == b", "a != b", "[a].contains(b)", "[a].index_of(b) == Maybe.some(0)", "[a] - [b] == []", "match a { case b { true; } else { false; } }", "Maybe.some(a) == Maybe.some(b)"] {
+        let decl = format!("object Compared<T> {{ Compared(); equal(a is T, b is T) is bool {{ {expression}; }} }}");
+        refuses(&format!("{decl} main() is int {{ let instance is Compared<any> = Compared(); 0; }}"), "is compared");
+        accepts(&format!("{decl} main() is int {{ let instance is Compared<int> = Compared(); 0; }}"));
+    }
+    accepts("object Tags<T> { Tags(); eq(a is Maybe<T>) is bool { a == Maybe.none; } } main() is int { let instance is Tags<any> = Tags(); 0; }");
+    refuses("object Values<T> { Values(); eq(a is Maybe<T>, b is Maybe<T>) is bool { a == b; } } main() is int { let instance is Values<any> = Values(); 0; }", "is compared");
+    refuses("object Values<T> { Values(); eq(a is Maybe<T>, b is T) is bool { a == Maybe.some(b); } } main() is int { let instance is Values<any> = Values(); 0; }", "is compared");
+    refuses("object Values<T> { has a is T; Values(:a); } test \"generic assertion\" { let opaque is any = 1; let a = Values(a: opaque); test.is(a, a); }", "Values.a → any");
+}
+
+#[test]
+fn generic_obligations_propagate_through_nested_arguments_calls_and_cycles() {
+    let wrap = format!("{COMPARED} object Wrap<U> {{ has inner is Box<U>; Wrap(:inner); }}");
+    refuses(&format!("{wrap} main() is int {{ let w is Wrap<any> = panic \"unused\"; 0; }}"), "object \"Wrap\" is compared");
+    let nested = format!("{COMPARED} object Holder<V> {{ has value is V; Holder(:value); }} object Wrap<U> {{ has inner is Box<@Holder<U>>; Wrap(:inner); }}");
+    refuses(&format!("{nested} main() is int {{ let w is Wrap<any> = panic \"unused\"; 0; }}"), "Holder.value → any");
+    accepts("object Plain<T> { has value is T; Plain(:value); } object Wrap<U> { has inner is Plain<U>; Wrap(:inner); } main() is int { let opaque is any = 1; Wrap(inner: Plain(value: opaque)); 0; }");
+    refuses(&format!("{COMPARED} object Wrap<U> {{ Wrap(); use(a is U) is void {{ Box(value: a); }} }} main() is int {{ let instance is Wrap<any> = Wrap(); 0; }}"), "object \"Wrap\" is compared");
+    let recursive = "object Node<T> { has kids is @Node<T>; has tag is T; Node(:kids, :tag); eq(other is Node<T>) is bool { self == other; } }";
+    accepts(&format!("{recursive} main() is int {{ Node(kids: [], tag: 1); 0; }}"));
+    refuses(&format!("{recursive} main() is int {{ let opaque is any = 1; Node(kids: [], tag: opaque); 0; }}"), "Node.tag → any");
+    let mutual = format!("{COMPARED} object A<U> {{ has b is @B<U>; A(:b); }} object B<V> {{ has a is @A<V>; has b is Box<V>; B(:a, :b); }}");
+    refuses(&format!("{mutual} main() is int {{ let a is A<any> = A(b: []); 0; }}"), "object \"A\" is compared");
+    accepts(&format!("{mutual} main() is int {{ let a is A<int> = A(b: []); 0; }}"));
+    accepts(&format!("{COMPARED} object Identity<U> {{ has b is Box<() is U>; Identity(:b); }} main() is int {{ let i is Identity<any> = panic \"unused\"; 0; }}"));
+}
+
+fn linked_messages(text: &str) -> Vec<String> {
+    let source = SourceFile::new("linked.ok", format!("module app v1.0.0; import \"async/atomic\" take Atomic; {text}")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    match okkama_compiler::lowering::lower_linked(&program, source.name(), &mut Stdlib) {
+        Ok(_) => vec![],
+        Err(okkama_compiler::lowering::LinkError::Lowering { error: okkama_compiler::lowering::LoweringError::Invalid { message, .. }, .. }) => vec![message],
+        Err(error) => panic!("expected semantic result, got {error:?}"),
+    }
+}
+
+#[test]
+fn generic_atomic_cas_is_a_call_obligation_and_propagates_to_wrappers() {
+    let plain = "main() is int { let opaque is any = 1; let a is Atomic<any> = Atomic(opaque); a.value(); a.replace(opaque); 0; }";
+    assert!(linked_messages(plain).is_empty(), "{:?}", linked_messages(plain));
+    for call in ["a.compare_and_replace(opaque, opaque);", "let swap is (any, any) is bool = a.compare_and_replace; swap(opaque, opaque);"] {
+        let text = format!("main() is int {{ let opaque is any = 1; let a is Atomic<any> = Atomic(opaque); {call} 0; }}");
+        assert!(linked_messages(&text).iter().any(|e| e.contains("compare_and_replace") && e.contains("any")), "{:?}", linked_messages(&text));
+    }
+    let cache = "object Cache<T> { has a is Atomic<T>; Cache(:a); swap(expected is T, revised is T) is bool { a.compare_and_replace(expected, revised); } }";
+    let bad = format!("{cache} main() is int {{ let opaque is any = 1; Cache(a: Atomic(opaque)); 0; }}");
+    assert!(linked_messages(&bad).iter().any(|e| e.contains("object \"Cache\" is compared")), "{:?}", linked_messages(&bad));
+    let good = format!("{cache} main() is int {{ let c = Cache(a: Atomic(1)); confirm c.swap(1, 2); 0; }}");
+    assert!(linked_messages(&good).is_empty(), "{:?}", linked_messages(&good));
+}
+
+
+#[test]
+fn generic_obligations_include_annotations_without_construction_and_enum_role_signatures() {
+    for body in ["let unused is Box<any> = panic \"unused\"; 0;", "let action is (Box<any>) is int = (b is Box<any>) is int { 0; }; 0;"] {
+        refuses(&format!("{COMPARED} main() is int {{ {body} }}"), "object \"Box\" is compared");
+    }
+    let decl = format!("{COMPARED} enum Choice<U> = (empty, full(b is Box<U>));");
+    refuses(&format!("{decl} main() is int {{ let c is Choice<any> = Choice.empty; 0; }}"), "enum \"Choice\" is compared");
+    refuses(&format!("{decl} object AnyBox {{ AnyBox(); get() is Box<any> {{ panic \"unused\"; }} }} main() is int {{ Choice.full(AnyBox().get()); 0; }}"), "is compared");
+    accepts(&format!("{decl} main() is int {{ let c is Choice<int> = Choice.empty; 0; }}"));
+    let decl = format!("{COMPARED} role Taking<U> {{ accept(b is Box<U>) is void; }}");
+    refuses(&format!("{decl} main() is int {{ let r is Taking<any> = panic \"unused\"; 0; }}"), "role \"Taking\" is compared");
+    accepts(&format!("{decl} main() is int {{ let r is Taking<int> = panic \"unused\"; 0; }}"));
+}
+
+
+
+#[test]
+fn generic_diagnostics_name_first_use_path_and_actionable_span() {
+    let text = format!("module app v1.0.0; object Holder<T> {{ has item is T; Holder(:item); }} object Compared<T> {{ Compared(); equal(a is Holder<T>, b is Holder<T>) is bool {{ a == b; }} }} main() is int {{ let bad is Compared<any> = panic \"unused\"; 0; }}");
+    let source = SourceFile::new("diagnostic.ok", text.clone()).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![] }]).unwrap_err();
+    let error = errors.iter().find(|error| error.message.contains("is compared")).unwrap();
+    assert_eq!(&text[error.span.range()], "Compared<any>");
+    assert!(!error.unsupported && !error.internal);
+    for part in ["parameter \"T\"", "object \"Compared\"", "Compared.equal", "comparison of Holder<T>", "Holder.item → any", &format!("app:{}..{}", text.find("a == b").unwrap(), text.find("a == b").unwrap() + 6)] {
+        assert!(error.message.contains(part), "{}", error.message);
+    }
+}
+
+#[test]
+fn generic_constructor_closure_and_expected_role_inference_carry_obligations() {
+    let ctor = "object Checked<T> { has value is T; Checked(value is T) { self.value = value; confirm value == value; } }";
+    refuses(&format!("{ctor} main() is int {{ let opaque is any = 1; Checked(opaque); 0; }}"), "is compared");
+    accepts(&format!("{ctor} main() is int {{ Checked(1); 0; }}"));
+    let closure = "object Checked<T> { Checked(); check(a is T) is () is bool { () is bool { a == a; }; } }";
+    refuses(&format!("{closure} main() is int {{ let c is Checked<any> = Checked(); 0; }}"), "Checked.check");
+    accepts(&format!("{closure} main() is int {{ let c is Checked<int> = Checked(); 0; }}"));
+    let role = "role Holding<T> { get() is T; } object Checked<T> does Holding<T> { Checked(); get() is T { panic \"unused\"; } eq(a is T, b is T) is bool { a == b; } }";
+    refuses(&format!("{role} main() is int {{ let r is Holding<any> = Checked(); 0; }}"), "object \"Checked\" is compared");
+    accepts(&format!("{role} main() is int {{ let r is Holding<int> = Checked(); 0; }}"));
+}
+
+#[test]
+fn generic_atomic_nested_refusals_bound_wrappers_and_identity_leaves() {
+    let cap = "object Owner { Owner(); cap View { n is int { 1; } } }";
+    for text in [
+        format!("{cap} main() is int {{ let c = Owner()::View; Atomic(c).compare_and_replace(c, c); 0; }}"),
+        "object Holder { has hidden is any; Holder(:hidden); } main() is int { let h = Holder(hidden: 1); Atomic(h).compare_and_replace(h, h); 0; }".to_string(),
+    ] {
+        let errors = linked_messages(&text);
+        assert!(errors.iter().any(|e| e.contains("Atomic.compare_and_replace") && (e.contains("Holder.hidden → any") || e.contains("Owner::View"))), "{errors:?}");
+    }
+    let wrapper = "object Cache<T> { has a is Atomic<@T>; Cache(:a); swap() is (@T, @T) is bool { a.compare_and_replace; } }";
+    let errors = linked_messages(&format!("{wrapper} main() is int {{ let c is Cache<any> = panic \"unused\"; 0; }}"));
+    assert!(errors.iter().any(|e| e.contains("object \"Cache\" is compared")), "{errors:?}");
+    let errors = linked_messages("object Leaves { Leaves(); actions(a is () is any) is bool { Atomic(a).compare_and_replace(a, a); } futures(a is Future<any>) is bool { Atomic(a).compare_and_replace(a, a); } } main() is int { 0; }");
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn generic_std_consumers_and_cas_run_on_both_engines() {
+    let source = SourceFile::new("std-equality.ok", r#"module app v1.0.0;
+        import "async/atomic" take Atomic;
+        import "collections/set" take OrderedSet, DifferentFrom;
+        import "collections/frequencies" take Frequencies;
+        object Value { has n is int; Value(:n); }
+        main() is int {
+            let counts = Frequencies(values: [1, 2, 1]);
+            confirm counts.total() == 3 && counts.size() == 2 && counts.amount(1) == 2;
+            let values = OrderedSet(values: [Value(n: 1), Value(n: 1), Value(n: 2)]);
+            confirm values.size() == 2 && values.membership(Value(n: 2));
+            confirm DifferentFrom(origin: 1).comparison(2);
+            let value = Value(n: 1);
+            let cell = Atomic(value);
+            confirm cell.compare_and_replace(value, Value(n: 2));
+            confirm !cell.compare_and_replace(value, Value(n: 3));
+            let action is () is int = () is int { 1; };
+            confirm Atomic(action).compare_and_replace(action, action);
+            0;
+        }
+    "#).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let module = okkama_compiler::lowering::lower_linked(&program, source.name(), &mut Stdlib).unwrap();
+    okkama_compiler::ir::verify(&module).unwrap();
+    let bytes = okkama_sparrow::encode(&okkama_compiler::codegen::sparrow::generate(&module).unwrap()).unwrap();
+    for engine in [sparrow_core::Engine::Jit, sparrow_core::Engine::Interpreter] {
+        let limits = sparrow_core::budget::Limits { steps: Some(100_000), ..Default::default() };
+        let observed = sparrow_core::observe(engine, bytes.clone(), vec![], limits).unwrap();
+        assert_eq!(observed.result, Ok(0), "{engine:?}: {observed:?}");
+        assert!(observed.stdout.is_empty() && observed.stderr.is_empty(), "{observed:?}");
+    }
+}
+
+
+#[test]
+fn generic_selected_payload_obligation_retains_the_variant_path() {
+    refuses("object Values<T> { Values(); eq(a is Maybe<T>, b is T) is bool { a == Maybe.some(b); } } main() is int { let c is Values<any> = Values(); 0; }", "Maybe.some(value) → any");
+}

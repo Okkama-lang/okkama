@@ -7,6 +7,18 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Generic equality obligations (#1350, accepted design, 2026-12-12)
+
+- Use declaration granularity, like #242 key parameters: any equality use marks the
+  declaration's parameter, and a finite fixpoint transfers that obligation through
+  nested specializations. This avoids holes through dispatch, bound actions and
+  implicit calls; #1351 owns migration, #1352 switches roles from Allowed.
+- Atomic<T> remains legal without CAS. A compare_and_replace call checks T;
+  extracting its bound action checks too, before an action type erases the receiver.
+- Track written body annotations and inferred constructors separately from key_uses:
+  key_uses misses annotations without construction and enum/role specializations.
+  Preserve the first action/span and structural path as the diagnostic witness.
+
 ## Static equality boundary for 0.7.9 (#1349; owner contract #1348, 2026-12-12)
 
 - One compositional query rejects statically reachable any, caps and handles, through object

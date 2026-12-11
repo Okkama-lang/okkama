@@ -2,7 +2,8 @@
 use std::collections::BTreeMap;
 
 use super::Checker;
-use crate::analysis::ty::{ParamId, Ty};
+use crate::analysis::{registry::CompareUse, ty::{ParamId, Ty}};
+use crate::source::Span;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum RolePolicy {
@@ -144,7 +145,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub(super) fn comparable(&mut self, ty: &Ty) -> Result<(), Refusal> {
+    fn comparison_summary(&mut self, ty: &Ty) -> Summary {
         // One fixpoint per program, not per checked body: rebuilt only when declarations were added since.
         let stale = self.reg.comparability.as_ref().is_none_or(|summaries| {
             summaries.objects.len() != self.reg.objects.len() || summaries.enums.len() != self.reg.enums.len()
@@ -152,9 +153,125 @@ impl Checker<'_, '_> {
         if stale {
             self.reg.comparability = Some(self.declaration_summaries());
         }
-        match self.equality_summary(ty, self.reg.comparability.as_ref().expect("initialized summaries")).refusal {
+        self.reg.comparability.as_ref().map(|summaries| self.equality_summary(ty, summaries)).unwrap_or_default()
+    }
+
+    pub(super) fn comparable(&mut self, ty: &Ty) -> Result<(), Refusal> {
+        match self.comparison_summary(ty).refusal {
             Some(refusal) => Err(refusal),
-            None => Ok(()), // Param obligations belong to #1350.
+            None => Ok(()),
+        }
+    }
+
+    /// Symbolic bodies record evidence; the concrete answer belongs to their instantiations.
+    pub(super) fn comparable_at(&mut self, ty: &Ty, span: Span) -> Result<(), Refusal> {
+        let summary = self.comparison_summary(ty);
+        self.note_comparison(ty, span, &summary.required);
+        summary.refusal.map_or(Ok(()), Err)
+    }
+
+    fn note_comparison(&mut self, ty: &Ty, span: Span, required: &BTreeMap<ParamId, Vec<String>>) {
+        if required.is_empty() { return; }
+        let action = self.object.map(|object| {
+            let info = &self.reg.objects[object.0];
+            let method = info.methods.iter().find(|method| method.decl.is_some_and(|decl| {
+                decl.span.start <= span.start && span.end <= decl.span.end
+            }));
+            let fallback = match self.kind {
+                super::Kind::Ctor => info.name.as_str(),
+                super::Kind::Destroy => "destroy",
+                super::Kind::CapField => "cap field",
+                _ => "default",
+            };
+            format!("{}.{}", info.name, method.map_or(fallback, |method| method.name.as_str()))
+        }).unwrap_or_else(|| "a body".into());
+        let text = format!("comparison of {}", self.type_name(ty));
+        for (param, path) in required {
+            if self.generics.iter().any(|(_, own)| own == param)
+                && let Some(info) = self.reg.params.get_mut(param.0)
+                && info.compared.is_none()
+            {
+                info.compared = Some(CompareUse {
+                    module: self.module, span, action: action.clone(),
+                    text: text.clone(), path: path.clone(),
+                });
+            }
+        }
+    }
+
+    /// Like key arguments (#242), but structural summaries follow nested arguments too.
+    /// Each parameter acquires one immutable witness, so recursive uses cannot grow it forever.
+    pub(super) fn check_equality_arguments(&mut self) {
+        let uses = std::mem::take(&mut self.reg.equality_uses);
+        loop {
+            let mut changed = false;
+            for (_, ty, _) in &uses {
+                let Some((params, args, _, _)) = self.equality_instance(ty) else { continue; };
+                for (param, arg) in params.iter().zip(args) {
+                    let Some(using) = self.reg.params[param.0].compared.clone() else { continue; };
+                    for (inner, path) in self.comparison_summary(arg).required {
+                        if let Some(info) = self.reg.params.get_mut(inner.0)
+                            && info.compared.is_none()
+                        {
+                            let mut witness = using.clone();
+                            witness.path.extend(path);
+                            info.compared = Some(witness);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed { break; }
+        }
+        let mut reported = std::collections::HashSet::new();
+        for (module, ty, span) in uses {
+            if !reported.insert((module, ty.clone(), span)) { continue; }
+            let Some((params, args, kind, name)) = self.equality_instance(&ty) else { continue; };
+            for (param, arg) in params.iter().zip(args) {
+                let Some(using) = self.reg.params[param.0].compared.clone() else { continue; };
+                if let Err(mut refusal) = self.comparable(arg) {
+                    refusal.path.splice(0..0, using.path.iter().cloned());
+                    self.module = module;
+                    self.reg.set_module(module);
+                    let message = format!(
+                        "Generic parameter \"{}\" for {kind} \"{name}\" is compared ({}: {} at {}:{}): {}",
+                        self.reg.params[param.0].name,
+                        using.action, using.text, self.reg.modules[using.module].path, using.span,
+                        self.comparison_error(arg, &refusal)
+                    );
+                    self.reg.error(span, message);
+                }
+            }
+        }
+    }
+
+    fn equality_instance<'t>(&self, ty: &'t Ty) -> Option<(Vec<ParamId>, &'t [Ty], &'static str, String)> {
+        match ty {
+            Ty::Object(id, args) => {
+                let info = &self.reg.objects[id.0];
+                Some((info.params.clone(), args, "object", info.name.clone()))
+            }
+            Ty::Variant(id, args) => {
+                let info = &self.reg.enums[id.0];
+                Some((info.params.clone(), args, "enum", info.name.clone()))
+            }
+            Ty::Role(id, args) => {
+                let info = &self.reg.roles[id.0];
+                Some((info.params.clone(), args, "role", info.name.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Taking a bound CAS action must carry the same obligation: its eventual call can erase the receiver.
+    pub(super) fn check_atomic_comparison(&mut self, object: crate::analysis::ty::ObjectId, args: &[Ty], name: &str, span: Span) {
+        let info = &self.reg.objects[object.0];
+        if name == "compare_and_replace" && info.name == "Atomic"
+            && self.reg.modules[info.module].name == "async/atomic"
+            && let Some(ty) = args.first()
+            && let Err(refusal) = self.comparable_at(ty, span)
+        {
+            self.error(span, format!("Atomic.compare_and_replace compares parameter \"T\": {}", self.comparison_error(ty, &refusal)));
         }
     }
 
@@ -166,7 +283,7 @@ impl Checker<'_, '_> {
     }
 
     pub(super) fn require_comparable(&mut self, ty: &Ty, span: crate::source::Span) -> bool {
-        match self.comparable(ty) {
+        match self.comparable_at(ty, span) {
             Ok(()) => true,
             Err(refusal) => {
                 self.error(span, self.comparison_error(ty, &refusal));
@@ -175,13 +292,13 @@ impl Checker<'_, '_> {
         }
     }
 
-    pub(super) fn comparable_case(&mut self, ty: &Ty, case: usize) -> Result<(), Refusal> {
-        let Ty::Variant(id, _) = ty else { return self.comparable(ty); };
+    pub(super) fn comparable_case(&mut self, ty: &Ty, case: usize, span: Span) -> Result<(), Refusal> {
+        let Ty::Variant(id, _) = ty else { return self.comparable_at(ty, span); };
         for (name, field) in self.payload_types(ty, case) {
-            self.comparable(&field).map_err(|mut refusal| {
-                refusal.path.insert(0, format!("{}.{}({name})", self.reg.enums[id.0].name, self.reg.enums[id.0].cases[case]));
-                refusal
-            })?;
+            let path = format!("{}.{}({name})", self.reg.enums[id.0].name, self.reg.enums[id.0].cases[case]);
+            let summary = self.comparison_summary(&field).prepend(&[path]);
+            self.note_comparison(&field, span, &summary.required);
+            if let Some(refusal) = summary.refusal { return Err(refusal); }
         }
         Ok(())
     }

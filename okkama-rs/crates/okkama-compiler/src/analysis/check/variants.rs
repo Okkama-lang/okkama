@@ -132,6 +132,7 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         };
         self.check_cell_arguments(&types, span);
+        self.reg.note_equality_instance(&Ty::Variant(id, types.clone()), span);
         let env: Vec<_> = decl.params.iter().copied().zip(types.clone()).collect();
         for (value, (_, pattern)) in values.iter_mut().zip(fields) {
             let target = pattern.subst(&env);

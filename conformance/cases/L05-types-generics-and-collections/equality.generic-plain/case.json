@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.equality.generic-plain",
+  "title": "Generic equality: plain",
+  "purpose": "Check declaration equality obligations and the Atomic CAS call exception.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "https://github.com/Okkama-lang/okkama/issues/1350"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1350 accepted declaration-level design",
+    "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
+  },
+  "status": "mandatory"
+}

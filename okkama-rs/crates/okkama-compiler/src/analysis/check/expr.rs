@@ -504,8 +504,8 @@ impl Checker<'_, '_> {
         }
         if left == right && matches!(op, B::Equal | B::NotEqual) {
             let comparison = match selected {
-                Some(case) => self.comparable_case(&left, case),
-                None => self.comparable(&left),
+                Some(case) => self.comparable_case(&left, case, span),
+                None => self.comparable_at(&left, span),
             };
             if let Err(refusal) = comparison {
                 self.error(span, self.comparison_error(&left, &refusal));
@@ -570,7 +570,7 @@ impl Checker<'_, '_> {
                 (_, _, Ty::Array(_), Ty::Array(_)) | (_, _, Ty::Map(..), Ty::Map(..))
                     if matches!(arith, ArithOp::Add | ArithOp::Sub) =>
                 {
-                    self.collection_operator(op, arith, &left, &right)
+                    self.collection_operator(op, arith, &left, &right, span)
                 }
                 _ => Err(self.operator_error(op, &left, &right)),
             }
@@ -816,7 +816,7 @@ impl Checker<'_, '_> {
     }
 
     /// `+`/`-` над массивами и словарями: тип результата — общий тип операндов.
-    fn collection_operator(&mut self, op: ast::BinaryOp, arith: ArithOp, left: &Ty, right: &Ty) -> Result<(BinaryOp, Ty), String> {
+    fn collection_operator(&mut self, op: ast::BinaryOp, arith: ArithOp, left: &Ty, right: &Ty, span: Span) -> Result<(BinaryOp, Ty), String> {
         let ty = if left.is_untagged() {
             right.clone()
         } else if right.is_untagged() || left == right {
@@ -831,7 +831,7 @@ impl Checker<'_, '_> {
         };
         let array = matches!(ty, Ty::Array(_));
         if arith == ArithOp::Sub && let Ty::Array(element) = &ty {
-            self.comparable(element).map_err(|refusal| self.comparison_error(element, &refusal))?;
+            self.comparable_at(element, span).map_err(|refusal| self.comparison_error(element, &refusal))?;
         }
         let kind = match (array, arith) {
             (true, ArithOp::Add) => BinaryOp::ArrayConcat,

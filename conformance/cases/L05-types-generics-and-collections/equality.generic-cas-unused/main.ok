@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; main() is int { let opaque is any = 1; let a is Atomic<any> = Atomic(opaque); a.value(); a.replace(opaque); 0; }

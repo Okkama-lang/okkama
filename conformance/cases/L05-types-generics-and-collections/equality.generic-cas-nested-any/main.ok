@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; object Holder { has hidden is any; Holder(:hidden); } main() is int { let h = Holder(hidden: 1); Atomic(h).compare_and_replace(h, h); 0; }

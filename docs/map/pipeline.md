@@ -23,14 +23,18 @@ trace.
 Where one ownership rule lives in several rows, rules.md lists them. The aim is lowering plus the runtime, with
 one elaboration pass (#909) and one debug-only checker (#910).
 
-Static equality (#1349) belongs to `analysis/check/comparable.rs`: per-checker cached
+Static equality (#1349/#1350) belongs to `analysis/check/comparable.rs`: registry-cached
 object/variant declaration summaries reach a finite fixpoint, recording a fixed refusal
 and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.
 `expr.rs`, `builtin.rs` and `call.rs` share this query for binary operators, value patterns,
 array membership/search, array subtraction and test.is/isnt. `variants.rs` recognizes direct
 constructors from the binary AST boundary and compares tags plus only the selected payload;
 recursive payload fields use general deep equality. `consts.rs` checks the original AST
-before evaluation. The role policy stays Allowed until #1352; generic obligations are #1350.
+before evaluation. The role policy stays Allowed until #1352. #1350 records first comparison witnesses on
+parameters and propagates declaration obligations over written/inferred specializations
+after all bodies. An Atomic CAS call (or bound CAS extraction) checks its payload without
+constraining Atomic itself. Written body annotations, enum/role signatures and inferred
+constructors participate, including nested structural arguments.
 Runtime ValCompare, IR opcodes and SPB do not change.
 
 Documentation (#512/#513) is a separate read-only path: `doc::document` reuses
