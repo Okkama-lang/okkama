@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout";
+
+object Marker {
+    Marker();
+}
+
+main() is int {
+    0;
+}

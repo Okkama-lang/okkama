@@ -43,5 +43,6 @@
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
     "expected_basis": "#1402: `...` uses the expression statement's terminator rule: the `;` may be omitted only at the end of a block."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.stub.separator-required.control"
 }

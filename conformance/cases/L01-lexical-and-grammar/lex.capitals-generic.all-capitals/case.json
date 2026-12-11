@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.capitals-generic.all-capitals",
+  "title": "`<` after an all-capitals name is a comparison",
+  "purpose": "MECH-13 i: an all-capitals name is a constant-like WORD, so SLOT<int>.empty does not parse.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.OPERATOR-TOKENS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.1 (Words): after an all-capitals name `<` is the less-than operator; `SLOT < int > .empty` is a syntax error."
+  },
+  "status": "mandatory",
+  "control_of": "L01.lex.capitals-generic.all-capitals.control"
+}

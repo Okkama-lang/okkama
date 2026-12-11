@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.object.header-parameters",
+  "title": "an object header takes no parameters",
+  "purpose": "MECH-13 g.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.OBJECT-DECL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2: `object Name [ generics ] [ does \u2026 ] {`; parameters belong to constructors."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.object.header-parameters.control"
+}

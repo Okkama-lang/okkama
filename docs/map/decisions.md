@@ -117,6 +117,18 @@ Choices the owner's specification left open, settled in the implementation:
 - MECH-06/07/10: `L02.int.overflow-wraps` is retired for `L02.int.exact-beyond-int64` (D-016 superseded by
   R01); CTRL.MATCH-EXHAUSTIVENESS is mandatory and D-024 closed; the projection contracts fold into
   GRAM.REMOVED-SYNTAX (D-001), with the hollow positive and four duplicate `#projected` cases retired.
+- Owner, 2026-12-12 (after slices 1-3): `control_of` is required for every language negative, so the gate stays
+  closed until every twin exists; L07.catch.error-role-hides-fields keeps check/semantic at its line (a role is
+  not taken apart into an implementation's variant, grid C09; the message is #1438 and is not asserted); the 97
+  stale references outside the language scope are fixed in slice 10.
+- A positive control is the negative's fixture with the one offending expression repaired, as a sibling case
+  `<negative id>.control` in the negative's mode (check for a run-mode negative rejected before execution),
+  mapped `normal` to the negative's language contracts. Fixtures that differ only in the offending line share
+  one control. A control that is not accepted means the negative hides a second error: the fixture is repaired,
+  never the control loosened. Where check mode cannot contrast (a module without main), the control runs.
+- `rejection.line` 0 is a diagnostic about the whole file (a module without main names no line).
+- The builtin registry `contracts/builtins.json` is written from Bible appendix B; the compiler's `NAMES` table
+  is checked against it, so a builtin cannot be added without a row and a language contract.
 - Contracts whose accepted rule the implementation does not meet yet keep their old cases with a note naming
   the ticket (LEX.BASED-LITERALS #1433; OBJ.EQUALITY, VAL.COMPOSITE-EQUALITY, COLL.ARRAY-SEARCH-SHAPE
   #1349-#1352); the cases change with those tickets (slices 4 and 8), never to bless current behaviour.

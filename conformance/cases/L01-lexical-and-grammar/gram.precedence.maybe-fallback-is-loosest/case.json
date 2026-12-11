@@ -1,0 +1,59 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.precedence.maybe-fallback-is-loosest",
+  "title": "a Maybe fallback is the loosest level",
+  "purpose": "MECH-09 row 1: `1 + m else 0` parses as `(1 + m) else 0`, and int + Maybe<int> is refused.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.INDEX-FALLBACK",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "GRAM.PRECEDENCE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.4: `expression = binary [ \"else\" fallback ]` (loosest); the binary 1 + m mixes int and Maybe<int>, a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.precedence.maybe-fallback-is-loosest.control"
+}

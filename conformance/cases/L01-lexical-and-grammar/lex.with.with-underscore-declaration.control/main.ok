@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+object Account {
+    has amount is int = 0;
+    Account();
+    amounted(value is int) is ^Account { ^amount = value; }
+}
+
+main() is int {
+    0;
+}

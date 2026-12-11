@@ -44,5 +44,6 @@
     "origin": "authored for OCS 0.3.1 (\\u{H} escapes)",
     "expected_basis": "spec 4.2: \\u{H} must name a Unicode scalar value; surrogates are lexer errors."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.string.unicode-escape-surrogate.control"
 }

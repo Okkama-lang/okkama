@@ -42,5 +42,6 @@
     "origin": "authored for #1402 from the owner's specification of `...` stubs and the rulings of 2026-12-12",
     "expected_basis": "Owner 2026-12-12: `...` is rejected where an expression is required, `defer ...;` included, as a syntax error before execution."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.stub.defer-rejected.control"
 }

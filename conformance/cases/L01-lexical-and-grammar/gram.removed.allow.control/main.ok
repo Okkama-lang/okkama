@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+object A {
+    has x is int;
+    A(:x);
+    
+}
+
+main() is int {
+    0;
+}

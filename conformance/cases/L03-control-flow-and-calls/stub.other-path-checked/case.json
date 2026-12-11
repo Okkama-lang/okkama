@@ -42,5 +42,6 @@
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
     "expected_basis": "#1402: other paths still have to return the declared type; a non-stub branch returning a string from an int action fails checking."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.stub.other-path-checked.control"
 }

@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.params.group-default",
+  "title": "in a parameter group only the last name takes the default",
+  "purpose": "MECH-09 row 3: `f(x, y is int = 5)` declares x required and y defaulted.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ACTION-DECL",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "15 12\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2 (parameter, the note on groups) and 13.2: f(1) uses y = 5 (15), f(1, 2) gives 12."
+  },
+  "status": "mandatory"
+}

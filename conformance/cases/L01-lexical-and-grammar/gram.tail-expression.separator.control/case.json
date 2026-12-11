@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.tail-expression.separator.control",
+  "title": "positive control of L01.gram.tail-expression.separator",
+  "purpose": "The fixture of L01.gram.tail-expression.separator with its one offending expression repaired (`{ 1; 0 }` for `{ 1 0 }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.TAIL-EXPRESSION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.tail-expression.separator",
+    "expected_basis": "The program of L01.gram.tail-expression.separator with `{ 1; 0 }` in place of `{ 1 0 }`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

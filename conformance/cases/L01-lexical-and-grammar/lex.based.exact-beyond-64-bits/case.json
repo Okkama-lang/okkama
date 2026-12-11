@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.based.exact-beyond-64-bits",
+  "title": "hex and binary literals are exact beyond 64 and 128 bits",
+  "purpose": "IMPL-01 rows (#1433): based literals have no INT64_MAX cap.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.BASED-LITERALS",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "9223372036854775808\n9223372036854775808\n340282366920938463463374607431768211456\n340282366920938463463374607431768211456 -9223372036854775808\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "#1400",
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Owner ruling A05 (#1400, 2026-12-07): 0x and 0b literals are exact like decimal ones: 0x8000_0000_0000_0000 and its binary spelling are 2^63, 0x1 followed by 32 zero digits is 2^128 with or without separators and with an upper-case prefix, unary minus negates exactly."
+  },
+  "status": "mandatory"
+}

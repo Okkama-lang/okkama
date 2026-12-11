@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.12: `other.field = expr` is forbidden; only constructor field binds exist."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.removed.field-assignment-outside.control"
 }

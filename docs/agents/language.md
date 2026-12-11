@@ -1084,7 +1084,8 @@ every branch; `else if` chains work everywhere. The compact form
 blocks.
 
 **`match`** compares the subject with each case by `==`, or takes a variant
-apart with `Enum.case(name, _)` (one level deep; no ranges). There is no
+apart with `Enum.case(name, _)` (patterns nest, 3.6; a `catch` pattern is
+one level deep; no ranges). There is no
 fall-through. `case a, b` lists values; `case _` or `else { … }` takes the
 rest; `case p: value;` is a compact case. A `match` used as a value, or over
 a variant, must cover every case or have a remainder.
@@ -1608,8 +1609,9 @@ rules of the sections above.
 ```okkama,ignore
 program     = "module" path [ "v" INT "." INT "." INT ] ";" { import } { item } ;
 import      = "import" STRING [ "as" name ] [ "take" NAME { "," NAME } ] ";" ;
-item        = [ "hidden" ] ( object | role | enum | const ) | test | main
+item        = [ "hidden" ] ( object | role | enum | const ) | test | main | native
             | "cap" Name "::" Name "{" { NAME "is" type block } "}" ;
+native      = "native" "object" Name ";" | "native" [ "async" ] name params "is" result ";" ;
 main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
 
@@ -1622,7 +1624,8 @@ constructor = Name params block | Name "(" ")" ";"
 action      = [ "async" ] name params "is" result block ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
-group       = name { "," name } "is" type | name "is" [ "..." ] type [ "=" expression ] ;
+group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)
+            | name "is" "..." type ;
 role        = "role" Name [ generics ] "{" { [ "async" ] name params "is" result ";"
                                          | "fake" "{" { member } "}" | test } "}" ;
 enum        = "enum" Name [ generics ] [ "is" "Error" ] "=" "(" name [ params ]
@@ -1644,10 +1647,11 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
             | "..." ";"                            (* a stub, §6.1 *)
             | expression [ "if" expression ] ";" ;
 
-expression  = binary [ "else" ( "throw" expression | expression ) ] ;
+expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: the loosest *)
+fallback    = "throw" expression | expression ;
 binary      = unary { operator unary } ;
-unary       = ( "!" | "-" | "~" | "await" | "spawn" | "panic" ) unary | postfix ;
-postfix     = primary { "." name | "::" name | "[" expression "]" | "..."
+unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
+postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
 primary     = literal | NAME | "self" | "(" expression ")"
@@ -1659,7 +1663,8 @@ if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
 match       = "match" expression "{" { "case" ( "_" | expression { "," expression } )
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
-try         = "try" block { "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block } ;
+try         = "try" block catch { catch } ;                   (* at least one catch *)
+catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;
 type        = "@" type | "%" type ":" type
             | [ "async" ] "(" [ type { "," type } ] ")" "is" ( "void" | type )
             | NAME { "." NAME } [ "<" type { "," type } ">" ] [ "::" Name ] ;

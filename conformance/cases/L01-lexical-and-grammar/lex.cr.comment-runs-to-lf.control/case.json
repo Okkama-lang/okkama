@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.cr.comment-runs-to-lf.control",
+  "title": "positive control of L01.lex.cr.comment-runs-to-lf",
+  "purpose": "The fixture of L01.lex.cr.comment-runs-to-lf with its one offending expression repaired (`bare CR does not end\n` for `bare CR does not end\r`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.CRLF",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "LEX.COMMENTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ran\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-030"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.lex.cr.comment-runs-to-lf",
+    "expected_basis": "The program of L01.lex.cr.comment-runs-to-lf with `bare CR does not end\n` in place of `bare CR does not end\r`; the cited reference accepts it, as check mode observes. It runs, not only checks: check accepts a module without main, so only a run tells the two apart."
+  },
+  "status": "mandatory"
+}

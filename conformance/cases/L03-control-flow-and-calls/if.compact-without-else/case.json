@@ -52,5 +52,6 @@
     "origin": "authored for #921 (owner's specification)",
     "expected_basis": "grammar: compact if requires else. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.if.compact-without-else.control"
 }

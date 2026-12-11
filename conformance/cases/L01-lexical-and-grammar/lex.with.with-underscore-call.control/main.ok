@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Account {
+    Account();
+    amount() is int { 1; }
+}
+
+main() is int {
+    Account().amount();
+}

@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.for.two-bindings",
+  "title": "a for binds exactly one name",
+  "purpose": "GRAM.FOR boundary (MECH-14): the edge of the binding count.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.FOR",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.3: `for` source `->` one BINDING; two names are a check error (\"This `for` source binds exactly one value\")."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.for.two-bindings.control"
+}

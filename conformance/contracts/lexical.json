@@ -394,6 +394,23 @@
         "interaction": "required"
       },
       "family": "Lexical structure"
+    },
+    {
+      "id": "LEX.ENDL",
+      "title": "`endl` is a string literal token, exactly \"\\n\", and never a name",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: endl has one spelling and one value",
+        "invalid": "required",
+        "interaction": "n/a: endl is an ordinary string value wherever a string goes (VAL.STRING-CONCAT, VAL.STREAM-WRITE)"
+      },
+      "family": "Lexical structure"
     }
   ]
 }

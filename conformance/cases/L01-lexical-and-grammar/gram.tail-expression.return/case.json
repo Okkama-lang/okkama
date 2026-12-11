@@ -44,5 +44,6 @@
     "origin": "Authored for optional tail expression terminators",
     "expected_basis": "Only an expression immediately before } may omit its semicolon."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.tail-expression.return.control"
 }

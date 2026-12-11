@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+enum Status = (ready, done);
+
+main() is int {
+    0;
+}

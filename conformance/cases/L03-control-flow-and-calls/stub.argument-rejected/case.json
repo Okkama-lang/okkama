@@ -42,5 +42,6 @@
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
     "expected_basis": "#1402: `...` is a standalone statement, not an argument placeholder: `book(...);` is rejected."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.stub.argument-rejected.control"
 }

@@ -42,5 +42,6 @@
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
     "expected_basis": "#1402: `...` is a standalone statement, not a value placeholder: `let x = ...;` is rejected."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.stub.value-rejected.control"
 }

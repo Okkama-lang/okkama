@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.anon.variadic.control",
+  "title": "positive control of L01.gram.anon.variadic",
+  "purpose": "The fixture of L01.gram.anon.variadic with its one offending expression repaired (`(xs is @int) is int { 0; }` for `(xs is ...int) is int { 0; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ANON-ACTION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/agents/language.md#3.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.anon.variadic",
+    "expected_basis": "The program of L01.gram.anon.variadic with `(xs is @int) is int { 0; }` in place of `(xs is ...int) is int { 0; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

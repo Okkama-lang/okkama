@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.precedence.index-fallback-binds-at-postfix",
+  "title": "an index fallback binds at postfix level, inside arithmetic",
+  "purpose": "MECH-09 row 1: `[i] else f` is a postfix form, so `1 + xs[9] else 0` adds the fallback.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.INDEX-FALLBACK",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "GRAM.PRECEDENCE",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1\n10 14\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.4: postfix includes `\"[\" expression \"]\" [ \"else\" fallback ]`; with xs empty, 1 + (xs[9] else 0) is 1; 2 * ys[0] else 7 is 2 * 5, 2 * ys[3] else 7 is 2 * 7."
+  },
+  "status": "mandatory"
+}

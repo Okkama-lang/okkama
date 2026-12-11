@@ -1,0 +1,34 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.separator-required.control",
+  "title": "positive control of L03.stub.separator-required",
+  "purpose": "The fixture of L03.stub.separator-required with its one offending expression repaired (`        ...;\n        let seats` for `        ...\n        let seats`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.stub.separator-required",
+    "expected_basis": "The program of L03.stub.separator-required with `        ...;\n        let seats` in place of `        ...\n        let seats`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

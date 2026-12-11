@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    match 1 { case 1 { 1; } }
+    0;
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.compact-if-rejected.control",
+  "title": "positive control of L03.stub.compact-if-rejected",
+  "purpose": "The fixture of L03.stub.compact-if-rejected with its one offending expression repaired (`if ready: 2 else: 1;` for `if ready: ... else: 1;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.stub.compact-if-rejected",
+    "expected_basis": "The program of L03.stub.compact-if-rejected with `if ready: 2 else: 1;` in place of `if ready: ... else: 1;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}
