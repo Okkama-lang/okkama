@@ -1,7 +1,7 @@
 # Appendix B. Builtin Actions
 
 The values of the built-in types answer a fixed set of actions without any
-import. This appendix lists them as the compiler of version 0.6.2 knows them
+import. This appendix lists them as the compiler of this release knows them
 (its table of builtin signatures). "Same" in a parameter list means a value
 of the receiver's own type; `T`, `K` and `V` are an array's element type and
 a map's key and value types. Two actions need a standard role in scope,

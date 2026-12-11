@@ -2,7 +2,7 @@
 
 # Appendix A. Grammar
 
-This appendix gives the syntax that the 0.6.2 parser accepts, written in EBNF:
+This appendix gives the syntax that the parser of this release accepts, written in EBNF:
 `=` defines a production, `|` separates alternatives, `[ … ]` is optional,
 `{ … }` repeats zero or more times, and `"…"` is a terminal. Names in
 CAPITALS are lexical tokens (A.1). A program that matches the grammar can still
@@ -188,7 +188,8 @@ They remain free as binding names.
 action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
-param_group    = LOWER_NAME { "," LOWER_NAME } "is" type          (* names share one type *)
+param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
+                                                   (* names share one type; the default is the last name's *)
                | parameter ;
 parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ```
@@ -414,7 +415,8 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ param_group { "," param_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
