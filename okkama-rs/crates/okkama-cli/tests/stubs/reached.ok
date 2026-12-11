@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/shop" take Shop;
+
+main() is int {
+    let out = Stdout();
+    defer out.writeln("deferred");
+    out.writeln("before");
+    Shop().price(false);
+}

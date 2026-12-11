@@ -1,0 +1,66 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.forms-and-ranges",
+  "title": "stub statements with and without `;`, and ranges and unpacking beside them",
+  "purpose": "Observe the startup warnings of every terminator form while ranges and unpacking keep their meaning.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/forms.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "6\n3\n4\nother\n"
+    },
+    "stderr": {
+      "partial_order": {
+        "lines": [
+          "unimplemented at \"lib/forms.ok\" line 6",
+          "unimplemented at \"lib/forms.ok\" line 8",
+          "unimplemented at \"lib/forms.ok\" line 11",
+          "unimplemented at \"lib/forms.ok\" line 11",
+          "unimplemented at \"lib/forms.ok\" line 12",
+          "unimplemented at \"lib/forms.ok\" line 19"
+        ]
+      },
+      "justification": "the specification fixes one warning per stub site but not their order; two sites share line 11"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs",
+    "expected_basis": "#1402: `...` ends a block with or without `;` and before `}` on one line; with `;` a statement may follow; each of the six sites (two on line 11) warns once; `..`, `..=` and variadic `...` are unchanged."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,26 @@
+module lib/forms v1.0.0;
+
+object Forms {
+    Forms();
+
+    inline() is void { ... }
+
+    inlineTerminated() is int { ...; }
+
+    followed(flag is bool) is int {
+        if flag { ...; } else { ... }
+        ...;
+        1;
+    }
+
+    picked(code is int) is string {
+        match code {
+            case 1 {
+                ...
+            }
+            else {
+                "other";
+            }
+        }
+    }
+}

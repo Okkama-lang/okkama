@@ -1,0 +1,20 @@
+module lib/shop v1.0.0;
+
+object Shop {
+    Shop();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}

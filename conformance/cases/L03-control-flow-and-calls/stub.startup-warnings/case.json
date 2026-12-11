@@ -1,0 +1,84 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.startup-warnings",
+  "title": "every stub site warns once before user code; none runs, so the program succeeds",
+  "purpose": "Observe the startup warnings of a program whose stubs never run.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/plan.ok",
+    "lib/shop.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "10\n"
+    },
+    "stderr": {
+      "partial_order": {
+        "lines": [
+          "unimplemented at \"lib/shop.ok\" line 7",
+          "unimplemented at \"lib/shop.ok\" line 11",
+          "unimplemented at \"lib/shop.ok\" line 18",
+          "unimplemented at \"lib/plan.ok\" line 8",
+          "unimplemented at \"lib/plan.ok\" line 10",
+          "user code"
+        ],
+        "before": [
+          [
+            "unimplemented at \"lib/shop.ok\" line 7",
+            "user code"
+          ],
+          [
+            "unimplemented at \"lib/shop.ok\" line 11",
+            "user code"
+          ],
+          [
+            "unimplemented at \"lib/shop.ok\" line 18",
+            "user code"
+          ],
+          [
+            "unimplemented at \"lib/plan.ok\" line 8",
+            "user code"
+          ],
+          [
+            "unimplemented at \"lib/plan.ok\" line 10",
+            "user code"
+          ]
+        ]
+      },
+      "justification": "the specification orders every startup warning before user code (and before the report of a stub that runs) but not the warnings among themselves"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs",
+    "expected_basis": "#1402: each distinct stub site of the launched program, imported modules, unused actions (book, available, all of Plan) and untaken branches (price(true)) included, gives `unimplemented at \"FILE\" line N` on stderr before user code; warnings do not change the exit status and nothing reaches stdout."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/shop" take Shop;
+
+main() is int {
+    let out = Stdout();
+    let price = try {
+        Shop().price(false);
+    } catch e is Error {
+        out.writeln("caught");
+        0;
+    };
+    out.writeln(price.string());
+    0;
+}
