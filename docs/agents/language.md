@@ -1557,6 +1557,10 @@ end of main
 
 - The entry point is `main() is int` or `async main() is int` in the module
   that is run. It takes no parameters; its result is the exit status.
+  `okkama run` of a module without one is refused before anything runs
+  (`semantic error: Program requires main() declaration`); `okkama check`
+  accepts such a module, which is only imported, and `okkama run -t` runs its
+  tests.
 - Arguments: `cli/arguments`'s `ProcessArguments().strings()` (without the
   program name); `cli/command` parses options.
 - Output: `io/stdout` has `Stdout` and `Stderr`, whose `write(…)` and

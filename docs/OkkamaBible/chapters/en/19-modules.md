@@ -81,7 +81,10 @@ patch parts are for people and for `blade` (19.7), which uses them to choose
 among releases.
 
 A module's `main()` is the program's entry point when the module is the one
-being run, and it is nothing at all when the module is imported. There is no
+being run, and it is nothing at all when the module is imported. A module
+without `main()` is one that is only imported: `okkama check` accepts it, and
+`okkama run` refuses it before anything runs, with the semantic error
+"Program requires main() declaration". There is no
 `if __name__ == "__main__"` test to write, because importing never runs
 anything: not `main()`, not a static initializer, not the top level of a
 file, because a file has no executable top level. The only things a module

@@ -279,6 +279,38 @@ fn run_executes_source_in_process_without_java() {
     assert!(stderr(&output).contains("Array index out of bounds"));
 }
 
+/// A run without `main` is refused before anything executes (#1436, owner
+/// 2026-12-12), on Sparrow's JIT and interpreter alike; `check` of the same
+/// importable module passes and `run -t` runs its tests.
+#[test]
+fn a_run_without_main_is_a_semantic_error() {
+    let source = TempFile::new(
+        "no-main.ok",
+        b"module app v1.0.0;\nobject Marker { Marker(); }\ntest \"marker\" { Marker(); test.ok(true); }\n",
+    );
+    let expected = format!("{}: semantic error: Program requires main() declaration\n", source.path());
+    for interpret in [false, true] {
+        let mut command = okkama();
+        command.args(["run", source.path()]);
+        if interpret {
+            command.env("SPARROW_CORE_INTERPRET", "1");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(output.stdout.is_empty());
+        assert_eq!(stderr(&output), expected);
+    }
+    let checked = run(&["check", source.path()]);
+    assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
+    let tested = run(&["run", "-t", source.path()]);
+    assert_eq!(tested.status.code(), Some(0), "{}", stderr(&tested));
+    assert!(stdout(&tested).contains("--- PASS: marker"), "{}", stdout(&tested));
+    // An object's own `main` is an action, not the entry point.
+    let inner = run_stdin(&["run", "-"], b"module app v1.0.0; object M { M(); main() is int { 0; } }");
+    assert_eq!(inner.status.code(), Some(1));
+    assert!(stderr(&inner).contains("semantic error: Program requires main() declaration"), "{}", stderr(&inner));
+}
+
 #[test]
 fn skipped_and_filtered_tests_report_their_outcomes() {
     // #277: a test among hidden actions is an object test; `test.skip` ends its

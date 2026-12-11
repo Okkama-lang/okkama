@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
   "id": "L00.entry.missing-main-fails",
-  "title": "running a module without main does not succeed",
+  "title": "running a module without main is rejected before execution",
   "purpose": "An executable run requires an entry point; library modules may omit main only when imported.",
   "level": "L00",
   "contracts": [
@@ -18,20 +18,14 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
-      ],
-      "justification": "spec 3 requires an entry point for executable modules but does not state whether its absence is diagnosed statically or when execution starts; no program code exists to run either way."
-    },
-    "stdout": {
-      "text": ""
+        "semantic"
+      ]
     }
   },
   "spec_refs": [
@@ -42,8 +36,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3: executable modules MUST declare exactly one entry point; a run without one cannot complete."
+    "origin": "authored for OCS 0.1.0 from the cited contract text; stage fixed by #1436",
+    "expected_basis": "spec 3: executable modules MUST declare exactly one entry point. Owner, 2026-12-12 (#1436, #1400 DEC-07 option a): under run a missing or invalid entry point is a rejection before execution (check/semantic), not a run failure; nothing has executed (SPECIFICATION 6). okkama check of the same importable module accepts it; run -t is unaffected."
   },
   "status": "mandatory"
 }
