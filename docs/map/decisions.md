@@ -3334,3 +3334,13 @@ and ±5% shifts of cancel-async-cleanup and map-plus that move with unrelated ed
 placement, same runtime counters). The owner took option 1: these are the price of a correct #1320 and of codegen
 placement; #1320 and the HTTP/2 speedups stay; no further optimisation cycle for these numbers. Outlining generic op
 bodies (so one op's edit cannot move another) is the structural option if it returns.
+
+## One native signature contract, two handle-name rules (#1223, 2026-12-11)
+
+`okkama_sparrow::native_signature_matches` is the one check of a native against its ABI signature: the SPB verifier
+calls it for std natives, the runtime's extension binder for extension exports. Everything but handle names is the
+same rule (async, arity, scalars, arrays, maps, `?T` as `$variant_Maybe_N` of `some { value }` / `none {}`).
+`HandleNames::Full` (std, #1083) matches a handle by its full name only; `HandleNames::OwnModule` (extensions) also
+takes a short name for a handle of the export's own module. The difference is deliberate and pinned by
+`native_abi_types_match_by_one_contract_with_two_handle_rules`; which signatures load did not change, and changing
+it needs a design decision of its own.

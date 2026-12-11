@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Changed
+
+- One check of a native's ABI signature serves both the SPB verifier (std natives) and the extension binder; the only
+  difference, how a signature may name a handle, is now spelled out (`HandleNames`) and pinned by a contract test.
+  Which signatures load does not change (#1223).
+
 ### Fixed
 
 - Blade's toolchain-probe tests run every freshly written stand-in `okkama` through one retry for ETXTBSY, not only the

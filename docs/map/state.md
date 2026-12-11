@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## 0.7.6 — release/076 from main cc8e4c373 (v0.7.5), 2026-12-11
+
+Worktrees okkama-work/p-0760 (release/076, fix/1424-etxtbsy) and p-0760-1223 (feature/1223-abi-contract).
+- #1424 (bdfa12218): Blade toolchain tests run every fresh stand-in `okkama` through `through_busy` (ETXTBSY retry).
+  Linux optimized blade lib tests in parallel: 1 failure in 300 before, 0 in 600 after.
+- #1223: `native_signature_matches` / `abi_type_matches` / `HandleNames` in okkama-sparrow, used by the verifier
+  and by `sparrow-core/src/ext.rs` (its own `abi_matches` removed); contract test with 36 type rows and 11
+  signatures; four mutants (short name as a suffix, no async check, no case count, full taking a short name) red;
+  sparrow-core `ext_` 98 tests, okkama-sparrow `verify handles`. docs/extensions.md names the handle rule.
+- #1237 moved to v0.7.7 (needs the owner: GHCR publication, musl archive).
+
 ## #1421 cancel-async-cleanup: the close's rare parts out of its loop — fix/1421-cancel-async-cleanup, on release/075 27ae6cda2 (2026-12-11)
 
 Worktree okkama-work/p-0750-1421, not pushed, not merged. Rule and reasons in decisions.md.

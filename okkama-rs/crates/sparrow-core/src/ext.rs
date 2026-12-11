@@ -3,7 +3,7 @@
 
 use crate::{Error, host, program::Loaded};
 use okkama_runtime_abi::{Native, Signature, Type as Abi, ext::*};
-use okkama_sparrow::{Program, Type, TypeRef};
+use okkama_sparrow::{HandleNames, Program, Type, TypeRef};
 use std::{collections::HashMap, ffi::CStr, rc::Rc, sync::Arc};
 
 #[derive(Debug)]
@@ -256,15 +256,7 @@ pub(crate) fn bind(loaded: &Loaded, extensions: &[Extension], host: &mut host::H
     program.functions.iter().map(|function| {
         let Some((export, states)) = function.native.as_deref().and_then(|s| exports.get(s)) else { return Ok(None); };
         let signature = &export.signature;
-        let matches = signature.is_async == function.is_async
-            && signature.params.len() == function.params.len()
-            && signature.params.iter().zip(&function.params).all(|(abi, reg)| {
-                abi_matches(program, function.registers[reg.0 as usize], abi, export.symbol)
-            })
-            && match function.result {
-                Some(ty) => abi_matches(program, ty, &signature.result, export.symbol),
-                None => signature.result == Abi::Void,
-            };
+        let matches = okkama_sparrow::native_signature_matches(program, function, signature, HandleNames::OwnModule { symbol: export.symbol });
         if !matches {
             let params: Vec<_> = function.params.iter().map(|r| type_text(program, function.registers[r.0 as usize])).collect();
             let result = function.result.map(|t| type_text(program, t)).unwrap_or_else(|| "void".into());
@@ -274,33 +266,6 @@ pub(crate) fn bind(loaded: &Loaded, extensions: &[Extension], host: &mut host::H
         }
         host::native_ext::Binding::new(host, program, function, export.symbol, signature, export.callback, states).map(|b| Some(Rc::new(b)))
     }).collect()
-}
-
-// The same structural rule as Typing::abi; the verifier has no extension registry.
-fn abi_matches(program: &Program, ty: TypeRef, abi: &Abi, symbol: &str) -> bool {
-    match (&program.types[ty.0 as usize], abi) {
-        (Type::Int, Abi::Int) | (Type::Float, Abi::Float) | (Type::Rat, Abi::Rat)
-        | (Type::Bool, Abi::Bool) | (Type::Byte, Abi::Byte) | (Type::Char, Abi::Char)
-        | (Type::Str, Abi::Str) | (Type::Any, Abi::Any) => true,
-        (Type::Handle(h), Abi::Handle(name)) => program.handles.get(*h as usize).is_some_and(|h| {
-            if name.contains("::") { h == name } else {
-                let module = symbol.split('@').next().unwrap_or("").replace('/', ".");
-                h == &format!("{module}::{name}")
-            }
-        }),
-        (Type::Array(e), Abi::Array(a)) => abi_matches(program, *e, a, symbol),
-        (Type::Map(k, v), Abi::Map(a, b)) => abi_matches(program, *k, a, symbol) && abi_matches(program, *v, b, symbol),
-        (Type::Variant(v), Abi::Maybe(inner)) => program.variants.get(v.0 as usize).is_some_and(|variant| {
-            let name = variant.name.rsplit("::").next().unwrap_or(&variant.name);
-            let case = |wanted: &str| variant.cases.iter().find(|(case, _)| case == wanted).map(|(_, object)| *object);
-            name.starts_with("$variant_Maybe_") && variant.cases.len() == 2
-                && case("none").and_then(|o| program.objects.get(o.0 as usize)).is_some_and(|o| o.fields.is_empty())
-                && case("some").and_then(|o| program.objects.get(o.0 as usize)).is_some_and(|o| {
-                    matches!(o.fields.as_slice(), [(field, ty)] if field == "value" && abi_matches(program, *ty, inner, symbol))
-                })
-        }),
-        _ => false,
-    }
 }
 
 fn type_text(program: &Program, ty: TypeRef) -> String {
