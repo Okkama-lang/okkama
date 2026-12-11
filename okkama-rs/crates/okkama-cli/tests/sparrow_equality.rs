@@ -28,11 +28,16 @@ fn arrays_and_generic_private_fields_compare_structurally() {
     );
 }
 
+/// Since #1352 two values of a role do not compare: the consumer gets no implementation's structural equality
+/// (#1348); it compares what the role declares instead.
 #[test]
-fn role_equality_uses_concrete_type_and_never_calls_user_methods() {
+fn role_values_do_not_compare_and_declared_results_do() {
+    let source = SourceFile::new("equality.ok", "module app v1.0.0; role Reading { read() is int; } object A does Reading { has n is int; A(:n); read() is int { n; } } object Compare { Compare(); equal(a is Reading, b is Reading) is bool { a == b; } } main() is int { 0; }").unwrap();
+    let error = lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap()).unwrap_err();
+    assert!(error.to_string().contains("Reading is a role"), "{error}");
     check(
-        "role Reading { read() is int; } object A does Reading { has n is int; A(:n); read() is int { panic \"must not run\"; } } object B does Reading { has n is int; B(:n); read() is int { panic \"must not run\"; } } object Compare { Compare(); equal(a is Reading, b is Reading) is bool { a == b; } }",
-        "Compare().equal(A(n: 1), A(n: 1)) && !Compare().equal(A(n: 1), B(n: 1)) && !Compare().equal(A(n: 1), A(n: 2))",
+        "role Reading { read() is int; } object A does Reading { has n is int; A(:n); read() is int { n; } } object Compare { Compare(); equal(a is Reading, b is Reading) is bool { a.read() == b.read(); } }",
+        "Compare().equal(A(n: 1), A(n: 1)) && !Compare().equal(A(n: 1), A(n: 2))",
     );
 }
 
