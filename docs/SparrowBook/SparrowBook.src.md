@@ -4,7 +4,7 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it as machine code. This book teaches its text form, Sparrow assembly
 (`.spa`), well enough to read what the compiler produces and to write programs
-by hand. It describes SPB version 19, the format of Okkama 0.6.7.
+by hand. It describes SPB version 20, the format of Okkama 0.7.9.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
 run as part of writing this book; the result shown after each one is what
@@ -68,7 +68,7 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 19                      ; format version
+sparrow 20                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
@@ -80,6 +80,7 @@ global g0 t3 f2 [data …]       ; a module constant: type, init (#153), value a
 function f0 "symbol" [async] [native "…"] [intrinsic "…" [obj…] [f…]] { … }
 entry f3                        ; the program's main
 tests { test "name" f5 … }      ; or a test profile
+unimplemented "app.ok" 12       ; a `...` stub site of the source (#1402)
 ```
 
 A module constant (`const`, #153) is a global: `global.get` reads it, and
@@ -91,13 +92,19 @@ runtime builds it there without running code (#506): a scalar is written as in
 thousands of strings costs a few bytes each in the file and no instructions;
 before format 15 each element was an instruction of the init.
 
+An `unimplemented` line (format 20, #1402) names a `...` stub of the source:
+its file and one-based line. A run prints `unimplemented at "app.ok" line 12`
+on stderr for each, before any code of the program; the code of a stub, where
+it was kept, is a `panic` with that text.
+
 Every table is indexed by position, and the index is written out: `t3`,
 `obj2`, `role0`, `f5`, `enum1`, `cap0`. The assembler checks that the indices
 are consecutive, so a declaration cannot silently move. A type may refer only
 to earlier types (`type t3 array t0`).
 
 The disassembler prints declarations in this order: types, enums, roles,
-objects, handles, caps, functions, then `entry` or `tests`; the assembler
+objects, handles, caps, functions, then `entry` or `tests`, then the
+`unimplemented` sites; the assembler
 accepts them in any order, each table numbered on its own.
 
 ## 4. Types

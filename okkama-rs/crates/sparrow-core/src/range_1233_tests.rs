@@ -40,7 +40,7 @@ fn range_program(pushed: usize, start: &str, end: &str, inclusive: bool) -> Stri
     ]);
     let body: String = code.iter().enumerate().map(|(pc, line)| format!(" {pc}: {line}\n")).collect();
     format!(
-        "sparrow 19\nmodule \"range-1233\" \"1.0.0\"\ntype t0 int\ntype t1 builder t0\ntype t2 array t0\n\
+        "sparrow 20\nmodule \"range-1233\" \"1.0.0\"\ntype t0 int\ntype t1 builder t0\ntype t2 array t0\n\
          function f0 \"main\" {{\n registers [t1, t0, t0, t0, t2, t0]\n params []\n result t0\n{body}}}\n"
     )
 }

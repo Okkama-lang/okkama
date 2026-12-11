@@ -17,7 +17,7 @@ fn native_extensions_on_sparrow_entry_points() {
         .arg(crates.join("okkama-cli/tests/extensions/c/sample.c"))
         .arg("-o").arg(&library).output().unwrap();
     assert!(output.status.success(), "stdout: {}\nstderr: {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let mut program = okkama_sparrow::assemble(r#"sparrow 19
+    let mut program = okkama_sparrow::assemble(r#"sparrow 20
 module "sample" "0.0.0"
 type t0 int
 function f0 "add" native "sample@0::add/2" {

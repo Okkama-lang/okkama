@@ -775,6 +775,11 @@ pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
             .tests
             .as_ref()
             .map(|tests| tests.iter().map(|(name, function)| (name.clone(), FuncRef(function.0 as u32))).collect()),
+        unimplemented: module
+            .unimplemented
+            .iter()
+            .map(|(file, line)| okkama_sparrow::Unimplemented { file: file.clone(), line: *line })
+            .collect(),
     };
     program
         .verify()

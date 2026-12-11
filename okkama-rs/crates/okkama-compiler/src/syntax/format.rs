@@ -1394,6 +1394,13 @@ impl<'s> Printer<'s> {
                 self.expr(value);
                 self.word(";");
             }
+            // #1402: its optional `;` is kept as written, as an expression statement's.
+            StmtKind::Unimplemented => {
+                self.word("...");
+                if self.slice(stmt.span).trim_end().ends_with(';') {
+                    self.word(";");
+                }
+            }
             StmtKind::Expr { expr, condition } => {
                 self.expr(expr);
                 self.postfix_if(condition.as_ref());

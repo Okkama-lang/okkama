@@ -480,3 +480,33 @@ fn single_multiple_and_nested_for_bindings_still_parse() {
         "(ForStatement source=table bindings=[(ForBinding name=key) (ForBinding name=value)] body={key})"
     );
 }
+
+#[test]
+fn an_ellipsis_statement_is_a_stub() {
+    // #1402: `...` stands alone. Its `;` follows the expression statement's rule: optional before the block's `}`,
+    // required before another statement.
+    assert_eq!(body_sexpr("..."), "(UnimplementedStatement)");
+    assert_eq!(body_sexpr("...;"), "(UnimplementedStatement)");
+    assert_eq!(
+        body_sexpr("if ready { ... } else { ...; } ...; 1;"),
+        "(IfStatement condition=ready then={(UnimplementedStatement)} else={(UnimplementedStatement)}); \
+         (UnimplementedStatement); 1"
+    );
+    // Ranges and variadic unpacking parse as before.
+    assert_eq!(
+        body_sexpr("let r = 0..3; let s = 0..=3; take(xs...);"),
+        "(LetStatement name=r type=_ value=(.. 0 3)); (LetStatement name=s type=_ value=(..= 0 3)); \
+         (call take (... xs))"
+    );
+    // It is not a value or an argument placeholder.
+    for (body, expected) in [
+        ("... 1;", "Expect \";\" after \"...\"."),
+        ("...\nlet y = 1;", "Expect \";\" after \"...\"."),
+        ("let x = ...;", "Expect expression."),
+        ("book(...);", "Expect expression."),
+        ("return ...;", "Expect expression."),
+        ("throw ...;", "Expect expression."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
+}

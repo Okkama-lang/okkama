@@ -2,7 +2,7 @@
 //! `throw`, `next`/`last`, `defer`, постфиксное условие.
 
 use super::{Checker, Kind};
-use crate::analysis::thir::{Callee, Coercion, Expr, ExprKind, Fallback, LocalId, Stmt, StmtKind};
+use crate::analysis::thir::{Callee, Coercion, Constant, Expr, ExprKind, Fallback, LocalId, Stmt, StmtKind};
 use crate::analysis::ty::Ty;
 use crate::source::Span;
 use crate::syntax::ast;
@@ -121,6 +121,7 @@ impl Checker<'_, '_> {
                     self.for_stmt(source, bindings, body, want, expected, span)
                 }
             },
+            ast::StmtKind::Unimplemented => self.unimplemented(span),
             ast::StmtKind::Next { condition } => self.next(condition.as_ref(), span),
             ast::StmtKind::Last { value, condition } => {
                 self.last(value.as_ref(), condition.as_ref(), span)
@@ -570,6 +571,18 @@ impl Checker<'_, '_> {
             },
             flow,
         )
+    }
+
+    /// `...` (#1402): a panic whose message names the site, the text the launch warns with. The registry keeps
+    /// the site, so that it is warned of even when its body is never lowered.
+    fn unimplemented(&mut self, span: Span) -> (StmtKind, Flow) {
+        self.reg.unimplemented.push((self.module, span));
+        let (file, line) = self.reg.unimplemented_site(self.module, span);
+        let message = okkama_runtime_core::failure::unimplemented_message(&file, line);
+        let message = Self::typed(ExprKind::Constant(Constant::Str(message)), Ty::Str, span);
+        let panic = Self::diverged(ExprKind::Panic(Box::new(message)), span);
+        let flow = Flow::of(&panic);
+        (StmtKind::Expr(panic), flow)
     }
 
     pub(super) fn panic_message(&mut self, value: &ast::Expr) -> Expr {
