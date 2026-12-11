@@ -58,6 +58,10 @@ CATEGORIES = (
 
 ASPECTS = ("normal", "boundary", "invalid", "interaction")
 
+# What a contract is a promise of (#1400, MECH-02). Only `language` contracts are obligations of the
+# language gate; the others keep their own gates (std inventory, the release gate).
+SCOPES = ("language", "tooling", "native-abi", "stdlib", "application", "cross-surface")
+
 CASE_STATUSES = ("mandatory", "informative", "unresolved")
 
 # Environment requirements. A profile that selects a case must provide every
@@ -79,7 +83,7 @@ CASE_KEYS_REQUIRED = (
 )
 CASE_KEYS_OPTIONAL = (
     "support", "args", "stdin", "requires", "harness", "env", "notes",
-    "defects", "features",
+    "defects", "features", "control_of",
 )
 
 
@@ -235,6 +239,19 @@ def validate_case_data(data, case_dir, level_dir_name=None):
              "env must map strings to strings")
 
     validate_expect(data["expect"], data["mode"], case_dir)
+    line = data["expect"].get("rejection", {}).get("line") if isinstance(data["expect"].get("rejection"), dict) else None
+    if line is not None:
+        listed = set(sources) | {s for s in data.get("support", []) if s.endswith(".ok")}
+        _require(line["file"] in listed, "expect.rejection.line.file %r is not a listed source or support file" % line["file"])
+        with open(os.path.join(case_dir, line["file"]), "rb") as fh:
+            count = fh.read().count(b"\n") + 1
+        _require(line["line"] <= count, "expect.rejection.line.line %d is past the end of %s" % (line["line"], line["file"]))
+    if "control_of" in data:
+        # The id of the passing case that differs from this one in the one offending expression (#1400, MECH-16).
+        _require(data["expect"]["outcome"] in ("reject", "failure"),
+                 "control_of names the positive twin of a negative case")
+        _require(isinstance(data["control_of"], str) and ID_RE.match(data["control_of"]) and data["control_of"] != cid,
+                 "control_of must be the id of another case")
 
     refs = data["spec_refs"]
     _require(isinstance(refs, list) and refs and all(isinstance(r, str) and r for r in refs),
@@ -277,7 +294,7 @@ def validate_expect(expect, mode, case_dir):
     elif outcome == "reject":
         rej = expect.get("rejection")
         _require(isinstance(rej, dict), "reject needs a rejection object")
-        _check_stage_categories(rej, "rejection", ("parse", "check"))
+        _check_stage_categories(rej, "rejection", ("parse", "check"), allow_line=True)
         _require("exit_status" not in expect, "rejections have no program exit status")
     elif outcome == "failure":
         _require(mode in ("run", "test"), "runtime failure expectations need run/test mode")
@@ -307,7 +324,7 @@ def validate_expect(expect, mode, case_dir):
                      "artifact expectation file %s missing" % art["file"])
 
 
-def _check_stage_categories(obj, where, allowed_stages):
+def _check_stage_categories(obj, where, allowed_stages, allow_line=False):
     stages = obj.get("stages")
     _require(isinstance(stages, list) and stages and all(s in allowed_stages for s in stages),
              "%s.stages must be a non-empty subset of %s" % (where, allowed_stages))
@@ -317,8 +334,16 @@ def _check_stage_categories(obj, where, allowed_stages):
     if "error_type" in obj:
         _require(isinstance(obj["error_type"], str) and obj["error_type"], "%s.error_type must be a string" % where)
         _require(cats == ["uncaught-error"], "%s.error_type only applies to uncaught-error" % where)
-    unknown = set(obj) - {"stages", "categories", "error_type", "justification"}
+    unknown = set(obj) - {"stages", "categories", "error_type", "justification"} - ({"line"} if allow_line else set())
     _require(not unknown, "%s has unknown keys %s" % (where, sorted(unknown)))
+    if "line" in obj:
+        # Where the first diagnostic must point: a source file of the case and a one-based line. No column:
+        # columns move with formatting (#1400, MECH-16). Only a rejection at one stage can name it.
+        line = obj["line"]
+        _require(isinstance(line, dict) and set(line) == {"file", "line"} and _is_rel_path(line.get("file", ""))
+                 and isinstance(line.get("line"), int) and not isinstance(line.get("line"), bool) and line["line"] >= 1,
+                 "%s.line must be {file, line} with a one-based line" % where)
+        _require(len(stages) == 1 and len(cats) == 1, "%s.line needs exactly one stage and one category" % where)
     if len(stages) > 1 or len(cats) > 1:
         _require(isinstance(obj.get("justification"), str) and obj["justification"].strip(),
                  "%s permits several stages/categories; add a justification citing the contract" % where)

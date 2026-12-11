@@ -40,14 +40,15 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#when-nothing-can-run"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #342; Sparrow is the reference behaviour",
-    "expected_basis": "#342: while a timer is pending the scheduler waits for it; after it fires, main's wait on an unset event can make no progress and the run fails at runtime."
+    "origin": "authored for #342",
+    "expected_basis": "#342: while a timer is pending the scheduler waits for it; after it fires, main's wait on an unset event can make no progress and the run fails at runtime. Authority: Bible 20.13, \"When nothing can run\"; the implementation is evidence, not the oracle (#1400, MECH-01)."
   },
   "status": "mandatory"
 }

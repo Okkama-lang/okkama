@@ -30,11 +30,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [
-    "docs/for-await.md"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.10"
   ],
   "budget": {
     "timeout_s": 30

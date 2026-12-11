@@ -24,29 +24,30 @@
     ]
   },
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
         "runtime"
       ],
       "categories": [
         "runtime"
-      ],
-      "justification": "The constructor failed after its receiver escaped into an Atomic; the escaped value never completes construction, and only execution can see it."
+      ]
     },
     "stdout": {
       "text": "Refused.empty\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.4"
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.6",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.11"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "#279",
-    "expected_basis": "Owner decision on #279: early self is built once, at a point that dominates the rest of the constructor, keeping bound fields, later obj.init, the $pending lifecycle (#271), identity and cyclic equality (#278)."
+    "expected_basis": "Owner decision on #279: early self is built once, at a point that dominates the rest of the constructor, keeping bound fields, later obj.init, the $pending lifecycle (#271), identity and cyclic equality (#278). Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

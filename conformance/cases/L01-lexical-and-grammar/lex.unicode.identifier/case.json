@@ -21,25 +21,28 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
-        "check"
+        "parse"
       ],
       "categories": [
         "syntax"
       ],
-      "justification": "A character outside the token set may be reported by the lexer or as a parse error."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf",
-    "docs/okkama-spec-11072026.md#4.3"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "grammar: BINDING_NAME = [a-zA-Z_][a-zA-Z0-9_]*; a non-ASCII letter is not an identifier character."
+    "expected_basis": "grammar: BINDING_NAME = [a-zA-Z_][a-zA-Z0-9_]*; a non-ASCII letter is not an identifier character. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

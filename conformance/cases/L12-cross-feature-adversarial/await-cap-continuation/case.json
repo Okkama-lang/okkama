@@ -31,8 +31,9 @@
     }
   },
   "spec_refs": [
-    "improvements-roadmap/results/IMP-21/RESULT.md",
-    "okkama-pl/t/interpreter/914-await-cap-continuation.t"
+    "docs/agents/language.md#3.13",
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.9"
   ],
   "budget": {
     "timeout_s": 30

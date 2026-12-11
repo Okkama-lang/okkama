@@ -1,81 +1,89 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Lexical structure",
-  "description": "Tokens, literals, reserved words (spec section 4, grammar terminals).",
+  "description": "Tokens, literals, reserved words (docs/agents/language.md 1, Bible A.1).",
+  "scope": "language",
   "contracts": [
     {
       "id": "LEX.IDENTIFIERS",
       "title": "Lowercase identifiers name fields, parameters, actions and module segments",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; case by position is LEX.TYPE-NAMES and LEX.BINDING-NAMES"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.BINDING-NAMES",
       "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.3"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; the scope of the bound name is CTRL.SCOPE"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.TYPE-NAMES",
       "title": "Type names start with an uppercase letter",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-spec-11072026.md#11.1"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the first character is upper-case or it is not",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; nominal identity is TYPE.NOMINAL"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.KEYWORDS",
       "title": "Reserved keywords are not ordinary identifiers",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a word is reserved or not; contextual words are LEX.CONTEXTUAL-NAMES",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; member names after `.` are LEX.CONTEXTUAL-NAMES"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.CONTEXTUAL-NAMES",
       "title": "Keyword-spelled lowercase names are valid as module path segments and action labels where unambiguous; `has(...)` is an action label in object bodies",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-llm-context-1.0.md#1"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: each contextual word is a discrete case",
         "invalid": "required",
         "interaction": "required"
       },
@@ -83,35 +91,35 @@
     },
     {
       "id": "LEX.REMOVED-WORDS",
-      "title": "null, none, nil, isa, super, abstract, protected, with, finally, `?.`, `?` and `**` are rejected",
+      "title": "Removed words and operators are refused with a message: null, nil and none as values, isa, super, abstract, protected, with, finally, class, struct, interface, trait, protocol, extends, inherits, implements, static, view, while, until, do, `?`, `??`, `?.`, `**`, `x += 1`, `x++`, `x--`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.3",
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-llm-context-1.0.md#2"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a spelling is in the removed list or it is not",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a lexical refusal that no other feature changes"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.NONRESERVED-WORDS",
       "title": "`optional`, `setters`, `mutable` and `var` are ordinary identifiers (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.3",
-        "docs/okkama-grammar-1.0.ebnf",
-        "contracts/DISCREPANCY-LEDGER.md#d-005"
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "contracts/DISCREPANCY-LEDGER.md#D-005"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: the decision makes these words ordinary identifiers; there is no rejected form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: these are ordinary identifiers and meet other features as any name does"
       },
       "discrepancies": [
         "D-005"
@@ -121,25 +129,27 @@
     {
       "id": "LEX.WITH-NAMES",
       "title": "Action declarations and member calls reject `with` and `with_*` names but allow unrelated names such as `withdrawal`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; declarations and member calls refuse the names alike"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.COMMENTS",
       "title": "`//` line comments and non-nesting `/* */` block comments",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-llm-context-1.0.md#5"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
@@ -153,41 +163,48 @@
     {
       "id": "LEX.INT-LITERALS",
       "title": "Decimal integer literals",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a literal's value in arithmetic is VAL.INT-ARITH"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.BASED-LITERALS",
-      "title": "0b/0B/0x/0X literals with internal underscores, nonnegative and at most INT64_MAX",
+      "title": "0b/0B/0x/0X literals with internal underscores give exact, unbounded nonnegative int values, like decimal literals (owner ruling A05, 2026-12-07; implementation #1433)",
+      "scope": "language",
       "spec_refs": [
-        "docs/bitwise-guide.md",
-        "docs/okkama-grammar-1.0.ebnf"
+        "#1400",
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a based literal is an int; its use in bit operations is VAL.BITWISE"
       },
+      "notes": "Owner ruling A05 (#1400, 2026-12-07): no INT64_MAX literal cap. v0.7.8 still rejects 0x8000_0000_0000_0000 (IMPL-01, #1433); L01.lex.based.above-int64-max asserts the old cap and is converted to exact-value acceptance with #1433 (slice 4).",
       "family": "Lexical structure"
     },
     {
       "id": "LEX.FLOAT-LITERALS",
       "title": "Float literals are digits '.' digits, digits with an exponent, or both",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -201,16 +218,17 @@
     {
       "id": "LEX.DECIMAL-LITERALS",
       "title": "Decimal literal tokens",
+      "scope": "stdlib",
+      "scope_rationale": "OUT-08 (#1400): the language has no decimal literal; decimals are std math/decimal",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "docs/okkama-grammar-1.0.ebnf"
+        "std/math/decimal.ok"
       ],
       "status": "deferred",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the language has no decimal literal (OUT-08)",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the language has no decimal literal (OUT-08)"
       },
       "discrepancies": [
         "D-009"
@@ -220,8 +238,11 @@
     {
       "id": "LEX.STRING-LITERALS",
       "title": "Double-quoted strings with escapes \\n \\r \\t \\\" \\\\ \\u{H}; unknown or malformed escapes, lone trailing backslash and unterminated strings are lexer errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -235,8 +256,11 @@
     {
       "id": "LEX.RAW-STRINGS",
       "title": "Triple-backtick fenced strings keep every character literally; unterminated fences and isolated backticks are errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -250,63 +274,69 @@
     {
       "id": "LEX.CHAR-LITERALS",
       "title": "Char literals hold exactly one character after escape decoding",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "docs/okkama-spec-11072026.md#6.1"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; char values are VAL.CHAR"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.BOOL-LITERALS",
       "title": "true and false are the only boolean literals",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#7.1"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: two literals, both normal",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; conditions are VAL.BOOL-STRICT"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.WHITESPACE",
       "title": "Spaces, tabs and newlines separate tokens and are otherwise insignificant",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.8",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: no whitespace form is rejected by the contract",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; line endings are LEX.CRLF"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.CRLF",
       "title": "CR LF line endings are accepted; a CR between tokens is whitespace and a fenced raw string keeps its CRs (owner decision, #310)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "contracts/DISCREPANCY-LEDGER.md#d-030"
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "contracts/DISCREPANCY-LEDGER.md#D-030"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: no line-ending form is rejected",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; raw strings with CRs are among its own boundary cases"
       },
       "discrepancies": [
         "D-030"
@@ -316,41 +346,45 @@
     {
       "id": "LEX.UNICODE-SOURCE",
       "title": "Sources are UTF-8; Unicode is allowed in strings, chars and comments while identifiers are ASCII",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.1",
-        "docs/okkama-spec-11072026.md#4.2"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: lexical; the code points of string values are VAL.UNICODE-STRINGS"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.INVALID-CHARACTERS",
       "title": "Characters outside the token set are lexer errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#4.2",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a character is in the token set or it is not",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a lexical refusal that no other feature changes"
       },
       "family": "Lexical structure"
     },
     {
       "id": "LEX.OPERATOR-TOKENS",
       "title": "Multi-character operators tokenize as specified: `<-` vs `< -`, `..`/`..=`/`...`, `::`, `&&` vs `&`, `>>` closing nested generics",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#8.4.1"
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {

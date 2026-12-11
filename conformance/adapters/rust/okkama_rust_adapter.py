@@ -211,14 +211,55 @@ def probe_uncached(engine="sparrow"):
     return ev
 
 
+def engine_mode():
+    """The engine label of the language gate: Sparrow's interpreter or its JIT (#1400, MECH-02).
+
+    SPARROW_CORE_INTERPRET follows the switch rule of okkama-devtrace env_switch: off when unset, empty or
+    0/false/off/no in any case, on otherwise.
+    """
+    value = os.environ.get("SPARROW_CORE_INTERPRET", "")
+    if value.strip().lower() in ("", "0", "false", "off", "no"):
+        return "sparrow-jit"
+    return "sparrow-interpreter"
+
+
+DIAGNOSTIC_RE = re.compile(r"^(?P<file>.+?):(?P<line>[0-9]+):(?P<column>[0-9]+): ")
+
+
+def add_location(resp_path):
+    """Name the file and line of the first diagnostic of a rejection (MECH-16).
+
+    The binary renders its diagnostics as `FILE:LINE:COLUMN: kind error: message`; this translates that
+    convention into the protocol's `failure.location` and changes nothing else.
+    """
+    try:
+        with open(resp_path) as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return
+    failure = doc.get("failure")
+    if doc.get("outcome") != "rejected" or not isinstance(failure, dict) or "location" in failure:
+        return
+    m = DIAGNOSTIC_RE.match(failure.get("message") or "")
+    if not m:
+        return
+    failure["location"] = {"file": m.group("file"), "line": int(m.group("line"))}
+    with open(resp_path, "w") as fh:
+        json.dump(doc, fh, indent=2, sort_keys=True)
+
+
 def main(argv):
     if argv == ["--info"]:
         ev = probe()
         print(json.dumps({
             "protocol": PROTOCOL,
             "adapter": {"name": "okkama-rust", "version": "1"},
+            "engine": engine_mode(),
             "implementation": "okkama-rs (Rust implementation, in development)",
-            "revision": {"git_head": ev.get("git_head"), "status_entries": ev.get("git_status_entries")},
+            # The probe is cached per source fingerprint, so git_head is the first commit that built these
+            # sources; the fingerprint identifies the implementation itself (#1400: one revision per gate).
+            "revision": {"git_head": ev.get("git_head"), "status_entries": ev.get("git_status_entries"),
+                         "source_fingerprint": ev.get("fingerprint")},
             "configuration": {k: ev.get(k) for k in ("root", "cargo", "binary", "rust_sources", "build_exit", "engine",
                                                     "build_command", "target_dir")},
             "modes": ev.get("modes", []),
@@ -249,6 +290,7 @@ def main(argv):
     # The implementation speaks the protocol natively: forward unchanged.
     p = subprocess.run([ev["binary"], "--ocs-request", req_path, "--ocs-response", resp_path], cwd=req["cwd"],
                        env=binary_env(engine))
+    add_location(resp_path)
     return p.returncode
 
 

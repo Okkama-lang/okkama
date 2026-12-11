@@ -1,14 +1,16 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Entry point and source shape",
-  "description": "Entry-point and file-shape contracts (spec sections 3 and 5.1).",
+  "description": "Entry-point and file-shape contracts (docs/agents/language.md 2 and 8; Bible A.2).",
+  "scope": "language",
   "contracts": [
     {
       "id": "ENTRY.SIGNATURE",
       "title": "Only `main() is int` and `async main() is int` are entry points; other forms are rejected before the body runs",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#3",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#8",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
       ],
       "status": "mandatory",
       "aspects": {
@@ -22,8 +24,10 @@
     {
       "id": "ENTRY.STATUS",
       "title": "The entry result is an actual int in 0..255 used as the exit status; other values, types and missing results fail without wrapping or defaulting",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#3"
+        "docs/agents/language.md#8",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
       ],
       "status": "mandatory",
       "aspects": {
@@ -37,61 +41,70 @@
     {
       "id": "ENTRY.REQUIRED",
       "title": "Running a module requires an entry point",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#3"
+        "docs/agents/language.md#8",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: every successful L00 program exercises a present main",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a module has a main or it has none",
         "invalid": "required",
         "interaction": "n/a: imported mains are covered by MOD.IMPORT-MAIN-NOT-RUN"
       },
+      "notes": "Owner ruling DEC-07 (2026-12-12): run on a module without main is a rejection before execution. `okkama run` still reports a RuntimeError (#1436); the case keeps both stages until #1436 lands.",
       "family": "Entry point and source shape"
     },
     {
       "id": "SRC.MODULE-DECL",
       "title": "Every file starts with `module name;` or `module name vMAJOR.MINOR.PATCH;` with lowercase /-separated names",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#5.1",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: how one header joins several files is MOD.MULTI-FILE"
       },
       "family": "Entry point and source shape"
     },
     {
       "id": "SRC.DECLARATIONS-ONLY",
       "title": "Module scope holds declarations only; top-level statements are syntax errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#3"
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: every statement at module scope is refused alike; main, the only action there, is ENTRY.SIGNATURE",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; module constants are MOD.CONST"
       },
       "family": "Entry point and source shape"
     },
     {
       "id": "SRC.IMPORT-PLACEMENT",
       "title": "Imports follow the module declaration and precede other declarations",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#5.2"
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: an import stands before every declaration or after one; there is no third position",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule on the order of items; lookup is MOD.RESOLUTION"
       },
       "family": "Entry point and source shape"
     }

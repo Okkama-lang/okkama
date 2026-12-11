@@ -30,11 +30,17 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.6"
+    "#1348",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
   ],
   "budget": {
     "timeout_s": 30

@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-profile/2",
+  "name": "language-core",
+  "kind": "language-gate",
+  "description": "The 0.8.0 language gate (#1400): every mandatory case that is evidence for a `scope: language` contract, on each named engine, from one suite tree and one implementation revision. Selection is by contract scope, not by level; a case importing a std module outside `std_allow_list` (owner ruling DEC-09) or needing an environment outside `environment_within` is cross-surface and proves no language rule.",
+  "select": {
+    "levels": [
+      "L00",
+      "L01",
+      "L02",
+      "L03",
+      "L04",
+      "L05",
+      "L06",
+      "L07",
+      "L08",
+      "L09",
+      "L10",
+      "L11",
+      "L12",
+      "L13"
+    ]
+  },
+  "scope": "language",
+  "engines": [
+    "sparrow-jit",
+    "sparrow-interpreter"
+  ],
+  "std_allow_list": [
+    "io/stdout",
+    "operators",
+    "compare",
+    "collections/iteration",
+    "cell",
+    "async/atomic",
+    "async/event"
+  ],
+  "environment_within": [
+    "stdout",
+    "stderr",
+    "stdin",
+    "args",
+    "unicode-data",
+    "filesystem",
+    "worker-process"
+  ],
+  "notes": "Engines are the labels the adapter reports in --info: the Rust adapter says sparrow-interpreter under SPARROW_CORE_INTERPRET=1 (ocs run --adapter-env SPARROW_CORE_INTERPRET=1) and sparrow-jit otherwise. filesystem and worker-process are for MOD.FILE-IDENTITY and ASYNC.SPAWN-WORKER (MECH-15)."
+}

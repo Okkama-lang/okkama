@@ -31,7 +31,8 @@
     }
   },
   "spec_refs": [
-    "docs/OkkamaBook.md#2632-module-constants"
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
   ],
   "budget": {
     "timeout_s": 30

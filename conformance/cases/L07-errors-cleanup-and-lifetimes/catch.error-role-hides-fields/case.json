@@ -29,31 +29,36 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 12
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#12.1"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.7",
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.4"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 12.1: `catch e is Error` exposes only text(); code() is hidden."
+    "expected_basis": "spec 12.1: `catch e is Error` exposes only text(); code() is hidden. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

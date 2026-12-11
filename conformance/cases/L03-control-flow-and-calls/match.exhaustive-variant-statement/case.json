@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.exhaustive-variant-statement",
+  "title": "A statement match over a variant that covers every case runs the matching arm",
+  "purpose": "Positive control of L03.match.variant-statement-non-exhaustive: the same program with the paid arm present.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "paid 5\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-07) from the cited reference",
+    "expected_basis": "Bible 16.3 Exhaustiveness: a match over a variant covers every case; Stage.paid(5) selects the paid arm."
+  },
+  "status": "mandatory"
+}

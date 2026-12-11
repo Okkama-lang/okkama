@@ -29,31 +29,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes the operation an error but leaves the detection stage open: a static pass may reject it when operand categories are known, otherwise it fails at runtime. It must never yield a value."
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.3"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 8.3: string + string concatenates; anything mixed is an error (char is not string)."
+    "expected_basis": "spec 8.3: string + string concatenates; anything mixed is an error (char is not string). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

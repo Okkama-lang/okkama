@@ -23,29 +23,30 @@
     ]
   },
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
         "runtime"
       ],
       "categories": [
         "runtime"
-      ],
-      "justification": "The collaborator receives the receiver as an ordinary parameter, so only execution can see that its construction is pending."
+      ]
     },
     "stdout": {
       "text": "start\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.4"
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.6",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.11"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #271 from the cited contract text",
-    "expected_basis": "spec 11.4: the restriction follows receiver identity through collaborators; runtime rejects every action dispatch on a receiver whose construction is pending, before evaluating its arguments. The argument's write must not happen."
+    "expected_basis": "spec 11.4: the restriction follows receiver identity through collaborators; runtime rejects every action dispatch on a receiver whose construction is pending, before evaluating its arguments. The argument's write must not happen. Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

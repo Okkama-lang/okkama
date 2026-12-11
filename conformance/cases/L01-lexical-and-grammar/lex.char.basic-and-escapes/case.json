@@ -36,8 +36,11 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#4.2",
-    "docs/okkama-spec-11072026.md#8.4"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.7",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
   ],
   "budget": {
     "timeout_s": 30

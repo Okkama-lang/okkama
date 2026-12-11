@@ -23,31 +23,34 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "parse"
       ],
       "categories": [
         "syntax"
       ],
-      "justification": "grammar: the compact if_expr is \":\" expr \"else\" \":\" expr; the else is not optional."
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.11",
-    "docs/okkama-spec-11072026.md#7.2",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #921 (owner's specification)",
-    "expected_basis": "grammar: compact if requires else."
+    "expected_basis": "grammar: compact if requires else. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

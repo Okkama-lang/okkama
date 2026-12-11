@@ -43,8 +43,11 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.5",
-    "docs/okkama-spec-11072026.md#19"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.4",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.7"
   ],
   "budget": {
     "timeout_s": 30

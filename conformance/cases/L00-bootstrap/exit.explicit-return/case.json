@@ -31,8 +31,10 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#3",
-    "docs/okkama-grammar-1.0.md#context-sensitive-restrictions"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15",
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.6"
   ],
   "budget": {
     "timeout_s": 30

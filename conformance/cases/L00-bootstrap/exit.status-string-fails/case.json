@@ -18,33 +18,33 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract requires failure but does not fix the detection stage: spec 6.3 allows a static pass to diagnose result-type mismatches before execution, otherwise the runtime boundary check fails."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#3",
-    "docs/okkama-grammar-1.0.md#context-sensitive-restrictions",
-    "docs/okkama-spec-11072026.md#6.3"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3: wrong value types MUST fail; a string is never an exit status."
+    "expected_basis": "spec 3: wrong value types MUST fail; a string is never an exit status. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

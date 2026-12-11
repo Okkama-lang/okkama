@@ -23,34 +23,33 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "A declaration-level rule: the grammar lists it as a context-sensitive restriction checked after parsing, and an implementation may also detect it at registration/runtime. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.13",
-    "docs/okkama-spec-11072026.md#11.9"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 9.13 / 11.9: successor assignment is valid only inside successor actions and the field must exist (^field naming a field that does not exist)."
+    "expected_basis": "spec 9.13 / 11.9: successor assignment is valid only inside successor actions and the field must exist (^field naming a field that does not exist). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

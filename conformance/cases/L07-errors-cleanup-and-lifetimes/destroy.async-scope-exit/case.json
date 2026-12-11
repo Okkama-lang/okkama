@@ -30,8 +30,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#19",
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+    "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
   ],
   "budget": {
     "timeout_s": 30

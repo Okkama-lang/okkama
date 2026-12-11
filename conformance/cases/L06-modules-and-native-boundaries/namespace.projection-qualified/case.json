@@ -10,12 +10,6 @@
       "aspects": [
         "boundary"
       ]
-    },
-    {
-      "contract": "OBJ.PROJECTIONS",
-      "aspects": [
-        "boundary"
-      ]
     }
   ],
   "mode": "run",
@@ -39,7 +33,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.3"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
   ],
   "budget": {
     "timeout_s": 30

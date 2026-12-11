@@ -30,7 +30,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.10"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#next-last-and-the-postfix-condition"
   ],
   "budget": {
     "timeout_s": 30

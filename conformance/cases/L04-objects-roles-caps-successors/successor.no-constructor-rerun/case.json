@@ -31,8 +31,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.4",
-    "improvements-roadmap/RESEARCH_FINDINGS.md"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5"
   ],
   "budget": {
     "timeout_s": 30

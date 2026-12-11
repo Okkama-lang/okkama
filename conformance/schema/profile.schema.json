@@ -22,6 +22,7 @@
         "milestone",
         "release-member",
         "release-gate",
+        "language-gate",
         "informative",
         "benchmark"
       ]
@@ -33,6 +34,48 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "scope": {
+      "const": "language"
+    },
+    "engines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "std_allow_list": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "environment_within": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "stdout",
+          "stderr",
+          "stdin",
+          "args",
+          "env-vars",
+          "filesystem",
+          "process-spawn",
+          "worker-process",
+          "real-clock",
+          "real-random",
+          "loopback-network",
+          "tls",
+          "sqlite",
+          "unicode-data",
+          "locale-data",
+          "timezone-data"
+        ]
       }
     },
     "select": {

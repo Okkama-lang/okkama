@@ -36,8 +36,9 @@
     }
   },
   "spec_refs": [
-    "std/io/stdout.ok (header contract)",
-    "docs/okkama-spec-11072026.md#8.4.1"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "std/io/stdout.ok"
   ],
   "budget": {
     "timeout_s": 30

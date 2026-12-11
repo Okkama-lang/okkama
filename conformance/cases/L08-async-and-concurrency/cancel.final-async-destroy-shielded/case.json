@@ -36,15 +36,18 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#18",
-    "docs/async-guide.md#4.6"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.5",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+    "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #739 from the #601 K2 probes; Sparrow is the reference behaviour",
-    "expected_basis": "#739, K2 probe `finaldestroy`: the task's body has produced 7 and its scope's async destroy waits on an event when main cancels the task. The async destroy is shielded: it completes, the task keeps its result and is not cancelled."
+    "origin": "authored for #739 from the #601 K2 probes",
+    "expected_basis": "#739, K2 probe `finaldestroy`: the task's body has produced 7 and its scope's async destroy waits on an event when main cancels the task. The async destroy is shielded: it completes, the task keeps its result and is not cancelled. Authority: Bible 20.5 (structured await and cancellation); the implementation is evidence, not the oracle (#1400, MECH-01)."
   },
   "status": "mandatory"
 }

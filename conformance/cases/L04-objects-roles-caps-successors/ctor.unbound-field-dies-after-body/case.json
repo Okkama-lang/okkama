@@ -23,23 +23,23 @@
     ]
   },
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
         "runtime"
       ],
       "categories": [
-        "runtime",
-        "uncaught-error"
-      ],
-      "justification": "The owner rule checks completeness after the constructor has run, so Gate(true) is a valid construction and only Gate(false) fails, when it is executed."
+        "runtime"
+      ]
     },
     "stdout": {
       "text": "1\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.3",
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-035",
     "contracts/DISCREPANCY-LEDGER.md#d-035"
   ],
   "budget": {
@@ -47,7 +47,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "language owner decision, 19.10.2026 (D-035, refined): before the constructor runs, every defaulted field is filled with its default; the constructor then binds the supplied values, replacing defaults; finally every field must be bound, otherwise construction fails. Gate(true) binds a and succeeds; Gate(false) leaves a unbound, so construction dies at runtime."
+    "expected_basis": "language owner decision, 19.10.2026 (D-035, refined): before the constructor runs, every defaulted field is filled with its default; the constructor then binds the supplied values, replacing defaults; finally every field must be bound, otherwise construction fails. Gate(true) binds a and succeeds; Gate(false) leaves a unbound, so construction dies at runtime. Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

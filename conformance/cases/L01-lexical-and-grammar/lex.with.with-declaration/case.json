@@ -25,12 +25,16 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#4.1",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
   ],
   "budget": {
     "timeout_s": 30

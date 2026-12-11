@@ -30,14 +30,16 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.3",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.8"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow is the reference behaviour",
-    "expected_basis": "#340: a ready task is progress; a program that only coordinates through rendezvous channels is not reported as stuck."
+    "origin": "authored for #340",
+    "expected_basis": "#340: a ready task is progress; a program that only coordinates through rendezvous channels is not reported as stuck. Authority: Bible 20.3 (one scheduler, one task at a time: a woken task runs when the current one suspends, in wake order); the implementation is evidence, not the oracle (#1400, MECH-01)."
   },
   "status": "mandatory"
 }

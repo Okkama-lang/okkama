@@ -26,6 +26,19 @@ from ocs.judge import Observation, judge, validate_response  # noqa: E402
 
 LEVEL_DIR = "L00-bootstrap"
 SRC_OK = "module app v1.0.0;\n\nmain() is int {\n    0;\n}\n"
+LANG_REF = "docs/agents/language.md#1"
+NA = {"boundary": "n/a: synthetic contract", "invalid": "n/a: synthetic contract",
+      "interaction": "n/a: synthetic contract"}
+
+
+def contract(cid, scope="language", status="mandatory", **aspects):
+    a = dict(NA)
+    a["normal"] = "required"
+    a.update(aspects)
+    c = {"id": cid, "title": cid.lower(), "status": status, "scope": scope, "spec_refs": [LANG_REF], "aspects": a}
+    if scope != "language":
+        c["scope_rationale"] = "synthetic contract outside the language"
+    return c
 
 
 def base_case(cid, **over):
@@ -34,7 +47,7 @@ def base_case(cid, **over):
         "level": "L00", "contracts": [{"contract": "T.ONE", "aspects": ["normal"]}],
         "mode": "run", "sources": ["main.ok"], "entry": "main.ok",
         "expect": {"outcome": "success", "exit_status": 0, "stdout": {"text": "hello\n"}},
-        "spec_refs": ["self-test"], "budget": {"timeout_s": 20},
+        "spec_refs": [LANG_REF], "budget": {"timeout_s": 20},
         "provenance": {"origin": "runner self-test", "expected_basis": "synthetic"},
         "status": "mandatory",
     }
@@ -44,7 +57,13 @@ def base_case(cid, **over):
 
 class MiniSuite(object):
     def __init__(self):
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="ocs-selftest-"))
+        # The suite sits in a repository: references resolve against its parent directory.
+        self.base = os.path.realpath(tempfile.mkdtemp(prefix="ocs-selftest-"))
+        self.root = os.path.join(self.base, "conformance")
+        os.makedirs(os.path.join(self.base, "docs", "agents"))
+        with open(os.path.join(self.base, "docs", "agents", "language.md"), "w") as fh:
+            fh.write("# Language\n\n## 1. Lexical structure\n\n### Exhaustiveness\n")
+        os.makedirs(self.root)
         shutil.copytree(os.path.join(SUITE, "runner"), os.path.join(self.root, "runner"),
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(os.path.join(SUITE, "ocs"), os.path.join(self.root, "ocs"))
@@ -68,21 +87,23 @@ class MiniSuite(object):
                    "entries": [{"id": "D-999", "subject": "synthetic", "sources": [], "observed": "", "intended_contract": "",
                                 "authority": "", "conformance_expectation": "", "resolution": "unresolved", "cases": [], "contracts": []}]},
                   open(os.path.join(self.root, "contracts", "discrepancy-ledger.json"), "w"))
-        self.contracts([{"id": "T.ONE", "title": "one", "status": "mandatory", "spec_refs": ["x"],
-                         "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                                     "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+        self.contracts([contract("T.ONE")])
         self.profile("everything", "release-member", {"levels": list(model.LEVELS), "environment_within":
                                                       ["stdout", "stderr", "sqlite"]})
         self.profile("full-release", "release-gate", {"levels": list(model.LEVELS)}, members=["everything"])
+        self.profile("language-core", "language-gate", {"levels": list(model.LEVELS)},
+                     engines=["jit", "interp"], std_allow_list=["io/stdout"],
+                     environment_within=["stdout", "stderr"])
 
-    def contracts(self, items):
-        json.dump({"schema": "ocs-contracts/2", "family": "T", "contracts": items},
+    def contracts(self, items, scope="language"):
+        json.dump({"schema": "ocs-contracts/2", "family": "T", "scope": scope, "contracts": items},
                   open(os.path.join(self.root, "contracts", "t.json"), "w"))
 
-    def profile(self, name, kind, select, members=None):
+    def profile(self, name, kind, select, members=None, **extra):
         doc = {"schema": "ocs-profile/2", "name": name, "kind": kind, "description": "self-test", "select": select}
         if members:
             doc["members"] = members
+        doc.update(extra)
         json.dump(doc, open(os.path.join(self.root, "profiles", name + ".json"), "w"))
 
     def add(self, slug, data, files=None):
@@ -119,8 +140,19 @@ class MiniSuite(object):
                 recs[r["id"]] = r
         return recs["L00." + cid], recs, p
 
+    def run_engine(self, name, engine, behavior="success", extra_env=None, extra=()):
+        """A run of the whole mini suite by one engine of the fake implementation."""
+        out = os.path.join(self.root, "reports", name)
+        env = {"OCS_FAKE_ENGINE": engine}
+        env.update(extra_env or {})
+        p = self.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", out,
+                     "--quiet", "--keep", "none", *extra, behavior=behavior, extra_env=env)
+        if not os.path.exists(os.path.join(out, "results.jsonl")):
+            raise AssertionError("no results: " + p.stdout)
+        return out
+
     def close(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        shutil.rmtree(self.base, ignore_errors=True)
 
 
 class RunnerBehaviour(unittest.TestCase):
@@ -308,13 +340,7 @@ class GateBehaviour(unittest.TestCase):
             self.assertEqual(g.returncode, 0, g.stdout)
             self.assertIn("PASSED", g.stdout)
             # A coverage gap blocks the gate even when every case passes.
-            s.contracts([
-                {"id": "T.ONE", "title": "one", "status": "mandatory", "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}},
-                {"id": "T.TWO", "title": "two", "status": "mandatory", "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "required", "interaction": "n/a: synthetic contract"}}])
+            s.contracts([contract("T.ONE"), contract("T.TWO", invalid="required")])
             full2 = os.path.join(s.root, "reports", "full2")
             s.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", full2, "--quiet",
                   behavior="success")
@@ -325,10 +351,9 @@ class GateBehaviour(unittest.TestCase):
             g = s.ocs("gate", "--results", full)
             self.assertIn("suite trees", g.stdout)
             # Unresolved contracts block the gate.
-            s.contracts([
-                {"id": "T.ONE", "title": "one", "status": "unresolved", "discrepancies": ["D-999"], "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+            c = contract("T.ONE", status="unresolved")
+            c["discrepancies"] = ["D-999"]
+            s.contracts([c])
             full3 = os.path.join(s.root, "reports", "full3")
             s.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", full3, "--quiet",
                   behavior="success")
@@ -405,9 +430,9 @@ class DiscoveryBehaviour(unittest.TestCase):
     def test_unknown_ledger_reference(self):
         def setup(s):
             s.add("ok", base_case("ok"))
-            s.contracts([{"id": "T.ONE", "title": "one", "status": "unresolved", "discrepancies": ["D-404"], "spec_refs": ["x"],
-                          "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                                      "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+            c = contract("T.ONE", status="unresolved")
+            c["discrepancies"] = ["D-404"]
+            s.contracts([c])
         rc, out = self.validate(setup)
         self.assertNotEqual(rc, 0)
         self.assertIn("unknown ledger entry D-404", out)
@@ -421,6 +446,342 @@ class DiscoveryBehaviour(unittest.TestCase):
         rc, out = self.validate(setup)
         self.assertNotEqual(rc, 0)
         self.assertIn("does not match directory", out)
+
+
+class ContractInventoryValidation(unittest.TestCase):
+    """#1400 slice 1: scopes, references and N/A rationales are validated (MECH-01, MECH-02, MECH-14)."""
+
+    def validate(self, items=None, case=None, inventory_scope="language", files=None):
+        s = MiniSuite()
+        try:
+            s.add("ok", case or base_case("ok"))
+            if items is not None:
+                s.contracts(items, scope=inventory_scope)
+            for rel, text in (files or {}).items():
+                path = os.path.join(s.base, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").write(text)
+            p = s.ocs("validate")
+            return p.returncode, p.stdout
+        finally:
+            s.close()
+
+    def test_control_anchored_reference_validates(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md#1", "docs/agents/language.md#exhaustiveness", "#1400"]
+        rc, out = self.validate([c])
+        self.assertEqual(rc, 0, out)
+
+    def test_broken_anchor_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md#11.9"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unknown anchor #11.9", out)
+
+    def test_dead_document_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/okkama-spec-11072026.md#11.9"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unknown reference path docs/okkama-spec-11072026.md", out)
+
+    def test_unanchored_authority_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("needs an anchor", out)
+
+    def test_narrative_document_is_not_an_authority(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/OkkamaBook.md#once-let"]
+        rc, out = self.validate([c], files={"docs/OkkamaBook.md": "# Book\n\n## once let\n"})
+        self.assertNotEqual(rc, 0)
+        self.assertIn("is not a language authority", out)
+
+    def test_stale_case_reference_fails(self):
+        rc, out = self.validate(case=base_case("ok", spec_refs=[LANG_REF, "docs/okkama-spec-11072026.md#3"]))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("case L00.ok: stale or unknown reference", out)
+
+    def test_unknown_scope_fails(self):
+        c = contract("T.ONE")
+        c["scope"] = "core"
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("scope 'core' is unknown", out)
+
+    def test_missing_scope_fails(self):
+        c = contract("T.ONE")
+        del c["scope"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("scope None is unknown", out)
+
+    def test_out_of_scope_contract_needs_rationale(self):
+        c = contract("T.ONE", scope="tooling")
+        del c["scope_rationale"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("needs a scope_rationale", out)
+        rc, out = self.validate([contract("T.ONE", scope="tooling")])
+        self.assertEqual(rc, 0, out)
+
+    def test_blanket_interaction_na_fails(self):
+        c = contract("T.ONE", interaction="n/a: no fragile cross-feature interaction is identified in the audited sources")
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("blanket N/A", out)
+
+    def test_blanket_boundary_na_fails(self):
+        c = contract("T.ONE", boundary="n/a: the contract defines no boundary values distinct from its normal behaviour")
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("aspect boundary has a blanket N/A", out)
+
+    def test_control_of_must_name_a_passing_case(self):
+        neg = base_case("neg", mode="check", expect={"outcome": "reject", "rejection": {
+            "stages": ["check"], "categories": ["semantic"]}}, control_of="L00.missing")
+        s = MiniSuite()
+        try:
+            s.add("ok", base_case("ok"))
+            s.add("neg", neg)
+            p = s.ocs("validate")
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("control_of names unknown case L00.missing", p.stdout)
+            neg["control_of"] = "L00.ok"
+            s.add("neg", neg)
+            p = s.ocs("validate")
+            self.assertEqual(p.returncode, 0, p.stdout)
+        finally:
+            s.close()
+
+
+class LanguageGateBehaviour(unittest.TestCase):
+    """#1400 slice 2 (MECH-02, MECH-20): the language gate fails for each missing piece of evidence and
+    passes for a complete fixture. Every fixture runs the fake implementation's two engines."""
+
+    def gate(self, s, runs, profile="language-core"):
+        args = ["gate", "--profile", profile]
+        for r in runs:
+            args += ["--results", r]
+        g = s.ocs(*args)
+        return g.returncode, g.stdout
+
+    def both(self, s, interp_behavior=None, interp_env=None, interp_extra=(), behavior="success", env=None):
+        jit = s.run_engine("jit", "jit", behavior=behavior, extra_env=env)
+        interp = s.run_engine("interp", "interp", behavior=interp_behavior or behavior, extra_env=dict(env or {}, **(interp_env or {})),
+                              extra=interp_extra)
+        return jit, interp
+
+    def test_complete_fixture_passes(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s))
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Language gate language-core: PASSED", out)
+        finally:
+            s.close()
+
+    def test_missing_mapping_fails(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE"), contract("T.TWO")])
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("missing mapping: 1 required aspects of language contracts have no evidence case (T.TWO [normal])", out)
+        finally:
+            s.close()
+
+    def test_missing_engine_run_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            jit, _ = self.both(s)
+            rc, out = self.gate(s, [jit])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp has no run", out)
+        finally:
+            s.close()
+
+    def test_unsupported_evidence_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s, interp_behavior="unsupported"))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp: 0/1 language cases PASS (1 UNSUPPORTED)", out)
+        finally:
+            s.close()
+
+    def test_skipped_evidence_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            s.add("two", base_case("two"))
+            rc, out = self.gate(s, self.both(s, interp_extra=("--case", "L00.one")))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp: 1/2 language cases PASS (1 NOT_RUN)", out)
+            self.assertNotIn("engine jit:", out)
+        finally:
+            s.close()
+
+    def test_wrong_expected_result_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one", expect={"outcome": "success", "exit_status": 0, "stdout": {"text": "hellp\n"}}))
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine jit: 0/1 language cases PASS (1 FAIL)", out)
+            self.assertIn("engine interp: 0/1 language cases PASS (1 FAIL)", out)
+        finally:
+            s.close()
+
+    def test_runs_of_one_engine_by_family_merge(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            s.add("two", base_case("two"))
+            a = s.run_engine("jit-a", "jit", extra=("--case", "L00.one"))
+            b = s.run_engine("jit-b", "jit", extra=("--case", "L00.two"))
+            interp = s.run_engine("interp", "interp")
+            rc, out = self.gate(s, [a, b, interp])
+            self.assertEqual(rc, 0, out)
+            rc, out = self.gate(s, [b, interp])
+            self.assertIn("engine jit: 1/2 language cases PASS (1 NOT_RUN)", out)
+        finally:
+            s.close()
+
+    def test_runs_of_different_revisions_fail(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s, interp_env={"OCS_FAKE_REVISION": "r2"}))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("different implementation revisions", out)
+        finally:
+            s.close()
+
+    def test_cross_surface_case_is_not_evidence(self):
+        s = MiniSuite()
+        try:
+            os.makedirs(os.path.join(s.root, "stdlib", "db"))
+            open(os.path.join(s.root, "stdlib", "db", "sqlite.ok"), "w").write("module db/sqlite;\n")
+            src = 'module app v1.0.0;\n\nimport "db/sqlite";\n\nmain() is int {\n    0;\n}\n'
+            s.add("one", base_case("one"), files={"main.ok": src})
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("missing mapping: 1 required aspects", out)
+            r = s.ocs("report", "--results", os.path.join(s.root, "reports", "jit"), "--out",
+                      os.path.join(s.root, "reports", "lang"))
+            self.assertEqual(r.returncode, 0, r.stdout)
+            doc = json.load(open(os.path.join(s.root, "reports", "lang", "language-report.json")))
+            self.assertIn("db/sqlite", doc["cross_surface_cases"]["L00.one"][0])
+        finally:
+            s.close()
+
+    def test_negatives_need_line_and_control(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE", invalid="required")])
+            s.add("one", base_case("one"))
+            neg = base_case("neg", mode="check", contracts=[{"contract": "T.ONE", "aspects": ["invalid"]}],
+                            expect={"outcome": "reject", "rejection": {"stages": ["check"], "categories": ["semantic"]}})
+            s.add("neg", neg)
+            rc, out = self.gate(s, self.both(s, behavior="by-mode"))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("oracle obligations incomplete: 1 language negatives without rejection.line, 1 without control_of", out)
+            # The complete fixture: the negative names its line and its positive control.
+            neg["expect"]["rejection"]["line"] = {"file": "main.ok", "line": 4}
+            neg["control_of"] = "L00.one"
+            s.add("neg", neg)
+            jit, interp = self.both(s, behavior="by-mode", env={"OCS_FAKE_LINE": "4"})
+            rc, out = self.gate(s, [jit, interp])
+            self.assertEqual(rc, 0, out + open(os.path.join(interp, "summary.md")).read())
+            # A rejection reported on another line is not the intended check.
+            rc, out = self.gate(s, self.both(s, behavior="by-mode", env={"OCS_FAKE_LINE": "3"}))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine jit: 1/2 language cases PASS (1 FAIL)", out)
+        finally:
+            s.close()
+
+    def test_report_gives_a_verdict_per_contract_and_engine(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE"), contract("T.TWO")])
+            s.add("one", base_case("one"))
+            jit, interp = self.both(s, interp_behavior="unsupported")
+            out = os.path.join(s.root, "reports", "lang")
+            r = s.ocs("report", "--results", jit, "--results", interp, "--out", out)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            doc = json.load(open(os.path.join(out, "language-report.json")))
+            rows = {row["contract"]: row for row in doc["contracts"]}
+            self.assertEqual(rows["T.ONE"]["verdict"], {"interp": "unsupported", "jit": "passing"})
+            self.assertEqual(rows["T.TWO"]["verdict"], {"interp": "missing-mapping", "jit": "missing-mapping"})
+            self.assertEqual(rows["T.ONE"]["aspects"]["normal"]["engines"]["jit"]["cases"], {"L00.one": "passing"})
+            self.assertIn("| jit |", open(os.path.join(out, "language-report.md")).read())
+            # Without results every mapped case is "not-run", never passing.
+            r = s.ocs("report", "--out", out)
+            doc = json.load(open(os.path.join(out, "language-report.json")))
+            self.assertEqual(doc["engines_reported"], [])
+        finally:
+            s.close()
+
+
+class LocationJudging(unittest.TestCase):
+    """MECH-16: a rejection names the line its first diagnostic must point at."""
+
+    def judge_with(self, location, line=4):
+        d = tempfile.mkdtemp()
+        try:
+            open(os.path.join(d, "main.ok"), "w").write(SRC_OK)
+            data = base_case("x", mode="check", expect={"outcome": "reject", "rejection": {
+                "stages": ["check"], "categories": ["semantic"], "line": {"file": "main.ok", "line": line}}})
+            model.validate_case_data(data, d)
+            failure = {"stage": "check", "category": "semantic", "message": "x"}
+            if location is not None:
+                failure["location"] = location
+            resp = {"protocol": "ocs-adapter/2", "mode": "check", "outcome": "rejected", "failure": failure}
+            return judge(model.Case(d, data), Observation(response=resp, process_exit=1, work_dir="/w"))
+        finally:
+            shutil.rmtree(d)
+
+    def test_matching_line_passes(self):
+        self.assertEqual(self.judge_with({"file": "/w/main.ok", "line": 4})[0], "PASS")
+        self.assertEqual(self.judge_with({"file": "main.ok", "line": 4})[0], "PASS")
+
+    def test_other_line_fails(self):
+        st, why = self.judge_with({"file": "/w/main.ok", "line": 3})
+        self.assertEqual(st, "FAIL")
+        self.assertIn("first diagnostic at main.ok line 3", why[0])
+
+    def test_other_file_fails(self):
+        st, _ = self.judge_with({"file": "/w/lib.ok", "line": 4})
+        self.assertEqual(st, "FAIL")
+
+    def test_missing_location_fails(self):
+        st, why = self.judge_with(None)
+        self.assertEqual(st, "FAIL")
+        self.assertIn("no diagnostic location", why[0])
+
+    def test_line_past_the_end_is_invalid(self):
+        with self.assertRaises(model.CaseError):
+            self.judge_with({"file": "main.ok", "line": 99}, line=99)
+
+    def test_line_needs_one_stage(self):
+        d = tempfile.mkdtemp()
+        try:
+            open(os.path.join(d, "main.ok"), "w").write(SRC_OK)
+            data = base_case("x", mode="check", expect={"outcome": "reject", "rejection": {
+                "stages": ["parse", "check"], "categories": ["semantic"], "justification": "j",
+                "line": {"file": "main.ok", "line": 1}}})
+            with self.assertRaises(model.CaseError):
+                model.validate_case_data(data, d)
+        finally:
+            shutil.rmtree(d)
 
 
 class ModelValidation(unittest.TestCase):

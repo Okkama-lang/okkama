@@ -31,12 +31,18 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#16",
-    "docs/allow-removal.md"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-021",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.6"
   ],
   "budget": {
     "timeout_s": 30

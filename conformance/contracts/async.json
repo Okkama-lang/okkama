@@ -1,13 +1,16 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Async and concurrency",
-  "description": "Futures, await, spawn (spec section 18). Channels, cancellation and scopes are standard-library contracts.",
+  "description": "Futures, await, spawn and the scheduler (docs/agents/language.md 3.10, Bible 20). Channels, scopes and timeouts are standard-library contracts (OUT-09).",
+  "scope": "language",
   "contracts": [
     {
       "id": "ASYNC.FOR-AWAIT",
       "title": "Async iteration through next returning Future<Maybe<T>>",
+      "scope": "language",
       "spec_refs": [
-        "docs/for-await.md"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.10"
       ],
       "status": "mandatory",
       "aspects": {
@@ -21,8 +24,11 @@
     {
       "id": "ASYNC.FUTURES",
       "title": "Async calls are lazy Futures that start once and cache their value or failure",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.1",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -36,23 +42,28 @@
     {
       "id": "ASYNC.AWAIT-CONTEXT",
       "title": "await is legal only inside async actions; non-futures cannot be awaited",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: legality depends only on whether the enclosing action is async and whether the operand's static type is a Future; neither has an intermediate value",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: an await outside async is refused at check before any other feature takes part; await inside cleanup and cancellation is ASYNC.STRUCTURED-AWAIT and LIFE.ASYNC-DESTROY"
       },
       "family": "Async and concurrency"
     },
     {
       "id": "ASYNC.FAILURE",
       "title": "Typed failures complete the future exceptionally and rethrow at every await",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.14"
       ],
       "status": "mandatory",
       "aspects": {
@@ -66,13 +77,16 @@
     {
       "id": "ASYNC.ORDER",
       "title": "Evaluation order and laziness are preserved across suspension",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.3",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the rule fixes an order of effects, not a range of values; one and several suspensions are its normal and interaction cases",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -81,29 +95,32 @@
     {
       "id": "ASYNC.VOID",
       "title": "async void completions can be awaited for effect only",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.6",
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a void Future completes once and carries no value, so it has no edge besides the normal await",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a void Future under cancellation and spawn is ASYNC.STRUCTURED-AWAIT and ASYNC.SPAWN-TASK"
       },
       "family": "Async and concurrency"
     },
     {
       "id": "ASYNC.SPAWN-TASK",
       "title": "spawn of an async action schedules it eagerly in the current runtime",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18.1"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: spawn takes one call; its eager start is observable only as the order its normal cases assert",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -112,55 +129,65 @@
     {
       "id": "ASYNC.SPAWN-WORKER",
       "title": "spawn of a synchronous action runs it in an isolated worker; only transferable values cross",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18.1"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.4",
+        "docs/OkkamaBible/chapters/en/21-processes.md#21.5.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a worker shares nothing with its starter, so it meets other features only through the transferable values its normal and invalid cases list"
       },
       "family": "Async and concurrency"
     },
     {
       "id": "ASYNC.ROLE-SHAPE",
       "title": "Async shape is part of role conformance",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.9",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.11"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: conformance compares the async mark exactly; a role action is async or it is not",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: async role actions through futures and successors are X.ROLE-ASYNC and X.FUTURE-SUCCESSOR"
       },
       "family": "Async and concurrency"
     },
     {
       "id": "ASYNC.SHUTDOWN",
       "title": "At root completion unfinished owned work receives cancellation and its cleanup is awaited",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18",
-        "docs/async-guide.md#6.4"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+        "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: an end with no unfinished work is the ordinary end of every async case; the rule is about unfinished work",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Async and concurrency"
     },
     {
       "id": "ASYNC.STRUCTURED-AWAIT",
       "title": "Cancelling a task cancels the future it awaits unless another task awaits it, and the task resumes only once that future has settled",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18",
-        "docs/async-guide.md#4.6"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -174,8 +201,11 @@
     {
       "id": "ASYNC.COOPERATIVE-WAKE",
       "title": "Waking a task (a completion, Event.set, cancel, a channel or permit handoff) makes it ready; it runs when the current task suspends or ends, never inside the waking call",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.3",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.8"
       ],
       "status": "mandatory",
       "aspects": {
@@ -189,16 +219,17 @@
     {
       "id": "ASYNC.UNOBSERVED-FAILURE",
       "title": "An unobserved spawned failure makes the run fail with a nonzero status (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/async-guide.md#6.4",
-        "contracts/DISCREPANCY-LEDGER.md#d-034"
+        "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+        "contracts/DISCREPANCY-LEDGER.md#D-034"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: one unobserved failure already fails the run; further ones change nothing the rule states",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: cleanup at the end of such a run is ASYNC.SHUTDOWN and LIFE.ASYNC-DESTROY"
       },
       "discrepancies": [
         "D-034"
@@ -208,13 +239,15 @@
     {
       "id": "ASYNC.NO-PROGRESS",
       "title": "A run in which no task can make progress and nothing external can wake one fails at runtime with a nonzero status; earlier output stays",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#when-nothing-can-run"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a run has a task that can progress or it has none; a wait that something external can end is its interaction case",
         "invalid": "n/a: the contract defines no rejected form; the failing run is its normal behaviour",
         "interaction": "required"
       },

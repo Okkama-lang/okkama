@@ -21,25 +21,28 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
-        "check"
+        "parse"
       ],
       "categories": [
-        "syntax",
-        "semantic"
+        "syntax"
       ],
-      "justification": "The guide requires a language diagnostic for unrepresentable literals without fixing lexer vs analysis stage."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/bitwise-guide.md"
+    "#1400",
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "bitwise guide: based literals are nonnegative and limited to INT64_MAX (0x8000000000000000 = 2^63)."
+    "expected_basis": "bitwise guide: based literals are nonnegative and limited to INT64_MAX (0x8000000000000000 = 2^63). Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

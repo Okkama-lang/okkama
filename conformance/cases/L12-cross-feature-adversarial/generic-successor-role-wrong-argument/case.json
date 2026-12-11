@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.generic-successor-role-wrong-argument",
+  "title": "a successor called through a role-typed binding takes only that specialization's T",
+  "purpose": "The role-typed negative of MECH-05: through Versioned<int> the successor accepts an int and refuses a string before execution.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.GENERIC-ROLE-SUCCESSOR",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 25
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.5",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-05) from the cited reference",
+    "expected_basis": "language.md 3.11: in one specialization T is one exact type; Bible 4.9: types are checked before execution. typed is Versioned<int>, so revised(\"two\") has no matching signature. It differs from L12.generic-successor-specialization only in that argument."
+  },
+  "status": "mandatory",
+  "control_of": "L12.generic-successor-specialization"
+}

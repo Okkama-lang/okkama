@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.alias-same-shape-roles-mismatch",
+  "title": "an implementation of one same-shape role does not satisfy its same-spelled twin",
+  "purpose": "The nominal negative with no shape difference: only the role's module tells the two roles apart.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.ALIAS-NOMINAL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "billing/money.ok",
+    "inventory/money.ok"
+  ],
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 20
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-04) from the cited reference",
+    "expected_basis": "language.md 2 and Bible 19 (Two names, two types): Price does money.Amount, not stock.Amount, although both have value() is int; the binding is refused before execution. It differs from L12.alias-same-shape-roles only in Price() for Count()."
+  },
+  "status": "mandatory",
+  "control_of": "L12.alias-same-shape-roles"
+}

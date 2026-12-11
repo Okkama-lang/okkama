@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "billing/money" as money;
+import "inventory/money" as stock;
+
+object Price does money.Amount {
+    Price();
+    value() is int { 250; }
+}
+
+object Count does stock.Amount {
+    Count();
+    value() is int { 3; }
+}
+
+main() is int {
+    let out = Stdout();
+    let p is money.Amount = Price();
+    let c is stock.Amount = Count();
+    out.writeln(p.value().string());
+    out.writeln(c.value().string());
+    0;
+}

@@ -323,7 +323,7 @@ def run_case(case, adapter, suite_root, stdlib_root, options):
         obs = Observation(response=response, response_error=response_error,
                           stdout=out[:OUTPUT_LIMIT], stderr=err[:OUTPUT_LIMIT],
                           process_exit=None if sig else rc, process_signal=sig,
-                          timed_out=timed_out, artifacts=artifacts, elapsed_s=elapsed)
+                          timed_out=timed_out, artifacts=artifacts, elapsed_s=elapsed, work_dir=work)
         status, reasons = judge(case, obs)
         after = tree_hashes(case.dir)
         if after != before:
