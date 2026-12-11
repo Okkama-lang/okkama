@@ -341,8 +341,8 @@ def _check_stage_categories(obj, where, allowed_stages, allow_line=False):
         # columns move with formatting (#1400, MECH-16). Only a rejection at one stage can name it.
         line = obj["line"]
         _require(isinstance(line, dict) and set(line) == {"file", "line"} and _is_rel_path(line.get("file", ""))
-                 and isinstance(line.get("line"), int) and not isinstance(line.get("line"), bool) and line["line"] >= 1,
-                 "%s.line must be {file, line} with a one-based line" % where)
+                 and isinstance(line.get("line"), int) and not isinstance(line.get("line"), bool) and line["line"] >= 0,
+                 "%s.line must be {file, line} with a one-based line (0: a diagnostic about the whole file)" % where)
         _require(len(stages) == 1 and len(cats) == 1, "%s.line needs exactly one stage and one category" % where)
     if len(stages) > 1 or len(cats) > 1:
         _require(isinstance(obj.get("justification"), str) and obj["justification"].strip(),

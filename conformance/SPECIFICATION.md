@@ -126,7 +126,8 @@ validator the runner executes. Required keys: `schema`, `id`, `title`,
 `env`, `requires`, `harness`, `notes`, `defects`, `control_of`.
 
 * `expect.rejection.line` (`{file, line}`) names the source file and one-based
-  line of the first diagnostic of a rejection at one stage. The adapter reports
+  line of the first diagnostic of a rejection at one stage (line 0: a
+  diagnostic about the whole file, such as a module without `main`). The adapter reports
   it as `failure.location`; a missing or different location fails the case. It
   proves that a negative reaches the intended check; there is no column, because
   columns move with formatting.
