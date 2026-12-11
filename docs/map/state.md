@@ -1,5 +1,30 @@
 # State (update at the end of every task)
 
+## Release 0.7.9 — release/079 (2026-12-12)
+
+Contents:
+- Language: role equality #1348–#1352 (roles never compare; constructor-directed ADT equality, symmetric DEC-04;
+  generic obligations and CAS), #1439; literal subpatterns #1241; guards #1242 with `case _ if`; variant map keys
+  #289; `...` stubs #1402; exact based literals #1433; argument order #1434; hidden const #1435; run without main
+  #1436; const difference #1437; role-pattern diagnostic #1438.
+- std: `\p{…}` #1220; role-equality migration #1351 (os/port, url/value, html/events, xml/parse).
+- Conformance: the language gate #1400 (234 contracts, 1658 language cases, every negative with line and control;
+  blocking Wave job, PR check `ocs changed`); OCS check mode analyses tests #1440.
+
+Verification before the PR (local, release build of the tree):
+- full-release OCS 1820/1820 on JIT and interpreter;
+- `ocs gate --profile language-core` PASSED;
+- t/ (51 334 tests) on sparrow and sparrow-interp;
+- micro check 779 programs, examples 76, Bible examples 253, agents 122/122, std fmt;
+- Bible rebuilt with 0.7.9.
+
+Micro A/B 0.7.8 → 0.7.9 (toolchains tc-0780-rc-s1/s2 vs tc-0790-rc-s1/s2): 24 reliable pairs of 66, all noise,
+geomean −0.11%. Report: okkama-docs/benchmarks/reports/2026-12-12-v0.7.9/micro.html. The next baseline is
+tc-0790-rc-s1/s2.
+
+Package: okkama-clickhouse PR #3 (comparable forms instead of Uuid equality) is merged into develop. It goes to
+main after the release.
+
 ## #1351 role-equality migration — feature/1351-migration on feature/1349-equality (2026-12-12)
 
 Worktree p-0790-1351, target t-0790-1351 (Allowed, this tree). A throwaway scanner with

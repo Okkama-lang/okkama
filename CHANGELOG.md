@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.9] — 2026-12-12
+
 Okkama 0.7.9 makes equality a static rule. A role no longer compares structurally: a consumer that receives a
 `Pricing` cannot observe the implementation's fields through `==`, at any depth, in any container or at any
 comparison entry point (#1348). Against an explicit enum constructor, `==` compares the tag and only that case's
@@ -26,6 +28,10 @@ Unicode property classes in regexes, and the first executable coverage gate of t
 
 ### Added
 
+- Conformance: the language rules are a catalogue of 234 contracts with stable ids, scopes and normative
+  anchors; every negative case names its diagnostic line and has a positive control. `ocs gate --profile
+  language-core` runs on both Sparrow engines in Wave and blocks; a pull request that changes a language rule must
+  bring its evidence (`ocs changed`). The gate passes on 0.7.9: 1658 language cases on each engine (#1400).
 - Language: against an explicit enum constructor, `==` and `!=` are directed by it: a payload-free case
   (`x == Payment.pending`, `m == Maybe.none`, either side) compares the tag only, and a case with a payload compares
   the tag and then that case's fields. A binding, a constant or a call is not a constructor (#1349, #1348).
@@ -10811,7 +10817,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
