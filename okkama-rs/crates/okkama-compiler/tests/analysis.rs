@@ -1786,10 +1786,24 @@ fn break_and_continue_point_to_last_and_next() {
 #[test]
 fn constants_are_computed_by_the_compiler() {
     assert!(messages("const A = B * 2; const B = 21; main() is int { A; }").is_empty());
+    // #1234: ranges at the edges of `int`, and one of exactly the most elements, are computed.
+    for text in [
+        "const W = [9223372036854775806 ..= 9223372036854775807]; main() is int { W.size(); }",
+        "const W = [-9223372036854775807 - 1 .. -9223372036854775807 - 1]; main() is int { W.size(); }",
+        "const W = [0 ..= 1048575]; main() is int { W.size(); }",
+    ] {
+        assert!(messages(text).is_empty(), "{text}: {:?}", messages(text));
+    }
     for (text, expected) in [
         ("const A = B + 1; const B = A + 1; main() is int { 0; }", "Constant \"A\" depends on itself"),
         ("const X = \"a\".length(); main() is int { 0; }", "it calls an action or a constructor"),
         ("const Z = 1 % 0; main() is int { 0; }", "cannot be computed by the compiler: Modulo by zero"),
+        // #1234: endpoints at the edges of `int` do not wrap past the bound (before: a compiler panic).
+        ("const W = [-9223372036854775807 - 1 ..= 9223372036854775807]; main() is int { 0; }",
+            "a range of more than 1048576 elements"),
+        ("const W = [-9223372036854775807 - 1 .. 9223372036854775807]; main() is int { 0; }",
+            "a range of more than 1048576 elements"),
+        ("const W = [0 ..= 1048576]; main() is int { 0; }", "a range of more than 1048576 elements"),
         ("const X is int = \"a\"; main() is int { 0; }", "Constant must be int, got string"),
         ("const X = 1; const X = 2; main() is int { 0; }", "Constant \"X\" is already declared"),
     ] {

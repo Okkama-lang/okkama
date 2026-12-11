@@ -1,0 +1,107 @@
+module app v1.0.0;
+
+// k17 (design for #1356): the sibling group that goes with a running child keeps a result with an async destroy.
+// The root closes without awaiting: what reaches it with an async destroy is refused there.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Lease {
+    has name is string;
+
+    Lease(name is string) {
+        self.name = name;
+    }
+
+    async destroy {
+        Stdout().writeln("lease returned: " + name);
+    }
+}
+
+object Maker {
+    Maker();
+
+    async lease(name is string) is Lease {
+        Lease(name);
+    }
+}
+
+object Watcher {
+    Watcher();
+
+    async watch(group is FutureGroup<Lease>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched");
+        1;
+    }
+
+    async plain(gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched");
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    if shape == "older" || shape == "older_twin" {
+        {
+            let other is FutureGroup<Lease> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            {
+                let r = Maker().lease("kept by other");
+                other.start(r);
+                await r;
+            }
+            if shape == "older" {
+                holders.start(Watcher().watch(other, gate));
+            }
+            else {
+                holders.start(Watcher().plain(gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "newer" || shape == "newer_twin" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Lease> = FutureGroup();
+            {
+                let r = Maker().lease("kept by other");
+                other.start(r);
+                await r;
+            }
+            if shape == "newer" {
+                holders.start(Watcher().watch(other, gate));
+            }
+            else {
+                holders.start(Watcher().plain(gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the children are waited before the block ends: nothing runs when it closes
+    if shape == "newer_waited" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Lease> = FutureGroup();
+            {
+                let r = Maker().lease("kept by other");
+                other.start(r);
+                await r;
+            }
+            if shape == "newer_waited" {
+                holders.start(Watcher().watch(other, gate));
+            }
+            gate.set();
+            await holders.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}

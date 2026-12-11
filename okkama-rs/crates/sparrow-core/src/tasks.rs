@@ -125,7 +125,7 @@ impl Records {
     }
 }
 
-const SPAWNED: u64 = 1;
+pub(crate) const SPAWNED: u64 = 1;
 /// #1320: the Future's failure was delivered (an `await` returned it, or a collector consumed it by design): shutdown
 /// and the let-go report skip it. Set on delivery, never when waiting starts: a waiter cancelled before delivery
 /// leaves the failure to report.
@@ -170,6 +170,23 @@ pub(crate) const DISCARDING_MEMBER: u64 = 16384;
 /// #1291: let go by its discarding group (unlisted; closed when the group's packet owned it). A running group wait
 /// treats it as settled.
 pub(crate) const DISCARDED: u64 = 32768;
+
+/// #1367 (Fable's review of the first rule): a frame the end of the program gave up, never resumed again: a task
+/// still listed as running when the end began or that the root's own synchronous close spawned, a Future the root
+/// closer closed while it ran, a destroy of the end that could not complete, a task of the end that could not settle.
+/// Read only by the end's scheduler and its drain.
+pub(crate) const ABANDONED: u64 = 65536;
+
+/// #1367: the program's end. `from`: the identity serial when it began. `awaited`: it has awaited a destroy (from
+/// then on `spawned` lists only the end's own tasks).
+#[derive(Debug, Default)]
+pub(crate) struct End {
+    pub(crate) from: u64,
+    pub(crate) awaited: bool,
+}
+
+/// No end: `schedule` and `shutdown` never read it.
+const NO_END: End = End { from: 0, awaited: false };
 
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
@@ -335,12 +352,18 @@ impl Runtime {
     /// Settle a Future whose outcome is already owned: its waiters see it now.
     fn publish(&mut self, frame: Word, state: u64, value: Word) {
         // #1252: a child that has ended reads nothing it borrowed any more.
+        let mut lent_to = None;
         if !self.resources.lent_holders.is_empty() {
-            self.release_lent(frame);
+            lent_to = self.lent_keeper_to_end(frame);
+            self.release_lent_ended(frame);
         }
         set(frame, STATE, state);
         if state == DONE {
             set(frame, RESULT, value);
+            // #1346: a lent child's result keeps what it borrows until the child closes, as its pins no longer do.
+            if let Some(keeper) = lent_to {
+                self.pin_result_borrows(frame, keeper);
+            }
         } else {
             set(frame, FAILURE, value);
             // #1320: a spawned task's failure, findable by its record until delivered.
@@ -755,6 +778,217 @@ impl Runtime {
 
     /// Resume ready frames until `root` settles (or nothing can run).
     pub fn schedule(&mut self, ctx: *mut Ctx, root: Word) {
+        self.schedule_until::<false>(ctx, root, &NO_END);
+    }
+
+    /// #1367: may the program's end resume `frame`? The rule is by state, not by birth. Never a frame it gave up
+    /// (`ABANDONED`). A frame that running frames await is the end's when one of them is: a Future made long before
+    /// and cold until a destroy of the end awaits it runs to its end, and what only a given-up frame awaits stays
+    /// with it. A frame nobody awaits is the end's when the end started it as a task (`SPAWNED`: every other running
+    /// task was given up when the end began or when the root's synchronous close returned) or made it.
+    ///
+    /// #1394: so `frame` is the end's when a path of running waiters leads from it, through frames not given up, to
+    /// a frame nobody awaits that the end started or made. Any depth of a legitimate await chain counts (before, a
+    /// bound of 64 on a recursive walk made a deeper chain in a destroy of the end a false stall), and an await cycle
+    /// with no such exit is never the end's. The walk is iterative and linear in the frames and waits it walks: an
+    /// await chain (one running waiter per frame) is followed with no allocation, a cycle in it found by Brent's
+    /// method; from a frame with several running waiters (a group's listeners) the rest is walked once per frame,
+    /// with a set of the frames seen.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn of_the_end(&self, frame: Word, end: &End) -> bool {
+        // The chain: `tortoise` is where the cycle check stands, moved to `current` at each power of two.
+        let (mut current, mut tortoise, mut power, mut steps) = (frame, frame, 1u64, 0u64);
+        loop {
+            let flags = get(current, FLAGS);
+            if flags & ABANDONED != 0 {
+                return false;
+            }
+            match self.running_waiters(current) {
+                (0, _) => return flags & SPAWNED != 0 || self.serial_of(current) > end.from,
+                (1, waiter) => {
+                    current = waiter;
+                    if current == tortoise {
+                        return false;
+                    }
+                    steps += 1;
+                    if steps == power {
+                        (tortoise, power, steps) = (current, power * 2, 0);
+                    }
+                }
+                _ => return self.of_the_end_branching(current, end),
+            }
+        }
+    }
+
+    /// `of_the_end` from a frame with several running waiters: each frame walked once.
+    #[cold]
+    #[inline(never)]
+    fn of_the_end_branching(&self, frame: Word, end: &End) -> bool {
+        let mut pending = vec![frame];
+        let mut seen = std::collections::HashSet::from([frame]);
+        while let Some(current) = pending.pop() {
+            let flags = get(current, FLAGS);
+            if flags & ABANDONED != 0 {
+                continue;
+            }
+            let (count, _) = self.running_waiters(current);
+            if count == 0 {
+                if flags & SPAWNED != 0 || self.serial_of(current) > end.from {
+                    return true;
+                }
+                continue;
+            }
+            for &waiter in self.waiters_of(current) {
+                if get(waiter, STATE) == RUNNING && seen.insert(waiter) {
+                    pending.push(waiter);
+                }
+            }
+        }
+        false
+    }
+
+    /// The frames listed as `frame`'s waiters (running or not).
+    fn waiters_of(&self, frame: Word) -> &[Word] {
+        let waiters = get(frame, WAITER);
+        if waiters == UNBOUND {
+            &[]
+        } else if heap::kind(self.heap.header_of(waiters)) == heap::FRAME {
+            // SAFETY: as in `get`: the waiter word of a live frame, read while nothing runs.
+            std::slice::from_ref(unsafe { &*((frame + WAITER) as *const Word) })
+        } else {
+            &self.heap.payload::<Waiters>(waiters).expect("waiters").0
+        }
+    }
+
+    /// How many of `frame`'s waiters are running, and the first of them (UNBOUND when none).
+    fn running_waiters(&self, frame: Word) -> (usize, Word) {
+        let mut found = (0, UNBOUND);
+        for &waiter in self.waiters_of(frame) {
+            if get(waiter, STATE) == RUNNING {
+                if found.0 == 0 {
+                    found.1 = waiter;
+                }
+                found.0 += 1;
+            }
+        }
+        found
+    }
+
+    /// #1391 (N1 of Fable's review of #1367): may a timer or a native request wake the end's work? Only one whose
+    /// frame the end would resume (`of_the_end`): a frame the end gave up, or one only such a frame awaits, is never
+    /// resumed, so its timer or its I/O cannot make the end progress. When none can, the end's scheduler reports the
+    /// stall at once instead of waiting for them (a given-up task's long sleep, or I/O that never comes). No timeout
+    /// and no cancellation: what the end gave up stays where it was.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn end_may_be_woken(&self, end: &End) -> bool {
+        let mut waits = self.timers.iter().map(|&(_, frame)| frame).chain(self.io.requests.keys().copied());
+        let woken = waits.any(|frame| get(frame, STATE) == RUNNING && self.of_the_end(frame, end));
+        if !woken && (!self.timers.is_empty() || !self.io.requests.is_empty()) {
+            okkama_devtrace::count!("runtime", "end: no wait for timers and I/O of frames it gave up");
+        }
+        woken
+    }
+
+    /// #1411: the frames the end skipped (`schedule_until`) that are its own now are queued again, in the order they were
+    /// skipped; one that has settled or that the end gave up is forgotten. True when one was queued.
+    #[cold]
+    #[inline(never)]
+    fn requeue_skipped(&mut self, skipped: &mut Vec<Word>, end: &End) -> bool {
+        let mut queued = false;
+        let mut at = 0;
+        while at < skipped.len() {
+            let frame = skipped[at];
+            if get(frame, STATE) != RUNNING || get(frame, FLAGS) & ABANDONED != 0 {
+                skipped.remove(at);
+            } else if self.of_the_end(frame, end) {
+                okkama_devtrace::count!("runtime", "end: a frame it skipped is its own now, queued again (#1411)");
+                skipped.remove(at);
+                self.ready.push_back(frame);
+                queued = true;
+            } else {
+                at += 1;
+            }
+        }
+        queued
+    }
+
+    /// #1395: a run's end is over and gave something up. What it gave up is never resumed, but the runtime may run again
+    /// (the REPL's next cell, an embedding): a frame that only given-up frames await (a given-up task's timer, its
+    /// native request, a wake still queued) is given up too, and its timer, its request and its place in the ready
+    /// queue go, so that the next run neither resumes it nor waits for it. A driver forgotten so is no longer parked:
+    /// a late wake of a request already sent finds it so and is dropped (`wake`). Nothing on the scheduler's path.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn forget_abandoned(&mut self) {
+        let mut waits: Vec<Word> = self.timers.iter().map(|&(_, frame)| frame).collect();
+        waits.extend(self.io.requests.keys().copied());
+        waits.extend(self.ready.iter().copied());
+        let mut forgotten = 0u64;
+        for frame in waits {
+            if get(frame, FLAGS) & ABANDONED == 0 && get(frame, STATE) == RUNNING && self.only_given_up_await(frame) {
+                set(frame, FLAGS, get(frame, FLAGS) | ABANDONED);
+                forgotten += 1;
+            }
+            if get(frame, FLAGS) & ABANDONED != 0 && self.is_driver(frame) {
+                set(frame, FLAGS, get(frame, FLAGS) & !PARKED);
+            }
+        }
+        let given_up = |frame: Word| get(frame, FLAGS) & ABANDONED != 0;
+        self.timers.retain(|&(_, frame)| !given_up(frame));
+        self.io.requests.retain(|&frame, _| !given_up(frame));
+        self.io.off_reactor.retain(|&frame| !given_up(frame));
+        self.ready.retain(|&frame| !given_up(frame));
+        okkama_devtrace::count!("runtime", "end over: frames only given-up frames await, given up (#1395)", forgotten);
+    }
+
+    /// #1395: every path of running waiters from `frame` ends at a frame given up (`ABANDONED`), or in a cycle: no work
+    /// that is not given up awaits it, now or later through them.
+    fn only_given_up_await(&self, frame: Word) -> bool {
+        let mut pending = vec![frame];
+        let mut seen = std::collections::HashSet::from([frame]);
+        while let Some(current) = pending.pop() {
+            if get(current, FLAGS) & ABANDONED != 0 {
+                continue;
+            }
+            if self.running_waiters(current).0 == 0 {
+                return false;
+            }
+            for &waiter in self.waiters_of(current) {
+                if get(waiter, STATE) == RUNNING && seen.insert(waiter) {
+                    pending.push(waiter);
+                }
+            }
+        }
+        true
+    }
+
+    /// #1367: the tasks listed from `mark` on are not the end's (they ran when it
+    /// began, or the root's synchronous close spawned them): given up and unlisted, as before #1367, when nothing
+    /// ran after the root closed and nothing reported them.
+    pub(crate) fn abandon_spawned(&mut self, mark: usize) {
+        let mark = mark.min(self.spawned.len());
+        for task in self.spawned.split_off(mark) {
+            if get(task, STATE) == RUNNING {
+                set(task, FLAGS, get(task, FLAGS) | ABANDONED);
+            }
+        }
+        self.forget_failed_tasks();
+    }
+
+    /// The scheduler's loop. `CLEANUP` (#1367): the program's end awaits `root`, an async destroy of what the root
+    /// kept. Only the end's own work is resumed (`of_the_end`): what the end gave up stays where it was, as when
+    /// nothing ran after the root closed (the root closer may have destroyed what it reads). A stall is worded for that
+    /// end. `schedule` compiles to the loop it always was.
+    ///
+    /// #1411: a frame the end does not resume when it is woken may become the end's later (a shared Future only a
+    /// given-up task awaited, which a destroy of the end awaits afterwards): its wake, consumed meanwhile, would be
+    /// lost. The end keeps such frames (`skipped`, local to it, rooted with the end's other values) and, when nothing
+    /// is ready, queues again those that have become its own, before it waits for timers and I/O or reports a stall.
+    #[inline(always)]
+    fn schedule_until<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, end: &End) {
+        let mut skipped: Vec<Word> = Vec::new();
         while get(root, STATE) == RUNNING || get(root, STATE) == COLD {
             if (self.limits.interrupt.is_some() || self.limits.memory.is_some())
                 && let Some(what) = self.over_budget() {
@@ -770,24 +1004,161 @@ impl Runtime {
                 }
             }
             let Some(frame) = self.ready.pop_front() else {
-                if self.wait_external() {
+                if CLEANUP && !skipped.is_empty() && self.requeue_skipped(&mut skipped, end) {
+                    continue;
+                }
+                // #1391: the end waits only for timers and I/O that can wake its own work.
+                if (!CLEANUP || self.end_may_be_woken(end)) && self.wait_external() {
                     continue;
                 }
                 // A runtime failure of the run, worded as the IR engine and
                 // the shared diagnostic contract requires (#342).
                 let ctx = unsafe { &mut *ctx };
-                ctx.failure = self.failure_new(FailureKind::Program("async main cannot complete: no task can make progress".into()));
+                let what = if CLEANUP {
+                    "the end of the program cannot complete: no task can make progress"
+                } else {
+                    "async main cannot complete: no task can make progress"
+                };
+                ctx.failure = self.failure_new(FailureKind::Program(what.into()));
                 ctx.status = FAILED;
                 return;
             };
             if get(frame, STATE) != RUNNING {
                 continue;
             }
+            if CLEANUP {
+                if !self.of_the_end(frame, end) {
+                    okkama_devtrace::count!("runtime", "end: a frame it gave up is not resumed");
+                    if !skipped.contains(&frame) {
+                        skipped.push(frame);
+                        self.roots.push((frame, Repr::Ref));
+                    }
+                    continue;
+                }
+                if !skipped.is_empty() {
+                    skipped.retain(|&kept| kept != frame);
+                }
+            }
             self.run_body(ctx, frame);
             if unsafe { (*ctx).status } != OK {
                 return;
             }
         }
+    }
+
+    /// #1367: the program's end awaits the async destroy of `object`, an identity the root closer has just closed,
+    /// with `primary` the failure so far. The destroy runs as a settling scope runs one (`rt_region_settle`):
+    /// a Future of its body, shielded (shutdown's cancellation never reaches it) and observed (its failure is the
+    /// close's, never a task's of its own); while it waits, the scheduler runs the frames it needs, its I/O and
+    /// its timers. Its failure is linked to the primary as a secondary, or is the primary. `Err` when the engine
+    /// stopped the run meanwhile (a fatal stop or an exhausted budget: its report, as before).
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn await_root_destroy(&mut self, ctx: *mut Ctx, object: Word, mut primary: Option<Word>, end: &End)
+        -> Result<Option<Word>, Option<Word>> {
+        okkama_devtrace::count!("runtime", "root awaits an async destroy");
+        let descriptor = heap::payload(self.heap.header_of(object)) as usize;
+        let destroy = self.loaded.program.objects[descriptor].destroy.expect("an async destroy").0 as usize;
+        let depth = self.roots.len();
+        self.roots.push((object, Repr::Ref));
+        if let Some(primary) = primary {
+            self.roots.push((primary, Repr::Ref));
+        }
+        let future = self.future_new(destroy, &[object]);
+        set(future, FLAGS, get(future, FLAGS) | SHIELDED | OBSERVED);
+        set(future, STATE, RUNNING);
+        self.roots.push((future, Repr::Ref));
+        self.run_body(ctx, future);
+        if unsafe { (*ctx).status } == OK && get(future, STATE) == RUNNING {
+            okkama_devtrace::count!("runtime", "root async destroy suspended");
+            self.schedule_until::<true>(ctx, future, end);
+        }
+        self.roots.truncate(depth);
+        let link = |runtime: &mut Self, primary: Option<Word>, cleanup: Word| Some(match primary {
+            Some(primary) => runtime.failure_link(primary, cleanup, true),
+            None => cleanup,
+        });
+        match unsafe { (*ctx).status } {
+            OK => {}
+            // Nothing could make progress: the destroy never ends; the close goes on with the root's other values.
+            FAILED => {
+                let stall = unsafe {
+                    (*ctx).status = OK;
+                    std::mem::replace(&mut (*ctx).failure, UNBOUND)
+                };
+                // The destroy is given up with what only it awaits: a later destroy that wakes it does not make it
+                // run on, after the values it reads were destroyed.
+                set(future, FLAGS, get(future, FLAGS) | ABANDONED);
+                return Ok(link(self, primary, stall));
+            }
+            _ => return Err(primary),
+        }
+        if get(future, STATE) == FAILURE_STATE {
+            primary = link(self, primary, get(future, FAILURE));
+        }
+        Ok(primary)
+    }
+
+    /// #1367: after a root close that awaited an async destroy, what that destroy left (tasks it spawned, members it
+    /// let go, values it left to a new root) ends as `main`'s did: shutdown, the let-go drain and fold, the root
+    /// closer again. Each new failure follows the primary in that order (#1318); none replaces it. False when the
+    /// cleanup left nothing.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn end_cleanup_round(&mut self, ctx: *mut Ctx, primary: &mut Option<Word>, end: &mut End) -> bool {
+        // Fable's review, F4: a stop of the engine during an awaited destroy (fatal, exhausted budget) ends the run
+        // there: no task is cancelled or resumed after it, as before #1367 nothing ran after a stop.
+        if unsafe { (*ctx).status } != OK {
+            return false;
+        }
+        if self.spawned.is_empty() && self.resources.root.is_none() && self.resources.discarded.is_empty()
+            && self.let_go_failures.is_empty()
+        {
+            return false;
+        }
+        okkama_devtrace::count!("runtime", "root cleanup left work");
+        let depth = self.roots.len();
+        if let Some(failure) = *primary {
+            self.roots.push((failure, Repr::Ref));
+        }
+        let mut follow = |runtime: &mut Self, failure: Word| {
+            *primary = Some(match *primary {
+                Some(primary) => runtime.failure_link(primary, failure, true),
+                None => {
+                    runtime.roots.push((failure, Repr::Ref));
+                    failure
+                }
+            });
+        };
+        if let Some(failure) = self.shutdown_with::<true>(ctx, end) {
+            follow(self, failure);
+        }
+        // A task the destroy started that cannot settle stalls the drain: that is the end's failure too, after the
+        // primary, never the run's report in its place.
+        if unsafe { (*ctx).status } == FAILED {
+            let stall = unsafe {
+                (*ctx).status = OK;
+                std::mem::replace(&mut (*ctx).failure, UNBOUND)
+            };
+            // Reported once: the tasks that could not settle are given up, not drained again by the next round.
+            self.abandon_spawned(0);
+            follow(self, stall);
+        }
+        if unsafe { (*ctx).status } == OK && !self.resources.discarded.is_empty() {
+            self.drain_discarded(ctx);
+        }
+        let ok = unsafe { (*ctx).status } == OK;
+        let before = *primary;
+        *primary = self.fold_let_go_failures(*primary, ok);
+        if before.is_none() && let Some(failure) = *primary {
+            self.roots.push((failure, Repr::Ref));
+        }
+        let mut awaited = false;
+        if ok {
+            (*primary, awaited) = self.close_root_awaiting(ctx, *primary, end);
+        }
+        self.roots.truncate(depth);
+        awaited && unsafe { (*ctx).status } == OK
     }
 
     /// Await `future` from driver `frame`: its result, its failure, or None
@@ -931,7 +1302,13 @@ impl Runtime {
     /// After the root: cancel running spawned tasks and wait for them; an
     /// unobserved failure of a spawned task (not a cancellation) is reported.
     pub fn shutdown(&mut self, ctx: *mut Ctx) -> Option<Word> {
-        if !self.shutdown_drain(ctx) {
+        self.shutdown_with::<false>(ctx, &NO_END)
+    }
+
+    /// `shutdown`; `CLEANUP` (#1367): for tasks an async destroy of the root started, resuming only the end's own work
+    /// (`schedule_until`) and never cancelling or waiting for a task the end gave up.
+    pub(crate) fn shutdown_with<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, end: &End) -> Option<Word> {
+        if !self.shutdown_drain::<CLEANUP>(ctx, end) {
             return None;
         }
         let failure = self.shutdown_report();
@@ -940,13 +1317,33 @@ impl Runtime {
         failure
     }
 
+    /// #1317: a let-go member's failed result destroy, before or at shutdown, fails the run: the primary when there
+    /// is none, else its secondary (linking allocates nothing, so nothing is collected meanwhile). A failure someone
+    /// awaited since is theirs (handled or rethrown), as for a spawned task (§20.13). `report` false: the engine
+    /// stopped the run, and the list is only emptied.
+    pub(crate) fn fold_let_go_failures(&mut self, mut primary: Option<Word>, report: bool) -> Option<Word> {
+        self.failed_tasks.clear();
+        for (frame, failure) in std::mem::take(&mut self.let_go_failures) {
+            if report && !Self::observed(frame) {
+                primary = Some(match primary {
+                    Some(primary) => self.failure_link(primary, failure, true),
+                    None => failure,
+                });
+            }
+        }
+        primary
+    }
+
     /// Shutdown's first step: cancel every running spawned task and run the
     /// scheduler until all have settled. False when the run stopped.
-    pub(crate) fn shutdown_drain(&mut self, ctx: *mut Ctx) -> bool {
+    fn shutdown_drain<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, end: &End) -> bool {
         loop {
             let mut pending = None;
             for index in 0..self.spawned.len() {
                 let task = self.spawned[index];
+                if CLEANUP && get(task, FLAGS) & ABANDONED != 0 {
+                    continue;
+                }
                 self.cancel(ctx, task);
                 if pending.is_none() && get(task, STATE) == RUNNING {
                     pending = Some(task);
@@ -954,7 +1351,7 @@ impl Runtime {
             }
             match pending {
                 Some(task) => {
-                    self.schedule(ctx, task);
+                    self.schedule_until::<CLEANUP>(ctx, task, end);
                     if unsafe { (*ctx).status } != OK {
                         return false;
                     }

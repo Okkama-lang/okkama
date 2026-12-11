@@ -37,9 +37,12 @@ const GROW: &str = "module app v1.0.0;\nobject Keep {\n    Keep();\n    grow(ite
 // status after a multiplication only under a budget.
 const SQUARE: &str = "module app v1.0.0;\nobject Square {\n    Square();\n    up(x is int) is int { if x < 0 { 0; } else { self.up(x * x + 1); } }\n}\nmain() is int { Square().up(3); }\n";
 
+// #1234: a format pattern's width is measured against the memory budget before the text is built (half a gigabyte).
+const WIDE: &str = "module app v1.0.0;\nimport \"io/stdout\" take Stdout;\nimport \"runtime/format\" take sprintf_values;\nmain() is int {\n    let values is @any = [1];\n    Stdout().writeln(sprintf_values(\"%500000000d\", values).length().string());\n    0;\n}\n";
+
 #[test]
 fn every_budget_stops_sparrow() {
-    let cases: [(&str, &[&str], &str); 7] = [
+    let cases: [(&str, &[&str], &str); 8] = [
         (SPIN, &["--max-steps", "100000", "--timeout", "30"], "Execution budget exhausted: steps"),
         (RECURSE, &["--max-steps", "1000", "--timeout", "30"], "Execution budget exhausted: steps"),
         (PRINT, &["--max-output", "1K", "--timeout", "30"], "Execution budget exhausted: output"),
@@ -47,6 +50,7 @@ fn every_budget_stops_sparrow() {
         (SPIN, &["--timeout", "1"], "Execution interrupted"),
         (REPEAT, &["--max-memory", "10M", "--timeout", "30"], "Execution budget exhausted: memory"),
         (SQUARE, &["--max-memory", "16M", "--timeout", "30"], "Execution budget exhausted: memory"),
+        (WIDE, &["--max-memory", "64M", "--timeout", "30"], "Execution budget exhausted: memory"),
     ];
     for (source, budget, report) in cases {
         let output = run(source, budget);

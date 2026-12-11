@@ -1,0 +1,220 @@
+module app v1.0.0;
+
+// k6: the result's async destroy is suspended while the task that owns the borrowed pool ends (#1346's async case),
+// for the paths that pin a result's borrows: the child finished before its starter's block closed (early), after it
+// (late: fix B in publish), a finished Future a keeper took with a child (lent: fix B in lend), and a Future a keeper
+// took with a child before it ran, which finishes later (taken_running: #1354).
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Pool {
+    has name is string;
+
+    Pool(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Session {
+    has pool is Pool;
+    has gate is Event;
+
+    Session(pool is Pool, gate is Event) {
+        self.pool = pool;
+        self.gate = gate;
+    }
+
+    label() is string {
+        "session of " + pool.label();
+    }
+
+    async destroy {
+        Stdout().writeln("session returning");
+        await gate.wait();
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+
+object Client {
+    has pool is Pool;
+
+    Client(pool is Pool) {
+        self.pool = pool;
+    }
+
+    async open(gate is Event) is Session {
+        Session(pool, gate);
+    }
+
+    async slow_open(gate is Event, tick is Event, opened is Event) is Session {
+        await tick.wait();
+        opened.set();
+        Session(pool, gate);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read(made is Future<Session>, hold is Event) is int {
+        await hold.wait();
+        let session = await made;
+        Stdout().writeln("reads " + session.label());
+        1;
+    }
+}
+
+object Owner {
+    Owner();
+
+    async early(
+        group is FutureGroup<Session>,
+        gate is Event,
+        started is Event,
+        release is Event
+    ) is int {
+        let pool = Pool("outer");
+        {
+            let client = Client(pool);
+            group.start(client.open(gate));
+        }
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+
+    async late(
+        group is FutureGroup<Session>,
+        gate is Event,
+        started is Event,
+        release is Event
+    ) is int {
+        let pool = Pool("outer");
+        let tick = Event();
+        let opened = Event();
+        {
+            let client = Client(pool);
+            group.start(client.slow_open(gate, tick, opened));
+        }
+        tick.set();
+        await opened.wait();
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+
+    async lent(
+        readers is FutureGroup<int>,
+        gate is Event,
+        hold is Event,
+        started is Event,
+        release is Event
+    ) is int {
+        let pool = Pool("outer");
+        {
+            let made = Client(pool).open(gate);
+            await made;
+            readers.start(Reader().read(made, hold));
+        }
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+
+    async taken_running(
+        readers is FutureGroup<int>,
+        gate is Event,
+        hold is Event,
+        started is Event,
+        release is Event
+    ) is int {
+        let pool = Pool("outer");
+        let tick = Event();
+        let opened = Event();
+        {
+            let made = Client(pool).slow_open(gate, tick, opened);
+            readers.start(Reader().read(made, hold));
+        }
+        tick.set();
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+}
+
+object Releaser {
+    Releaser();
+
+    async run(owner is Future<int>, release is Event, gate is Event) is int {
+        release.set();
+        await owner;
+        Stdout().writeln("owner settled");
+        gate.set();
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let started = Event();
+    let release = Event();
+    let hold = Event();
+    if shape == "early" {
+        {
+            let group is FutureGroup<Session> = FutureGroup();
+            let owner = spawn Owner().early(group, gate, started, release);
+            await started.wait();
+            let releaser = spawn Releaser().run(owner, release, gate);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "late" {
+        {
+            let group is FutureGroup<Session> = FutureGroup();
+            let owner = spawn Owner().late(group, gate, started, release);
+            await started.wait();
+            let releaser = spawn Releaser().run(owner, release, gate);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "lent" {
+        {
+            let readers is FutureGroup<int> = FutureGroup();
+            let owner = spawn Owner().lent(readers, gate, hold, started, release);
+            await started.wait();
+            hold.set();
+            await readers.wait();
+            let releaser = spawn Releaser().run(owner, release, gate);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "taken_running" {
+        {
+            let readers is FutureGroup<int> = FutureGroup();
+            let owner = spawn Owner().taken_running(readers, gate, hold, started, release);
+            await started.wait();
+            hold.set();
+            await readers.wait();
+            let releaser = spawn Releaser().run(owner, release, gate);
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

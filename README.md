@@ -528,8 +528,11 @@ okkama/
 
 The [`vscode-okkama`](vscode-okkama/) extension provides highlighting and the
 `okkama lsp` language server — diagnostics, completion, signatures,
-references, rename and formatting. `make vscode` packages and installs it. Any
-TextMate-compatible editor can use
+references, rename and formatting. Each GitHub release carries it as
+`okkama-vscode-<version>.vsix` (**Extensions: Install from VSIX…**, or
+`code --install-extension <file> --force`); it does not include Okkama, which
+the release's packages install. From a checkout, `make vscode` packages and
+installs it. Any TextMate-compatible editor can use
 [`okkama.tmLanguage.json`](vscode-okkama/syntaxes/okkama.tmLanguage.json).
 
 ## Contributing

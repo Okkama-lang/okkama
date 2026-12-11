@@ -1,5 +1,665 @@
 # State (update at the end of every task)
 
+## Release 0.7.6 — release/076 (2026-12-11)
+
+Owner 2026-12-11: release 0.7.6 as is (#1424, #1223), and the Debian slim image to GHCR with the nearest release
+(#1237). Version 0.7.6 (c5c983f3f), Image `version` input (05b1d9948; dispatch on wave/076-image with version=0.7.5
+built and smoked it, run 48754651538), CHANGELOG [0.7.6], the Bible rebuilt with okkama 0.7.6 (native release build).
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.6/micro.html): v0.7.5 (tc-0750-1421, 198fc342a) against
+  tc-0760-rc (a5d65e367), A1 B1 B2 A2, 66 cells: 17 reliable pairs, all noise, geomean +1.02%; 49 inconclusive (series
+  spread), large medians are layout (constructor-defaults −12.2%, baseline-async +8.9%, array-literal +7.9%).
+- Next: PR release/076 → main, tag v0.7.6, Packages, then `gh workflow run image.yml --ref main -f version=0.7.6
+  -f publish=true`; the new GHCR package is private until the owner makes it public.
+
+## 0.7.6 — release/076 from main cc8e4c373 (v0.7.5), 2026-12-11
+
+Worktrees okkama-work/p-0760 (release/076, fix/1424-etxtbsy) and p-0760-1223 (feature/1223-abi-contract).
+- #1424 (bdfa12218): Blade toolchain tests run every fresh stand-in `okkama` through `through_busy` (ETXTBSY retry).
+  Linux optimized blade lib tests in parallel: 1 failure in 300 before, 0 in 600 after.
+- #1223: `native_signature_matches` / `abi_type_matches` / `HandleNames` in okkama-sparrow, used by the verifier
+  and by `sparrow-core/src/ext.rs` (its own `abi_matches` removed); contract test with 36 type rows and 11
+  signatures; four mutants (short name as a suffix, no async check, no case count, full taking a short name) red;
+  sparrow-core `ext_` 98 tests, okkama-sparrow `verify handles`. docs/extensions.md names the handle rule.
+- #1237 moved to v0.7.7 (needs the owner: GHCR publication, musl archive).
+
+## #1421 cancel-async-cleanup: the close's rare parts out of its loop — fix/1421-cancel-async-cleanup, on release/075 27ae6cda2 (2026-12-11)
+
+Worktree okkama-work/p-0750-1421, not pushed, not merged. Rule and reasons in decisions.md.
+- Layout or code: both. The runtime counters per iteration are equal on v0.7.4 and the candidate (no walk at all in the
+  cell); the instructions are not (callgrind on the release toolchains, exact): runtime code 8927 → 9214 per
+  iteration (+287, +2.7% of the iteration; the JIT's code 639 both). Natively (macOS, instructions retired)
+  10.58k → 10.83k. Time by link orders (the LTO object linked again with `--shuffle-sections` 1–8, five interleaved
+  samples per binary, three runs): mean of the minima 608 → 635 ns (+4.5%; per run +4.8%, +4.9%, +3.1%); the link
+  orders of one version differ by about 2% (sd), and one binary's minimum of five moves by 2–3% between sessions, so
+  the report's two seeds (+1.3%, +13.8%) could not tell.
+- Cause: `region_close_until` (failures.rs) grew from 22.1 to 33.5 KB of machine code with #1311, #1353, #1356,
+  #1357/#1359, #1362, #1364 (`finished_keep` and the #1356 pass inline in it, `private_regions` no longer inline) and
+  its loop gained per-close and per-Future steps: +215 instructions in the close, +30 `lend_runnable` (two calls
+  that return at once), +14 `pinned_by_another` (two calls for a header bit), +28 elsewhere. No added walk.
+- Fix (failures.rs, lent.rs; no rule changed): `lend_group_borrowers`, `rekeep_lent_child`, `finished_keep`,
+  `lend_runnable_now`, `pinned_by_another_holder` out of line; the tests of an ended Future and of an unpinned value
+  inline; `private_regions` inline again; the `arrived` drain only when something arrived. `region_close_until`
+  25.2 KB. Runtime code 8948 per iteration (+21 against v0.7.4); natively 10.60k.
+- Time with the fix against v0.7.4 in the same run (the candidate in brackets): eight link orders of the builds
+  with line tables +0.9% (the first form of the fix; +4.9%) and −0.6% (the committed one; +3.1%); eight link orders
+  of builds as `toolchain.sh` makes them (their seeds 1 and 2 are the report's layouts), ten samples each, 599 →
+  611 ns, +2.1% (628, +4.8%); linked without a shuffle, as a release is, 573 → 591 ns, +3.2%, medians +2.6% (606,
+  +5.8%). So about +1.5% is left of +4.7%. What is left is counted too: the same instructions, but 26 more branches
+  and 56 more loads per iteration than v0.7.4 (20 and 31 of them in `region_close_until`: the tests of the new
+  rules). On the report's own two seeds (`toolchain.sh` builds of the fix, okkama-work/tc-0750-1421-s{1,2}; twenty
+  samples, minima): seed 1 599 → 617 → 610 ns, seed 2 596 → 662 → 643 ns (v0.7.4's seed 2 is one of its fastest link
+  orders, 577 ns in the first run): two seeds cannot show the fix, eight can.
+- The ladder (tools/pgo/workloads 01–10, callgrind): the same instructions with and without the fix (no workload
+  closes a region on this path).
+- Other cells by instructions per iteration (callgrind; v0.7.4, candidate, fix): 22 lang cells and 8 std cells with
+  groups and channels, none moved by the fix beyond ±0.4% except `async-within` −1.0% (async-future-group +0.2%: the
+  early pass is a call now).
+- Tests: sparrow-core `packet_tests` 51, `channel_cycle_tests` 12, `async_destroy_tests` 23, `lent` 3; okkama-cli
+  `tweed_ownership` 220, `channel_pins` 15, `repl` 11; `cargo check -p sparrow-core` with and without default
+  features. Mutations: `lend_group_borrowers` returning at once →
+  `a_group_a_running_child_borrows_goes_with_the_child_in_every_form` red; `rekeep_lent_child` returning at once →
+  `a_finished_childs_result_holding_an_older_sibling_group_closes_once_with_it` red.
+- Not run here (the Wave): clippy, the whole suites, GC stress, the corpora.
+- Left in okkama-work: the worktree p-0750-1421 (this branch), tc-0750-1421-s{1,2} (the fix by `toolchain.sh`, for
+  the report's A/B), r-0750-1421 (the protocol's results of the cell on six toolchains, the timing data of the link
+  orders, and the scripts: `dbuild-nd.sh` keeps the LTO object and the link command, `relink-nd.sh` links it again
+  with another seed, `timing.py` interleaves the binaries). Everything else of this task is removed.
+
+## Release 0.7.5 — rel075-final on release/075 5d9772a1d (2026-12-11)
+
+Board v0.7.5 complete (29 Done; #1396 moved to Hotfixes TBD by the owner). Version 0.7.5 (569b86b75: workspace and fuzz
+lockfiles), CHANGELOG [0.7.5] with a summary and the compare links, the Bible rebuilt with okkama 0.7.5 (native release
+build of 569b86b75; HTML and PDF, EN and RU).
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.5/micro.html): v0.7.4 (tc-0740-rc, 1816c63b0) against
+  tc-0750-rc (569b86b75), A1 B1 B2 A2, 66 cells: 16 reliable pairs, all noise, geomean −0.59%; recheck of 8 suspicious
+  cells clears all but `cancel-async-cleanup` (+4.8% and +7.7%, below the 10% threshold; #1421, Hotfixes TBD).
+- Native cold start (bench/startup, #1405): published v0.7.4 macos-aarch64 against the native release build: empty
+  +1.5% JIT / +1.2% interpreter, CLI with a JSON config −0.4% / −0.4%: noise (startup-ab.json beside the report).
+- Next: Gate on release/075, PR release/075 → main (merge commit), tag v0.7.5 (pushed by me, standing permission),
+  Packages, then install-pgo and cleanup (worktrees p-0750-1357, rel075; targets t-0750-1357, t-rel075-native; Docker
+  volumes okkama-gate-target-rel075-seed{1,2}).
+
+## #1356, #1360 a group a running task borrows goes with the task — fix/1356-1360-group-goes-with-child, on fix/1358 8d7b804f3 (2026-12-11)
+
+Owner's decision 2026-12-10 (both issues). Fable's design 2 §5 (a) and the §5.6 flat prototype (recovered from the
+design agent's transcript, r075b/p1356/flat.diff), narrowed (decisions.md).
+- Fix: `region_close_until` (failures.rs): early pass for runnable Futures that borrow a non-discarding group of the
+  close; survivors of a drained region leave at once.
+- Tests: tweed_ownership `a_group_a_running_child_borrows_goes_with_the_child_in_every_form` (k9 flat_older,
+  flat_newer, flat_outer, inner_group; k16 block_fails, block_fails_inner, with_async_destroy; k17 older/newer and
+  twins); four async-destroy tests rewritten (owner) and renamed; the two #1317 let-go tests stay green unchanged;
+  tweed_ownership 220/220.
+- Mutations (r075b/m1356/mutate.py): no early pass → red; survivors only once no group is left → red; the "borrows a
+  group" filter removed → no test tells (kept as the rule's scope).
+- Differential fix1358 vs fix1356 (662): 17 changed (+2 fs/file parallel-run noise): k9/k16/k17 forms, k6 early/late/
+  lent/taken_running (exit 1, the end reports the destroy waiting for a cancelled task), q2 dies_*, q4 * (the group at
+  the end); no leaks. Bible `build.py --check` green.
+- Old PR #1366 (fix/1356-carry-futures) is superseded: close it.
+
+## #1358 variant C: a gated child's pins end with it — fix/1358-variant-c, on fix/1359 fea88a04c (2026-12-11)
+
+Owner's decision 2026-12-10 (variant C), Fable's design 2 §6 (recovered from the design agent's transcript into
+r075b/p1358/fable-design-2.md; prototype: drop `until_closed = true` in the gate). Probe k8 + twins as
+tests/result_borrows/k18.ok (`finished`, `twin_finished`, `running`, `twin_running`, `whole`).
+- Fix: lent.rs gate (G2 pins end with the child); comments on `Lent`, `release_lent_ended`, the header. Texts: Bible
+  11.5 EN/RU (variant C wording), CHANGELOG #1353's line, decisions.md.
+- Tests: tweed_ownership `a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes`
+  (with and without verify); packet_tests 51 (`pins_marked_until_closed_last_past_the_childs_end`, renamed: the
+  mechanism stays for result pins); tweed_ownership `lent` 8. Mutation: `until_closed = true` back → the new test red.
+- Differential fix1359 vs fix1358 (662 cases): 1 changed, k18 `finished` (now as its twin); no leaks. Bible
+  `build.py --check` green with the fix.
+
+## #1359 an unfinished Future keeps what its inputs borrow until the task finishes — fix/1359-cold-future-takes-inputs, on fix/1234 8429fb010 (2026-12-11)
+
+Probe tests/result_borrows/k10.ok `cold_receiver` (+ `cold_receiver_dropped`); base: pool closed before
+"maker returned"; fix: after "counts in local" (the task finished), JIT, interpreter, GC stress, verify on.
+- Fix: `input_borrows` in `finished_keep` (lent.rs); decisions.md. Bible 20.9 EN/RU.
+- Tests: tweed_ownership `an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes`
+  (cold_receiver, cold_receiver_dropped, cold_argument), with and without `OKKAMA_VERIFY_OWNERSHIP=1`; regression
+  packet_tests 51, tweed_ownership `result` 29. Mutation: no `input_borrows` → the new test red.
+
+## #1234 unbounded allocation candidates verified — fix/1234-unbounded-allocations, on fix/1395 94508eebd (2026-12-11)
+
+Each candidate run with bounded inputs first (probes r075b/p1234/c1..c5.ok); results and choices in decisions.md.
+Tests: okkama-compiler analysis `constants_are_computed_by_the_compiler` (+3 errors, +3 accepted edges);
+okkama-runtime-core `field_bytes_tests` (2); budgets `every_budget_stops_sparrow` (+WIDE); sparrow-core
+builders_1171 `a_packed_finish_writes_the_bytes_from_the_buffer`. `characters()`/`repeat` checked against the base on
+small and large inputs (same output; under `--max-memory 40M` the base reached 174 MB RSS, the fix stops at 40 MB).
+
+## #1395 what a run's end gave up is forgotten when the run is over — fix/1395-forget-abandoned, on fix/1411 45372421b (2026-12-11)
+
+Hypothesis of the #1391 review, confirmed in the REPL: a cell whose end awaits an async destroy gives up a task a plain
+destroy started (sleeps 50 ms); the next cell (`await d.wait(z)`) printed "sleeper woke". With the task sleeping 3 s
+and the next cell awaiting an Event never set, that cell waited 3 s, woke the task, then reported the stall.
+Probes r075b/p1395/cells*.txt (in the REPL `Event()` must be made before the cell declares objects: layouts).
+- Fix: `forget_abandoned`, `only_given_up_await` (tasks.rs), called in `run_function_with` after the end; decisions.md.
+- Test: repl `a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell` (never resumed; not waited for: < 6 s with a
+  10 s timer; a sync cell's spawned task still runs on). Regression: repl 11, tweed_ownership `end` 58.
+- Mutations: no `forget_abandoned` → the test red (it waited 10.8 s). A check of ABANDONED in the ordinary scheduler
+  was tried and dropped: no form reaches it (the session keeps no Event a given-up task waits on), hot path.
+- Differential fix1411 vs fix1395 (tests/root_cleanup, channel_cycles, t/, examples; 527): 0 changed (examples
+  fs/file read_lines and read_whole differed in the parallel run only: shared files; equal alone).
+
+## #1411 the end keeps the wakes of frames it skips — fix/1411-end-keeps-skipped-wakes, on fix/1363 aca815e77 (2026-12-11)
+
+From the independent review of #1394 (Fable); defect of the unpublished #1367. Same worktree and target
+(bin/okkama-fix1411 = the fix).
+- Fix (tasks.rs): `schedule_until::<true>` keeps the frames it skips (`skipped`, rooted) and `requeue_skipped` queues
+  again those that are the end's now when nothing is ready; decisions.md.
+- Probe from the ticket as tests/root_cleanup/shared_wake.ok (`early_end`, `late_end`, twins `early_scope`,
+  `late_scope`); base `late_end` exit 1 five times out of five ("cannot complete"), the fix exit 0 five times, on the
+  JIT, under GC stress and on the interpreter. Under `OKKAMA_DEV` the base passes too (the timers shift): measure
+  without it.
+- Tests: tweed_ownership `the_end_keeps_the_wake_of_a_future_that_becomes_its_own`; regression async_destroy_tests 23,
+  `the_end` with `SPARROW_CORE_INTERPRET=1` 17, tweed_ownership `end` 58. Mutation: no requeue → the new test red.
+- Differential fix1363 vs fix1411 (tests/root_cleanup, channel_cycles, t/, examples; 527 cases): 1 changed,
+  `shared_wake late_end`; the requeue fired in 13 (output unchanged), no leaks.
+
+## #1363 a capability hidden in a Future of a message counts inside the packet — fix/1363-hidden-capabilities, on fix/1364 e34ed482e (2026-12-11)
+
+Fable's #1347 review (probe c1, recovered from the review's transcript into r075b/probes1363/c1.ok; the same shapes are
+tests/channel_cycles/depth.ok). Same worktree and target (bin/okkama-fix1363 = the fix).
+- Fix (failures.rs, primitives.rs): `hidden_capabilities` (a Future's own regions, and the Futures they own; only
+  through a Future not RUNNING and not PINNED), records in `closed_channels`; `Channel::hidden`, a hint kept by
+  `hidden_moved` (`capability_moved` for a FRAME, `take_packet`); `Channel::may_be_inside` in the four tests that start
+  or admit a walk (`channel_released`, `packet_held_only_by_itself`, `unpinned_capabilities`, admission).
+- Tests: channel_cycle_tests 12 (+1: cold, running, pinned Future; `Note` with a Future field in the test program);
+  tweed_ownership `a_capability_hidden_in_a_future_of_a_message_counts_inside_the_cycle` (depth.ok `future_unread`,
+  `future_none`, `future_cycle`, `both_hidden`; new tests/channel_cycles/hidden.ok `own`, `nested`, twins `own_read`,
+  `nested_read`, `started`), `channel` filter 15, channel_pins 15, packet_tests 51; selection_tests' Channel literal.
+- Mutations (r075b/m1363/mutate.py): no walk into Futures (unit + integration red), no hint (integration), a running
+  Future looked into (unit), a pinned one (unit), its own channel's hidden capability not counted (integration), one
+  level only (integration), admission without the hint (integration). The hint not taken back at `take_packet`: no
+  change (a hint too high costs a walk only).
+- Differential fix1364 vs fix1363 (debug, `OKKAMA_VERIFY_OWNERSHIP=1`): tests/channel_cycles, result_borrows,
+  root_cleanup and c1 (240 cases): 10 changed, the hidden forms (depth.ok and c1 `future_unread`, `future_none`,
+  `future_cycle`, `both_hidden`; hidden.ok `own`, `nested`), each now without leaks; no leak left anywhere; the walk
+  found hidden capabilities in 6 more (twins, output unchanged). t/ and examples (419): 0 changed, never fires.
+
+## #1364 a channel is checked again when the last pin of its capability goes — fix/1364-unpinned-capability, on release/075-int-4 a0f9bd268 (2026-12-11)
+
+Follow-up of #1347 F1 (Fable's review; probe a2, recovered from the review's transcript into
+r075b/probes1363/a2.ok). Worktree okkama-work/p-0750-1357 (the #1357 one), target t-0750-1357
+(bin/okkama-int4 = a0f9bd268, okkama-fix1364 = the fix, debug); remove both after the merge.
+- Fix (failures.rs, lent.rs): `unpinned_capabilities` checks the channel of a capability in a live packet whose last pin
+  went, as `channel_released` does; `close_unpinned_into` drains what closes. Four places: the closing region's own
+  pins (`release_pins_keeping` returns them), a packet drained in a close, a lent child dying in a close
+  (`release_lent` returns its unpinned identities), a lent child ending on its own (`release_lent_ended`: into its
+  keeper). Not `release_result_pins` (decisions.md).
+- Tests: sparrow-core channel_cycle_tests 11 (+3: the region holding the pin closes, the packet holding it closes, a
+  pair); packet_tests 51 (4 calls adapted to `release_lent`'s result); tweed_ownership
+  `a_channel_whose_last_outside_holder_goes_closes_with_it` (tests/channel_cycles/unpinned.ok, 12 shapes: unread,
+  taken, lent in a block of its own or in the channels' block, pairs and one channel, outside message first or
+  second; three engines and `OKKAMA_VERIFY_OWNERSHIP=1`), `channel` filter 15, channel_pins 15.
+- Mutations (r075b/m1364/mutate.py): no re-check of the closing region's pins (2 unit + integration red), of a drained
+  packet's (1 unit + integration), of a lent child's end (integration), only the own-packet case (1 unit +
+  integration). The PINNED early exit removed: no change (a shortcut; the walk sees the other pin).
+- Differential int4 vs fix (debug, `OKKAMA_VERIFY_OWNERSHIP=1`): tests/channel_cycles, result_borrows, root_cleanup and
+  c1 (235 cases): 6 changed, the #1364 forms, each now without leaks; leaks left only #1363's hidden forms (depth.ok
+  and c1 `future_*`, `both_hidden`), as on the base. t/ and examples (419): 0 changed, the rule never fires.
+
+## Integration batch 3 of 0.7.5 — release/075-int-3, from release/075 15c7ed0c0 (2026-12-11)
+
+One item: #1398 (fix/1398-vsix-release 4fd22fd07, made on 995ec712d) cherry-picked onto batch 2. Conflicts only in
+text: CHANGELOG.md, docs/map/state.md, docs/map/decisions.md (both entries kept) and vscode-okkama/README.md (the
+#1399 sentence about a module's other files joined to #1398's "Diagnostics" point). Code maps current, std inventory
+current, no Bible chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into
+release/075, Wave on wave/075-int-3 (incl. the VSIX job), all at the exact candidate SHA. Differential: none (#1398
+is tooling, no runtime or compiler change).
+## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth, on release/075 30ad5d072 (2026-12-07)
+## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth-3, on release/075 15c7ed0c0 (2026-12-10)
+
+Found by the independent review of #1391 (r075/review-1391.md; probe r075/p1391/deep). Cause: `of_the_end` (tasks.rs)
+walked waiters recursively with `depth < 64`: an async destroy at the end awaiting a chain deeper than 61 calls was a
+false stall (exit 1). Fix: the walk is exact and iterative (chain without allocation, Brent's cycle check; a set of
+frames seen from a frame with several running waiters). `end_may_be_woken` uses it. No field, `schedule`, `publish`,
+`run_body` machine code identical. Worktree p-0750-1391 (branch switched), target t-0750-1391 (bin/okkama-base1394
+= 30ad5d072, okkama-fix1394 = head); remove after the merge.
+- Probe: depth 61/62/200 base exit 0/1/1, fix 0/0/0. Cost (gate, cage): end 4 000 deep 0.37 s, 16 000 deep 1.83 s
+  (main 0.78 s): each walk linear, the unwinding O(d²) in all; ticket #1396 (Hotfixes TBD).
+- Tests: async_destroy_tests 23 (+4; also `SPARROW_CORE_INTERPRET=1`), tweed_ownership 208 (+1,
+  tests/root_cleanup/deep_chain.ok) with and without `OKKAMA_VERIFY_OWNERSHIP=1`, layout_runtime 2.
+- Mutations: the old recursive walk with `depth < 64` and a chain bound of 64 (unit + integration red); no cycle
+  check on the chain and no set of frames seen (the unit cycle/shared-waiters test hangs, killed by an alarm at 60 s).
+  After Fable's review (fix_then_merge, r075b/fable-review-1394.md): +2 unit tests from the review,
+  `the_ends_walk_ends_on_a_tail_into_an_await_cycle` and `the_ends_walk_counts_running_waiters_only_and_tries_every_path`
+  (`SPAWNED` is now `pub(crate)` in tasks.rs for them). Mutations they catch, all green on the 15 earlier tests: Brent's
+  tortoise never moves (the tail test hangs), waiters counted in any state, the branching walk queues settled waiters,
+  it returns the first root's verdict without trying the other paths, a SPAWNED frame is the end's even when a
+  given-up frame awaits it (the last four: the rules test red).
+- Rebased from 30ad5d072 onto release/075 15c7ed0c0 (integration batches 1 and 2; only CHANGELOG, decisions.md and
+  state.md conflicted, both entries kept). The branches fix/1394-end-chain-depth (d84123668) and -2 (06c25a503, Wave
+  48616056325 green) are superseded; this one is a fast-forward of release/075.
+- Differential 30ad5d072 vs head: probes r075/** and rstack/probes 2904 pairs, 7 changed, all f3
+  `leaves_child`/`leaves_group_child` (the known timer race); t/, examples, Bible examples 687 × JIT/interpreter: 0;
+  std/async `run -t`: 0.
+
+## #1357 a finished Future a close keeps takes what its result borrows — fix/1357-finished-future-takes-borrowed, on release/075 15c7ed0c0 (2026-12-10; made on 30ad5d072)
+
+Fable's design 2 §4 (step 2), prototype ported onto release/075 (its #1354/#1356 parts were merged in another form).
+Worktree okkama-work/p-0750-1357, target t-0750-1357 (bin/okkama-base = 30ad5d072, okkama-refactor = e053d4887,
+okkama-final = 5ac1cac8d, debug); remove both after the merge.
+- e053d4887: `pin_stops`'s walk as `holdings_walk` with a visitor (`AtHolding`, `Pins`), each step carrying `via`; no
+  behaviour change. 5ac1cac8d: `finished_keep`/`result_borrows` (lent.rs) after the keep walk in `region_close_until`;
+  `WalkInfo::beside_finished` (a walk that stops at a finished Future) for what stays beside; the keep walk again after
+  the move. Not Fable's lent walk for "beside" (it keeps a pool a container result reaches, which the close then
+  destroyed), and a kept packet counted by its members (decisions.md, #1357).
+- Tests: sparrow-core packet_tests 51 (+5, packets on and off agreeing), async_destroy_tests 19, channel_cycle_tests
+  8, held_tests 3; tweed_ownership 213 (+6 over tests/result_borrows k5, k10, k15; k15 gains the shapes `lit`,
+  `twin_lit`: the maker's close resumes after an async destroy) and channel_pins 15, with and without
+  `OKKAMA_VERIFY_OWNERSHIP=1`. Mutations (scratchpad r075b/1357/mutate.py): no fix (3 unit + 5 integration red), no
+  beside check (2 unit), no packet members in it (1), no repeated keep walk (1, the pair the close does not list), one
+  `via` (1), the lent walk as beside (1). Not caught by a mutation: a static resource collected (the moving walk takes
+  only free or region-owned identities anyway).
+- Differential 30ad5d072 vs the fix (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** and rstack (879 shapes ×
+  JIT, GC stress, interpreter, `PACKET_MIN=1`): 35 changed, all #1357's forms in their copies (k5
+  `returned_through_receiver`; k10 `through_receiver`, `through_block`, `wrapped`, `twice`, `raced`, `taken`,
+  `taken_argument`, `dropped`, `dropped_argument`; k15 `bound`, `lent_to_child`, `passed`, `sour`, `slow`,
+  `main_fails`, `read_by_child_waited`), each now its twin's output; noise as on the base (p16 stack-overflow crashes,
+  f3 timer race; k4 `opened_again`/`opened_passed` timed out under load and are equal alone). The rule also fires,
+  output unchanged, in `through_argument`, `passed_argument`, `argument_read_by_child*`, `read_by_child`,
+  `returned_through_argument`. Refactor alone vs base: 0 changed (same noise). Leak counters only c1 (#1363) and a2
+  (#1364), as on the base; no double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0 changed, the
+  rule never fires; std/async `run -t` (11 × JIT, interpreter): 0 changed, never fires. Bible `build.py --check`
+  256/256 (24-notes-tests hit the cage's CPU limit once on the debug build, passes alone on base and fix).
+- Wave on 5ac1cac8d: 48605986465 green. Micro A/B not run (the release's covers it): the common close pays one walk
+  over the Futures its keep walk passed (none usually); a walk of a kept finished Future's result when there is one.
+
+## Integration batch 2 of 0.7.5 — release/075-int-2, from release/075 995ec712d (2026-12-10)
+
+One item: #1399 (fix/1399-lsp-source-set a8285b517, made on 30ad5d072) cherry-picked onto batch 1. Conflicts only in
+text: docs/map/state.md (both entries kept) and vscode-okkama/README.md (batch 1 rewrote it in English; the #1399
+paragraph became part of the "Diagnostics" point in English). Code maps current, std inventory current, no Bible
+chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into release/075, Wave on
+wave/075-int-2, all at the exact candidate SHA. Differential: the one from #1399 (LSP only, no runtime change).
+
+## #1399 the editor analyses a file with its module's other files — fix/1399-lsp-source-set, on release/075 30ad5d072 (2026-12-10)
+
+`okkama lsp` checked each open file as a lone root, so a module split over files (the payment pilot: main.ok,
+ledger.ok, wire.ok, `module payment_pilot;`) reported its siblings' declarations as unknown. Now `Server::check` takes
+the file's source set (`lsp/source_set.rs`: blade.toml `[build] entry`, else same-directory same-module files joined
+by need, `ide::needed_siblings`) and runs `commands::inspect_module` (multi-root `lowering::inspect_module`, the roots
+`check` takes). A sibling's error is published on the sibling, not copied onto the first import; watched-file
+registration (`**/*.ok`, `**/blade.toml`) re-checks the open files. LSP/IDE only; no language change.
+Worktree okkama-work/p-0750-1399, target t-0750-1399 (okkama-base = 30ad5d072, okkama-fix2 = the fix); remove both
+after the merge.
+- Reproduction (protocol, only main.ok open): base `Undefined action "Helper"` (issue's sample) and 20+ false errors
+  on the pilot's main.ok, wire.ok 'Type "PaymentState" is not declared'; fix: no diagnostics on main.ok/wire.ok,
+  hover and definition reach wire.ok/helper.ok. `okkama check` of the pilot passes on both.
+- Tests: okkama-compiler `--lib module_files` 4 (header, joining by need, multi-root inspection with hover,
+  definition, sibling error/warning in the sibling, imports file-local, duplicates in both files; a sibling that
+  does not parse; test mode from any file); okkama-cli `--test lsp_modules` 4 over stdio (closed siblings;
+  open/edit/revert/close and add/remove through didChangeWatchedFiles with versions and definition targets; other
+  directories, modules, versions, sibling imports, separate programs, blade listing; watcher registration).
+  Unchanged: `--lib ide::` 60, `--lib commands::` 19, `--test cli lsp` 8 and `lint` 6.
+- Mutations (all red): set always alone, listing ignored, sibling errors copied onto the import line, sibling
+  warnings dropped, any module joins, two mains join, no watcher registration, watched changes ignored, test mode
+  from the checked file only.
+- Differential base vs fix (protocol, each .ok of the 54 directories whose files share a module, plus bench/micro/std (709 files, over the bound), opened alone then closed, own-file diagnostics):
+  1 changed of 1619: conformance L06 multifile.shared-declarations/main.ok loses its false `Undefined action
+  "Greeter"` (part.ok joins). The duplicate-declaration and imports-are-file-local cases, t/, Bible examples, cli
+  test directories of separate programs: unchanged.
+
+## #1398 the VS Code VSIX as a release asset — fix/1398-vsix-release, from release/075 995ec712d (2026-12-10)
+
+Worktree okkama-work/p-0750-1398, target t-0750-1398 (gate okkama; vsix-old = v0.7.4's extension tree; vsc-profile-*
+= isolated VS Code profiles); remove both after the merge. No runtime or compiler change: no differential.
+- New: .github/workflows/vscode.yml (called by packages.yml and the Wave), tools/vscode/{build-vsix.sh,
+  check-vsix.py, test_check_vsix.py, lsp-smoke.py, release-notes.md, package.json + lock (vsce 4.1.1)};
+  packages.yml: `vscode` job, the LSP smoke in each platform's smoke test, publish needs it, verifies every .sha256,
+  release body = VS Code section + generated notes; Makefile `$(VSIX)` through build-vsix.sh.
+- Extension 0.12.0: grammar `test.case` (was highlighted as the `match` keyword), license GPL-3.0-only + LICENSE copy,
+  repository field, devDependencies vscode-textmate 9.3.2/vscode-oniguruma 2.0.1, README (release install, server
+  selection, the editor's diagnostics after #1382), CHANGELOG.
+- Local checks: `npm test` 232/232, `npm run test:tokens` 97/97; mutation (grammar without `case`): 1 + 3 red.
+  test_check_vsix 7/7; mutations of check-vsix (licence text, downgrade, bytes, unexpected file, dev packages) each
+  red. build-vsix.sh --test: check OK (392 files). lsp-smoke on the tree's gate okkama in an installed layout: OK;
+  without std or with a wrong version: red. lint on the smoke program reports 3 missing-docs, the LSP none.
+- VS Code 1.147.0, isolated profile (--user-data-dir/--extensions-dir): v0.7.4's extension 0.11.0 installed, user
+  settings written, `--install-extension 0.12.0 --force`: listed 0.12.0, settings.json byte-identical; app.ok opens as
+  okkama, `test.case` scoped support.function.assertion, diagnostics (the type error only, no missing-docs), hover on
+  Stdout from std, symbols Box/main/test — with the tree's okkama (gate profile), and again with the CI-built VSIX
+  (Packages dispatch 48617655603 at b9c859a5) and that run's packaged macos-aarch64 tar.gz CLI as `okkama.serverPath`
+  (both .sha256 verified after download): the same results.
+- CI: Packages dispatch 48617655603 (b9c859a5; publish skipped, workflow_dispatch): VS Code job green (previous tag
+  v0.7.4, extension 0.11.0, changed: 0.12.0 accepted), lsp-smoke OK on linux-x86_64, macos-aarch64, macos-x86_64
+  (Rosetta). Found on the way, fixed here: the runner's Perl 5.38 vs `use v5.42` (grammar checks now in perl:5.42-slim),
+  vsce 4 on Node 22.11.0 (ERR_REQUIRE_ESM; Node 24.11.0), a relative executable path in lsp-smoke.
+- Not done here: publication. After the authorized v0.7.5 tag, download the VSIX and .sha256 from the release, check
+  them and record it on #1398 (LLM-GUIDE §10 step 5).
+
+## Integration batch 1 of 0.7.5 — release/075-int-1, from release/075 30ad5d072 (2026-12-10)
+
+One candidate for a single fast-forward into release/075, in this order: #1408 (PR #1409, 2 commits, fast-forward:
+serde_json 1.0.157 and the other RustSec/yanked updates in both lockfiles, notices), PR #1401 (2 commits
+cherry-picked: VS Code extension in English, 0.11.1, brand icon), PR #1405 (1 commit cherry-picked: native
+cold-start A/B `bench/startup/` required by tools/gate/gate.sh before a tag, related to #1404). No conflicts; this
+commit adds their CHANGELOG entries. Worktree okkama-work/p-0750-int. Checks: CI, Audit (RustSec both lockfiles),
+Miri on the PR into release/075, Wave on wave/075-int-1, all at the exact candidate SHA. No runtime code changes:
+no differential needed.
+
+## #1391 the end's stall report waits only for its own work — fix/1391-end-stall-report, on release/075 8cbfbe8fe (2026-12-07)
+
+N1 of Fable's reviews of #1367 and of the stack. Cause: `schedule_until::<true>` (tasks.rs) called `wait_external` for
+every pending timer and native request when nothing was ready, also those of frames the end gave up (ABANDONED) and
+never resumes. Fix: `Runtime::end_may_be_woken` (cold): wait only when a pending timer or request belongs to a RUNNING
+frame `of_the_end`; else report the stall at once. No timeout, nothing cancelled or removed (#1367 constraints).
+Worktree okkama-work/p-0750-1391, target t-0750-1391 (bin/okkama-base = a70c66fcf, okkama-fix, okkama-fix2 = head,
+gate profile); remove both after the merge.
+- u5 `stall`: 3.5 s → 0.5 s (JIT, GC stress, interpreter), same output and report. given_up_waits.ok `stall`,
+  `watch_stall` on the base: hang (cage timeout 60 s); on the fix: the report at once.
+- Tests: sparrow-core async_destroy_tests 19 (+2: `the_end_waits_only_for_timers_and_io_of_its_own_work`,
+  `a_stall_of_the_end_is_reported_before_a_given_up_tasks_timer_fires`; also with `SPARROW_CORE_INTERPRET=1`,
+  `SPARROW_CORE_GC_STRESS=1`); tweed_ownership 207 (+4, tests/root_cleanup/given_up_waits.ok under a 120 s watchdog,
+  three engines), with and without `OKKAMA_VERIFY_OWNERSHIP=1`; layout_runtime 2 (Runtime unchanged).
+- Mutations: always wait (unit order test + 3 integration red, watchdog), never wait (control red), any running frame
+  wakes (unit + 3 integration red), settled frames count, timers only, requests only (unit red; requests-only also
+  the control).
+- Differential base vs fix (gate, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** and rstack/probes (2868 shape ×
+  switch × JIT/GC stress/interpreter pairs): 0 changed but f3 `leaves_child`/`leaves_group_child` (the known timer
+  race: every order appears on both binaries); wall time moved only on u5 `stall`. t/, examples, Bible examples (687 ×
+  JIT/interpreter): 0 changed; std/async `run -t` (11 × 2): 0 changed. Machine code of `schedule`, `publish`,
+  `run_body` identical to the base. Bible `build.py --check` green.
+
+## Ownership stack for 0.7.5 — release/075-ownership-stack, from release/075 a5b2aa2f5 (2026-12-06)
+
+One candidate for a single fast-forward into release/075, in this order: #1354 (2 commits), #1356 (4), #1367 (11:
+the lone branch's chain before its rebase, then A2's tests and texts, and its state; #1316's and #1382's entries kept
+in every commit), #1347 (7, the local rebase 49d04ed6a over #1356, the missing `}` in tweed_ownership.rs restored in
+its tests commit), F2 (#1362, new), the stack's texts. Worktree okkama-work/p-0750-stack, target t-0750-stack; base
+binary for the differential: p-0750-stack-base (a5b2aa2f5), t-0750-stack-base. Remove all three after the merge.
+- F2 (#1362): `queue_private` puts a channel's capability in a queue of its own, taken after the Futures in
+  `region_close_until`'s first loop. b2 `group_bound`/`spawn_bound` (one channel) and b1 (the pair) now equal their
+  fresh twins (before: the message destroyed under the child); asyncq `spawn_bound`, `spawn_bound_unread` exit 0 with
+  the async destroy after `main ends` (#1367). Not a twin: asyncq/b2 `group_bound_unread` keep the end until the
+  group closes (lent to the group, Bible 20.9), the fresh twin closes it with the child. Tests: tweed_ownership
+  `a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it` (tests/channel_cycles/
+  one_channel.ok, async_destroy.ok, tasks.ok), unit `a_close_queues_a_channels_capability_after_the_futures_not_with_
+  the_groups`. Mutations: the capability back with the groups (both red), capabilities before the Futures (cli red).
+- Texts: CHANGELOG [Unreleased] (Fixed #1362; #1356's entry with #1367; Known limitations #1363, #1364, #1360/#1356
+  without the "cannot await" sentence, #1367's old paragraph gone), Bible 20.9 EN/RU, decisions (R3 settled).
+- Head checks (debug): tweed_ownership 202/202 and channel_pins 15/15, with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  sparrow-core `--lib` packet_tests 46, channel_cycle_tests 8, async_destroy_tests 17 (also with
+  `SPARROW_CORE_INTERPRET=1` and `SPARROW_CORE_GC_STRESS=1`), layout_runtime 2 (hot part 5920, `PINNED_SIZE` 6248 from
+  #1347's `channel_packets`, unchanged by F2). Every ticket boundary compiles with its tests; `gen.py --check` green
+  at every commit; Bible `build.py --check` 256/256.
+- Differential release/075 a5b2aa2f5 vs the head (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with
+  fr1367 and asyncq (819 shapes × JIT, GC stress, interpreter, `PACKET_MIN=1`): 167 changed: 114 exit 0 both with a
+  new order (the stack's fixes), 23 exit 1 → 0 and 26 exit 1 → 1 (refused "in a synchronous scope" on the base), 2
+  exit 0 → 1 (fr1367 pa, pa2 `root_keeper`: A2), 2 p16 compiler-recursion crashes alike. q3/q5/asyncq/pa3 exit 0.
+  Against the union binary of #1367's check (t-0750-1367/bin/okkama-union-v3) the JIT runs are equal but p16 and f3
+  `leaves_group_child` (two timers race, as noted). Leak counters left: c1 hidden forms (#1363, 8 runs of 2 copies,
+  leaking on the base too) and a2 (#1364, 4). a2 `own_unread`, `own_taken` did not leak on a5b2aa2f5: there #1312's
+  rule C destroyed the message before it was read (#1365); they leak now as on 0.7.4. No double destroy. t/ and examples with the Bible's (419 × JIT, interpreter): 0
+  changed (servers exit 232 in the cage on both); std/async `run -t` (11 × JIT, interpreter): 0 changed.
+- PR #1390, CI pull_request 47665966858 (Linux "Tests (debug)"): two tweed_ownership tests failed on d35401ffc (push
+  CI 47661758787 green on the same SHA): the destroy trace empty in one engine's run, stdout and exit equal. Cause: the
+  test harness, not the runtime. #1362's and #1347's tests both run tasks.ok's `group_fresh`, and `three_engines` and
+  `run_with` named their directory by the shape and the process only, so one test's `remove_dir_all` took the other's
+  trace (both messages name /tmp/tweed-channel-cycles-tasks-group_fresh-13710; removing the directory 0.2 s into a run
+  gives exit 0, the same stdout and an empty trace). Fix d470160b0: `run_dir` adds a per-call counter; regression test
+  52a4286c2 (mutations red). Linux debug in Docker, whole tweed_ownership: d35401ffc 1 failure in 10 runs (the same
+  message); the fix 0/20 unloaded and 0/20 with six busy loops, the two tests alone 0/25 on 2 CPUs with six busy
+  loops; the head with the regression test 0/5 loaded. Fable's final review of the stack (r075/fable-review-stack.md):
+  merge; T1–T4 applied (CHANGELOG #1362, Bible RU 20.9, a packet_tests comment, this entry).
+
+## #1347 channels whose unread messages hold only each other's capabilities — fix/1347-two-channel-cycle (2026-12-06)
+
+Branch from release/075 d60f96c7f; worktree okkama-work/p-0750-1347, target t-0750-1347. Not merged (the coordinator
+merges). Runtime only (decisions.md, #1347's entry): `Channel::in_packets`, `Runtime::channel_packets` (cold),
+`capability_moved` counts entering/leaving another channel's packet, `take_packet` for every packet taken,
+`closed_channels` (forward walk plus fixpoint) from `channel_released` and `packet_held_only_by_itself`.
+- Layout: hot part unchanged (5920), `PINNED_SIZE` 6240 → 6248 (+8, the boxed map). Micro A/B not run for this ticket:
+  only moves of channel capabilities and packet closes touch the new code; the release's micro A/B covers it.
+- Tests: tweed_ownership `CHANNEL_CYCLES` (two channels: fresh, bound, closed, mixed with an own capability, main's
+  scope; borrowed capabilities handed in by pins, `backs`; three in a ring; a read breaking the cycle; a receiving end
+  kept outside), three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`, expectations from read twins on d60f96c7f; sparrow-core
+  `channel_cycle_tests` (4). tweed_ownership 167/167 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1,
+  packet_tests 40/40, layout_runtime 2/2. Mutations: see the tests commit (the drop on leaving a packet only adds walks
+  that close nothing: caught by a unit test only).
+- Differential d60f96c7f vs the fix (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's probes p/n, joint j1–j11, joint2
+  and joint3 k-probes, 246 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: only n2 `two_channels`
+  changed (now destroys both messages; no leak counter left anywhere); k1 `future_lent` timed out once under load on both,
+  equal when rerun alone. t/ and examples with the Bible's examples, 419 programs × JIT and interpreter: 0 changed
+  (web/login.ok timed out on the base under load, equal alone); std/async `run -t` 11 modules: 0 changed. The #1347
+  counters fire in no corpus program.
+
+### After Fable's review of 13720ee09 (rebased on release/075 4e28cdfa9, 2026-12-06)
+
+Review: scratchpad r075/fable-review-1347.md. Done here: F1 (1ad6d7227), F3 (734294a57), tests (3454a3dfb), the hidden
+form back in Known limitations (#1363). Not here: F2 (#1362, after #1354/#1356; done on the ownership stack, see its
+entry); a2 (an outside pin gone, nobody took the capability: the messages stay, as on 0.7.4; #1364).
+- Visible without F2: a bound receiving end that a group child or a spawned task borrows (`b1 group_bound`,
+  `spawn_bound`) dies before the child takes it; the pair then closes under the child, which reads a destroyed message
+  (on the base the leak hid it). F2 must land before the release.
+- F3, Fable's p1 (median of 5, release, no cage), N = 100/200/400/800: base 0.028/0.027/0.029/0.029 s; before
+  0.028/0.033/0.066/0.309 s; after 0.028/0.029/0.033/0.040 s. Debug after: N=800 0.420 s (before: 4.42 s).
+- Tests: tweed_ownership 174/174 and channel_pins 15/15 with and without OKKAMA_VERIFY_OWNERSHIP=1, channel_cycle_tests
+  7/7, packet_tests 40/40, layout_runtime 2/2 (Runtime unchanged by the review). Mutations: the tests commit.
+- Differential 4e28cdfa9 vs the head (debug, cage, OKKAMA_VERIFY_OWNERSHIP=1): Fable's p/n, joint, joint2, joint3 and
+  r1347 probes, 312 shapes × JIT, GC stress, interpreter, `SPARROW_CORE_PACKET_MIN=1`: of the old probes only n2
+  `two_channels` changed; r1347: the former leaks now close, a1 `own_then_outside` and f1 `own_lent` are right again
+  (#1312's form), a2 `own_*` leak instead of destroying early (as 0.7.4), b1 `group_bound`/`spawn_bound` (F2). Leak
+  counters left: a2 (4) and c1's hidden forms (4). t/ and examples with the Bible's examples, 419 programs × JIT and
+  interpreter: 0 changed (web/chat.ok timed out on the base's interpreter, servers time out in the cage on both);
+  std/async `run -t` 11 modules: 0 changed. No #1347 walk in any corpus program.
+
+## #1367 the end of the program awaits an async destroy — fix/1367-root-awaits-async-destroy, from release/075 4e28cdfa9 (2026-12-06)
+
+Worktree okkama-work/p-0750-1367, target t-0750-1367; union check (local, not pushed) in p-0750-1367u / t-0750-1367u:
+fix/1347-two-channel-cycle 49d04ed6a (over #1356 012b90021 over #1354 cce7e3a62) + F2 patch + this fix. Design:
+decisions.md (#1367 entry), scratchpad r075/d1367-design.md; Fable's review r075/fable-review-1367.md (F1–F5, T1).
+- Runtime: `close_root_awaiting` (awaits = true), `await_root_destroy` (shielded, observed destroy Future and the
+  scheduler `schedule_until::<true>`), `end_cleanup_round` (what a destroy left; none after an engine stop, F4),
+  `fold_let_go_failures`. Resumes by state (`tasks::End`, `of_the_end`, ABANDONED bit, `abandon_spawned`), after the
+  review's prototype 2; the first rule (serial above `from`) is gone. No Runtime field.
+- Probes: q3/q5/asyncq on the union exit 0, each destroy once and in order, four configurations with
+  `OKKAMA_VERIFY_OWNERSHIP=1`; fr1367 f1, f2, f3 stuck_rounds, f5, f5b fixed; pa3 root_keeper on the union exit 0.
+  A2, owner 2026-12-06 ("an unfinished cleanup is an error"): pa/pa2 root_keeper (a destroy at the end that needs a
+  task the end cancelled) exit 1 on the union where release/075 lost the destroy (exit 0); with `main` failing, its
+  report and code stay, the cleanup failure follows once (test `cancelled_dependency.ok`).
+- Tests: tweed_ownership `root_cleanup_shape` block (tests/root_cleanup: end, let_go, closed_by_root,
+  stalled_destroy, several, cold_future, cold_future_started; 17 tests, three engines, also with verification);
+  sparrow-core async_destroy_tests (10 for #1367). Mutations (scratchpad r075/d1367/mut.py): every point turns a test
+  red. Union: tweed_ownership 200/200 with and without verification.
+- Differential 4e28cdfa9 vs the final code (debug, cage, `OKKAMA_VERIFY_OWNERSHIP=1`): probes r075/** with fr1367
+  (811 shapes; JIT, GC stress, interpreter, `PACKET_MIN=1`): 49 changed, every one refused on the base ("released in a
+  synchronous scope"): 23 now exit 0, 26 still exit 1 with their own report; none from exit 0 to a failure (the p16
+  compiler-recursion probes crash alike); configurations agree but f3 leaves_child (two timers race, as in Fable's
+  run). t/, examples and the Bible's (419; JIT, interpreter): 0 changed; std/async `run -t` (11): 0 changed. No new leak
+  counter or double destroy. Bible `build.py --check` 256/256. Rebased on release/075 0eb49b22b (#1316: std and its
+  tests; documents only conflicted).
+- fix/1347-two-channel-cycle 49d04ed6a's tweed_ownership.rs misses a `}` after
+  `a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds`. Stack texts to replace:
+  scratchpad r075/d1367/stack-texts.md.
+
+## #1356, owner's variant — fix/1356-carry-futures (2026-12-06)
+
+On top of fix/1354-keeper-futures (worktree okkama-work/p-0750-1356, target t-0750-1354). The child that leaves at its
+group's drain carries its Futures, not groups or channels (owner: no new async-destroy failure); it leaves once the
+close's groups have closed.
+- Runtime: `lent.rs::lend_runnable`, lend's owner-of-keeper check; `region_close_until` calls `lend_runnable` for
+  the Futures out of drained regions once no group is left in its queue (Fable's review R1/R2 of 5e6af9945, whose
+  `Closing.groups`/`queued_as_group` are gone).
+- Tests: tweed_ownership 172/172 with and without `OKKAMA_VERIFY_OWNERSHIP=1` (k14 drain forms; `ends_cleanly_once`
+  over k17 newer, k9 inner_group, k16 block_fails_inner, newer_lent, q4 message_first/group_first/twin; q2 kept and
+  kept_pipe against their twins; k16 two_groups_own*); packet_tests 46/46.
+- R3 settled by #1367 (the end awaits an async destroy): on the stack q3 `root_keeper`, `then_drained` and q5
+  `spawn_running` end with exit 0, each destroy once.
+- Probes against release/075: changed exactly the five #1354 forms of the branch below plus k14 `root_keeper`,
+  `then_drained`, `twin_root`; k17 `newer` stays clean, `older` fails as on release/075; newer_lent, k9 inner_group,
+  k16 block_fails_inner unchanged (#1356 stays open for groups).
+- Probes j1–j11, p/n unchanged (only n2 `two_channels`, #1347). Differential release/075 vs this branch (debug, cage,
+  JIT and interpreter): t/ 70, the Bible's examples 256, examples/ 342: 0 changed, no double destroy; std/async
+  `run -t` 11 modules: 0 changed (before the R1/R2 fix; the repeat after it is in the coordinator's report). Mutations: drained Futures
+  never leave, they leave before the close's groups (as 5e6af9945 did), the holder stays: each caught by a unit and an
+  integration test; lend's owner check: unit test only (defensive).
+
+## #1354 alone — fix/1354-keeper-futures (2026-12-06)
+
+Owner, 2026-12-06: no new async-destroy failure from #1356, so the joint diff fix/1354-1356-keeper-futures (pushed,
+not merged) is replaced by two branches from release/075 4e28cdfa9: this one (#1354) and fix/1356-carry-futures on
+top of it (worktree okkama-work/p-0750-1356). Worktree okkama-work/p-0750-1354, target t-0750-1354.
+- Runtime: `lent.rs::taken_by_keeper` (holder follows its Future; a finished one pins its result's borrows; one that
+  can still run gets a holder without pins, `publish` pins later), called from `lend`'s `taken` loop and from
+  `region_close_until`'s finished-child branch. No Runtime field (`--lib layout_runtime` green).
+- Tests: tweed_ownership block at the end (`keeper_shape`: three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`; files
+  `tests/result_borrows/k5.ok`, `k14.ok`, k6 `taken_running`), 167/167 with and without `OKKAMA_VERIFY_OWNERSHIP=1`;
+  channel_pins 15/15; packet_tests 44/44 (four new).
+- Probes against release/075 (debug, cage, JIT/GC stress/interpreter/`PACKET_MIN=1`): changed exactly k5
+  `taken_running_receiver`, `taken_running_argument`; k14 `two_readers`, `with_finished_child`,
+  `with_finished_child_later` (each now equal to its finished twin). k14 `root_keeper`, `then_drained`, `twin_root`
+  stay as on release/075 (they need the drain of fix/1356-carry-futures); nothing got worse.
+- Probes j1–j11, p/n: unchanged (only n2 `two_channels`, #1347, leaks, as on release/075). Differential release/075
+  vs this branch (debug, cage, JIT and interpreter; stdout, exit, report, destroy trace): t/ 70, the Bible's examples
+  256, examples/ 342: 0 changed, no double destroy; std `run -t` std/async (11 modules): 0 changed. Bible --check green.
+
+## #1382 the editor leaves out `missing-docs` warnings — fix/1382-lsp-missing-docs, from release/075 (2026-12-06)
+
+Worktree okkama-work/p-0750-1382, target t-0750-1382 (remove after merge). The LSP had no diagnostic configuration
+(initializationOptions carry only `stdlibPath`/`importDirs`), so the narrow filter: `lsp.rs::shown_in_editor` drops a
+diagnostic with code `missing-docs` and severity Warning before publishing (own file, copies on the import line).
+A completed std wave's `missing-docs` error still publishes (it fails `check`). No flag; `okkama lint`/`man`, doctests,
+std documentation gates, `ide::lint`/`ide::index` unchanged; `Inspection.diagnostics` still carries the warning.
+Playground (okkama-wasm) not touched. Docs: `okkama lsp --help`, Book 28.3 EN/RU, vscode-okkama README, pipeline.md.
+- Tests: cli `lsp_leaves_out_missing_docs_and_publishes_the_rest` (stdio, default invocation: open, type and syntax
+  errors on didChange, back to the text, opened import's own lint and its error copied on the import, then
+  `okkama lint` still names all ten declarations); `lsp_an_importer_does_not_replace_an_open_file_diagnostics` now
+  uses `unresolved-doc-link`; unit `the_editor_leaves_out_only_missing_docs_warnings` (bin test: Wave only, the hook
+  refuses `--bin`). Mutation (filter off): both cli tests fail.
+
+## #1316 a shared client's opening owns its connecting — fix/1316-shared-opening, from release/075 4e28cdfa9 (2026-12-06)
+
+Worktree okkama-work/p-0750-1316, target t-0750-1316 (macOS, gate profile), Docker volume
+okkama-gate-target-p-0750-1316 (Linux gate okkama and cli tests); remove all with the worktree. Std only
+(http/client.ok; decisions.md, #1316 entry): `HttpSharedClientConnector`, `take(key, url)`,
+`transport.opening(connector.connecting(url))`. Not merged into release/075 (the coordinator merges).
+- Measured (`OKKAMA_DEV=runtime`, "discarding group: values kept until it closes"): two requests on one opening, both
+  timing out (no socket, cage), 3 events: h2 9 → 0, mixed 6 → 0; 30 events: 90 → 0, 60 → 0. With a server (Docker),
+  the first leaving by its timeout or cancelled, the second and a third answered: base 10 → 0; root entries 0 on both.
+- Tests: std server.ok `a request waiting for the connection another opens is answered after that one leaves
+  (#1316)` (h2c and mixed, timeout and cancel; JIT, interpreter, `OKKAMA_VERIFY_OWNERSHIP=1`, GC stress); cli
+  `a_shared_clients_opening_keeps_nothing_of_a_request_that_left` (h2c, mixed, HTTP/1.1 control; counters). Mutations:
+  base client.ok and a `let`-bound connecting in `take()` fail the cli test (kept 10); closing the conversation for
+  the waiters and a leaving request awaiting the opening fail the std test.
+- Differential vs release/075 (Docker, Linux gate okkama): 25 std http/web modules `run -t` identical (76 passes, plus
+  the new one), also under `OKKAMA_VERIFY_OWNERSHIP=1` and the interpreter; examples/web and examples/http (14) and the
+  Bible's 24-*-tests, JIT and interpreter, all green on both; t/ imports no HTTP.
+- PR #1368, CI 47643873918 (Linux "Tests (debug)"): the cli test's first case printed `h2 timeout: a timed out late`.
+  Cause: the old check bounded a's leaving at its deadline + 1 s, and the first timeout of a run pays the JIT's
+  compile of the leaving path (the same on release/075's client). Docker, debug okkama: first timeout case +430…480 ms
+  past the deadline (whichever protocol runs first; h2 again later +2…9 ms), gate build +240 ms, interpreter +68 ms;
+  with 4 busy loops on 2 CPUs +1.4…1.5 s, base and fix alike ("late"). Fix of the check (cli and std test): a leaves by
+  its own deadline (not before it on a timeout), while b still waits (`!b.done()`) and before b's deadline: a request
+  that waited for the opening (held by the gate until a left) could leave only at b's deadline. No bound on the
+  machine's time past the deadline; b starts 3.5 s after a (cli, limit 4 s; std 2.5 s, limit 3 s), so that much
+  slowness is tolerated. Debug, loaded: 20/20 pass (a left 5.3–5.5 s with limit 4 s, ≥ 3.2 s before b's deadline),
+  unloaded 10/10; the "awaits the opening" mutant now prints `late` (a left 7.76 s, b's deadline 7.72 s), the "closes
+  for the waiters" mutant fails b.
+
+## #1305 HTTP/2 per-frame cost — perf/1305-h2-frames, from release/075 d60f96c7f (2026-12-06)
+
+Worktree okkama-work/p-0750-1305, target t-0750-1305; Linux toolchains okkama-work/tc-0750-1305 (release/075) and
+tc-0750-1305b (with the Sparrow commit), Docker volume okkama-gate-target-p-0750-1305 (remove with the worktree).
+Design and what was not taken: decisions.md, #1305 entry. Commits: Sparrow byte buffers copy slices (2047c8ad2);
+HTTP/2 buffered reading, grouped writes, four-frame grants, end of stream on the last DATA frame (std internals only,
+`inventory_std.py --write` changes one internal module's title).
+- Measured (one process, client and server, h2c loopback, Docker, interleaved A/B, the bench program in the session
+  scratchpad): 4 MiB PUT 35–41 → 10.6–11.1 ms, GET 34.5–35.6 → 10.8–11.0 ms, 3-byte PUT 473–500 → 358–377 µs, HTTP/1.1
+  unchanged; curl → Okkama server PUT 21–23 → 10 ms, GET 7.4–8.1 → 4.0 ms. Std alone took the PUT to ~20 ms; the
+  native buffer fix the rest. Per DATA frame: 146 → 39 awaits, 89 → 25 futures, 577 → 227 region adds; bytes
+  allocated unchanged (~6.5 copies of a payload byte over both sides).
+- Micro A1 B1 B2 A2 (n 20 000, 5 runs; 35 http2-* cells plus io-buffer-writing, http-body-stream, http1-body-bytes,
+  websocket-reading-frame): −25% geomean; the two slower cells (+2.4%, +4.5%) are noise on a BAAB recheck.
+- Tests: http2_reading (buffered frames, rule faults, frame limit), http2_output (one write per wake, cancelled group
+  left out), http2_sending (four-frame group), http2_session/http2_server (END_STREAM on the last DATA frame; a
+  buffered HEADERS keeps its CONTINUATION under the headers deadline); each mutant fails its test. HTTP/2 std modules
+  also under `OKKAMA_VERIFY_OWNERSHIP=1` and `SPARROW_CORE_GC_STRESS=1`; curl (nghttp2 1.64) interop PUT/GET correct.
+- Left: copies of DATA payloads (byte slices always copy, body buffer append/read, joins), the per-write cost of
+  `StreamConnection.write_bytes`, a larger default SETTINGS_MAX_FRAME_SIZE/window (owner), small-request cost (stream
+  setup, not frames).
+
+## Second joint review (Fable) on b380a2e98: fix A for Futures, the keeper of a child in two groups (2026-12-06)
+
+On fix/1346-result-borrow-pin (worktree okkama-work/p-0750-1314, target t-0750-1311), PR #1355:
+- `region_add`'s `lone_frame` path owns a Future another holder pins (k3 `discarded_touch`,
+  `discarded_running_touch` equal their bound twins); the big-array summary follows only an adopting walk (4.4).
+- The keeper rule also runs for a child the closing region already owns (k1 `two_groups` equals
+  `two_groups_reversed`). Not done, ticket #1356: a sibling group newer than the child's (k1 `newer_lent`).
+- Tests (three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`): `a_dropped_future_a_child_awaits_through_a_pin_is_the_
+  receiving_scopes`, `a_child_in_two_groups_keeps_its_borrowed_group_with_it`; each mutation turns its test red.
+- Words: SIBLING_GROUP and decisions.md say "older"; Bible 11.5 (EN, RU) and CHANGELOG #1353: the value waits for
+  whoever keeps it for the task (its group or the program), and the CHANGELOG names the later destroy of a value an
+  unread message or a kept result borrows when passed to a new child (k4).
+- Next: the #1346 executor (20.9, tests k6).
+
+## #1346 layout: `result_pins` is in Runtime's cold part (2026-12-06)
+
+On PR #1355, CI's layout guard on macOS (`layout_runtime_hot_part_and_size_are_pinned`) failed: Runtime's hot part grew from 5920 to 5944 bytes, because #1346 added `result_pins: Vec<(Word, Word)>` to `Resources`.
+
+The field now lives in Runtime's cold part, next to `let_go_failures`, so the hot part stays at 5920. Only closes that have such children touch it. `PINNED_SIZE` goes from 6216 to 6240 (+24). Following the guard, the micro A/B is measured again before release; for 0.7.5 it is required anyway.
+
+Checks: `--lib layout_runtime` and `packet_tests` (40/40); `tweed_ownership` result_borrow (7) and async_destroy (7).
+
+## #1346 a result keeps what it borrows through its destroy — fix/1346-result-borrow-pin (2026-12-06)
+
+Rebased over fix/1311-ownership-cycles ef6a51951 (with fix A) and #1314's commits; worktree okkama-work/p-0750-1314,
+target t-0750-1314. Runtime (decisions.md, #1314's entry): `pin_result_borrows` in the close's finished-child branch,
+in `publish` and in `lend` (fix B), the holder released when the closing region's destroys have ended
+(`defer_result_pins`); `drop_result_pins_of` removed (#1311's closing-region drop covers it). Bible 20.9 EN/RU,
+CHANGELOG Fixed and Known limitations (#1354). Tests: tweed_ownership `RESULT_BORROWS`, the async destroy, and
+`result_borrows_shape` over `tests/result_borrows` (Fable's j2–j10 probes: fix B, G2/G3/G4/§4.1 interactions, fix A,
+main failing, a failing destroy); 158/158 with and without OKKAMA_VERIFY_OWNERSHIP=1, channel_pins 15/15,
+packet_tests 40/40. Mutations: see the fix B commit. Probes (release builds, cage, JIT/GC stress/interpreter): j1–j11
+fix B changes only j2 late_group/late_root and j3 lent_outer_group/lent_outer_root; p/n unchanged by fix B, n2
+two_channels still leaks (#1347). Differential v0.7.4 vs this head (release builds, cage, JIT and interpreter;
+stdout, exit, report, destroy trace): t/ and examples with the Bible's examples, 419 programs, 0 changed, 0 leak
+counters, 0 double destroys; std/async `run -t` 11 modules, 0 changed (lock.ok and semaphore.ok repeat 3 trace lines
+on both sides: their tests run apart). Bible build.py and --check green with this head.
+Second joint review (Fable): Bible 20.9 and CHANGELOG name both cases not covered (#1354, #1357); tests k6 `late`
+and `lent` (`tests/result_borrows/k6.ok`): a suspended async destroy of the result on fix B's `publish` and `lend`
+paths, three engines, with and without OKKAMA_VERIFY_OWNERSHIP=1; mutations: without the call in `publish` the `late`
+test fails, without the one in `lend` the `lent` test.
+
+## #1314 a finished Future keeps no argument for a lent child — fix/1314-finished-future-lend (2026-12-06)
+
+Branch from release/075 ff74aa0aa; owner's decision (decisions.md): variant B, scope narrowed after Fable's joint
+review (a Future that finished with a result and is then given to a child; not extended). Runtime: `walk` (lent mode)
+and lent's `pin_stops` take a DONE Future's result and its own regions' entries (`failures.rs::finished_holdings`).
+Measured: a child given `f = lamp.shine()` after `await f` kept `lamp` to the keeper's end; 100 spawns kept 300 root
+entries, 10 000 spawns RSS 29.6 MB; after: `off` right after `lend ends`, root 200, RSS 27.8 MB. Tests: tweed_ownership
+block (11 cases, three engines), packet_tests two unit tests; Wave 47575025647 and, after the text, 47584493444 green.
+On top of #1311 (cherry-picked in fix/1346-result-borrow-pin): tweed_ownership 142/142, packet_tests 40/40; conflicts
+only in appended test blocks and documents.
+
+## #1311, #1312, #1345: no ownership cycles, option B′ — fix/1311-ownership-cycles, local, not pushed (2026-12-06)
+
+Worktree okkama-work/p-0750-1311 from release/075 ff74aa0aa (v0.7.4); target t-0750-1311 (cloned from Fable's
+t-0750-fable). Not merged: the coordinator merges, before #1314 (p-0750-1314), with a joint review of both rules.
+Design: Fable's review (B′, G1–G4 and rule C; decisions.md). Commits by step: G4 (#1345), G1+G2, G3, rule C (#1312),
+the G1 keep re-walk, tests, documents.
+- Probes (Fable's p1–p7, n1–n7, 94 shapes, JIT, interpreter, GC stress, `SPARROW_CORE_PACKET_MIN=1`): every former
+  leak prints what its twin prints and leaves nothing owned at shutdown; every control unchanged; the four
+  configurations agree. Still leaking: n2 `two_channels` (#1347, out of scope).
+- Tests: tweed_ownership block at the end (`GROUP_CYCLES`, `OWN_GROUP`, `PINNED_RESULT`, `OWN_CHANNEL`, three engines,
+  census and `identity left owned at shutdown` = 0; `the_gate_treats_a_kept_packet_as_its_members` at
+  `SPARROW_CORE_PACKET_MIN=1`); packet_tests `owns_region`, G3, until-closed pins, G4, the keep re-walk. Mutations: see
+  the commit of the tests (only the unpin of a value moved to the keeper is uncaught: defensive).
+- Local differential v0.7.4 debug vs this branch's debug, in the cage: t/ 70, examples 77, the Bible's examples 268, on
+  the JIT and on the interpreter: 0 changed stdout, exit, report or destroy trace; 0 leak counters on either side; the
+  gate and rule C counters fired nowhere. std `run -t`, 506 modules on the fix (120 refused by the cage: network,
+  processes): no gate, rule C or leak counter.
+- Joint review (Fable): merge after fix A. Fix A (#1353, owner 2026-12-06: the receiving scope owns a value another
+  holder pins; destroyed with it if the reader has finished, else after the last hold; once) in `region_add`, Bible
+  11.5 EN/RU; a running lent child whose group drains gets the root as keeper (a borrowed sibling group goes with it).
+  Tests j4, j7, j11, the sibling group (three engines plus `OKKAMA_VERIFY_OWNERSHIP=1`), unit tests for fix A and the
+  closing-region drop; mutations in the commit.
+- Differential v0.7.4 vs the new head (debug, cage): t/ 70, examples 77, Bible examples 268, JIT and interpreter: 0
+  changes. Probes 94 + 52 (j1–j11), JIT, interpreter, GC stress, `SPARROW_CORE_PACKET_MIN=1`: the configurations
+  agree; only `two_channels` (#1347) still leaks. std `run -t` 506 modules: no gate, rule C or leak counter; fix A fires
+  in std/http/http2_session.ok (80 adds), with the same output and destroy trace as v0.7.4 (JIT, interpreter).
+- Open: micro A/B of async and channel cells (`publish`, `hand_over`, `region_add` gained one check each).
+
 ## Release 0.7.4 candidate (2026-12-05)
 
 - Code: release/074 1816c63b0. CI, Audit, Wave, Miri and Packages (47538047174) are green on it.

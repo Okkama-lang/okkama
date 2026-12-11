@@ -24,6 +24,7 @@ pub use codec::{CodecError, MAX_FILE_BYTES, VERSION, decode, encode};
 pub use liveness::{LiveSets, MAX_LIVENESS_BYTES, live_counts, live_sets, live_weight, written};
 pub use okkama_runtime_abi as abi;
 pub use operand::{Access, Operand};
+pub use typing::{HandleNames, abi_type_matches, native_signature_matches};
 
 use std::fmt;
 

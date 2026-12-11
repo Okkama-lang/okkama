@@ -2,9 +2,12 @@
 //!
 //! Каждый открытый файл после изменения проверяется заново целиком: разбор,
 //! импорты (открытые файлы берутся из буферов редактора), мягкий анализ
-//! ([`okkama_compiler::lowering::inspect`]). Проверка программы со всей std
-//! занимает ~0.1 с, поэтому кэша нет; изменения, пришедшие подряд,
-//! объединяются в одну проверку.
+//! ([`okkama_compiler::commands::inspect_module`]). A file is analysed with the
+//! other files of its module (#1399, [`source_set`]): the ones `blade.toml`
+//! lists, or, outside a project, the files of its directory that declare the
+//! same module and that it needs. Проверка программы со всей std
+//! занимает ~0.1 с, поэтому кэша анализа нет (only closed files' headers are
+//! kept); изменения, пришедшие подряд, объединяются в одну проверку.
 //!
 //! Возможности: диагностики, наведение, переход к определению, структура
 //! файла, дополнение, подсказка сигнатуры, вхождения и подсветка, переименование
@@ -40,6 +43,8 @@ use serde_json::Value;
 
 use super::FileLoader;
 
+mod source_set;
+
 /// Открытый файл.
 struct Document {
     path: PathBuf,
@@ -59,6 +64,19 @@ struct Server {
     documents: HashMap<String, Document>,
     stdlib: Option<PathBuf>,
     import_dirs: Vec<PathBuf>,
+    /// Closed files' module headers, for finding a file's module (#1399).
+    headers: source_set::Headers,
+}
+
+/// The id of the server's request that asks the client to report changed `.ok` files and `blade.toml` (#1399).
+const WATCH_REQUEST: &str = "okkama/watch-sources";
+
+/// The client can be asked to report changed files (`workspace/didChangeWatchedFiles`) by registration.
+fn watches_files(params: &Value) -> bool {
+    params
+        .pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// The position encoding to use with a client (#48): UTF-8 — byte offsets,
@@ -152,11 +170,22 @@ pub fn run() -> ExitCode {
                 .collect()
         })
         .unwrap_or_default();
+    if watches_files(&params) {
+        // A file added, changed or removed on disk changes the modules of the open files (#1399).
+        let registration = serde_json::json!({"registrations": [{
+            "id": "okkama-sources",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [{"globPattern": "**/*.ok"}, {"globPattern": "**/blade.toml"}]},
+        }]});
+        let request = Request::new(WATCH_REQUEST.to_string().into(), "client/registerCapability".to_string(), registration);
+        let _ = connection.sender.send(Message::Request(request));
+    }
     let mut server = Server {
         connection,
         documents: HashMap::new(),
         stdlib,
         import_dirs,
+        headers: source_set::Headers::default(),
     };
     let code = server.serve();
     drop(server);
@@ -277,6 +306,15 @@ impl Server {
                     dirty.push(uri.to_string());
                 }
             }
+            "workspace/didChangeWatchedFiles" => {
+                // Another file of a module, a listing or an import changed on disk: every open file again.
+                for change in params.get("changes").and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(path) = change.get("uri").and_then(Value::as_str).and_then(uri_path) {
+                        self.headers.forget(&source_set::canonical(&path));
+                    }
+                }
+                dirty.extend(self.documents.keys().cloned());
+            }
             DidCloseTextDocument::METHOD => {
                 let Some(uri) = params.pointer("/textDocument/uri").and_then(Value::as_str) else {
                     return;
@@ -310,29 +348,51 @@ impl Server {
         loader
     }
 
+    /// The open documents' texts by canonical path.
+    fn open_texts(&self) -> HashMap<PathBuf, Rc<str>> {
+        self.documents
+            .values()
+            .map(|document| (source_set::canonical(&document.path), Rc::clone(&document.text)))
+            .collect()
+    }
+
     fn check(&mut self, uri: &str) {
         let Some(document) = self.documents.get(uri) else {
             return;
         };
-        let name = std::fs::canonicalize(&document.path)
-            .unwrap_or_else(|_| document.path.clone())
-            .display()
-            .to_string();
-        let Ok(source) = SourceFile::new(name, document.text.to_string()) else {
+        let name = source_set::canonical(&document.path).display().to_string();
+        // The file and the other files of its module (#1399), in name order, as `okkama check` takes them.
+        let open = self.open_texts();
+        let (path, text) = (document.path.clone(), Rc::clone(&document.text));
+        let set = source_set::source_set(&path, &text, &open, &mut self.headers);
+        let mut sources = Vec::with_capacity(set.len());
+        for (path, text) in &set {
+            match SourceFile::new(path.display().to_string(), text.to_string()) {
+                Ok(file) => sources.push(file),
+                Err(_) if path.display().to_string() == name => return,
+                Err(_) => {}
+            }
+        }
+        let Some(checked) = sources.iter().position(|file| file.name() == name) else {
             return;
         };
-        let inspection = Rc::new(super::inspect_file(&source, |test_mode| self.loader(test_mode)));
+        let inspection = Rc::new(okkama_compiler::commands::inspect_module(&sources, checked, &mut |test_mode| {
+            self.loader(test_mode)
+        }));
+        let source = &sources[checked];
         let directory = Path::new(source.name()).parent().map(|dir| dir.display().to_string()).unwrap_or_default();
+        let in_module = |path: &str| sources.iter().any(|file| file.name() == path);
 
-        // Диагностики по файлам; ошибки других файлов — ещё и на первом импорте корня.
+        // Диагностики по файлам; ошибки других файлов — ещё и на первом импорте корня. The module's other files
+        // are not imported: their errors are only in them.
         let mut by_path: HashMap<String, Vec<lsp_types::Diagnostic>> = HashMap::new();
         by_path.entry(source.name().to_string()).or_default();
-        let import_range = inspection
-            .diagnostics
+        let shown: Vec<&ide::Diagnostic> = inspection.diagnostics.iter().filter(|found| shown_in_editor(found)).collect();
+        let import_range = shown
             .iter()
-            .any(|found| found.path != source.name())
-            .then(|| first_import_range(&source));
-        for found in &inspection.diagnostics {
+            .any(|found| !in_module(&found.path))
+            .then(|| first_import_range(source));
+        for found in shown {
             let mut diagnostic = lsp_diagnostic(found.range, found.severity, found.message.clone());
             if let Some(code) = &found.code {
                 diagnostic.code = Some(lsp_types::NumberOrString::String(code.clone()));
@@ -340,7 +400,7 @@ impl Server {
             if found.unnecessary {
                 diagnostic.tags = Some(vec![lsp_types::DiagnosticTag::UNNECESSARY]);
             }
-            if found.path != source.name()
+            if !in_module(&found.path)
                 && let Some(range) = import_range {
                     // Named as diagnostics name a found file (#1119), from where the checked file is.
                     let file = okkama_compiler::source::display_name(&found.path, &directory);
@@ -359,7 +419,7 @@ impl Server {
                 .push(diagnostic);
         }
         // Another open file publishes its own, fuller set (its linter, its
-        // `missing-docs`): what this file's check sees of it does not replace
+        // documentation links): what this file's check sees of it does not replace
         // that (#1017: the file checked last in a batch won).
         by_path.retain(|path, _| path == source.name() || !self.open_path(path));
         let previous = self
@@ -870,6 +930,15 @@ impl Server {
     }
 }
 
+/// Whether the editor shows a diagnostic (#1382): every one but a
+/// `missing-docs` warning, which would flag each public declaration while it
+/// is being written. `okkama lint` and the documentation gates still report
+/// it, and a completed std wave's `missing-docs` error (a `check` failure)
+/// still shows.
+fn shown_in_editor(found: &ide::Diagnostic) -> bool {
+    !(found.code.as_deref() == Some("missing-docs") && found.severity == ide::Severity::Warning)
+}
+
 /// Where copies of other files' errors go: the first import declaration, as
 /// the syntax tree has it (#1017: the first letters `import` anywhere, in a
 /// comment too, were taken); the first line when the file does not parse.
@@ -992,7 +1061,7 @@ mod tests {
         let uri = path_uri(app.to_str().unwrap()).unwrap().to_string();
         let library_uri = path_uri(path.to_str().unwrap()).unwrap().to_string();
         let (connection, _client) = Connection::memory();
-        let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new() };
+        let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new(), headers: source_set::Headers::default() };
         let mut dirty = Vec::new();
         for (uri, text) in [(&uri, text.to_string()), (&library_uri, library.replace("Integer amount", "Unsaved amount"))] {
             server.notification(Notification::new("textDocument/didOpen".into(), serde_json::json!({"textDocument": {"uri": uri, "text": text, "version": 1}})), &mut dirty);
@@ -1008,6 +1077,22 @@ mod tests {
         assert!(members.iter().any(|m| m.documentation.contains("Unsaved amount")));
         assert!(!members.iter().any(|m| m.label == "secret"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #1382: only a `missing-docs` warning is left out of the editor; its
+    /// error (a completed std wave), other rules and analysis errors stay.
+    #[test]
+    fn the_editor_leaves_out_only_missing_docs_warnings() {
+        let found = |code: Option<&str>, severity| ide::Diagnostic {
+            path: "a.ok".into(), range: ide::Range::default(), severity, message: String::new(),
+            code: code.map(str::to_string), unnecessary: false,
+        };
+        assert!(!shown_in_editor(&found(Some("missing-docs"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(Some("missing-docs"), ide::Severity::Error)));
+        assert!(shown_in_editor(&found(Some("unresolved-doc-link"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(Some("doc-note"), ide::Severity::Warning)));
+        assert!(shown_in_editor(&found(None, ide::Severity::Error)));
+        assert!(shown_in_editor(&found(None, ide::Severity::Warning)));
     }
 
     #[test]

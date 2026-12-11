@@ -117,6 +117,12 @@ pub fn execute(
 
 /// Whether [`execute`] has a provider for `native`; the others are refused
 /// with [`Error::Unsupported`]. Sparrow checks its `ORIGIN` routes against it.
+/// #1234: what the widths and precisions of a `runtime/format::sprintf_values` pattern add to its text at most, in
+/// bytes: an engine measures it against a memory budget before the call builds it.
+pub fn sprintf_field_bytes(pattern: &str) -> u64 {
+    math::field_bytes(pattern)
+}
+
 pub fn provides(native: Native) -> bool {
     provider(native).is_some()
 }

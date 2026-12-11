@@ -1482,6 +1482,18 @@ impl Heap {
 
     // ---- arrays ----
 
+    /// #1234: an array of `count` elements that `fill` writes (all of them, allocating nothing), with no staging vector.
+    pub(crate) fn allocate_array_filled(&mut self, repr: Repr, count: usize, fill: impl FnOnce(&mut [Word])) -> Word {
+        self.counted("array", 0, count + 1);
+        let array = self.allocate(count + 1);
+        // SAFETY: room for the header and `count` elements, written by `fill` before anything reads them.
+        unsafe {
+            *(array as *mut u64) = header(ARRAY, repr, length(count));
+            fill(std::slice::from_raw_parts_mut((array + 8) as *mut u64, count));
+        }
+        array
+    }
+
     pub fn allocate_array(&mut self, repr: Repr, elements: &[Word]) -> Word {
         self.counted("array", 0, elements.len() + 1);
         let array = self.allocate(elements.len() + 1);
@@ -1833,8 +1845,17 @@ impl Heap {
             // SAFETY: the first `count` slots are written; allocation neither moves nor frees the buffer.
             let items = unsafe { std::slice::from_raw_parts((buffer + 8) as *const u64, count) };
             let array = if packed {
-                let bytes: Vec<u8> = items.iter().map(|&w| w as u8).collect();
-                self.allocate_bytes(&bytes)
+                // #1234: the bytes go straight into the array (a host vector staged them all first).
+                let array = self.allocate_zeroed_bytes(count);
+                // SAFETY: room for `count` bytes after the header; `items` is the old buffer, which no allocation
+                // moved or freed.
+                unsafe {
+                    let to = (array + 8) as *mut u8;
+                    for (at, &word) in items.iter().enumerate() {
+                        *to.add(at) = word as u8;
+                    }
+                }
+                array
             } else {
                 self.allocate_array(repr, items)
             };

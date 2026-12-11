@@ -682,7 +682,12 @@ into typed `ImageError` cases.
 
 Symbols are `module@major::name/arity`, for example
 `small/native@0::uppercase/1`. Package modules without a version have major 0.
-State identity uses the full module and type name. A signature mismatch refuses
+State identity uses the full module and type name. A signature may name a state
+type of its own module short (`State` in `small/native@0::create/0` is
+`small.native::State`) or in full; a short name never reaches another module's
+type. Std natives name every state type in full. Apart from those names, the
+runtime checks an extension's signature by the same rule the SPB verifier uses
+for std natives (#1223). A signature mismatch refuses
 binding before any native callback; an absent provider refuses when called.
 Duplicate symbols and names in the reserved `runtime/` namespace are refused.
 The formats of the descriptor's strings (`symbol`, `signature`, `params`,

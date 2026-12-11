@@ -207,11 +207,12 @@ impl Eval<'_, '_> {
                             if start > end {
                                 return Err("Range start must be less than or equal to range end".into());
                             }
-                            let last = if *inclusive { end } else { end - 1 };
-                            if last - start >= MAX_ELEMENTS {
+                            // #1234: counted in i128, so that endpoints at the edges of `int` cannot wrap past the bound.
+                            let count = i128::from(end) - i128::from(start) + i128::from(*inclusive);
+                            if count > i128::from(MAX_ELEMENTS) {
                                 return Err(format!("a range of more than {MAX_ELEMENTS} elements"));
                             }
-                            items.extend((start..=last).map(|n| Value::Int(IntValue::from_i64(n))));
+                            items.extend((0..count as i64).map(|k| Value::Int(IntValue::from_i64(start + k))));
                         }
                     }
                 }

@@ -4,6 +4,476 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+
+## Release 0.7.6: the micro A/B passes; the image is published by version, not by pin (2026-12-11)
+
+- No cell past the band (17 reliable pairs in the noise, geomean +1.02%); the runtime's hot path did not change.
+- #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
+  exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
+  version the read-only builds check.
+## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
+
+- Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
+  The runtime counters per iteration are equal (no walk at all); the instructions are not: +287 per iteration
+  (+2.7%, callgrind, exact; the JIT's code is the same 639), all in the close: `region_close_until` grew from 22 to
+  33.5 KB of machine code (`finished_keep` and the #1356 pass inline in it, `private_regions` no longer), and its
+  loop gained per-close and per-Future bookkeeping (`lend_runnable` called for every Future, the `arrived` drain,
+  #1311's re-keeping, `pinned_by_another` called by `region_add`).
+- Layout and code are told apart by link orders, not by two seeds: the LTO object linked again with
+  `--shuffle-sections` seeds 1–8 (seconds per binary). One link order moves this cell by about 2% (sd over eight),
+  so a pair of seeds can show +1% or +14% for a true +4.5%.
+- The fix changes no rule: what only a close with groups, lent children or kept Futures needs is in functions of its
+  own (`lend_group_borrowers`, `rekeep_lent_child`, `finished_keep`, `lend_runnable_now`,
+  `pinned_by_another_holder`, all `#[inline(never)]`, none `#[cold]`: a program with groups runs them at every
+  close), and the two one-word tests are inline. New code for a rare form of a close goes the same way: a function
+  of its own behind a test of the common case, and the cell's instruction count is the check.
+- Left as it is: +21 instructions against 0.7.4, with 26 more branches and 56 more loads per iteration (the tests
+  the new rules need in every close: is there a group, did a Future arrive, a channel's capability, a result's pin),
+  about +1.5% of the cell's time. Taking them out means a second loop for the plain close, the same rules written
+  twice: not done (one rule, one place; no-over-tuning).
+- For the release protocol: two seeds per version cannot place a 5% difference (here +1.3% and +13.8% for a true
+  +4.7%, and the fix shows as −1% and −3% on the same two). Eight link orders of one build cost seconds each
+  (okkama-work/r-0750-1421/tools), and a count of instructions (callgrind in Docker) says at once whether there is
+  code to look for.
+
+## Release 0.7.5: the micro A/B passes; cancel-async-cleanup's 5–8% left to the owner (2026-12-11)
+
+- No cell past the band (16 reliable pairs in the noise, geomean −0.59%; 8 suspicious cells rechecked). The one steady
+  slowdown, `cancel-async-cleanup` (+4.8%, +7.7%, below the 10% threshold, seed 2 much worse than seed 1), is recorded
+  as #1421 in Hotfixes TBD rather than tuned before the release (no-over-tuning rule). Native cold start in the noise.
+
+## A group a running task borrows goes with the task (#1356, #1360; owner's decision 2026-12-10)
+
+- Owner: the borrowed group goes with the running child in every form (older, newer, inner, flat), lives until the
+  child finishes; at the end the end awaits its async destroy (#1367); tests that expected the opposite are rewritten.
+- `region_close_until`: (1) before any group of the close closes, a Future of the region that can still run and whose
+  walk reaches a non-discarding group of this close leaves (`lend_runnable`) with what it reaches: the flat forms
+  (Fable's design 2 §5.6 prototype, narrowed); (2) the Futures that come out of a drained region leave at once, before
+  the next group closes (§5.2 a; before: only once no group was left, the owner's 2026-12-06 variant).
+- Narrowed against the prototype: not a member a discarding group holds, and not a Future that borrows no group of
+  the close (the prototype lent every runnable Future first: a spawned reader of a let-go member then took that
+  member to the root before its group let it go, "await of a consumed Future", the two #1317 tests; they stay green
+  here, unchanged). A mutation without the "borrows a group" filter changes no test; kept as the rule's own scope.
+- Rewritten (owner): the four tests with an async destroy waiting for a gate a spawned task sets
+  (`RESULT_BORROWS_ASYNC`, k6 `late`, `lent`, `taken_running`): the group goes with the task that borrows it, the end
+  cancels that task first, the destroy cannot complete: exit 1 with "the end of the program cannot complete", the pool
+  destroyed once (#1367's documented outcome; no "released in a synchronous scope").
+
+; owner's decision 2026-12-10; Fable's design 2 §6)
+
+- #1311 G2 pinned what a close kept for a child that passed the gate until the child closed (`until_closed`). Now the
+  pins end when the child ends, as any lent child's; what its cached result borrows is pinned then (`publish`, #1346
+  fix B), which covers the reason G2 had for "until it closes". `until_closed` stays only on result pins' holders.
+- So the scope that received the value destroys it when it closes if the child has finished, as its twin does (k18
+  `finished` = `twin_finished`; before, the object went with the group returned up). Bible 11.5 EN/RU and the
+  CHANGELOG line of #1353 are back to this reading (the text merged in #1392 described the old behaviour).
+
+; owner's decision 2026-12-10)
+
+- Owner: the value is destroyed when the task finishes (the body is done with it), not before the body reads it; no
+  change to `walk`. Cause: `own_inputs` gives a fresh receiver (`Client(pool)`) to the Future's INPUTS, so the close's
+  walk stops at it (owned elsewhere) and the pool it holds closed with the action.
+- `finished_keep` (lent.rs) now also handles kept unfinished Futures: `input_borrows` walks what their INPUTS own
+  (`holdings_walk` with the INPUTS as `own`, `ResultBorrows`) and moves what it reaches of the closing region (or
+  nobody's) into those INPUTS, which close when the task finishes, or with the Future when it is dropped. A Future
+  that owns no inputs is untouched: its retained arguments are the walk's (`cold_argument` stays the caller's).
+- Bible 20.9 EN/RU: one sentence after #1357's.
+
+; 2026-12-11)
+
+- 1 constant ranges: confirmed (compiler panic at the `int` edges, also on 0.7.4); the length is counted in i128.
+- 2 `sprintf_values`: confirmed (1.5 GB RSS under `--max-memory 64M`; a precision of 1.6 million digits 23 s, quadratic);
+  `okkama_runtime_core::native::sprintf_field_bytes` measures a pattern's widths and precisions, `natives::call` checks
+  it against the budget first (`Exhausted::Memory`); the zeros are padded at once.
+- 3 `characters()`: confirmed (174 MB RSS under `--max-memory 40M` for 6 million characters); measured in
+  `result_bytes`, the array written in place (`Heap::allocate_array_filled`).
+- 4 `builder.push`'s doubling: bounded, not fixed. Measured on 0.7.4: a `map` of up to 20 million elements under
+  `--max-memory 64M` stops with a peak RSS of 86 MB (about 20 MB of it the process): one growth step past the budget
+  at most, which the next safepoint stops. A check before the growth would need a status check after a hot helper
+  called from machine code in every push loop.
+- 5 `repeat`: the transient was twice the measured result; now written in place (`allocate_text_filled`,
+  `strings::repeat_times` keeps the checks and texts).
+- 6 a byte array a builder finishes: staged in a host vector; now written in place (`allocate_zeroed_bytes`).
+
+; 2026-12-11, the #1391 review's hypothesis, confirmed)
+
+- A REPL session (or an embedding) runs the runtime again after a run whose end gave something up. `forget_abandoned`
+  (tasks.rs), called after the end when it awaited a destroy (`end.awaited`): a frame in the timers, the native
+  requests or the ready queue that only given-up frames await (`only_given_up_await`, every running waiter path ends
+  at an ABANDONED frame or in a cycle) is given up too, and leaves the timers, the requests and the ready queue; a
+  driver among them is unparked, so a late wake of a request already sent is dropped by `wake`.
+- Not a check in the ordinary scheduler's loop (no hot-path cost): a given-up frame can be woken only by its timer,
+  its request or a Future it awaits; the first two are forgotten here, and what it awaits is awaited only by given-up
+  frames (a session keeps no value a given-up task could share with a later cell: `not kept between inputs`).
+- A task a cell spawns (not given up by an end) still runs on in the next cell, as before.
+
+; 2026-12-11, the ticket's direction, from the review of #1394)
+
+- `schedule_until::<true>` keeps, in a list local to the end, each frame it does not resume when woken (not
+  `of_the_end` then: a shared Future only a given-up task awaits), rooted with the end's other values
+  (`self.roots`, truncated by `await_root_destroy`). When nothing is ready, before it waits for timers and I/O or
+  reports a stall, it queues again those that are its own now (`requeue_skipped`, in the order skipped); one that
+  settled or was given up is forgotten, one that is still not the end's stays. A frame the end resumes leaves the list.
+- Only when nothing is ready (not after each step): the wake already happened, so running the frame later changes no
+  order a program can rely on, and the end's loop does not walk the list at every resume (#1396's cost stays as it
+  is). The plain `schedule` loop has the empty list only (no field, no hot-path work). Stall reports stay exact: a
+  skipped frame that never becomes the end's is still not waited for.
+
+; 2026-12-11, Fable's #1347 review)
+
+- `closed_channels` walks into a Future a member's packet owns (`hidden_capabilities`): the capabilities its own
+  regions (inputs, cache) own, and through the Futures they own, theirs. Such a capability is a record of the member
+  that owns the Future and counts in `inside`, of its own channel too (it is in `holders`: its owner is the Future's
+  region, not the packet). Only a Future that is not RUNNING (cold or settled) and not PINNED: nobody but the reader of
+  the message can await it, so nobody else can reach the capability. A running Future or one somebody pins is not
+  looked into: a missed close, never a wrong one (the walk's verdict stays exact: a channel stays in the set only when
+  every capability counted in `holders` was found inside the set's packets).
+- `Channel::hidden` is a hint: the capabilities hidden in Futures that live packets own, kept as such a Future enters
+  or leaves a packet (`capability_moved` for a FRAME, `take_packet`). The tests that start or admit a walk use
+  `Channel::may_be_inside` (`holders <= in_packets + hidden`) instead of `holders == in_packets`. A hint too high only
+  costs a walk; too low, a missed close.
+
+; 2026-12-11, Fable's #1347 review F1 follow-up)
+
+- #1347 (F1) keeps a channel readable while a holder outside it pins a capability of it inside a packet. When that
+  pin goes and nobody took the capability, the channel is checked as when a capability dies (`channel_released`):
+  `unpinned_capabilities` in failures.rs, for an unpinned identity that is a capability in a live channel packet.
+- Where the pins go, and where the packets that close then drain: (1) the closing region's own pins
+  (`release_pins_keeping`, which now returns what it released and did not carry): into that region
+  (`close_unpinned_into`), before its destroys; (2) a packet drained in a close (`release_pins(owned)` in the loop):
+  into `others`, drained into the closing region with the rest; (3) a lent child that dies in a close
+  (`release_lent` returns its unpinned identities): into `others` too; (4) a lent child that ends on its own
+  (`release_lent_ended`): into its keeper (the group's packet or the root), which holds the child and is open; the
+  message is destroyed when the group closes (Bible 20.9: a group keeps what its children borrowed). Not done for
+  `release_result_pins` (its keeper, the region whose close just ended, is closed): a known gap, no form found.
+- The PINNED early exit in `unpinned_capabilities` is a shortcut only (`packet_capability_pinned` and
+  `closed_channels` see the remaining pin anyway): a mutation removing it changes nothing.
+
+## The end's walk of waiters has no depth bound (#1394; 2026-12-07, the independent review of #1391)
+
+- `of_the_end` decides by a path of running waiters (none given up) to a frame nobody awaits that the end started or
+  made, at any depth: the `depth < 64` bound of the recursive walk is gone. An await chain (one running waiter per
+  frame) is followed without allocation, a cycle found by Brent's method; from a frame with several running waiters
+  the walk keeps a set of the frames seen. Each walk is linear; a cycle with no exit is never the end's.
+- Known cost: the end's scheduler walks a resumed frame's chain at each resume, so unwinding a recursion d deep in a
+  destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
+  a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
+
+## A finished Future a close keeps takes what its result borrows of that close (#1357; 2026-12-10, owner's rule of 2026-12-06, Fable's design 2 §4)
+
+- Owner's rule (2026-12-06, #1314/#1346): a value a result borrows lives as long as the result needs it, through the end
+  of the result's own destroy. The accepted shift (coordinator's brief, Fable's design 2 §4.4): k15
+  `read_by_child_waited` destroys the pool at its twins' moment (with the caller's scope, after the session), not when
+  the caller's group closes.
+- Runtime only (`lent.rs::finished_keep`, `result_borrows`; `region_close_until` right after the keep walk). When a close
+  keeps a finished Future (DONE, owned by the closing region or free; candidates: the Futures a measuring keep walk
+  passed, else those it found), what its result and the entries of its own regions borrow of the closing region (or of
+  nobody), with what that reaches there, moves into the Future's regions, as `own_outcome` takes what an outcome
+  reaches of the inputs. Where it was reached decides the region (`holdings_walk`'s `via`): the cache for the result,
+  the INPUTS for what a driver's inputs reach (a driver keeps them until it closes, while its outcome can be taken
+  alone, #845), a nested Future's cache for that Future's result. Not moved: what the close keeps beside its finished
+  Futures, a static resource (#909 2b), a value that owns the target region (#1311). The keep walk then runs again.
+- "Beside" is a walk from `keep` that stops at a finished Future, its arguments and its result alike
+  (`WalkInfo::beside_finished`). Not Fable's lent walk (#1314), which goes into a finished Future's result: a result
+  that is a container holding the pool kept the pool "beside" in that walk, yet the close destroyed it (unit test, the
+  array case). A packet that walk takes whole counts by its members: the moving walk dissolves packets (P4), and outside
+  a destroy loop a dissolve is not recorded (`kept_by_dissolved`).
+- One walk, one rule: `holdings_walk` with a visitor (`AtHolding`) is `pin_stops`'s walk; `pin_stops` pins (`Pins`),
+  `result_borrows` collects (`ResultBorrows`). The pins' behaviour is unchanged (its own commit; differential 0).
+- Not here: an unfinished Future returned by an action whose fresh receiver holds the value (#1359; owner 2026-12-10:
+  destroyed when the task finishes).
+
+## The editor analyses a file with the other files of its module (#1399, 2026-12-10; ticket's Expected, Bible 19.1)
+
+- `okkama lsp` checks an open file as one root of its module (`commands::inspect_module`, multi-root
+  `lowering::inspect_module`, the same roots `okkama check` takes, in name order). Symbols, outline and lint are the
+  file's; diagnostics are every root's, each in its file. A root that does not parse stops the analysis, as a broken
+  import does. The module is in test mode when any root has tests (as `check`).
+- Which files (`lsp/source_set.rs`): Bible 19.1 keeps "listed, not discovered" for the language, so a blade project's
+  `[build] entry` decides (nearest `blade.toml`; a file it does not list is analysed alone). Outside a project the
+  editor has no listing, so it joins by need (`ide::needed_siblings`): a file of the same directory, same module name
+  and version, joins when the set uses a module-level name only it declares (lexer identifiers not after a `.`, minus
+  the file's own names and imports), never bringing a second `main()`. A plain "same directory, same module" rule was
+  rejected: the repository has 54 directories whose files share a module, nearly all of them separate programs
+  (bench/micro/std 709 files, t/lang, cli tests), and merging them would publish false duplicate-declaration errors. Bounds: 64 `.ok` files per directory, 1 MiB per
+  file, 256 listed files; closed files' headers are cached by size and mtime. No language change: the compiler
+  still takes only the files it is given.
+- A sibling's error is published on the sibling, not copied onto the open file's first import (copies stay for
+  imported files). A client with dynamic registration is asked to watch `**/*.ok` and `**/blade.toml`; a change
+  re-checks every open file.
+
+## The VS Code extension as a release asset (#1398; 2026-12-10, the ticket's scope, choices by me)
+
+- One platform-independent VSIX per release, built once by `.github/workflows/vscode.yml` (called by packages.yml and
+  the Wave), named after the Okkama release: `okkama-vscode-<release version>.vsix` + `.sha256` (tools/package.sh's
+  format), published by the same `publish` job as the packages, nightlies included. No Marketplace, no installer
+  touches VS Code.
+- The extension keeps its own version (0.12.0 for 0.7.5) and ID `local.okkama-vscode`. Rule, enforced by
+  check-vsix.py against the latest release tag not after the build's version: the version never goes down, and goes
+  up whenever `vscode-okkama/` changed since that tag. Grammar/feature changes bump the minor, as before.
+- Pinning: Node 24.11.0 (setup-node; vsce 4 `require`s ES modules, Node 22.12 or later: the first Wave run on
+  22.11.0 failed there, and build-vsix.sh now refuses an older Node), the extension's runtime and test packages by
+  `vscode-okkama/package-lock.json` (tests: vscode-textmate 9.3.2, vscode-oniguruma 2.0.1 as devDependencies, so
+  `npm ci` replaces NODE_PATH), vsce 4.1.1 by `tools/vscode/package-lock.json` (kept out of the extension's lock).
+  `npm ci --ignore-scripts` everywhere. One build path: tools/vscode/build-vsix.sh, used by `make vscode` too. vsce's
+  issue linking is off, so README and CHANGELOG ship byte for byte. The grammar checks (`use v5.42`) run in CI in the
+  official perl:5.42-slim image (the runner has 5.38).
+- Licence: the extension is part of the repository and states GPL-3.0-only (`license`, a byte copy of the root
+  LICENSE in vscode-okkama/, checked). The bundled npm packages ship their own licence files inside the VSIX; the
+  checker allows MIT, ISC, BlueOak-1.0.0, Apache-2.0, BSD-2/3-Clause and fails on anything else.
+- Release notes: the tag's release body is tools/vscode/release-notes.md filled in (download, checksum, install or
+  update, no Okkama inside, tested-with version, `okkama.serverPath`), followed by GitHub's generated notes.
+- The packaged server is checked per platform by tools/vscode/lsp-smoke.py in packages.yml's smoke test (no
+  OKKAMA_STDLIB_DIR, serverInfo version = the release's). A real VS Code is not run in CI; install/upgrade in an
+  isolated profile is checked by hand per release (state.md records it).
+
+## The end of the program waits only for timers and I/O of its own work (#1391; 2026-12-07, N1 of Fable's #1367 review)
+
+- Within the owner's #1367 constraints (no new timeout, the order and semantics of cancellation unchanged): when no
+  frame is ready, the end's scheduler (`schedule_until::<true>`) waits on `wait_external` only if a pending timer or
+  native request belongs to a RUNNING frame the end would resume (`of_the_end`; `Runtime::end_may_be_woken`, cold).
+  A frame the end gave up (ABANDONED) or one only such a frame awaits is never resumed there, so its timer or I/O
+  cannot make the end progress; with nothing else the stall is reported at once. Nothing is cancelled or removed: the
+  given-up frames' timers and requests stay where they were, as their frames do.
+- `schedule` (CLEANUP false) compiles as before (`!CLEANUP ||` folds away); the `schedule` machine code is identical.
+
+## Channels whose unread messages hold only each other's capabilities close together (#1347; 2026-12-06, Fable's sketch)
+
+- Fable's review of #1311/#1312 §3.3, implemented without a contract change (ABI 1, SPB, compiler and language
+  unchanged): a channel keeps `in_packets`, the part of `holders` that other channels' packets own (`capability_moved`,
+  through `Runtime::channel_packets`, a cold map from a live packet to its channel; `take_packet` drops the counts of
+  what a closing packet owned). When a capability's death (`channel_released`) or a pin handover
+  (`packet_held_only_by_itself`) leaves `holders == in_packets > 0`, `closed_channels` walks forward from that channel
+  through the capabilities the packets own, takes as members the channels with a live packet and all capabilities in
+  packets, and drops, until none does, a member whose capabilities are not all in members' packets. What is left has no
+  capability outside its packets: those packets close into the closing region, as #1312's own packet does.
+- Counted only where rule C counts: a capability the packet owns directly (not one inside a Future or another region
+  inside a message). `in_packets` is a trigger; the walk decides from what the packets hold and `holders`.
+- Visible only where messages were never destroyed: they are destroyed once, where the twin that reads them in the same
+  scope destroys them. A receiving end held outside the set keeps it open (`kept`).
+- Fable's review of 13720ee09 (2026-12-06, coordinator's instructions):
+  - F1: a capability a packet owns may still be pinned by another holder (`hand_to_pin_holder` hands it to the first
+    pin holder and leaves the rest): a pin by a holder outside the set's packets keeps its channel readable. In the walk
+    each capability a member's packet owns is a record that holds its channel while the owning member and every member
+    whose packet pins it stay; `holders == 0` closes at once only when no such pin exists (`packet_capability_pinned`).
+    Fixes #1312's one-channel form too (#1365: wrong in release/075 since #1312, right on 0.7.4). Not done (#1364):
+    when that outside pin goes and nobody took the capability, the messages stay (Fable's a2, as 0.7.4).
+  - F3: members found through an index, the fixpoint a work list (each record once), `CLOSED_CHANNELS_MEMBERS` = 256
+    per walk; a longer walk closes nothing (a chain is no closed set: its cascade closes it).
+  - F2 (#1362, a bound capability that a surviving child borrows dies before the child takes it), on the ownership
+    stack after #1354/#1356/#1367: `queue_private` puts a channel's capability in a queue of its own (not with the
+    groups), and `region_close_until`'s first loop takes it after the Futures, so the child (or the root with a
+    spawned task, its `async destroy`s awaited by #1367) takes a bound capability it borrows before it closes.
+  - The hidden form (a capability in a Future's inputs inside a message) stays a known limitation (#1363).
+
+## The end of the program awaits an async destroy (#1367, owner's decision 2026-12-06, option (c))
+
+- Owner, 2026-12-06: on a normal process exit the runtime awaits pending `async destroy`s of what the root keeps;
+  carrying Futures (#1354, #1356) must not turn working code into a new error. #760 (Champ's shielded root closer) is
+  only the idea; nothing of Champ is reused.
+- Runtime only (`failures.rs::close_root_awaiting`, `tasks.rs::await_root_destroy`, `schedule_until`,
+  `end_cleanup_round`, `fold_let_go_failures`; `runtime.rs::run_function_with`). The compiler, SPB, the JIT, ABI 1
+  and Runtime's layout are unchanged (no new field: the loop's state is local).
+  - The root closes with `awaits = true`, in `rt_region_settle`'s loop driven from Rust: on `Closed::Async` the
+    destroy Future is made as a settling scope makes it (SHIELDED | OBSERVED, RUNNING), run inline, and while it waits
+    the scheduler runs (`schedule_until::<true>`; `schedule` is its `false` instance, the same loop). Its failure is
+    linked to the primary as a secondary, or is the primary. A root without an async destroy runs the same code as
+    before (`awaits` only matters at an async destroy).
+  - `root_closing` is true only around the root's own `region_close_until` calls; a Future the destroy body leaves
+    running detaches to a new root.
+  - The end resumes by state, not by birth (Fable's review of 6933c45de, prototype 2; the first rule, "serial above
+    `from`", froze a cold Future from before the end that a destroy starts and awaits, F5, and resumed a task the
+    root's synchronous close spawned and closed, F1). A frame the end gave up carries ABANDONED (a FLAGS bit): tasks
+    still listed when the first awaited destroy comes or spawned by the root's own synchronous close
+    (`abandon_spawned`), a Future the root closer closes while it runs, a stalled destroy (F2), tasks of a round that
+    could not settle (F3: one report). `of_the_end`: never a given-up frame; a frame running frames await is the end's
+    when one of them is (bounded walk); one nobody awaits when it is a task or the end made it. A round's drain skips
+    given-up tasks; no round after an engine stop (F4).
+  - After a root close that awaited a destroy, what it left ends as `main`'s work did (`end_cleanup_round`): shutdown
+    of the tasks it spawned (cancel, drain, §20.13 report), the let-go drain and fold, the root again; new failures
+    follow the primary in #1318's order. A sync-only end never enters the loop.
+  - A destroy that cannot complete (nothing ready, nothing external pending), or a task it started that cannot settle
+    when the end cancels it, is the failure "the end of the program cannot complete: no task can make progress",
+    linked like a destroy's (never the report in place of the primary); the close goes on with the other values. No
+    timeout; cancellation semantics unchanged (shutdown has run; the destroy is shielded).
+- #1315/#1318/#1317/#1320 stand: the root closes and awaits on a failing exit too; shutdown's report, `main`'s
+  failure, the let-go failures, the root's destroys, each once; the primary report and the exit status never change.
+- Abnormal ends unchanged: a fatal stop or an exhausted budget skips the root close as before (a stop during the
+  cleanup ends it with the stop's report); a signal ends the process.
+- Visible: programs whose root kept a value with an `async destroy` (refused, exit 1, or, where the value reached the
+  root only through #1354/#1356, a lost destroy) now run it and exit as their twins with a plain `destroy` do. Bible
+  11.8, 20.9, 20.13 (EN, RU); CHANGELOG [Unreleased] Changed.
+- Owner, 2026-12-06 (question A2 of Fable's review): "an unfinished cleanup is an error". The end settles the
+  program's tasks before it destroys what they borrowed, so a destroy at the end that needs such a task (asks it and
+  waits: a stall; awaits it: `Cancelled`) cannot finish: that is a cleanup failure, exit 1 when the run had none
+  (also where the destroy was silently lost before, fr1367 pa, pa2 on the stack), else a secondary of the primary,
+  once, the primary and its code kept. A Future that can be awaited normally (#1356's forms, pa3) is carried without a
+  new failure. The order of cancellation is not changed. Code: `await_root_destroy` links the stall and the destroy's
+  failure (as #1315 for a plain destroy); test `a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure`.
+
+## A child leaving at its group's drain carries Futures, not groups (#1356; 2026-12-06, owner's variant)
+
+- Owner, 2026-12-06: no new failure "an object with an async destroy was released in a synchronous scope"; check the
+  variant where the child carries Futures but not the sibling group (Fable's design 2 §10, question 1, fallback).
+- Runtime: `lent.rs::lend_runnable` (the close loop's survivor paths, its first group or the root while it runs) is
+  also called for each Future out of a drained private region (`region_close_until`), once no group is left in the
+  close's queue and before its other Futures, so the close does not close a Future the packet kept for it. The
+  close's groups have closed by then, as on release/075 when the loop reached such a Future later, so the child
+  carries Futures and no sibling group by construction. Fable's review of 5e6af9945 (R1, R2): leaving at the drain
+  itself, with groups skipped, closed a group or channel the close returns under the task (q2 `kept`, `kept_pipe`)
+  and pinned a group another packet of the close held, sending it to the root (q4 `message_first`, a new async
+  failure); the `Closing.groups` flag was removed. `lend` also leaves an identity that owns the keeper with the close
+  (#1311's invariant; defensive).
+- Async destroy at the program's end (R3): the owner chose option (c), #1367 (its entry): the end awaits it, so q3
+  `root_keeper`, `then_drained` and q5 `spawn_running` end with exit 0, each destroy once, the result before what it
+  borrows.
+- Visible: k14 `root_keeper`, `then_drained`, `twin_root` (a Future the child's drained keeper held) equal their
+  finished twin. Unchanged: k1 `newer_lent`, k9 `inner_group`, k16 `block_fails_inner` (the newer sibling group
+  closes with the block under the running child: #1356 stays open for groups), k17 `newer` (clean) and `older`
+  (fails as on release/075: the keeper rule of #1311 hands the older group to the root through the child's pin).
+
+## Futures a keeper takes with a child (#1354; 2026-12-06, Fable's design 2 §3; owner: no new async-destroy failure)
+
+- Owner, 2026-12-06 (via the coordinator, answering the k17 `newer` question): #1356 must not add a new failure
+  "an object with an async destroy was released in a synchronous scope". The joint #1354+#1356 diff
+  (fix/1354-1356-keeper-futures, which sends a newer sibling group to the root with the child) is not merged; #1354
+  goes alone, #1356 separately as "the child carries Futures, not groups".
+- Rule (`lent.rs::taken_by_keeper`): a Future a keeper takes not as the child but with it (from `lend`'s walk, or from
+  the walk of a finished group child in `region_close_until`) gets a holder with that keeper. A holder it has already
+  (#1346's result pins, its own lent pins) follows it: its keeper becomes the new one. A finished Future pins what its
+  result borrows (#1346, fix B). One that can still run (COLD, RUNNING) gets a holder without pins, so `publish`
+  (`lent_keeper_to_end` → `pin_result_borrows`, unchanged) pins its result's borrows when it finishes; while it runs,
+  the task that can run it holds what it reads. A failure or a close before it runs drops the holder.
+- Visible: k5 `taken_running_*`, k14 `two_readers`, `with_finished_child*`, k6 `taken_running` equal their finished
+  twins. Not by this rule alone: a Future whose keeper drains while its reader runs (k14 `root_keeper`,
+  `then_drained`, `twin_root`), #1356's drain.
+
+## The editor leaves out `missing-docs` warnings (#1382, 2026-12-06; owner's preference in the brief)
+
+- `okkama lsp` publishes every diagnostic except a `missing-docs` Warning (`lsp.rs::shown_in_editor`); a completed
+  std wave's `missing-docs` Error still shows (it fails `check`). No server flag and no client setting: the LSP had
+  no diagnostic configuration, and the narrow filter keeps analysis errors and every other lint
+  (`unresolved-doc-link`, `doc-note`, …). `okkama lint`, `okkama man`, doctests and std documentation gates are
+  unchanged; the warning is still produced by `ide::lint::missing_docs` and filtered only at publishing.
+
+## A shared client's opening owns its connecting (#1316, 2026-12-06; owner: taken with #1367; Fable's direction on the ticket)
+
+- std only (http/client.ok), no rule changes. The HTTP/2 and mixed pools hold a `HttpSharedClientConnector` (the
+  client's resolver, TLS policy, client policy, clock, its routing when it has one, `multiplexing`), made with the
+  `HttpSharedClientState`. `take(key, url)` starts the opening as `transport.opening(connector.connecting(url))`: the
+  connecting (and its route) is fresh in the opening's call, so the opening's INPUTS own it and it ends with the
+  opening. Before, the request's frame owned it; when that request left while others waited for the conversation,
+  the running opening still borrowed it and 20.9 lent it to the `transports` group until the client closed (h2 3
+  values, mixed 2 per event: `Http2ConversationConnecting`/`Http2Connecting`/`HttpEndpointSelection`,
+  `HttpSelectedConnecting`/`HttpEndpointSelection`).
+- A request still validates its URL before its operation (`HttpEndpointSelection`, discarded) and, through a proxy,
+  its routing's connecting after the cleanup is armed, at the same points as before; a connecting it no longer passes
+  on. The acquisition loop passes the url; each new conversation gets its own connecting (they hold no state).
+- Unchanged: retry and timeout semantics (no request is sent again; the leaving request leaves by its own deadline;
+  the waiters keep the conversation), the HTTP/1.1 client, the public API. Not taken: the two alternatives the ticket
+  names (the leaving request waits for the opening; the conversation closed for its waiters).
+- Binding the connecting to a `let` in `take()` brings the retention back (take's frame owns it and lends it): it must
+  stay fresh in the call (cli test `a_shared_clients_opening_keeps_nothing_of_a_request_that_left`).
+
+## HTTP/2 frames are read from a buffer and written in groups (#1305, 2026-12-06; worker's design, coordinator's brief: std internals only)
+
+- **Reading** (std/http/internal/http2_reading.ok): `Http2BufferedInput` reads the transport up to 65536 bytes at a
+  time and cuts later reads from what it holds; `Http2ConnectionInput` (new overloads with `frames`) takes a frame
+  whose bytes are all held without a read (`Http2BufferedFrames.frame`, the same rule checks and faults as a read),
+  and handles every frame but HEADERS without an async dispatch. The server's wire input sits on the buffer: bytes
+  already held are taken without a timer (`Within`/`Before`), and the headers deadline is fixed at the first wait for
+  the peer within a frame (`timed`), which a buffered HEADERS also arms for its CONTINUATIONs. A frame over 64 KiB
+  or the frame limit goes through the reader as before. The server's idle loop is woken by `busy` only when no stream
+  is active (it arms the keep-alive timer only then).
+- **Writing** (http2_output.ok): the writer takes every queued group per wake (`take_all`) and writes the started
+  ones in one write (`Http2WireFrames`): a group's frames, a WINDOW_UPDATE pair and groups queued meanwhile cost one
+  write. Starting order and "a started group is never cancelled" are unchanged; `take()` stays for its callers.
+- **Sending** (http2_sending.ok): a grant may cover up to four frames (when four fit the output's byte limit),
+  sent as one group; the body loops read 64 KiB chunks. A stream may thus reserve up to 64 KiB of connection window
+  at once (fairness between streams at grant, not frame, granularity).
+- **End of stream**: when a body reaches the length its source knows (`known`, e.g. a body in memory), the end is
+  read before the last chunk is sent, so the last DATA frame carries END_STREAM instead of an empty DATA after it.
+  A length only declared in the head (Content-Length) is not read ahead: a streaming source may end later.
+- **Sparrow** (`host/native_buffer.rs`): `buffer_state_read`/`buffer_state_bytes` copy the deque's two slices
+  instead of collecting its iterator byte by byte (a quarter of an h2c upload's VM time). No ABI change.
+- **Not taken**: a larger default SETTINGS_MAX_FRAME_SIZE or initial window (public `Http2Settings` defaults, owner's
+  call; stream windows bound per-stream memory); byte-array slices as views (Sparrow heap change); `writev`.
+- **Open**: copies of DATA payloads remain (byte slices always copy; body buffer append/read; frame joins); the per
+  write cost of `StreamConnection.write_bytes` (lock, group, cleanup objects) is shared with HTTP/1.1.
+
+## A finished Future does not keep what it no longer needs (#1314, owner's decision 2026-12-06, via the coordinator)
+
+- Rule for 0.7.5 (also #1346's): a finished Future does not extend the life of values that are no longer needed; a
+  value its result borrows is kept as long as the result needs it, including the end of the result's own destroy.
+- #1314 takes variant B (Fable's full rule), not B+C: in a lent walk (`walk` with `WalkInfo.lent`, and lent's
+  `pin_stops`) a DONE Future reaches its result and the entries of its own regions (INPUTS, which a driver keeps,
+  and its cache; `finished_holdings`), never its retained arguments. A Future still cold or running at the close
+  keeps its arguments lent as before (Bible 20.9); no pins bound to a nested Future that finishes later.
+- Visible: a value only a finished Future's arguments named is destroyed when its own scope ends instead of when the
+  child's group closes or the program ends. Wave on the experiment (47570683786): no corpus, conformance case or test
+  output changed. The narrow rule (DONE reaches only its result) is refused: it destroys the lamp before a child reads
+  the winner of a finished `Raced` (test `a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp`).
+- Supersedes the #1313 entry's "not taken: a Future reaching only its result once finished (#1314)".
+- Scope (owner, 2026-12-06, after Fable's joint review §3.3): the rule stays with a Future that finished with a result
+  and is then given to a child. A finished group child (the close's finished-child branch walks its arguments) and a
+  Future that ended with a failure keep their arguments as before; not to be extended.
+- #1346 (same rule; Fable's joint review §3.2, §5): what a finished Future's result reaches of other owners is pinned
+  by a holder of the Future's own (`lent.rs::pin_result_borrows`, `Lent { until_closed: true }`), with the keeper that
+  keeps the Future: in `region_close_until`'s finished-child branch (its group), in `publish` for a lent child whose
+  pins end there (`lent_keeper_to_end`, fix B), and in `lend` for each finished Future the keeper takes (fix B). The
+  holder is released when the close of the region that closes the Future has ended, async destroys included
+  (`defer_result_pins`, `release_result_pins`, `result_pins`), with that region as keeper meanwhile; a pin of a value
+  that region owns itself is dropped by #1311's rule (keeper is the closing region), so #1346's own
+  `drop_result_pins_of` was removed at the rebase. Visible: a borrowed value whose owner closes first now closes after
+  the result (n4 outer_owner, j2, j3, j8), once. A Future a keeper took while it still ran and that finished later:
+  #1354 (entry above).
+
+## A value a running task still reads belongs to the receiving scope (#1353, fix A; owner, 2026-12-06)
+
+- Owner, 2026-12-06: the value passes to the caller's scope; it is destroyed when that scope closes if the reader has
+  finished, otherwise the destroy waits for the end of the last hold; exactly once. The last hold is whoever keeps the
+  value for the reader: its group or the root (the program), as Bible 20.9 says; Bible 11.5 (EN, RU) says so
+  (wording corrected after Fable's second joint review, j7 `discarded_read_after`). The rule covers a Future (the
+  `lone_frame` path of `region_add`) and moves a destroy later for a value an unread message or a kept result borrows
+  when it is passed to a new child (k4 `sent_worker`, `opened_worker`).
+- Runtime: `region_add` owns a free value (with what it reaches) that a holder other than the region pins
+  (`pinned_by_another`; the region's own pins from `claim_pins` do not count). The pin hands it to the child's keeper
+  when the scope closes while the child can still read it. Fable's prototype from the joint review of #1311, #1314,
+  #1346. Fixes j7 (#1345's lamp read inside the block, a use-after-destroy on v0.7.4), j11 (#1311's gate turned a
+  leak into a destroy under the child) and j4 `running_result_discarded` (a leak).
+- With it (Fable's §4.1 accepted, refined): a lent child rehomed from its group's drained packet gets as keeper the
+  place the loop will send it: another group that lists it, the root when it still runs (what it borrows goes with it,
+  20.9: a running child borrowing an older sibling group; a newer one is #1356), else the closing region (that pin is
+  dropped). A child the region already took from another group of the block gets its keeper again (k1 `two_groups`).
+
+## No ownership cycles through groups and own channels: option B′ (#1311, #1312, #1345; 2026-12-06, owner; Fable's design)
+
+- Owner, 2026-12-06: B′ for 0.7.5, full option B (a returned value a child in the caller's group can still read belongs
+  to the caller, §11.5) not approved; the gate stays. #1346 (a finished child's result borrowing another owner) and
+  #1314 go separately; #1347 (two channels) is a later diff.
+- Invariant: an identity is never handed to a region it owns, directly or through its private regions. Runtime only
+  (`lent.rs`, `failures.rs`, `tasks.rs::publish`); the walk, the compiler, SPB, the JIT and ABI 1 are unchanged.
+  - G1: `lend` takes `Closing { keep, kept }`. When what the close keeps, among what the child's walk finds, holds an
+    identity owning the keeper (`owns_region`), what is kept stays with the close; the rest goes to the keeper as before.
+    When the gate opens, kept identities are taken from a second keep walk (a kept packet met below its root dissolves in
+    the child's walk and is not in `dissolved` outside a destroy loop); a kept packet taken whole makes the child walk
+    again. A finished group child whose walk finds such an owner is lent the same way instead of being moved.
+  - G2: the child's holder pins what it left with the close (not the keeper's owner); its pins last until the Future
+    closes (`Lent::until_closed`, `release_lent_ended` in `publish`). A value moved to the keeper loses the same holder's
+    pin on it.
+  - G3: `hand_to_pin_holder` drops a lent pin whose keeper the identity owns.
+  - G4 (#1345): a free pinned identity goes to the keeper through `lend`, with what it reaches.
+  - Found while building it: a lent child rehomed from its group's drained packet gets a new keeper (refined with
+    #1353, section above), and a pin handing to the closing region during the same close is dropped (the nested shape
+    handed a group into the drained packet; on v0.7.4 that leaked as well).
+- Channels (rule C, #1312): `holders` counts capabilities outside the channel's own packet (`capability_moved` in
+  `hand_over`, `hold_message`, the pin handover); a pin handing a capability into its own packet with no capability
+  left outside closes the packet in that close (`packet_held_only_by_itself`). `channel_released` unchanged.
+- Visible change only where v0.7.4 ran no destroy (or, for #1345, destroyed parts under the child): the destroy runs
+  when the object's twin (bound in place, starting its own action) runs it. No Bible change (§20.9 and ch. 11 already
+  promise exactly one destroy at the owner's exit); CHANGELOG [Unreleased] Fixed, and the 0.7.3 Known limitations line
+  removed.
+
 ## Release 0.7.4 and the SDK's first crates.io publication (2026-12-05; owner)
 
 - The owner authorised the standard release of 0.7.4: a PR into main, a merge commit, a new tag v0.7.4 (no retag) and
@@ -552,6 +1022,7 @@ the session's memory; older rulings live in the commits and tickets named.
   kept until the client closes (h2 3 values, mixed 2 per case). A narrow fix is not available: waiting would stretch the
   leaving request past its timeout, and closing the conversation for the waiters needs a retry path with one deadline
   per request. Owner's decision.
+  Fixed in 0.7.5 without either: the opening owns a connecting of its own (#1316 entry at the top).
 
 ## What a survivor reaches through its own inputs is lent too (#1313, 2026-12-04; found by Fable's #1311 review)
 
@@ -2878,3 +3349,13 @@ and ±5% shifts of cancel-async-cleanup and map-plus that move with unrelated ed
 placement, same runtime counters). The owner took option 1: these are the price of a correct #1320 and of codegen
 placement; #1320 and the HTTP/2 speedups stay; no further optimisation cycle for these numbers. Outlining generic op
 bodies (so one op's edit cannot move another) is the structural option if it returns.
+
+## One native signature contract, two handle-name rules (#1223, 2026-12-11)
+
+`okkama_sparrow::native_signature_matches` is the one check of a native against its ABI signature: the SPB verifier
+calls it for std natives, the runtime's extension binder for extension exports. Everything but handle names is the
+same rule (async, arity, scalars, arrays, maps, `?T` as `$variant_Maybe_N` of `some { value }` / `none {}`).
+`HandleNames::Full` (std, #1083) matches a handle by its full name only; `HandleNames::OwnModule` (extensions) also
+takes a short name for a handle of the export's own module. The difference is deliberate and pinned by
+`native_abi_types_match_by_one_contract_with_two_handle_rules`; which signatures load did not change, and changing
+it needs a design decision of its own.

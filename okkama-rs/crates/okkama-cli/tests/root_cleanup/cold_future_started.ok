@@ -1,0 +1,88 @@
+module app v1.0.0;
+
+// #1367 f5b: a Future made before the program's end and not started yet, which the async destroy of a value the
+// end keeps starts with `spawn` (or in a group) and does not await itself.
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Flusher {
+    Flusher();
+
+    async flush(name is string) is int {
+        try {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+            Stdout().writeln("flushed " + name);
+        }
+        catch e is Cancelled {
+            Stdout().writeln("flush of " + name + " cancelled");
+        }
+        1;
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+    has pending is Future<int>;
+
+    Slow(name is string, shape is string) {
+        self.name = name;
+        self.shape = shape;
+        pending = Flusher().flush(name);
+    }
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        if shape == "grouped_left" {
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(pending);
+        }
+        if shape == "grouped_left_waits" {
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(pending);
+            await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        }
+        if shape == "grouped" {
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(pending);
+            await group.wait();
+        }
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, gate is Event) is int {
+        await gate.wait();
+        slow.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, shape is string) is void {
+        let slow = Slow("lent", shape);
+        let child = spawn Reader().quiet(slow, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    await Desk().lend(gate, shape);
+    Stdout().writeln("main ends");
+    0;
+}

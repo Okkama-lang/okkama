@@ -1,0 +1,241 @@
+module app v1.0.0;
+
+// j4: the gate of #1311 against results (#1314, #1346): an object that owns a group, a child of that group whose
+// result borrows the object (or only a part of it), and the object or only its group returned. Twins: the object
+// bound where it is used.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+// its destroy reads the Op it borrows
+object Session {
+    has op is Op;
+
+    Session(op is Op) {
+        self.op = op;
+    }
+
+    destroy {
+        Stdout().writeln("session returns to " + op.label());
+    }
+}
+
+object Op {
+    has mark is Res;
+    has group is FutureGroup<Session>;
+
+    Op(name is string) {
+        mark = Res(name);
+        group = FutureGroup();
+    }
+
+    group() is FutureGroup<Session> {
+        group;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    async session() is Session {
+        Session(self);
+    }
+
+    async slow_session(tick is Event, done is Event) is Session {
+        await tick.wait();
+        done.set();
+        Session(self);
+    }
+
+    destroy {
+        Stdout().writeln("destroy of Op " + mark.label());
+    }
+}
+
+// its destroy reads only a part of the Mop
+object Tag {
+    has mark is Res;
+
+    Tag(mark is Res) {
+        self.mark = mark;
+    }
+
+    destroy {
+        Stdout().writeln("tag of " + mark.label());
+    }
+}
+
+object Mop {
+    has mark is Res;
+    has group is FutureGroup<Tag>;
+
+    Mop(name is string) {
+        mark = Res(name);
+        group = FutureGroup();
+    }
+
+    group() is FutureGroup<Tag> {
+        group;
+    }
+
+    async tag() is Tag {
+        Tag(mark);
+    }
+
+    async count() is Tag {
+        Tag(Res("fresh"));
+    }
+
+    destroy {
+        Stdout().writeln("destroy of Mop " + mark.label());
+    }
+}
+
+object Factory {
+    Factory();
+
+    async own_result() is Op {
+        let op = Op("own");
+        let p = op.session();
+        op.group().start(p);
+        await p;
+        op;
+    }
+
+    async own_result_waited() is Op {
+        let op = Op("own");
+        op.group().start(op.session());
+        await op.group().wait();
+        op;
+    }
+
+    async group_only_result() is FutureGroup<Session> {
+        let op = Op("own");
+        let p = op.session();
+        op.group().start(p);
+        await p;
+        op.group();
+    }
+
+    async running_result(tick is Event, done is Event) is Op {
+        let op = Op("own");
+        op.group().start(op.slow_session(tick, done));
+        op;
+    }
+
+    async running_group_only(tick is Event, done is Event) is FutureGroup<Session> {
+        let op = Op("own");
+        op.group().start(op.slow_session(tick, done));
+        op.group();
+    }
+
+    async own_tag() is Mop {
+        let op = Mop("own");
+        let p = op.tag();
+        op.group().start(p);
+        await p;
+        op;
+    }
+
+    async group_only_tag() is FutureGroup<Tag> {
+        let op = Mop("own");
+        let p = op.tag();
+        op.group().start(p);
+        await p;
+        op.group();
+    }
+
+    async group_only_fresh() is FutureGroup<Tag> {
+        let op = Mop("own");
+        let p = op.count();
+        op.group().start(p);
+        await p;
+        op.group();
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let tick = Event();
+    let done = Event();
+    {
+        if shape == "own_result" {
+            let op = await Factory().own_result();
+        }
+        if shape == "twin_own_result" {
+            let op = Op("own");
+            let p = op.session();
+            op.group().start(p);
+            await p;
+        }
+        if shape == "own_result_waited" {
+            let op = await Factory().own_result_waited();
+        }
+        if shape == "own_result_discarded" {
+            await Factory().own_result();
+        }
+        if shape == "group_only_result" {
+            let group = await Factory().group_only_result();
+        }
+        if shape == "running_result" {
+            let op = await Factory().running_result(tick, done);
+            tick.set();
+            await done.wait();
+        }
+        if shape == "twin_running_result" {
+            let op = Op("own");
+            op.group().start(op.slow_session(tick, done));
+            tick.set();
+            await done.wait();
+        }
+        if shape == "running_result_discarded" {
+            await Factory().running_result(tick, done);
+            tick.set();
+            await done.wait();
+        }
+        if shape == "running_result_never" {
+            let op = await Factory().running_result(tick, done);
+        }
+        if shape == "running_group_only" {
+            let group = await Factory().running_group_only(tick, done);
+            tick.set();
+            await done.wait();
+        }
+        if shape == "own_tag" {
+            let op = await Factory().own_tag();
+        }
+        if shape == "twin_own_tag" {
+            let op = Mop("own");
+            let p = op.tag();
+            op.group().start(p);
+            await p;
+        }
+        if shape == "group_only_tag" {
+            let group = await Factory().group_only_tag();
+        }
+        if shape == "group_only_fresh" {
+            let group = await Factory().group_only_fresh();
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}

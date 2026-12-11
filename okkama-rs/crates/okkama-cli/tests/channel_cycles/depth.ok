@@ -1,0 +1,172 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+// A ping whose capability of the pongs is hidden in a Future (its inputs own it).
+object Ping {
+    has mark is Res;
+    has later is Future<int>;
+
+    Ping(mark is Res, later is Future<int>) {
+        self.mark = mark;
+        self.later = later;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    later() is Future<int> {
+        later;
+    }
+}
+
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+
+    Pong(mark is Res, back is Sending<Ping>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// A pong whose capability of the pings is hidden in a Future too.
+object Pung {
+    has mark is Res;
+    has later is Future<int>;
+
+    Pung(mark is Res, later is Future<int>) {
+        self.mark = mark;
+        self.later = later;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    later() is Future<int> {
+        later;
+    }
+}
+
+// A ping holding a capability of the pungs directly.
+object Pang {
+    has mark is Res;
+    has back is Sending<Pung>;
+
+    Pang(mark is Res, back is Sending<Pung>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Worker {
+    Worker();
+
+    async answer(to is Sending<Pong>, back is Sending<Ping>) is int {
+        await to.send(Pong(Res("answer"), back));
+        Stdout().writeln("answered");
+        1;
+    }
+
+    async reads(from is Receiving<Pang>) is int {
+        let pang = await from.item();
+        Stdout().writeln("worker read " + pang.label());
+        1;
+    }
+
+    async holds(end is Sending<Pong>) is int {
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    // The capability of the pongs sits in the inputs of a cold Future inside the unread ping; the pong holds a
+    // capability of the pings directly. Main keeps a receiving end of the pings and reads after the block.
+    if shape == "future_read" || shape == "future_unread" || shape == "future_none" {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let keep = pings.receiving();
+        {
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            await pings.sending().send(Ping(Res("ping"), Worker().holds(pongs.sending())));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        if shape == "future_read" {
+            let ping = await keep.item();
+            Stdout().writeln("read " + ping.label());
+            let n = await ping.later();
+            Stdout().writeln("awaited");
+        }
+    }
+    // Nobody outside: both capabilities are hidden or in packets.
+    if shape == "future_cycle" {
+        {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 2);
+            await pings.sending().send(Ping(Res("ping"), Worker().holds(pongs.sending())));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+    }
+    // Both hidden in Futures.
+    if shape == "both_hidden" {
+        {
+            let pangs is Channel<Pang> = Channel(capacity: 1);
+            let pungs is Channel<Pung> = Channel(capacity: 1);
+            await pangs.sending().send(Pang(Res("pang"), pungs.sending()));
+            await pungs.sending().send(Pung(Res("pung"), Worker().reads(pangs.receiving())));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+    }
+    // A reader of the pungs awaits the Future it finds in the message: that Future reads the pangs.
+    if shape == "hidden_reader" {
+        let pungs is Channel<Pung> = Channel(capacity: 1);
+        {
+            let pangs is Channel<Pang> = Channel(capacity: 1);
+            await pangs.sending().send(Pang(Res("pang"), pungs.sending()));
+            await pungs.sending().send(Pung(Res("pung"), Worker().reads(pangs.receiving())));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        let pung = await pungs.receiving().item();
+        Stdout().writeln("read " + pung.label());
+        let n = await pung.later();
+        Stdout().writeln("awaited");
+    }
+    Stdout().writeln("main ends");
+    0;
+}

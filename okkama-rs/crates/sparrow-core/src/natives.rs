@@ -119,6 +119,14 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
             okkama_runtime_core::log::set_capacity(capacity);
             Ok((0, Repr::Raw))
         }
+        // #1234: a pattern's widths and precisions are measured against a memory budget before the text is built
+        // (`%500000000d` is half a gigabyte, built outside the heap).
+        Native::FormatSprintfValues
+            if runtime.limits.memory.is_some()
+                && runtime.would_exceed(okkama_runtime_core::native::sprintf_field_bytes(runtime.heap.text(arguments[0]))) =>
+        {
+            Err(Refusal::Exhausted(crate::budget::Exhausted::Memory))
+        }
         Native::StdoutFlush => match okkama_runtime_core::stdout::flush() {
             Ok(()) => Ok((1, Repr::Raw)),
             Err(error) => Err(stream_failure(runtime, native, &error)),

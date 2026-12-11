@@ -1,0 +1,115 @@
+module app v1.0.0;
+
+// #1367: a let-go member's failing result destroy (#1317) and a failing async destroy the program's end keeps,
+// with `main` failing or not.
+
+import "async/event" take Event;
+import "async/internal/discarding" take DiscardingFutureGroup;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+enum Refused is Error = (because(reason is string));
+
+enum Broken is Error = (outcome, slow);
+
+object Outcome {
+    Outcome();
+
+    destroy {
+        Stdout().writeln("outcome destroyed");
+        throw Broken.outcome;
+    }
+}
+
+object Worker {
+    has stopped is Event;
+
+    Worker(:stopped);
+
+    async run() is Outcome {
+        try {
+            await stopped.wait();
+        }
+        catch e is Cancelled {
+            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        }
+        Outcome();
+    }
+}
+
+object Owner {
+    has group is DiscardingFutureGroup<Outcome>;
+    has stopped is Event;
+
+    Owner() {
+        group = DiscardingFutureGroup();
+        stopped = Event();
+    }
+
+    start() is void {
+        group.start(Worker(stopped: stopped).run());
+    }
+
+    cancel() is void {
+        group.cancel();
+    }
+}
+
+object Round {
+    Round();
+
+    async one() is int {
+        let owner = Owner();
+        owner.start();
+        owner.cancel();
+        1;
+    }
+}
+
+object Slow {
+    has name is string;
+
+    Slow(:name);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Stdout().writeln("off: " + name);
+        throw Broken.slow;
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, gate is Event) is int {
+        await gate.wait();
+        slow.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event) is void {
+        let slow = Slow(name: "lent");
+        let child = spawn Reader().quiet(slow, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let gate = Event();
+    await Desk().lend(gate);
+    await Round().one();
+    Stdout().writeln("main ends");
+    if Environment().text("SHAPE") == "main_fails" {
+        throw Refused.because("main gives up");
+    }
+    0;
+}

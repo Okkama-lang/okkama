@@ -1,0 +1,227 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// Holds the other channel itself: whoever gets a Pong can read the pings.
+object Pong {
+    has mark is Res;
+    has chan is Channel<Ping>;
+
+    Pong(mark is Res, chan is Channel<Ping>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+
+    chan() is Channel<Ping> {
+        chan;
+    }
+}
+
+object Wrap {
+    has chan is Channel<Ping>;
+
+    Wrap(chan is Channel<Ping>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Ping> {
+        chan;
+    }
+}
+
+object Msg {
+    has mark is Res;
+    has chan is Channel<Msg>;
+
+    Msg(mark is Res, chan is Channel<Msg>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Own {
+    has chan is Channel<Msg>;
+
+    Own(chan is Channel<Msg>) {
+        self.chan = chan;
+    }
+
+    chan() is Channel<Msg> {
+        chan;
+    }
+}
+
+// A child lent a channel that it never reads.
+object Holder {
+    Holder();
+
+    async hold_chan(from is Channel<Ping>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("task done");
+        1;
+    }
+
+    async hold_msg(from is Channel<Msg>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("task done");
+        1;
+    }
+}
+
+// #1364: as pins.ok, but nobody reads the channel through the outside holder: the outside message stays unread
+// (`*_unread`), or main takes it and never reads the channel inside (`*_taken`), or a child is lent the channel and ends
+// without reading it (`*_lent`). Once that last outside holder goes, nothing can read the channel: it closes then.
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    if shape == "pair_unread" || shape == "outside_then_pair_unread" || shape == "pair_taken" {
+        let wraps is Channel<Wrap> = Channel(capacity: 1);
+        {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            if shape == "outside_then_pair_unread" {
+                await wraps.sending().send(Wrap(pings));
+                await pongs.sending().send(Pong(Res("pong"), pings));
+            }
+            else {
+                await pongs.sending().send(Pong(Res("pong"), pings));
+                await wraps.sending().send(Wrap(pings));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        if shape == "pair_taken" {
+            let wrap = await wraps.receiving().item();
+            Stdout().writeln("taken");
+        }
+    }
+    if shape == "own_unread" || shape == "outside_then_own_unread" || shape == "own_taken" {
+        let owns is Channel<Own> = Channel(capacity: 1);
+        {
+            let msgs is Channel<Msg> = Channel(capacity: 1);
+            if shape == "outside_then_own_unread" {
+                await owns.sending().send(Own(msgs));
+                await msgs.sending().send(Msg(Res("msg"), msgs));
+            }
+            else {
+                await msgs.sending().send(Msg(Res("msg"), msgs));
+                await owns.sending().send(Own(msgs));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        if shape == "own_taken" {
+            let own = await owns.receiving().item();
+            Stdout().writeln("taken");
+        }
+    }
+    // The child is started in a block of its own (`*_lent`, as lent.ok) or in the channels' block (`*_lent_direct`).
+    if shape == "pair_lent" {
+        let gate = Event();
+        let group is FutureGroup<int> = FutureGroup();
+        {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings));
+            {
+                group.start(Holder().hold_chan(pings, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        gate.set();
+        await group.wait();
+        Stdout().writeln("group waited");
+    }
+    if shape == "own_lent" {
+        let gate = Event();
+        let group is FutureGroup<int> = FutureGroup();
+        {
+            let msgs is Channel<Msg> = Channel(capacity: 1);
+            await msgs.sending().send(Msg(Res("msg"), msgs));
+            {
+                group.start(Holder().hold_msg(msgs, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        gate.set();
+        await group.wait();
+        Stdout().writeln("group waited");
+    }
+    if shape == "pair_lent_direct" {
+        let gate = Event();
+        let group is FutureGroup<int> = FutureGroup();
+        {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings));
+            group.start(Holder().hold_chan(pings, gate));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        gate.set();
+        await group.wait();
+        Stdout().writeln("group waited");
+    }
+    if shape == "own_lent_direct" {
+        let gate = Event();
+        let group is FutureGroup<int> = FutureGroup();
+        {
+            let msgs is Channel<Msg> = Channel(capacity: 1);
+            await msgs.sending().send(Msg(Res("msg"), msgs));
+            group.start(Holder().hold_msg(msgs, gate));
+            Stdout().writeln("block ends");
+        }
+        Stdout().writeln("block closed");
+        gate.set();
+        await group.wait();
+        Stdout().writeln("group waited");
+    }
+    Stdout().writeln("main ends");
+    0;
+}

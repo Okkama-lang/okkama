@@ -115,7 +115,7 @@ pub struct Resources {
     /// Future completes or closes); per such region, the Future's keeper (its group's packet, or the root): a pinned
     /// identity whose owner closes goes to the keeper.
     pub(crate) lent_holders: HashMap<Word, Word>,
-    lent_keepers: HashMap<Word, (Word, Word)>,
+    lent_keepers: HashMap<Word, lent::Lent>,
     /// Pins a taking await or a returning scope left for the next region that takes this exact value.
     pending_pins: Option<(Word, Vec<Word>)>,
     /// #329: a static resource's async destroy still running, per awaiting frame (a frame suspends at one
@@ -797,6 +797,343 @@ impl Runtime {
             self.set_owner(object, Owner::Region(to));
             self.region_push(to, object);
             self.dev_owned(object, to);
+            self.capability_moved(object, Owner::Region(from), Owner::Region(to));
+        }
+    }
+
+    /// #1312 (rule C): a channel's `holders` counts its capabilities outside its own packet. `object` changed owner
+    /// from `was` to `now`: a capability of a channel entering that channel's packet (an unread message holding it)
+    /// no longer holds the packet open, and one leaving it (delivered) does again. A capability inside the packet
+    /// dies only with the packet, when `holders` is already 0 (`channel_released` saturates).
+    /// #1347: one entering or leaving another channel's packet still holds its own packet open, and is counted in
+    /// `in_packets` as well.
+    fn capability_moved(&mut self, object: Word, was: Owner, now: Owner) {
+        let kind = heap::kind(self.heap.header_of(object));
+        if kind == heap::FRAME {
+            // #1363: a Future entering or leaving a channel's live packet takes the capabilities hidden in it along.
+            let in_packet = |runtime: &Self, owner: Owner| matches!(owner, Owner::Region(region) if runtime.channel_packet(region));
+            let (left, entered) = (in_packet(self, was), in_packet(self, now));
+            if left != entered {
+                self.hidden_moved(object, entered);
+            }
+            return;
+        }
+        if kind != heap::OBJECT {
+            return;
+        }
+        let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return };
+        let channel = channel.clone();
+        let packet = channel.borrow().packet;
+        let other = |runtime: &Self, owner: Owner| match owner {
+            Owner::Region(region) => region != packet && runtime.channel_packet(region),
+            _ => false,
+        };
+        let (left, entered) = (other(self, was), other(self, now));
+        let mut channel = channel.borrow_mut();
+        match (left, entered) {
+            (false, true) => {
+                okkama_devtrace::count!("runtime", "channel: capability entered another channel's packet (#1347)");
+                channel.in_packets += 1;
+            }
+            (true, false) => {
+                okkama_devtrace::count!("runtime", "channel: capability left another channel's packet (#1347)");
+                channel.in_packets = channel.in_packets.saturating_sub(1);
+            }
+            _ => {}
+        }
+        if packet == UNBOUND {
+            return;
+        }
+        match (was == Owner::Region(packet), now == Owner::Region(packet)) {
+            (false, true) => {
+                okkama_devtrace::count!("runtime", "channel: capability entered its own packet (#1312)");
+                channel.holders = channel.holders.saturating_sub(1);
+            }
+            (true, false) => {
+                okkama_devtrace::count!("runtime", "channel: capability left its own packet (#1312)");
+                channel.holders += 1;
+            }
+            _ => {}
+        }
+    }
+
+    /// #1347: whether `region` is a channel's live packet.
+    fn channel_packet(&self, region: Word) -> bool {
+        self.channel_packets.get(&region).and_then(std::rc::Weak::upgrade).is_some_and(|channel| channel.borrow().packet == region)
+    }
+
+    /// #1363: the channel capabilities hidden in `future`: what its own regions (its inputs, its cache) own and, through
+    /// the Futures they own, theirs. Only through a Future that cannot read them now: not running (a cold one, or one
+    /// that has settled, whose result only the reader of the message reaches) and pinned by nobody (nobody outside can
+    /// await it). What a walk through anything else would find stays unseen: a missed close, never a wrong one.
+    fn hidden_capabilities(&self, future: Word, found: &mut Vec<Word>) {
+        let mut pending = vec![future];
+        while let Some(frame) = pending.pop() {
+            if crate::tasks::get(frame, crate::tasks::STATE) == crate::tasks::RUNNING
+                || self.heap.header_of(frame) & heap::PINNED != 0
+            {
+                continue;
+            }
+            for held in [crate::tasks::Held::Owned, crate::tasks::Held::Inputs] {
+                let region = self.held(frame, held);
+                if region == UNBOUND {
+                    continue;
+                }
+                for index in 0..self.region_len(region) {
+                    let entry = self.region_get(region, index);
+                    if self.owner_of(entry) != Some(Owner::Region(region)) {
+                        continue;
+                    }
+                    match heap::kind(self.heap.header_of(entry)) {
+                        heap::FRAME => pending.push(entry),
+                        heap::OBJECT if matches!(self.states.get(&entry), Some(crate::primitives::State::Channel(_))) => {
+                            found.push(entry);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// #1363: `future` entered a channel's live packet (`entered`) or left one: the capabilities hidden in it count in
+    /// their channels' `hidden` hint, or no longer.
+    fn hidden_moved(&mut self, future: Word, entered: bool) {
+        let mut found = Vec::new();
+        self.hidden_capabilities(future, &mut found);
+        for capability in found {
+            if let Some(crate::primitives::State::Channel(channel)) = self.states.get(&capability) {
+                let mut channel = channel.borrow_mut();
+                channel.hidden = if entered { channel.hidden + 1 } else { channel.hidden.saturating_sub(1) };
+            }
+        }
+    }
+
+    /// #1312: `object`, a capability a pin just handed to `holder`, went into its own channel's packet, and no
+    /// capability outside the packet is left: only its own messages hold it, so it closes now (the packet, taken
+    /// from the channel, to drain into the closing region). #1347: the capability went into a packet and every
+    /// capability of its channel left outside sits in another channel's packet: the packets of the set of channels
+    /// whose unread messages hold only each other (`closed_channels`) go into `others`, to close here as well.
+    fn packet_held_only_by_itself(&mut self, object: Word, holder: Word, others: &mut Vec<Word>) -> Option<Word> {
+        let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
+        let channel = channel.clone();
+        let (packet, holders, inside) = {
+            let channel = channel.borrow();
+            (channel.packet, channel.holders, channel.may_be_inside())
+        };
+        if packet == UNBOUND {
+            return None;
+        }
+        if packet == holder && holders == 0 {
+            // #1347 (F1): unless another holder still pins a capability of it in the packet.
+            if self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel) {
+                okkama_devtrace::count!("runtime", "channel: packet closed, held only by its own messages (#1312)");
+                return Some(self.take_packet(&channel));
+            }
+            others.extend(self.closed_channels(channel));
+        } else if holders > 0 && inside {
+            others.extend(self.closed_channels(channel));
+        }
+        None
+    }
+
+    /// #587: `channel`'s packet, taken to close (its messages drain into the closing region). #1347: it is no live
+    /// packet any more, and the capabilities of other channels it owns leave it with its messages: their channels no
+    /// longer count them in `in_packets`.
+    fn take_packet(&mut self, channel: &Rc<RefCell<crate::primitives::Channel>>) -> Word {
+        let packet = std::mem::replace(&mut channel.borrow_mut().packet, UNBOUND);
+        if self.channel_packets.remove(&packet).is_none() {
+            return packet;
+        }
+        let mut seen = crate::word::FastSet::default();
+        for index in 0..self.region_len(packet) {
+            let entry = self.region_get(packet, index);
+            // #1363: a Future of its messages no longer hides its capabilities in a live packet.
+            if heap::kind(self.heap.header_of(entry)) == heap::FRAME && self.owner_of(entry) == Some(Owner::Region(packet)) {
+                self.hidden_moved(entry, false);
+                continue;
+            }
+            if let Some(other) = self.capability_in(packet, entry)
+                && !Rc::ptr_eq(&other, channel)
+                && seen.insert(entry)
+            {
+                let mut other = other.borrow_mut();
+                other.in_packets = other.in_packets.saturating_sub(1);
+            }
+        }
+        packet
+    }
+
+    /// #1347: the channel of `entry` when it is a channel's capability that `packet` owns.
+    fn capability_in(&self, packet: Word, entry: Word) -> Option<Rc<RefCell<crate::primitives::Channel>>> {
+        if heap::kind(self.heap.header_of(entry)) != heap::OBJECT || self.owner_of(entry) != Some(Owner::Region(packet)) {
+            return None;
+        }
+        match self.states.get(&entry) {
+            Some(crate::primitives::State::Channel(channel)) => Some(channel.clone()),
+            _ => None,
+        }
+    }
+
+    /// #1347 (F1): whether `packet`, `channel`'s own, owns a capability of `channel` that a holder other than the
+    /// packet still pins (an unread message of another channel, a running child, a kept result): whoever holds that
+    /// pin can still read the channel.
+    fn packet_capability_pinned(&self, packet: Word, channel: &Rc<RefCell<crate::primitives::Channel>>) -> bool {
+        (0..self.region_len(packet)).any(|index| {
+            let entry = self.region_get(packet, index);
+            self.heap.header_of(entry) & heap::PINNED != 0
+                && self.capability_in(packet, entry).is_some_and(|of| Rc::ptr_eq(&of, channel))
+                && self.resources.pins.get(&entry).is_some_and(|holders| holders.iter().any(|&holder| holder != packet))
+        })
+    }
+
+    /// #1347: `start`, whose packet is live, has no capability left outside packets (`holders == in_packets`, or 0
+    /// with a capability in its own packet that another holder pins). Finds the set of channels whose unread messages
+    /// hold only each other's capabilities, if `start` leads to one, and takes their packets to close.
+    ///
+    /// Members: channels with a live packet whose every capability outside it sits in another channel's packet,
+    /// found from `start` through the capabilities their packets own; at most `CLOSED_CHANNELS_MEMBERS` (F3: a longer
+    /// walk gives up and closes nothing). Each capability a member's packet owns is a record: it holds its channel
+    /// inside the set while the member that owns it, and every member whose packet pins it, are in the set. A pin by
+    /// anyone else (F1: an unread message of a channel outside, a running child, a kept result) keeps the channel
+    /// readable from outside. A member leaves the set when a record of its fails, or when the records left do not
+    /// account for all its `holders`; what depends on it is then checked again (a work list, so each record is seen
+    /// once). What is left is reachable only through its own packets: no capability of it is outside them or pinned
+    /// by a holder outside them.
+    ///
+    /// #1363: a capability hidden in a Future a member's packet owns (`hidden_capabilities`: not running, not pinned)
+    /// is a record of that member as well, and counts in `inside` even for its own channel (it is in `holders`). A
+    /// candidate is admitted by `Channel::may_be_inside`, which counts the `hidden` hint.
+    fn closed_channels(&mut self, start: Rc<RefCell<crate::primitives::Channel>>) -> Vec<Word> {
+        okkama_devtrace::count!("runtime", "channel: walk for packets holding only each other (#1347)");
+        let mut members = vec![start.clone()];
+        let mut index: HashMap<*const RefCell<crate::primitives::Channel>, usize> = HashMap::default();
+        index.insert(Rc::as_ptr(&start), 0);
+        // One per capability a member's packet owns and that counts: (its channel, the member owning it, the other
+        // holders pinning it).
+        let mut records: Vec<(usize, usize, Vec<Word>)> = Vec::new();
+        let mut inside = vec![0usize];
+        let mut steps = 0u64;
+        // #1363: the capabilities of one entry: itself, or those hidden in a Future (`hidden_capabilities`).
+        let mut found: Vec<Word> = Vec::new();
+        let mut at = 0;
+        while at < members.len() {
+            let packet = members[at].borrow().packet;
+            for slot in 0..self.region_len(packet) {
+                steps += 1;
+                let entry = self.region_get(packet, slot);
+                found.clear();
+                let hidden = heap::kind(self.heap.header_of(entry)) == heap::FRAME
+                    && self.owner_of(entry) == Some(Owner::Region(packet));
+                if hidden {
+                    self.hidden_capabilities(entry, &mut found);
+                    if !found.is_empty() {
+                        okkama_devtrace::count!("runtime", "channel: walk found capabilities hidden in a Future (#1363)");
+                    }
+                } else if self.capability_in(packet, entry).is_some() {
+                    found.push(entry);
+                }
+                for &capability in &found {
+                    steps += 1;
+                    let Some(crate::primitives::State::Channel(channel)) = self.states.get(&capability) else { continue };
+                    let channel = channel.clone();
+                    let pins: Vec<Word> = if self.heap.header_of(capability) & heap::PINNED == 0 { Vec::new() } else {
+                        self.resources.pins.get(&capability)
+                            .map(|holders| holders.iter().copied().filter(|&holder| holder != packet).collect())
+                            .unwrap_or_default()
+                    };
+                    let own = Rc::ptr_eq(&channel, &members[at]);
+                    if own && !hidden && pins.is_empty() {
+                        // Not in `holders`, and only its own packet holds it.
+                        continue;
+                    }
+                    let member = match index.get(&Rc::as_ptr(&channel)) {
+                        Some(&member) => member,
+                        None => {
+                            let candidate = channel.borrow();
+                            if candidate.packet == UNBOUND || !candidate.may_be_inside() {
+                                // Nothing to close, or held from outside: what it holds is no concern of this set.
+                                continue;
+                            }
+                            drop(candidate);
+                            if members.len() == CLOSED_CHANNELS_MEMBERS {
+                                okkama_devtrace::count!("runtime", "channel: walk gave up, too many channels (#1347)");
+                                self.dev_channel_walk(steps, members.len());
+                                return Vec::new();
+                            }
+                            index.insert(Rc::as_ptr(&channel), members.len());
+                            members.push(channel);
+                            inside.push(0);
+                            members.len() - 1
+                        }
+                    };
+                    // A hidden capability, even of this very channel, counts in `holders`: its owner is the Future's.
+                    if !own || hidden {
+                        inside[member] += 1;
+                    }
+                    records.push((member, at, pins));
+                }
+            }
+            at += 1;
+        }
+        let packets: HashMap<Word, usize> =
+            members.iter().enumerate().map(|(member, channel)| (channel.borrow().packet, member)).collect();
+        let mut live = vec![true; members.len()];
+        let mut dead = vec![false; records.len()];
+        let mut work = Vec::new();
+        let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        fn leave(member: usize, live: &mut [bool], work: &mut Vec<usize>) {
+            if live[member] {
+                live[member] = false;
+                work.push(member);
+            }
+        }
+        for (record, (member, owner, pins)) in records.iter().enumerate() {
+            steps += 1;
+            if *member != *owner {
+                dependents[*owner].push(record);
+            }
+            for holder in pins {
+                match packets.get(holder) {
+                    Some(&pinning) => dependents[pinning].push(record),
+                    None => {
+                        dead[record] = true;
+                        leave(*member, &mut live, &mut work);
+                    }
+                }
+            }
+        }
+        for (member, channel) in members.iter().enumerate() {
+            if inside[member] != channel.borrow().holders {
+                leave(member, &mut live, &mut work);
+            }
+        }
+        while let Some(gone) = work.pop() {
+            for &record in &dependents[gone] {
+                steps += 1;
+                if !dead[record] {
+                    dead[record] = true;
+                    leave(records[record].0, &mut live, &mut work);
+                }
+            }
+        }
+        self.dev_channel_walk(steps, members.len());
+        let mut packets = Vec::new();
+        for (member, channel) in members.iter().enumerate() {
+            if live[member] {
+                okkama_devtrace::count!("runtime", "channel: packet closed, held only by other closed packets (#1347)");
+                packets.push(self.take_packet(channel));
+            }
+        }
+        packets
+    }
+
+    /// #1347 (F3): a channel walk's steps (packet entries, records, dependents) and members, for `SPARROW_CORE_STATS`.
+    fn dev_channel_walk(&mut self, steps: u64, members: usize) {
+        if let Some(stats) = &mut self.stats {
+            *stats.entry(CHANNEL_WALK_STEPS_STAT.to_string()).or_default() += steps;
+            let peak = stats.entry(CHANNEL_WALK_MEMBERS_STAT.to_string()).or_default();
+            *peak = (*peak).max(members as u64);
         }
     }
 
@@ -810,6 +1147,7 @@ impl Runtime {
             }
             let packet = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
             channel.borrow_mut().packet = packet;
+            runtime.channel_packets.insert(packet, Rc::downgrade(channel));
             packet
         };
         let inputs = self.held(sender, crate::tasks::Held::Inputs);
@@ -831,6 +1169,7 @@ impl Runtime {
                     self.set_owner(identity, Owner::Region(holder));
                     self.region_push(holder, identity);
                     self.dev_owned(identity, holder);
+                    self.capability_moved(identity, Owner::Free, Owner::Region(holder));
                 }
                 Some(Owner::Region(owner)) if owner == holder => {}
                 Some(Owner::Dead) | None => {}
@@ -967,18 +1306,79 @@ impl Runtime {
     }
 
     /// A closing `region` that keeps `kept`: its pins on what `kept` reaches wait for the next region that takes
-    /// `kept` (a returned value carries its pins); the rest go.
-    fn release_pins_keeping(&mut self, region: Word, kept: &[Word]) {
-        let released = self.release_pins(region);
+    /// `kept` (a returned value carries its pins); the rest go, and are returned (#1364).
+    fn release_pins_keeping(&mut self, region: Word, kept: &[Word]) -> Vec<Word> {
+        let mut released = self.release_pins(region);
         if released.is_empty() {
-            return;
+            return released;
         }
         if let [value] = kept {
             let reached = self.message_identities(*value);
-            let carried: Vec<Word> = released.into_iter().filter(|identity| reached.contains(identity)).collect();
+            let (carried, gone): (Vec<Word>, Vec<Word>) =
+                released.into_iter().partition(|identity| reached.contains(identity));
+            released = gone;
             if !carried.is_empty() {
                 self.resources.pending_pins = Some((*value, carried));
             }
+        }
+        released
+    }
+
+    /// #1364: pins on `unpinned` went. A channel's capability among them that sits in a channel's live packet may have
+    /// been held readable only by such a pin (#1347 F1: an unread message of another channel, a kept value): with no
+    /// pin left, its channel is checked again as when a capability dies (`channel_released`). The packets that close
+    /// now go into `packets`, to drain into the closing region with the rest.
+    fn unpinned_capabilities(&mut self, unpinned: &[Word], packets: &mut Vec<Word>) {
+        for &identity in unpinned {
+            let Some(crate::primitives::State::Channel(channel)) = self.states.get(&identity) else { continue };
+            if self.heap.header_of(identity) & heap::PINNED != 0 {
+                continue;
+            }
+            let Some(Owner::Region(owner)) = self.owner_of(identity) else { continue };
+            if !self.channel_packet(owner) {
+                continue;
+            }
+            let channel = channel.clone();
+            let (packet, holders, inside) = {
+                let channel = channel.borrow();
+                (channel.packet, channel.holders, channel.may_be_inside())
+            };
+            if packet == UNBOUND {
+                continue;
+            }
+            if holders == 0 && (self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel)) {
+                okkama_devtrace::count!("runtime", "channel: packet closed, its capability's last pin gone (#1364)");
+                packets.push(self.take_packet(&channel));
+            } else if holders == 0 || inside {
+                okkama_devtrace::count!("runtime", "channel: checked again, its capability's last pin gone (#1364)");
+                packets.extend(self.closed_channels(channel));
+            }
+        }
+    }
+
+    /// #1364: the packets that `unpinned`'s last pins going closes drain into `region`: a region that is closing (its
+    /// own pins went), whose destroys take them with the rest, or the keeper of a child that ended (its pins went),
+    /// which closes them when it closes. What their own pins held is checked in turn.
+    fn close_unpinned_into(&mut self, region: Word, unpinned: &[Word]) {
+        let mut packets = Vec::new();
+        self.unpinned_capabilities(unpinned, &mut packets);
+        let mut at = 0;
+        while at < packets.len() {
+            let packet = packets[at];
+            at += 1;
+            let unpinned = self.release_pins(packet);
+            self.unpinned_capabilities(&unpinned, &mut packets);
+            self.expand_packets(packet);
+            for index in 0..self.region_len(packet) {
+                let child = self.region_get(packet, index);
+                if self.owner_of(child) == Some(Owner::Region(packet)) {
+                    self.set_owner(child, Owner::Region(region));
+                    self.set_rehomed(child);
+                    self.region_push(region, child);
+                    self.dev_owned(child, region);
+                }
+            }
+            self.region_clear(packet);
         }
     }
 
@@ -1009,26 +1409,44 @@ impl Runtime {
     /// of the very task that runs this region close (the innermost frame on the machine stack: its body's
     /// `region.leave` or `region.settle`, a sync callee's, its inputs' release) is dropped, not honoured: a task
     /// closing a scope of its own keeps nothing alive for itself there (peer `waiting`, closed with its own group).
-    fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>) -> Option<Word> {
+    ///
+    /// #1311 (G3): a lent pin whose keeper `identity` owns itself (a group its own child borrows, or a value holding
+    /// it) is dropped as well: handing it over would make it its own owner, and nothing would close it. It closes
+    /// with its owner (a group's running children go to the root, Bible §20.9). `closing` is what the close keeps:
+    /// a lent handover leaves it with the close when it holds the keeper's owner (G1, `lend`).
+    fn hand_to_pin_holder(&mut self, identity: Word, from: Option<Word>, closing: Option<lent::Closing>) -> Option<Word> {
         if self.heap.header_of(identity) & heap::PINNED == 0 {
             return None;
         }
         let mut holder = *self.resources.pins.get(&identity)?.first()?;
         self.unpin(identity, holder);
         while from.is_some()
-            && let Some(&(_, future)) = self.resources.lent_keepers.get(&holder)
-            && self.running.last() == Some(&future)
+            && let Some(&lent) = self.resources.lent_keepers.get(&holder)
         {
-            okkama_devtrace::count!("runtime", "lent pin dropped: the task closes its own scope");
+            if self.running.last() == Some(&lent.future) {
+                okkama_devtrace::count!("runtime", "lent pin dropped: the task closes its own scope");
+            } else if from == Some(lent.keeper) {
+                // The child's group closed in this very close, which holds the child now (#1311).
+                okkama_devtrace::count!("runtime", "lent pin dropped: the keeper is the closing region");
+            } else if self.owns_region(identity, lent.keeper) {
+                okkama_devtrace::count!("runtime", "lent pin dropped: the identity owns the keeper (#1311)");
+            } else {
+                break;
+            }
             holder = *self.resources.pins.get(&identity)?.first()?;
             self.unpin(identity, holder);
         }
-        if let Some(&(keeper, future)) = self.resources.lent_keepers.get(&holder) {
+        if let Some(&lent::Lent { keeper, future, .. }) = self.resources.lent_keepers.get(&holder) {
             okkama_devtrace::count!("runtime", "lent identity handed to its child's keeper");
             match from {
-                Some(region) if self.owner_of(identity) == Some(Owner::Region(region)) => {
-                    self.lend(&[identity], region, keeper, holder, future, false);
+                // #1345: a free identity the closing region tracks (a result the caller dropped) takes what it
+                // reaches with it, as an owned one does: its parts must not die under the child that reads them.
+                Some(region) if matches!(self.owner_of(identity), Some(Owner::Free))
+                    || self.owner_of(identity) == Some(Owner::Region(region)) =>
+                {
+                    self.lend(&[identity], region, keeper, holder, future, false, closing);
                 }
+                // A static resource (no closing region): it alone; its fields are plain.
                 _ => {
                     self.set_owner(identity, Owner::Region(keeper));
                     self.region_push(keeper, identity);
@@ -1040,9 +1458,13 @@ impl Runtime {
             return Some(keeper);
         }
         okkama_devtrace::count!("runtime", "pinned identity handed to its holder");
+        let was = self.owner_of(identity);
         self.set_owner(identity, Owner::Region(holder));
         self.region_push(holder, identity);
         self.dev_owned(identity, holder);
+        if let Some(was) = was {
+            self.capability_moved(identity, was, Owner::Region(holder));
+        }
         Some(holder)
     }
 
@@ -1050,7 +1472,7 @@ impl Runtime {
     pub(crate) fn pin_roots(&self) -> Vec<Word> {
         let mut roots: Vec<Word> = self.resources.pins.keys().copied().collect();
         roots.extend(self.resources.pinned_by.keys().copied());
-        roots.extend(self.resources.lent_keepers.iter().flat_map(|(&holder, &(keeper, future))| [holder, keeper, future]));
+        roots.extend(self.resources.lent_keepers.iter().flat_map(|(&holder, lent)| [holder, lent.keeper, lent.future]));
         roots.extend(self.resources.lent_holders.iter().flat_map(|(&future, &holder)| [future, holder]));
         if let Some((value, identities)) = &self.resources.pending_pins {
             roots.push(*value);
@@ -1078,15 +1500,26 @@ impl Runtime {
         self.resources.static_settling.insert(frame, (future, primary));
     }
 
-    /// A capability of a channel dies: the packet, when it was the last one, to close with it.
-    fn channel_released(&mut self, object: Word) -> Option<Word> {
+    /// A capability of a channel dies: the packet, when it was the last one, to close with it. #1347: when every
+    /// capability left sits in another channel's packet, the packets of the set of channels whose unread messages hold
+    /// only each other (`closed_channels`) go into `others`, to close with it.
+    fn channel_released(&mut self, object: Word, others: &mut Vec<Word>) -> Option<Word> {
         let Some(crate::primitives::State::Channel(channel)) = self.states.get(&object) else { return None };
-        let mut channel = channel.borrow_mut();
-        channel.holders = channel.holders.saturating_sub(1);
-        if channel.holders > 0 || channel.packet == UNBOUND {
+        let (packet, holders, inside) = {
+            let mut channel = channel.borrow_mut();
+            channel.holders = channel.holders.saturating_sub(1);
+            (channel.packet, channel.holders, channel.may_be_inside())
+        };
+        if packet == UNBOUND || (holders > 0 && !inside) {
             return None;
         }
-        Some(std::mem::replace(&mut channel.packet, UNBOUND))
+        let channel = channel.clone();
+        // #1347 (F1): a capability of it in its packet that another holder still pins keeps it readable.
+        if holders == 0 && (self.resources.pins.is_empty() || !self.packet_capability_pinned(packet, &channel)) {
+            return Some(self.take_packet(&channel));
+        }
+        others.extend(self.closed_channels(channel));
+        None
     }
 
     /// Group registration admits fresh Futures without taking external owners.
@@ -1116,15 +1549,24 @@ impl Runtime {
         self.region_push(owned, future);
     }
 
-    fn queue_private(&self, object: Word, groups: &mut Vec<Word>, futures: &mut Vec<Word>) {
+    /// Queues what a close must handle before its destroys: a Future, a group, or a channel's capability (#1362: in
+    /// a queue of their own, after the Futures, so that a child outliving the close takes a capability it borrows
+    /// before the capability closes).
+    fn queue_private(&self, object: Word, groups: &mut Vec<Word>, futures: &mut Vec<Word>, capabilities: &mut Vec<Word>) {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {
             futures.push(object);
-        } else if matches!(self.states.get(&object), Some(crate::primitives::State::Group(_) | crate::primitives::State::Channel(_))) {
-            groups.push(object);
+        } else {
+            match self.states.get(&object) {
+                Some(crate::primitives::State::Group(_)) => groups.push(object),
+                Some(crate::primitives::State::Channel(_)) => capabilities.push(object),
+                _ => {}
+            }
         }
     }
 
     /// A Future's private regions (its cached outcome, its inputs) or a group's packet of registered Futures.
+    /// Inline in its one caller, the close's loop (#1421).
+    #[inline(always)]
     fn private_regions(&self, object: Word) -> [Option<Word>; 2] {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {
             let slot = |held| Some(self.held(object, held)).filter(|&region| region != UNBOUND);
@@ -1322,17 +1764,25 @@ impl Runtime {
                     if owner == Owner::Free || Some(owner) == via.map(Owner::Region) {
                         found.push(object);
                     }
+                    // #1313: a child lent a finished Future reads its result, which may reach what only its
+                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it. #1314 (owner's
+                    // rule, 2026-12-06): and only into it and its own regions, never its retained arguments, which it
+                    // reads no more: what only they reach is not kept for the child. #1357: a walk for what a close
+                    // keeps beside its finished Futures stops at one.
+                    let (lent, beside) = whole.as_ref().map_or((false, false), |info| (info.lent, info.beside_finished));
+                    if (lent || beside) && let Some(result) = self.finished_result(object) {
+                        if lent {
+                            self.finished_holdings(object, &mut pending);
+                            pending.push(result);
+                        }
+                        continue;
+                    }
                     // Retained inputs keep the #578 transfer rules even when
                     // the Future itself is already owned through another edge.
                     let function = heap::payload(header) as usize;
                     let layout = &self.heap.layouts().frames[function];
                     for index in self.retained_arguments(function).rev() {
                         pending.push((self.heap.field(object, index), layout[index]));
-                    }
-                    // #1313: a child lent a finished Future reads its result, which may reach what only its
-                    // released inputs reached (`Caster(lamp).wrapped()`): a lent walk goes on into it too.
-                    if whole.as_ref().is_some_and(|info| info.lent) {
-                        pending.extend(self.finished_result(object));
                     }
                     continue;
                 }
@@ -1641,6 +2091,24 @@ impl Runtime {
         })
     }
 
+    /// #1314: what finished Future `frame` holds besides its result, for a lent walk: the entries of its own regions
+    /// (its cache, and the INPUTS a driver keeps until it closes). Its retained arguments are not among them.
+    pub(super) fn finished_holdings(&self, frame: Word, pending: &mut Vec<(Word, Repr)>) {
+        self.finished_holdings_each(frame, |entry, _| pending.push((entry, Repr::Ref)));
+    }
+
+    /// `finished_holdings`, each entry with the region of `frame` that lists it (lent's `holdings_walk`).
+    pub(super) fn finished_holdings_each(&self, frame: Word, mut each: impl FnMut(Word, Word)) {
+        for held in [crate::tasks::Held::Inputs, crate::tasks::Held::Owned] {
+            let region = self.held(frame, held);
+            if region != UNBOUND {
+                for index in 0..self.region_len(region) {
+                    each(self.region_get(region, index), region);
+                }
+            }
+        }
+    }
+
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline
     /// slots (the common close) sorts on the stack and rewrites the slots in place (#909 step 2a, #932).
     fn region_sort(&mut self, region: Word) {
@@ -1689,11 +2157,11 @@ impl Runtime {
 
     /// Scan the region's entries from `index` down until work needs the whole runtime again. Every entry is
     /// read afresh: nested cleanup can mutate regions and collection can reclaim their payloads.
-    fn region_next_action(&mut self, region: Word, index: &mut usize, kept: &HashSet<Word>) -> Option<CloseAction> {
+    fn region_next_action(&mut self, region: Word, index: &mut usize, keep: &[Word], kept: &HashSet<Word>) -> Option<CloseAction> {
         while *index > 0 {
             *index -= 1;
             let object = self.region_get(region, *index);
-            if let Some(action) = self.region_action(region, object, kept) {
+            if let Some(action) = self.region_action(region, object, keep, kept) {
                 return Some(action);
             }
         }
@@ -1704,25 +2172,25 @@ impl Runtime {
     /// owns stays its own until the destroys have run (#1253: a destroy that passes a kept value to a call would
     /// let the callee adopt and destroy it while it is being returned); `release_kept` sets it free. A kept packet
     /// (#1250) is released whole at its token; its members listed one by one are kept with it.
-    fn region_action(&mut self, region: Word, object: Word, kept: &HashSet<Word>) -> Option<CloseAction> {
+    fn region_action(&mut self, region: Word, object: Word, keep: &[Word], kept: &HashSet<Word>) -> Option<CloseAction> {
         let Some(raw) = self.raw_owner(object) else {
             if kept.contains(&object) && self.packet(object).is_some_and(|packet| packet.owner == Owner::Region(region)) {
                 return Some(CloseAction::Kept(object));
             }
             return None;
         };
-        let (owner, kept) = match raw {
+        let (owner, is_kept) = match raw {
             Owner::Packet(token) if kept.contains(&token) => return None,
             Owner::Packet(token) => (self.packet_owner(token), kept.contains(&object)),
             owner => (owner, kept.contains(&object) || self.kept_by_dissolved(object, kept)),
         };
-        if kept {
+        if is_kept {
             return (owner == Owner::Region(region)).then_some(CloseAction::Kept(object));
         }
         if owner != Owner::Free && owner != Owner::Region(region) {
             return None;
         }
-        if self.hand_to_pin_holder(object, Some(region)).is_some() {
+        if self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept })).is_some() {
             return None;
         }
         self.set_owner(object, Owner::Dead);
@@ -1795,8 +2263,13 @@ impl Runtime {
         }
     }
 
+    /// The serial of the newest identity made so far (#1367: what the program's end made comes after it).
+    pub(crate) fn serial_now(&self) -> u64 {
+        self.resources.serial
+    }
+
     /// Serial of an identity; 0 (older than anything) for none.
-    fn serial_of(&self, object: Word) -> u64 {
+    pub(crate) fn serial_of(&self, object: Word) -> u64 {
         if let Some(slot) = self.inline_slot(object) {
             // SAFETY: as in `owner_of`.
             return unsafe { *(slot as *const u64) };
@@ -1853,7 +2326,7 @@ impl Runtime {
         // The common add, a cursor or a constructor's result, is one free
         // identity whose fields reach no other: no walk.
         if let Some(object) = self.lone_free(value) {
-            if own || self.rehomed(object) {
+            if own || self.rehomed(object) || self.pinned_by_another(object, region) {
                 self.set_owner(object, Owner::Region(region));
                 self.dev_owned(object, region);
             }
@@ -1863,7 +2336,8 @@ impl Runtime {
         // A Future whose retained inputs reach no free identity: the walk would find at most the Future.
         if let Some(found) = self.lone_frame(value) {
             if let Some(frame) = found {
-                if own || self.rehomed(frame) {
+                // #1353: a Future another holder pins (a child awaits it) is no fresh temporary either.
+                if own || self.rehomed(frame) || self.pinned_by_another(frame, region) {
                     self.set_owner(frame, Owner::Region(region));
                     self.dev_owned(frame, region);
                 }
@@ -1876,7 +2350,14 @@ impl Runtime {
         let known = if own { None } else { Some(region) };
         okkama_devtrace::count!("runtime", "walk from: region add");
         let mut info = packets::WalkInfo::default();
-        for object in self.walk(&[value], None, known, Some(&mut info)) {
+        let found = self.walk(&[value], None, known, Some(&mut info));
+        // #1353 (fix A of the joint review): a free value another holder still reads through a pin is no fresh
+        // temporary: the region that receives it owns it, with what it reaches, so no callee adopts it as a fresh
+        // argument and destroys it under its reader. The pin then hands it over when the region closes.
+        let adopted = own;
+        let own = own
+            || (!self.resources.pins.is_empty() && found.iter().any(|&object| self.pinned_by_another(object, region)));
+        for object in found {
             if own || self.rehomed(object) {
                 self.set_owner(object, Owner::Region(region));
                 self.dev_owned(object, region);
@@ -1893,8 +2374,9 @@ impl Runtime {
         // #529: an adopting walk (from no region) took every free identity the value reaches, so a reference
         // array reaches none now. A big one is summarized at once (the walk's own size rule), so the slices and
         // merges later made from it inherit the summary instead of being walked.
+        // Only after an adopting walk: one #1353 made owning walked from this region and skipped what it held.
         let header = self.heap.header_of(value);
-        if own
+        if adopted
             && heap::kind(header) == heap::ARRAY
             && header & (heap::SUMMARY | heap::PACKED) == 0
             && Repr::from_bits((header >> 9) & 3) == Repr::Ref
@@ -1906,6 +2388,24 @@ impl Runtime {
         {
             self.summarize(value);
         }
+    }
+
+    /// #1353: is `object` pinned by a holder other than `region` (a running child's lent pin, a channel's message
+    /// pin)? A region's own pins (`claim_pins`) go when it closes and do not count.
+    /// The header's test is inline in `region_add` (#1421: nearly every value it adds is not pinned at all).
+    #[inline]
+    fn pinned_by_another(&self, object: Word, region: Word) -> bool {
+        self.heap.header_of(object) & heap::PINNED != 0 && self.pinned_by_another_holder(object, region)
+    }
+
+    /// `pinned_by_another` for a pinned `object`: its holders.
+    #[inline(never)]
+    fn pinned_by_another_holder(&self, object: Word, region: Word) -> bool {
+        let another = self.resources.pins.get(&object).is_some_and(|holders| holders.iter().any(|&holder| holder != region));
+        if another {
+            okkama_devtrace::count!("runtime", "region add owns a free value another holder pins (#1353)");
+        }
+        another
     }
 
     pub(crate) fn region_transfer(&mut self, from: Word, to: Word, value: Word) {
@@ -2148,8 +2648,20 @@ impl Runtime {
     /// #817: the root closer, after shutdown has drained the spawned tasks: the outcomes of detached Futures.
     /// `primary`: the failure the run ends with, if any (#1315: the root closes on that path too, and a destroy's
     /// failure is attached to it as a secondary, as on every close).
+    #[cfg(test)]
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
-        let Some(root) = self.resources.root.take() else { return primary };
+        let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+        self.close_root_awaiting(ctx, primary, &mut end).0
+    }
+
+    /// `close_root`, and whether it awaited an async destroy. #1367 (owner, 2026-12-06): the program's end awaits an
+    /// async destroy of what the root keeps, as a settling scope does (`await_root_destroy`), on a failing exit too;
+    /// the close resumes after it, as a settling scope's does. The root is closing only while the close itself runs:
+    /// a Future an async destroy leaves running detaches to a new root, which the end closes next. `end`: what the
+    /// end gave up and when it began (`tasks::End`); the frames it gave up are never resumed (`of_the_end`).
+    pub(crate) fn close_root_awaiting(&mut self, ctx: *mut Ctx, mut primary: Option<Word>, end: &mut crate::tasks::End)
+        -> (Option<Word>, bool) {
+        let Some(root) = self.resources.root.take() else { return (primary, false) };
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
         {
             // #1309: what the root keeps, by type.
@@ -2167,11 +2679,38 @@ impl Runtime {
             self.heap.reached_bytes(&entries)
         });
         self.roots.push((root, Repr::Ref));
-        self.resources.root_closing = true;
-        let failure = self.region_close(ctx, root, &[], primary);
-        self.resources.root_closing = false;
+        let mut awaited = false;
+        loop {
+            // What the root's synchronous close spawns (a plain destroy's `spawn` or `group.start`) is not the end's to
+            // resume, and, before the first destroy the end awaits, neither is a task still listed from before.
+            let mark = self.spawned.len();
+            self.resources.root_closing = true;
+            let closed = self.region_close_until(ctx, root, &[], primary, true);
+            self.resources.root_closing = false;
+            match closed {
+                Closed::Done(done) => {
+                    if end.awaited {
+                        self.abandon_spawned(mark);
+                    }
+                    primary = done;
+                    break;
+                }
+                Closed::Async(object, so_far) => {
+                    self.abandon_spawned(if end.awaited { mark } else { 0 });
+                    end.awaited = true;
+                    awaited = true;
+                    match self.await_root_destroy(ctx, object, so_far, end) {
+                        Ok(next) => primary = next,
+                        Err(next) => {
+                            primary = next;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         self.roots.pop();
-        failure
+        (primary, awaited)
     }
 
     /// #909 2b: pin a static resource; from now on only its scope's `resource.leave`/`resource.unwind` end it.
@@ -2187,7 +2726,7 @@ impl Runtime {
         if self.owner_of(object) != Some(Owner::Static) {
             return primary;
         }
-        if self.hand_to_pin_holder(object, None).is_some() {
+        if self.hand_to_pin_holder(object, None, None).is_some() {
             return primary;
         }
         self.set_owner(object, Owner::Dead);
@@ -2206,7 +2745,7 @@ impl Runtime {
     /// async destroy still to be awaited, with the failure so far, `None` that nothing is left to await.
     pub(crate) fn resource_settle_start(&mut self, ctx: *mut Ctx, object: Word, primary: Option<Word>)
         -> Result<(usize, Option<Word>), Option<Word>> {
-        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object, None).is_some() {
+        if self.owner_of(object) != Some(Owner::Static) || self.hand_to_pin_holder(object, None, None).is_some() {
             return Err(primary);
         }
         self.set_owner(object, Owner::Dead);
@@ -2267,6 +2806,55 @@ impl Runtime {
         value.settled = settled;
     }
 
+    /// #1356, #1360: the early pass of `region_close_until` for a close that has `groups`: each of its `futures` that
+    /// can still run and borrows a group of the close that is not discarding leaves now (`lend_runnable`). Out of line
+    /// (#1421): the close's loop is what every close runs, and most closes have no group.
+    #[inline(never)]
+    fn lend_group_borrowers(&mut self, region: Word, groups: &[Word], futures: &[Word], closing: lent::Closing) {
+        let borrowed: Vec<Word> = groups.iter().copied()
+            .filter(|group| !matches!(self.states.get(group), Some(crate::primitives::State::Group(g)) if g.discarding))
+            .collect();
+        if borrowed.is_empty() {
+            return;
+        }
+        for &child in futures {
+            if closing.kept.contains(&child)
+                || !matches!(crate::tasks::get(child, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING)
+                || self.held_by_discarding_group(child)
+            {
+                continue;
+            }
+            okkama_devtrace::count!("runtime", "walk from: a runnable Future of a close with groups (#1356)");
+            if self.resource_graph(&[child], Some(region)).iter().any(|object| borrowed.contains(object)) {
+                okkama_devtrace::count!("runtime", "a runnable Future takes a group it borrows with it (#1356, #1360)");
+                self.lend_runnable(child, region, closing);
+            }
+        }
+    }
+
+    /// #1311: `child`, lent to the group packet `owned` that is closing, is `region`'s now, and its pins must not hand
+    /// anything to that packet (nothing would close it again). Until the close's loop reaches the child, its keeper
+    /// is where the loop will send it: another group that lists it, the root if it still runs (§20.9: what it
+    /// borrows goes with it), else `region`, which closes it (a pin handing to the closing region is dropped).
+    /// Out of line (#1421), as `lend_group_borrowers`.
+    #[inline(never)]
+    fn rekeep_lent_child(&mut self, child: Word, owned: Word, region: Word) {
+        if let Some(&holder) = self.resources.lent_holders.get(&child)
+            && self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.keeper == owned)
+        {
+            let next = match self.resources.identities.get(&child).and_then(|identity| identity.groups.first()) {
+                Some(&packet) => packet,
+                None if !self.resources.root_closing
+                    && heap::kind(self.heap.header_of(child)) == heap::FRAME
+                    && crate::tasks::get(child, crate::tasks::STATE) == crate::tasks::RUNNING => self.root_region(),
+                None => region,
+            };
+            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
+                lent.keeper = next;
+            }
+        }
+    }
+
     /// Destroy the region's identities from the last; with `awaits`, stop at
     /// one whose destroy is async (#154), otherwise that one is a failure.
     pub(crate) fn region_close_until(
@@ -2279,9 +2867,13 @@ impl Runtime {
     ) -> Closed {
         okkama_devtrace::count!("cleanup-count", "region_close_until");
         let _cost = okkama_devtrace::span!("cleanup-time", "region_close_until");
-        // #915: a closing region drops its pins, except those a kept value carries on.
+        // #915: a closing region drops its pins, except those a kept value carries on. #1364: a channel only they kept
+        // readable closes into this region.
         if !self.resources.pinned_by.is_empty() {
-            self.release_pins_keeping(region, keep);
+            let unpinned = self.release_pins_keeping(region, keep);
+            if !unpinned.is_empty() {
+                self.close_unpinned_into(region, &unpinned);
+            }
         }
         let length = self.region_len(region);
         if length == 0 {
@@ -2313,7 +2905,7 @@ impl Runtime {
                     .is_some_and(|destroy| self.loaded.program.functions[destroy.0 as usize].is_async)
             {
                 okkama_devtrace::count!("cleanup-count", "single async close");
-                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, &HashSet::default()) {
+                if let Some(CloseAction::Destroy(object, serial)) = self.region_action(region, object, &[], &HashSet::default()) {
                     self.dev_destroyed(object, region);
                     // An async destroy only selects the body here; rt_region_settle runs it,
                     // roots it, shields cancellation and links failures exactly as on the general path.
@@ -2340,7 +2932,18 @@ impl Runtime {
         let mut kept: HashSet<Word> =
             if keep.is_empty() { HashSet::default() } else {
                 okkama_devtrace::count!("runtime", "walk from: region close keep");
-                let found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                let mut found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                // #1357: a kept finished Future takes what its result borrows of this region (`finished_keep`; the
+                // Futures a measuring walk passed, else those it found). The keep walk is then repeated: values may
+                // have changed owner, and a kept packet may have dissolved.
+                if self.finished_keep(region, keep, if whole && info.measure { &info.frames } else { &found }) {
+                    info = if info.measure {
+                        packets::WalkInfo::measuring(std::mem::take(&mut info.stops))
+                    } else {
+                        packets::WalkInfo::default()
+                    };
+                    found = self.walk(keep, Some(region), None, whole.then_some(&mut info));
+                }
                 found.into_iter().chain(info.packets.iter().copied()).collect()
             };
         // Groups add ownership edges, including to bound Futures. Drain
@@ -2350,12 +2953,43 @@ impl Runtime {
         let (mut groups, mut futures) = std::mem::take(&mut self.resources.close_lists);
         groups.clear();
         futures.clear();
+        // #1362: a channel's capabilities after the Futures (`queue_private`).
+        let mut capabilities: Vec<Word> = Vec::new();
         for index in 0..self.region_len(region) {
-            self.queue_private(self.region_get(region, index), &mut groups, &mut futures);
+            self.queue_private(self.region_get(region, index), &mut groups, &mut futures, &mut capabilities);
         }
         // Nothing queued changes nothing: the keep walk above stands (#1250 skips its repeat then).
-        let drained = !groups.is_empty() || !futures.is_empty();
-        while let Some(object) = groups.pop().or_else(|| futures.pop()) {
+        let drained = !groups.is_empty() || !futures.is_empty() || !capabilities.is_empty();
+        // #1356, #1360 (owner, 2026-12-10): a Future of this region that can still run and borrows a group of this close
+        // leaves before any group closes, as the loop would send it (its first group, or the root), with what it reaches
+        // of this region: the group goes with it, in every declaration order, also when it was started directly in the
+        // block or spawned. At the end of the program the end awaits such a group's async destroy (#1367). A discarding
+        // group is not such (a member it lets go keeps its path, #1291, #1309), nor is a member a discarding group holds.
+        // Only a close with groups has such a Future (`lend_group_borrowers`, out of line: #1421).
+        if !groups.is_empty() {
+            self.lend_group_borrowers(region, &groups, &futures, lent::Closing { keep, kept: &kept });
+        }
+        let mut arrived: Vec<Word> = Vec::new();
+        loop {
+            // The groups first, then the Futures, then the channels' capabilities (#1362: a child that outlives this
+            // close takes a bound capability it borrows with it before the capability closes here). #1356: the Futures
+            // that came out of a drained region and can still run leave at once, before the next group closes, with
+            // what they reach of this region (a sibling group, a Future a packet kept for them).
+            // (No drain is set up when nothing arrived, the common turn of the loop: #1421.)
+            if !arrived.is_empty() {
+                for child in arrived.drain(..) {
+                    if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
+                        self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                    }
+                }
+            }
+            let object = match groups.pop() {
+                Some(group) => group,
+                None => match futures.pop().or_else(|| capabilities.pop()) {
+                    Some(object) => object,
+                    None => break,
+                },
+            };
             if kept.contains(&object) || !self.owner_of(object)
                 .is_some_and(|owner| owner == Owner::Free || owner == Owner::Region(region))
             {
@@ -2364,58 +2998,100 @@ impl Runtime {
             // Only language objects carry a runtime state; a Future never does (#932).
             let frame = heap::kind(self.heap.header_of(object)) == heap::FRAME;
             let group = !frame && matches!(self.states.get(&object), Some(crate::primitives::State::Group(_)));
+            // A Future that can still run outlives this close: its group keeps it, or the root (`lend_runnable`).
+            if frame && self.lend_runnable(object, region, lent::Closing { keep, kept: &kept }) {
+                continue;
+            }
             if !group
                 && let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first())
             {
-                // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
-                if frame && matches!(crate::tasks::get(object, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING) {
-                    self.lend_survivor(object, region, home, true);
-                    continue;
-                }
+                let closing = lent::Closing { keep, kept: &kept };
                 // #1291: a finished child its discarding groups let go is closed here, with its scope, as any Future.
                 if !(frame && self.let_go_at_close(object)) {
                     okkama_devtrace::count!("runtime", "walk from: region close child");
-                    for child in self.resource_graph(&[object], Some(region)) {
+                    let found = self.resource_graph(&[object], Some(region));
+                    // #1311: a finished child whose walk finds the keeper's owner among what this close keeps is
+                    // lent as a running one is (G1, G2): what is kept stays with the close, pinned by the child.
+                    if !kept.is_empty()
+                        && found.iter().any(|&child| self.kept_by_close(child, &kept) && self.owns_region(child, home))
+                    {
+                        self.lend_survivor(object, region, home, true, Some(closing));
+                        continue;
+                    }
+                    for &child in &found {
                         self.set_owner(child, Owner::Region(home));
                         self.region_push(home, child);
                         self.dev_owned(child, home);
                     }
+                    // #1346: what its kept result borrows of other owners stays until the child closes.
+                    if frame {
+                        self.pin_result_borrows(object, home);
+                    }
+                    // #1354: so does what the result of a Future taken with it borrows, now or once it finishes.
+                    for child in found {
+                        if child != object && heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                            self.taken_by_keeper(child, home);
+                        }
+                    }
                     continue;
                 }
             }
-            if !group && !self.resources.root_closing && frame
-                && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
-            {
-                // §2.4: a running Future outlives its owner, detached to the root with what it keeps: what it reaches
-                // of this region, and pins on what other owners keep (#1252).
-                if crate::tasks::get(object, crate::tasks::FLAGS) & crate::tasks::LINGERING != 0 {
-                    // #1309: its discarding group told it to stop: the root keeps it only until it ends.
-                    okkama_devtrace::count!("runtime", "discarding group: member kept past its close");
-                } else {
-                    self.dev_detached(object);
-                }
-                let root = self.root_region();
-                self.lend_survivor(object, region, root, false);
-                continue;
-            }
+            // #1347: packets of channels whose unread messages hold only each other's capabilities, closing here too.
+            let mut others = Vec::new();
             // #915: a pinned Future or capability goes to its pin's holder instead.
-            if self.hand_to_pin_holder(object, Some(region)).is_some() {
-                continue;
-            }
-            self.set_owner(object, Owner::Dead);
-            if frame && !self.resources.lent_holders.is_empty() {
-                self.release_lent(object);
-            }
-            // A channel's last capability closes its unread messages with it (#587).
-            let regions = match if frame { None } else { self.channel_released(object) } {
-                Some(packet) => [Some(packet), None],
-                None => self.private_regions(object),
+            let regions = match self.hand_to_pin_holder(object, Some(region), Some(lent::Closing { keep, kept: &kept })) {
+                // #1312: a capability that went into its own channel's packet, with no capability left outside
+                // it: the packet closes here, into this region, with the capability (queued again from it).
+                Some(holder) => match if frame { None } else { self.packet_held_only_by_itself(object, holder, &mut others) } {
+                    Some(packet) => [Some(packet), None],
+                    None if !others.is_empty() => [None, None],
+                    None => continue,
+                },
+                None => {
+                    // #1367: a Future the root closer closes while it runs (no other close does: they detach it) is
+                    // given up: the end never resumes it after its inputs were destroyed.
+                    if frame && self.resources.root_closing
+                        && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
+                    {
+                        crate::tasks::set(object, crate::tasks::FLAGS,
+                            crate::tasks::get(object, crate::tasks::FLAGS) | crate::tasks::ABANDONED);
+                    }
+                    self.set_owner(object, Owner::Dead);
+                    if frame && !self.resources.lent_holders.is_empty() && !self.defer_result_pins(object, region) {
+                        // #1364: a channel only this child's pins kept readable closes here, with the rest.
+                        let unpinned = self.release_lent(object);
+                        if !unpinned.is_empty() {
+                            self.unpinned_capabilities(&unpinned, &mut others);
+                        }
+                    }
+                    // A channel's last capability closes its unread messages with it (#587).
+                    match if frame { None } else { self.channel_released(object, &mut others) } {
+                        Some(packet) => [Some(packet), None],
+                        None => self.private_regions(object),
+                    }
+                }
             };
             // #1309: a discarding group closing after its own `cancel()` marks the members still unwinding.
             let lingering = group && matches!(self.states.get(&object),
                 Some(crate::primitives::State::Group(g)) if g.discarding && g.cancelled);
-            for owned in regions.into_iter().flatten() {
-                self.release_pins(owned);
+            // #1364: a packet that a pin dropped here leaves held by nothing comes after them, into `others`.
+            let mut regions = regions.into_iter().flatten();
+            let mut next = 0;
+            loop {
+                let owned = match regions.next() {
+                    Some(owned) => owned,
+                    None => match others.get(next) {
+                        Some(&owned) => {
+                            next += 1;
+                            owned
+                        }
+                        None => break,
+                    },
+                };
+                let unpinned = self.release_pins(owned);
+                if !unpinned.is_empty() {
+                    self.unpinned_capabilities(&unpinned, &mut others);
+                }
                 // Rehomed identities are no packet members (P1): its packets dissolve into it first.
                 self.expand_packets(owned);
                 for index in 0..self.region_len(owned) {
@@ -2426,12 +3102,24 @@ impl Runtime {
                     if lingering {
                         self.mark_lingering(child);
                     }
-                    if self.owner_of(child) == Some(Owner::Region(owned)) {
+                    let moved = self.owner_of(child) == Some(Owner::Region(owned));
+                    if moved {
                         self.set_owner(child, Owner::Region(region));
                         self.set_rehomed(child);
                         self.region_push(region, child);
                         self.dev_owned(child, region);
-                        self.queue_private(child, &mut groups, &mut futures);
+                        self.queue_private(child, &mut groups, &mut futures, &mut capabilities);
+                        if heap::kind(self.heap.header_of(child)) == heap::FRAME {
+                            arrived.push(child);
+                        }
+                    }
+                    // #1311: a child lent to this group's packet that is this region's now (moved here, or taken from
+                    // another group's packet earlier in this loop and still listed here) gets its next keeper
+                    // (`rekeep_lent_child`).
+                    if group && !self.resources.lent_holders.is_empty()
+                        && (moved || self.owner_of(child) == Some(Owner::Region(region)))
+                    {
+                        self.rekeep_lent_child(child, owned, region);
                     }
                 }
                 self.region_clear(owned);
@@ -2462,12 +3150,12 @@ impl Runtime {
         let mut protected = false;
         let mut index = self.region_len(region);
         loop {
-            let action = match self.region_next_action(region, &mut index, &kept) {
+            let action = match self.region_next_action(region, &mut index, keep, &kept) {
                 Some(action) => action,
                 None if !watched => break,
                 None => match self.take_late(region) {
                     // Members a dissolve pushed here while destroys ran (#1250).
-                    Some(member) => match self.region_action(region, member, &kept) {
+                    Some(member) => match self.region_action(region, member, keep, &kept) {
                         Some(action) => action,
                         None => continue,
                     },
@@ -2514,6 +3202,10 @@ impl Runtime {
         self.release_kept(region, &released);
         self.resources.released = released;
         self.roots.pop();
+        // #1346: every destroy here has ended, a result's too: what the results borrowed is no longer kept for them.
+        if !self.result_pins.is_empty() {
+            self.release_result_pins(region);
+        }
         self.region_clear(region);
         if let [root] = keep
             && whole
@@ -3472,9 +4164,20 @@ pub use discarding::{DISCARDED_STAT, LET_GO_STAT};
 pub use lent::{LENT_STEPS_STAT, PINS_PEAK_STAT};
 pub use packets::{PACKETS_DISSOLVED_STAT, PACKETS_FORMED_STAT, PACKET_RESEALS_STAT, PACKET_SCANS_STAT};
 
+/// #1347 (F3): the most channels one walk for packets holding only each other takes; a longer one closes nothing.
+const CLOSED_CHANNELS_MEMBERS: usize = 256;
+/// The `SPARROW_CORE_STATS` line of the steps of those walks (packet entries, records, dependents).
+pub const CHANNEL_WALK_STEPS_STAT: &str = "channel walk steps";
+/// The `SPARROW_CORE_STATS` line of the most channels one of those walks took.
+pub const CHANNEL_WALK_MEMBERS_STAT: &str = "channel walk, most members";
+
 /// The largest `SPARROW_CORE_PACKET_MIN` (#1250).
 pub const PACKET_MIN_MAX: usize = 1 << 20;
 
 #[cfg(test)]
 #[path = "packet_tests.rs"]
 mod packet_tests;
+
+#[cfg(test)]
+#[path = "channel_cycle_tests.rs"]
+mod channel_cycle_tests;

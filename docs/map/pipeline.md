@@ -44,6 +44,7 @@ instruction maps recover original comment locations for runtime failures.
 `doc::coverage` counts public declarations, enum cases and computed cap fields
 and owns the completed-wave list and resolver-based file identity policy.
 IDE indexing reports `missing-docs` warnings (errors for completed std files);
+`okkama lsp` leaves the warnings out of what it publishes (#1382), `okkama lint` keeps them;
 CLI root check/IR/build/run gates apply the same coverage and identity rule.
 Extraction, man and IDE documentation still never generate or execute code.
 

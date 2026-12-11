@@ -1,0 +1,285 @@
+module app v1.0.0;
+
+// k16 (design for #1356): the forms around a sibling group a running child borrows.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Oops is Error = (no);
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Slow {
+    has gate is Event;
+
+    Slow(gate is Event) {
+        self.gate = gate;
+    }
+
+    async destroy {
+        Stdout().writeln("slow closing");
+        await gate.wait();
+        Stdout().writeln("slow closed");
+    }
+}
+
+object Maker {
+    Maker();
+
+    async res(name is string) is Res {
+        Res(name);
+    }
+
+    async late(name is string, tick is Event) is Res {
+        await tick.wait();
+        Stdout().writeln("late member ends");
+        Res(name);
+    }
+
+    async holder() is Holder {
+        Holder();
+    }
+}
+
+object Holder {
+    has group is FutureGroup<int>;
+    has mark is Res;
+
+    Holder() {
+        group = FutureGroup();
+        mark = Res("holder");
+    }
+
+    group() is FutureGroup<int> {
+        group;
+    }
+}
+
+object Watcher {
+    Watcher();
+
+    async watch(group is FutureGroup<Res>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        1;
+    }
+
+    async waits(group is FutureGroup<Res>, gate is Event, done is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watcher waits, active " + group.active().string());
+        await group.wait();
+        Stdout().writeln("watcher waited");
+        done.set();
+        1;
+    }
+
+    async own(group is FutureGroup<int>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("own watched");
+        1;
+    }
+
+    async other(group is FutureGroup<int>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        1;
+    }
+
+    async plain(gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched");
+        1;
+    }
+
+    async reads_holder(made is Future<Holder>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("reads holder");
+        1;
+    }
+
+    async opens(gate is Event) is int {
+        gate.set();
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let tick = Event();
+    let done = Event();
+    // the child borrows its own group, started in the group's block
+    if shape == "flat_own" || shape == "flat_own_twin" {
+        {
+            let res = Res("of the block");
+            let own is FutureGroup<int> = FutureGroup();
+            if shape == "flat_own" {
+                own.start(Watcher().own(own, gate));
+            }
+            else {
+                own.start(Watcher().plain(gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // two groups of the block, a child of each borrows the other
+    if shape == "flat_mutual" {
+        {
+            let one is FutureGroup<int> = FutureGroup();
+            let two is FutureGroup<int> = FutureGroup();
+            one.start(Watcher().other(two, gate));
+            two.start(Watcher().other(one, gate));
+            Stdout().writeln("block ends");
+        }
+    }
+    // the sibling group has a member still running: the watcher waits for the group after the block
+    if shape == "running_member" || shape == "running_member_inner" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            other.start(Maker().late("late member", tick));
+            if shape == "running_member" {
+                holders.start(Watcher().waits(other, gate, done));
+            }
+            else {
+                {
+                    holders.start(Watcher().waits(other, gate, done));
+                }
+            }
+            Stdout().writeln("block ends");
+        }
+        gate.set();
+        tick.set();
+        await done.wait();
+    }
+    // a spawned task (no group) borrows a group of the block
+    if shape == "flat_spawn" || shape == "flat_spawn_twin" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            if shape == "flat_spawn" {
+                let task = spawn Watcher().watch(other, gate);
+            }
+            else {
+                let task = spawn Watcher().plain(gate);
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the block also closes a resource with an async destroy, suspended
+    if shape == "with_async_destroy" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            let slow = Slow(tick);
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            holders.start(Watcher().watch(other, gate));
+            let opening = spawn Watcher().opens(tick);
+            Stdout().writeln("block ends");
+        }
+    }
+    // the block fails
+    if shape == "block_fails" {
+        try {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            holders.start(Watcher().watch(other, gate));
+            Stdout().writeln("block fails");
+            throw Oops.no;
+        }
+        catch e is Oops {
+            Stdout().writeln("caught");
+        }
+    }
+    // the block fails; the child was started in an inner block (the newer sibling was handed to its packet)
+    if shape == "block_fails_inner" {
+        try {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            {
+                holders.start(Watcher().watch(other, gate));
+            }
+            Stdout().writeln("block fails");
+            throw Oops.no;
+        }
+        catch e is Oops {
+            Stdout().writeln("caught");
+        }
+    }
+    // a child of a group that a finished Future's result owns reads that Future
+    if shape == "cache_group" || shape == "cache_group_twin" {
+        {
+            let made = Maker().holder();
+            let holder = await made;
+            if shape == "cache_group" {
+                holder.group().start(Watcher().reads_holder(made, gate));
+            }
+            else {
+                holder.group().start(Watcher().plain(gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // the child is listed by two groups of the block and borrows the second of them
+    if shape == "two_groups_own" || shape == "two_groups_own_reversed" {
+        {
+            let res = Res("of the block");
+            if shape == "two_groups_own" {
+                let second is FutureGroup<int> = FutureGroup();
+                let first is FutureGroup<int> = FutureGroup();
+                {
+                    let w = Watcher().own(second, gate);
+                    first.start(w);
+                    second.start(w);
+                }
+            }
+            else {
+                let first is FutureGroup<int> = FutureGroup();
+                let second is FutureGroup<int> = FutureGroup();
+                {
+                    let w = Watcher().own(second, gate);
+                    first.start(w);
+                    second.start(w);
+                }
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}

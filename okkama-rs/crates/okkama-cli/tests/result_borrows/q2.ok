@@ -1,0 +1,171 @@
+module app v1.0.0;
+
+// q2 (review of #1356, groups: false): a running Future inside an unread message of a channel that dies in the
+// close; it reads a group (or a channel) the close keeps, or one it does not.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "async/channel" take Channel, Sending, Receiving;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Maker {
+    Maker();
+
+    async res(name is string) is Res {
+        Res(name);
+    }
+}
+
+object Watcher {
+    Watcher();
+
+    async watch(group is FutureGroup<Res>, gate is Event, done is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        done.set();
+        1;
+    }
+
+    async feed(pipe is Channel<Res>, gate is Event, done is Event) is int {
+        await gate.wait();
+        await pipe.sending().send(Res("late message"));
+        Stdout().writeln("fed");
+        done.set();
+        1;
+    }
+}
+
+object Job {
+    has task is Future<int>;
+
+    Job(task is Future<int>) {
+        self.task = task;
+    }
+}
+
+object Shop {
+    Shop();
+
+    // the group is returned; the channel with the unread message dies here
+    async kept(gate is Event, done is Event) is FutureGroup<Res> {
+        let other is FutureGroup<Res> = FutureGroup();
+        let jobs is Channel<Job> = Channel(capacity: 2);
+        {
+            let r = Maker().res("kept by other");
+            other.start(r);
+            await r;
+        }
+        await jobs.sending().send(Job(spawn Watcher().watch(other, gate, done)));
+        Stdout().writeln("open ends");
+        other;
+    }
+
+    // twin: no channel, the running Future is the action's own
+    async kept_twin(gate is Event, done is Event) is FutureGroup<Res> {
+        let other is FutureGroup<Res> = FutureGroup();
+        {
+            let r = Maker().res("kept by other");
+            other.start(r);
+            await r;
+        }
+        let job = Job(spawn Watcher().watch(other, gate, done));
+        Stdout().writeln("open ends");
+        other;
+    }
+
+    async kept_pipe(gate is Event, done is Event) is Channel<Res> {
+        let pipe is Channel<Res> = Channel(capacity: 2);
+        let jobs is Channel<Job> = Channel(capacity: 2);
+        await pipe.sending().send(Res("early message"));
+        await jobs.sending().send(Job(spawn Watcher().feed(pipe, gate, done)));
+        Stdout().writeln("open ends");
+        pipe;
+    }
+
+    async kept_pipe_twin(gate is Event, done is Event) is Channel<Res> {
+        let pipe is Channel<Res> = Channel(capacity: 2);
+        await pipe.sending().send(Res("early message"));
+        let job = Job(spawn Watcher().feed(pipe, gate, done));
+        Stdout().writeln("open ends");
+        pipe;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let done = Event();
+    if shape == "kept" {
+        {
+            let got = await Shop().kept(gate, done);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "kept_twin" {
+        {
+            let got = await Shop().kept_twin(gate, done);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "kept_pipe" {
+        {
+            let got = await Shop().kept_pipe(gate, done);
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "kept_pipe_twin" {
+        {
+            let got = await Shop().kept_pipe_twin(gate, done);
+            Stdout().writeln("block ends");
+        }
+    }
+    // not kept: the group dies with the block, older or newer than the channel
+    if shape == "dies_older" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            await jobs.sending().send(Job(spawn Watcher().watch(other, gate, done)));
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "dies_newer" {
+        {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            let other is FutureGroup<Res> = FutureGroup();
+            {
+                let r = Maker().res("kept by other");
+                other.start(r);
+                await r;
+            }
+            await jobs.sending().send(Job(spawn Watcher().watch(other, gate, done)));
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("after block");
+    gate.set();
+    await done.wait();
+    Stdout().writeln("main ends");
+    0;
+}

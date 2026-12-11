@@ -384,19 +384,46 @@ object HttpTransport does Exchanging, Closing {
         clock is Timing
     ) {
         routing = [];
+        let direct is @HttpConversationRouting = [];
         let use_h2 = policy.protocols().size() == 1
             && policy.protocols().membership(HttpVersion.http_2);
         HttpClientProtocols(policy: policy, tls: tls);
         let use_mixed = policy.protocols().size() == 2;
         mixed = if use_mixed {
-            [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
+            [
+                HttpSharedClientState(
+                    connections: policy.connections(),
+                    multiplexing: false,
+                    connector: HttpSharedClientConnector(
+                        resolver: resolver,
+                        tls: tls,
+                        policy: policy,
+                        clock: clock,
+                        routing: direct,
+                        multiplexing: false
+                    )
+                )
+            ];
         }
         else {
             let absent is @HttpSharedClientState = [];
             absent;
         };
         h2 = if use_h2 {
-            [HttpSharedClientState(connections: policy.connections(), multiplexing: true)];
+            [
+                HttpSharedClientState(
+                    connections: policy.connections(),
+                    multiplexing: true,
+                    connector: HttpSharedClientConnector(
+                        resolver: resolver,
+                        tls: tls,
+                        policy: policy,
+                        clock: clock,
+                        routing: direct,
+                        multiplexing: true
+                    )
+                )
+            ];
         }
         else {
             let absent is @HttpSharedClientState = [];
@@ -425,7 +452,20 @@ object HttpTransport does Exchanging, Closing {
         self.routing = [routing];
         state = HttpClientState(policy.connections());
         h2 = [];
-        mixed = [HttpSharedClientState(connections: policy.connections(), multiplexing: false)];
+        mixed = [
+            HttpSharedClientState(
+                connections: policy.connections(),
+                multiplexing: false,
+                connector: HttpSharedClientConnector(
+                    resolver: resolver,
+                    tls: tls,
+                    policy: policy,
+                    clock: clock,
+                    routing: [routing],
+                    multiplexing: false
+                )
+            )
+        ];
     }
 
     // Whether it was closed.
@@ -460,11 +500,9 @@ object HttpTransport does Exchanging, Closing {
         if mixed.size() == 1 {
             confirm !self.closed() else throw ClientClosed.closed;
             let direct = HttpMixedDirectRequest(request);
-            let route = HttpEndpointSelection(
-                url: direct.url(),
-                resolver: resolver,
-                access: policy.access()
-            );
+            // Fails here for a URL the client cannot reach; an opening makes
+            // its own route (#1316).
+            HttpEndpointSelection(url: direct.url(), resolver: resolver, access: policy.access());
             let operation = mixed[0].operation();
             let published = Event();
             let cleanup = HttpSharedClientStartupCleanup(
@@ -472,15 +510,12 @@ object HttpTransport does Exchanging, Closing {
                 published: published
             );
             defer await cleanup.close();
-            let connecting is HttpConversationConnecting = if routing.size() == 1 {
+            if routing.size() == 1 {
                 routing[0].connecting(direct.url());
             }
-            else {
-                HttpSelectedConnecting(route: route, policy: tls, client: policy, clock: clock);
-            };
             let reserving = operation.acquisition(
                 HttpClientKey(direct.url()).string(),
-                connecting,
+                direct.url(),
                 policy.timeouts().connection_timeout(),
                 clock
             );
@@ -566,11 +601,9 @@ object HttpTransport does Exchanging, Closing {
         if h2.size() == 1 {
             confirm !self.closed() else throw ClientClosed.closed;
             let direct = Http2DirectRequest(request);
-            let route = HttpEndpointSelection(
-                url: direct.url(),
-                resolver: resolver,
-                access: policy.access()
-            );
+            // Fails here for a URL the client cannot reach; an opening makes
+            // its own route (#1316).
+            HttpEndpointSelection(url: direct.url(), resolver: resolver, access: policy.access());
             let operation = h2[0].operation();
             let published = Event();
             let cleanup = HttpSharedClientStartupCleanup(
@@ -578,18 +611,9 @@ object HttpTransport does Exchanging, Closing {
                 published: published
             );
             defer await cleanup.close();
-            let connecting = Http2ConversationConnecting(
-                Http2Connecting(
-                    route: route,
-                    policy: tls,
-                    local: Http2Settings(),
-                    limits: policy.limits(),
-                    clock: clock
-                )
-            );
             let reserving = operation.acquisition(
                 HttpClientKey(direct.url()).string(),
-                connecting,
+                direct.url(),
                 policy.timeouts().connection_timeout(),
                 clock
             );
@@ -1621,6 +1645,63 @@ hidden object Http2DirectRequest {
     }
 }
 
+// How the shared pool reaches an origin: directly (HTTP/2 only when
+// multiplexing, else as ALPN or the policy selects) or through routing. Each
+// opening gets a connecting of its own from connecting(), so what it borrows
+// is the client's, never a request's (#1316).
+hidden object HttpSharedClientConnector {
+    has resolver is Resolving;
+    has tls is TlsClientPolicy;
+    has policy is ClientPolicy;
+    has clock is Timing;
+    has routing is @HttpConversationRouting;
+    has multiplexing is bool;
+
+    HttpSharedClientConnector(
+        resolver is Resolving,
+        tls is TlsClientPolicy,
+        policy is ClientPolicy,
+        clock is Timing,
+        routing is @HttpConversationRouting,
+        multiplexing is bool
+    ) {
+        self.resolver = resolver;
+        self.tls = tls;
+        self.policy = policy;
+        self.clock = clock;
+        self.routing = routing;
+        self.multiplexing = multiplexing;
+    }
+
+    // A new connecting to url's origin, for one opening.
+    connecting(url is UrlParts) is HttpConversationConnecting {
+        if routing.size() == 1 {
+            return routing[0].connecting(url);
+        }
+        if multiplexing {
+            return Http2ConversationConnecting(
+                Http2Connecting(
+                    route: HttpEndpointSelection(
+                        url: url,
+                        resolver: resolver,
+                        access: policy.access()
+                    ),
+                    policy: tls,
+                    local: Http2Settings(),
+                    limits: policy.limits(),
+                    clock: clock
+                )
+            );
+        }
+        HttpSelectedConnecting(
+            route: HttpEndpointSelection(url: url, resolver: resolver, access: policy.access()),
+            policy: tls,
+            client: policy,
+            clock: clock
+        );
+    }
+}
+
 hidden object HttpSharedClientIdle {
     has key is string;
     has transport is HttpSharedClientTransport;
@@ -1647,6 +1728,7 @@ hidden object HttpSharedClientState does Closing {
     has capacity is Semaphore;
     has connections is int;
     has multiplexing is bool;
+    has connector is HttpSharedClientConnector;
     has stopped is Event;
     has serial is Atomic<int>;
     has operations is Atomic<@HttpSharedClientOperation>;
@@ -1655,8 +1737,13 @@ hidden object HttpSharedClientState does Closing {
     // conversation ends (#1309); close() cancels what still runs.
     has transports is DiscardingFutureGroup<bool>;
 
-    HttpSharedClientState(connections is int, multiplexing is bool) {
+    HttpSharedClientState(
+        connections is int,
+        multiplexing is bool,
+        connector is HttpSharedClientConnector
+    ) {
         capacity = Semaphore(connections);
+        self.connector = connector;
         transports = DiscardingFutureGroup();
         self.connections = connections;
         self.multiplexing = multiplexing;
@@ -1695,7 +1782,7 @@ hidden object HttpSharedClientState does Closing {
         });
     }
 
-    take(key is string, connecting is HttpConversationConnecting) is HttpSharedClientSelected {
+    take(key is string, url is UrlParts) is HttpSharedClientSelected {
         confirm !self.closed() else throw ClientClosed.closed;
         let old = shared.value();
         for old -> entry {
@@ -1745,8 +1832,11 @@ hidden object HttpSharedClientState does Closing {
         let made = Atomic(empty);
         transports.start(HttpSharedClientTransport(made).run(capacity.permit()));
         let transport = made.value()[0];
-        // Opened by a task of its own, as HttpClientState.opened() (#1313).
-        let opening = transport.opening(connecting);
+        // Opened by a task of its own, as HttpClientState.opened() (#1313),
+        // from a connecting made here for it alone: the opening owns it, so a
+        // request that leaves while others wait for this conversation keeps
+        // nothing in it (#1316).
+        let opening = transport.opening(connector.connecting(url));
         transports.start(opening);
         transport.hold(opening);
         transport.retain();
@@ -1849,13 +1939,13 @@ hidden object HttpSharedClientOperation does Closing {
 
     async acquisition(
         key is string,
-        connecting is HttpConversationConnecting,
+        url is UrlParts,
         limit is Duration,
         clock is Timing
     ) is HttpSharedClientAcquired {
         loop {
             confirm !self.closed() && !owner.closed() else throw ClientClosed.closed;
-            let selected = owner.take(key, connecting);
+            let selected = owner.take(key, url);
             let transport = selected.transport();
             transports.replace([transport]);
             let attempt is FutureGroup<bool> = FutureGroup();

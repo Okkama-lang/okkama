@@ -1,0 +1,112 @@
+module app v1.0.0;
+
+// j8: result pins (#1346) against G4 (#1345): a value a finished child's result borrows is returned by the action
+// that started the child, and the caller binds it, drops it, or passes it on.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+// a pool with parts
+object Pool {
+    has left is Res;
+    has right is Res;
+
+    Pool(name is string) {
+        left = Res(name + " left");
+        right = Res(name + " right");
+    }
+
+    label() is string {
+        left.label() + ", " + right.label();
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + left.label());
+    }
+}
+
+object Session {
+    has pool is Pool;
+
+    Session(pool is Pool) {
+        self.pool = pool;
+    }
+
+    destroy {
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+
+object Client {
+    has pool is Pool;
+
+    Client(pool is Pool) {
+        self.pool = pool;
+    }
+
+    async open() is Session {
+        Session(pool);
+    }
+}
+
+object Maker {
+    Maker();
+
+    // the pool is returned beside a finished child whose result borrows it
+    async returned(group is FutureGroup<Session>) is Pool {
+        let pool = Pool("made");
+        {
+            let client = Client(pool);
+            let f = client.open();
+            group.start(f);
+            await f;
+        }
+        pool;
+    }
+
+    consume(pool is Pool) is int {
+        1;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let group is FutureGroup<Session> = FutureGroup();
+    {
+        if shape == "bound" {
+            let pool = await Maker().returned(group);
+        }
+        if shape == "discarded" {
+            await Maker().returned(group);
+        }
+        if shape == "argument" {
+            let n = Maker().consume(await Maker().returned(group));
+        }
+        if shape == "bound_waited" {
+            let pool = await Maker().returned(group);
+            await group.wait();
+        }
+        Stdout().writeln("block ends");
+    }
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}

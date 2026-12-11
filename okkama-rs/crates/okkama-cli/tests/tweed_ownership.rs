@@ -2803,16 +2803,53 @@ fn lent_at_failure(child: &str, failing: bool, end: &str) -> (i32, String, Strin
     three_engines(&format!("lent-at-failure-{child}-{failing}-{}", end.len()), &program)
 }
 
+/// A directory of its own for one call of a helper that runs a program (`three_engines`, `run_with`): `name`, the
+/// process and a counter. The tests run as threads of one process, and two tests may run the same program shape under
+/// the same `name` (#1362's test runs `tasks.ok`'s fresh forms that #1347's test runs too). With `name` and the process
+/// alone they shared one directory, and one call's `remove_dir_all` took the other's destroy trace while its program
+/// ran: an empty trace against the other engines' (CI, Linux "Tests (debug)").
+fn run_dir(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("tweed-{name}-{}-{call}", std::process::id()))
+}
+
+/// `run_dir`: calls under one `name`, from several threads at once, each get a directory of their own; and two
+/// `three_engines` of one program under one `name` running at once each read their own destroy trace (PR #1390's CI:
+/// with the directory named by `name` and the process alone, one call removed the other's trace while it ran).
+#[test]
+fn helper_runs_under_one_name_at_once_keep_their_own_directories() {
+    let dirs: Vec<PathBuf> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..4).map(|_| run_dir("one-name")).collect::<Vec<_>>())).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    let mut distinct = dirs.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), dirs.len(), "a directory given to two calls: {dirs:?}");
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles/tasks.ok"))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", "\"group_fresh\"").replace("Environment().text(\"TWIN\")", "\"0\"");
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| three_engines("one-name-runs", &program));
+        let second = scope.spawn(|| three_engines("one-name-runs", &program));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first.0, 0, "{}", first.2);
+    assert_eq!(first.3.len(), 2, "both messages' parts traced: {:?}", first.3);
+    assert_eq!((second.0, &second.1, &second.2, &second.3), (first.0, &first.1, &first.2, &first.3));
+}
+
 /// Runs `program` on the JIT, under collector stress and on the interpreter, as `lent_at_failure` describes; `name`
 /// names its directory.
 fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>, String) {
     let mut runs = Vec::new();
+    // One directory for the three runs, so that the report's paths agree; its own for this call.
+    let dir = run_dir(name);
     for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
         [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
     {
-        // One directory for the three runs, so that the report's paths agree.
-        let dir = std::env::temp_dir().join(format!("tweed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("main.ok");
@@ -3713,4 +3750,2961 @@ async main() is int {
     let (status, stdout, stderr, _, _) = three_engines("delivery-shared-record", program);
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "caught\nmain ends\n", "{stderr}");
+}
+
+// ---- #1311, #1312, #1345 (option B′, Fable's design G1–G4 and rule C) -----------------------------------------------
+//
+// Every expectation is the output of the shape's twin on v0.7.4 (ff74aa0aa), not of the fixed runtime: for a group,
+// the object bound where it is used and starting its own action itself (`let op = Op(..); op.launch(..)`); for a
+// pinned result, the same result bound to a name; for a channel, an unread message without a capability of its own
+// channel. On v0.7.4 the cyclic shapes ran no destroy at all, and the dropped pinned result destroyed its parts first.
+
+/// An object owning a group, the factories that return it while a child of that group borrows it, and the shapes.
+const GROUP_CYCLES: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+enum Oops is Error = (no);
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Op {
+    has mark is Res;
+    has group is FutureGroup<int>;
+    Op(name is string) { mark = Res(name); group = FutureGroup(); }
+    group() is FutureGroup<int> { group; }
+    label() is string { mark.label(); }
+    async work() is int { 1; }
+    async pump(gate is Event) is int { await gate.wait(); Stdout().writeln("pump reads " + mark.label()); 2; }
+    async late(gate is Event) is int { await gate.wait(); throw Oops.no; 3; }
+    async bad() is int { throw Oops.no; 1; }
+    destroy { Stdout().writeln("destroy of Op " + mark.label()); }
+}
+object Helper {
+    has op is Op;
+    Helper(op is Op) { self.op = op; }
+    async work() is int { 3; }
+}
+object Outside {
+    Outside();
+    async run(op is Op) is int { 4; }
+}
+object Pair {
+    has a is Op;
+    has b is Op;
+    Pair(a is Op, b is Op) { self.a = a; self.b = b; }
+}
+object Outer {
+    has inner is Op;
+    has group is FutureGroup<int>;
+    Outer(name is string) { inner = Op(name + " inner"); group = FutureGroup(); }
+    group() is FutureGroup<int> { group; }
+    inner() is Op { inner; }
+    async run(gate is Event) is int { inner.group().start(inner.pump(gate)); await gate.wait(); 4; }
+    destroy { Stdout().writeln("destroy of Outer"); }
+}
+object Lamp {
+    has bulb is Res;
+    has shade is Res;
+    Lamp(name is string) { bulb = Res(name + " bulb"); shade = Res(name + " shade"); }
+    label() is string { bulb.label() + ", " + shade.label(); }
+    destroy { Stdout().writeln("off: " + bulb.label()); }
+}
+object Shop {
+    Shop();
+    async lamp(name is string) is Lamp { let lamp = Lamp(name); lamp; }
+}
+object Lit {
+    has lamp is Lamp;
+    has group is FutureGroup<int>;
+    Lit(lamp is Lamp) { self.lamp = lamp; group = FutureGroup(); }
+    group() is FutureGroup<int> { group; }
+    async glow(gate is Event) is int { await gate.wait(); Stdout().writeln("glows " + lamp.label()); 5; }
+    destroy { Stdout().writeln("destroy of Lit"); }
+}
+object Sided {
+    has mark is Res;
+    has side is FutureGroup<Res>;
+    has group is FutureGroup<int>;
+    Sided(name is string) { mark = Res(name); side = FutureGroup(); group = FutureGroup(); }
+    side() is FutureGroup<Res> { side; }
+    group() is FutureGroup<int> { group; }
+    async res(name is string) is Res { Res(name); }
+    async work() is int { 1; }
+    destroy { Stdout().writeln("destroy of Sided " + mark.label()); }
+}
+object Factory {
+    Factory();
+    async sided() is Sided {
+        let sided = Sided("sided");
+        let r = sided.res("side");
+        sided.side().start(r);
+        await r;
+        let p = sided.work();
+        sided.group().start(p);
+        await p;
+        sided;
+    }
+    async lit(gate is Event) is Lit {
+        let lamp = await Shop().lamp("lit");
+        let lit = Lit(lamp);
+        lit.group().start(lit.glow(gate));
+        lit;
+    }
+    async own_done() is Op {
+        let op = Op("own_done");
+        let pending = op.work();
+        op.group().start(pending);
+        let value = await pending;
+        op;
+    }
+    async own_waited() is Op { let op = Op("own_waited"); op.group().start(op.work()); await op.group().wait(); op; }
+    async argument() is Op { let op = Op("argument"); op.group().start(Outside().run(op)); op; }
+    async helper_bound() is Op { let op = Op("helper_bound"); let helper = Helper(op); op.group().start(helper.work()); op; }
+    make() is Op { let op = Op("sync_factory"); op.group().start(op.work()); op; }
+    async mutual() is Pair {
+        let a = Op("mutual a");
+        let b = Op("mutual b");
+        a.group().start(b.work());
+        b.group().start(a.work());
+        Pair(a, b);
+    }
+    async running(gate is Event) is Op { let op = Op("running"); op.group().start(op.pump(gate)); op; }
+    async cancelled(gate is Event) is Op { let op = Op("cancelled"); op.group().start(op.pump(gate)); op.group().cancel(); op; }
+    async twice(gate is Event) is Op { let op = await self.running(gate); op; }
+    async group_only(gate is Event) is FutureGroup<int> { let op = await self.running(gate); op.group(); }
+    async failing(gate is Event) is Op { let op = Op("failing"); op.group().start(op.late(gate)); op; }
+    async fail_cyclic() is Op { let op = Op("fail_cyclic"); op.group().start(op.bad()); op; }
+    async nested(gate is Event) is Outer { let outer = Outer("nested"); outer.group().start(outer.run(gate)); outer; }
+}
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    {
+        if shape == "own_done" { let op = await Factory().own_done(); }
+        if shape == "own_waited" { let op = await Factory().own_waited(); }
+        if shape == "argument" { let op = await Factory().argument(); }
+        if shape == "helper_bound" { let op = await Factory().helper_bound(); }
+        if shape == "sync_factory" { let op = Factory().make(); }
+        if shape == "sync_factory_waited" { let op = Factory().make(); await op.group().wait(); }
+        if shape == "mutual" { let pair = await Factory().mutual(); }
+        if shape == "running_dropped" { let op = await Factory().running(gate); }
+        if shape == "running_waited" { let op = await Factory().running(gate); gate.set(); await op.group().wait(); }
+        if shape == "running_discarded" { await Factory().running(gate); }
+        if shape == "cancelled" { let op = await Factory().cancelled(gate); }
+        if shape == "cancelled_waited" {
+            let op = await Factory().cancelled(gate);
+            let outcome = try { await op.group().wait(); "waited"; } catch e is Error { "failed"; };
+        }
+        if shape == "twice_waited" { let op = await Factory().twice(gate); gate.set(); await op.group().wait(); }
+        if shape == "twice_dropped" { let op = await Factory().twice(gate); }
+        if shape == "group_only_waited" { let group = await Factory().group_only(gate); gate.set(); await group.wait(); }
+        if shape == "group_only_dropped" { let group = await Factory().group_only(gate); }
+        if shape == "failing_waited" {
+            let op = await Factory().failing(gate);
+            gate.set();
+            let outcome = try { await op.group().wait(); "waited"; } catch e is Oops { "caught"; };
+            Stdout().writeln(outcome);
+        }
+        if shape == "failing_dropped" { let op = await Factory().failing(gate); gate.set(); }
+        if shape == "fail_cyclic" { let op = await Factory().fail_cyclic(); }
+        if shape == "nested_waited" {
+            let outer = await Factory().nested(gate);
+            gate.set();
+            await outer.group().wait();
+            await outer.inner().group().wait();
+        }
+        if shape == "nested_dropped" { let outer = await Factory().nested(gate); }
+        if shape == "sided" { let sided = await Factory().sided(); }
+        if shape == "twin_sided" {
+            let sided = Sided("sided");
+            let r = sided.res("side");
+            sided.side().start(r);
+            await r;
+            let p = sided.work();
+            sided.group().start(p);
+            await p;
+        }
+        if shape == "lit_dropped" { let lit = await Factory().lit(gate); }
+        if shape == "lit_waited" { let lit = await Factory().lit(gate); gate.set(); await lit.group().wait(); }
+        if shape == "twin_lit_dropped" { let lamp = await Shop().lamp("lit"); let lit = Lit(lamp); lit.group().start(lit.glow(gate)); }
+        if shape == "twin_lit_waited" {
+            let lamp = await Shop().lamp("lit");
+            let lit = Lit(lamp);
+            lit.group().start(lit.glow(gate));
+            gate.set();
+            await lit.group().wait();
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// The sum of the devtrace counters `identity left owned at shutdown: <type>` (#1309): identities nothing closed.
+fn left_owned_at_shutdown(summary: &str) -> u64 {
+    summary.lines().filter(|line| line.trim_start().starts_with("identity left owned at shutdown"))
+        .filter_map(|line| line.split_whitespace().last()?.parse::<u64>().ok()).sum()
+}
+
+/// Runs `program` with `SHAPE` replaced on the three engines; checks the census: every identity destroyed once, none
+/// left owned at shutdown. Returns the exit status, stdout, the report and the destroy trace by type (serials cut).
+fn cycle_shape(name: &str, program: &str, shape: &str) -> (i32, String, String, Vec<String>) {
+    let (status, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("cycle-{name}-{shape}"), &program.replace("SHAPE", shape));
+    let mut once = destroyed.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {stdout}\n{summary}");
+    let types = destroyed.iter().map(|line| line.split_whitespace().next().unwrap_or_default().to_string()).collect();
+    (status, stdout, stderr, types)
+}
+
+/// `cycle_shape` of `GROUP_CYCLES`, which must exit 0 and print `expected`, destroying the Op and its mark.
+fn group_cycle(shape: &str, expected: &str) {
+    let (status, stdout, stderr, types) = cycle_shape("group", GROUP_CYCLES, shape);
+    assert_eq!(status, 0, "{shape}: {stderr}");
+    assert_eq!(stdout, expected, "{shape}: {stderr}");
+    assert!(types.contains(&"Op".to_string()) && types.contains(&"Res".to_string()), "{shape}: {types:?}");
+}
+
+/// #1311: the object's own Future in its own group, finished (awaited, or the group waited) before the object is
+/// returned. Twin (n6 `done`): its destroy at its owner's close, before `block ends`.
+#[test]
+fn an_object_returned_after_its_own_child_finished_closes_with_its_new_owner() {
+    for (shape, name) in [("own_done", "own_done"), ("own_waited", "own_waited"), ("argument", "argument"),
+        ("helper_bound", "helper_bound"), ("sync_factory", "sync_factory"), ("sync_factory_waited", "sync_factory")]
+    {
+        group_cycle(shape, &format!("destroy of Op {name}\ndestroyed {name}\nblock ends\nmain ends\n"));
+    }
+    // The object also holds a second group, with a finished child of its own whose result is a resource.
+    for shape in ["sided", "twin_sided"] {
+        let (status, stdout, stderr, _) = cycle_shape("group", GROUP_CYCLES, shape);
+        assert_eq!((status, stdout.as_str()), (0, "destroyed side\ndestroy of Sided sided\ndestroyed sided\nblock ends\n\
+            main ends\n"), "{shape}: {stderr}");
+    }
+}
+
+/// #1311: two objects that start each other's actions, each in its own group. Twin (both bound in place): both
+/// destroyed at the block's end, in reverse creation order.
+#[test]
+fn two_objects_each_holding_the_others_child_close_with_their_owner() {
+    group_cycle("mutual", "destroy of Op mutual b\ndestroyed mutual b\ndestroy of Op mutual a\ndestroyed mutual a\n\
+        block ends\nmain ends\n");
+}
+
+/// #1311: the child still runs when the object is returned. Twin (n6 `running_*`): dropped, the running child keeps
+/// the object until the program ends (Bible 20.9); with the group waited, the object closes with its owner.
+#[test]
+fn an_object_returned_while_its_own_child_runs_lives_as_its_bound_twin() {
+    let dropped = "block ends\nmain ends\ndestroy of Op running\ndestroyed running\n";
+    let waited = "pump reads running\ndestroy of Op running\ndestroyed running\nblock ends\nmain ends\n";
+    for (shape, expected) in [("running_dropped", dropped), ("running_discarded", dropped), ("running_waited", waited),
+        ("twice_dropped", dropped), ("twice_waited", waited)]
+    {
+        group_cycle(shape, expected);
+    }
+}
+
+/// #1311 (G2): only the group goes up; its object ends in the action while the child still reads it. Twin as above:
+/// the child keeps the object (it goes to the group with the handover of its pin), to the group's end.
+#[test]
+fn a_returned_group_whose_child_reads_its_dropped_object_keeps_the_object_for_the_child() {
+    group_cycle("group_only_waited", "pump reads running\ndestroy of Op running\ndestroyed running\nblock ends\nmain ends\n");
+    group_cycle("group_only_dropped", "block ends\nmain ends\ndestroy of Op running\ndestroyed running\n");
+}
+
+/// #1311: the group was cancelled before the object left. Twin (n6 `cancelled`): dropped, the object lives until the
+/// end (the cancelled child still unwinds, §20.9); waited, it closes with its owner.
+#[test]
+fn an_object_whose_group_was_cancelled_lives_as_its_bound_twin() {
+    group_cycle("cancelled", "block ends\nmain ends\ndestroy of Op cancelled\ndestroyed cancelled\n");
+    group_cycle("cancelled_waited", "destroy of Op cancelled\ndestroyed cancelled\nblock ends\nmain ends\n");
+}
+
+/// #1311: the child fails after the object left. Twin (n6 `failing_*`): `wait()` catches the failure and the object
+/// closes with its owner; dropped, it lives until the end, and the failure of an unwaited group child is not reported.
+#[test]
+fn an_object_whose_own_child_fails_after_it_left_lives_as_its_bound_twin() {
+    group_cycle("failing_waited", "caught\ndestroy of Op failing\ndestroyed failing\nblock ends\nmain ends\n");
+    group_cycle("failing_dropped", "block ends\nmain ends\ndestroy of Op failing\ndestroyed failing\n");
+}
+
+/// #1311: the child fails before the object is returned: the failure ends the program (exit 1, `Oops`), and the
+/// object is still destroyed once, with its owner. Twin: p2 `fail_local` (the object dies in the factory's close).
+#[test]
+fn an_object_whose_own_child_failed_is_destroyed_once_and_the_failure_reported() {
+    let (status, stdout, stderr, types) = cycle_shape("group", GROUP_CYCLES, "fail_cyclic");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "destroy of Op fail_cyclic\ndestroyed fail_cyclic\nblock ends\nmain ends\n", "{stderr}");
+    assert!(stderr.starts_with("Oops: Oops.no\n"), "{stderr}");
+    assert_eq!(types, ["Op", "Res"]);
+}
+
+/// #1311: nested groups: the outer object's own action, in its own group, starts the inner object's action in the
+/// inner group. Twin (the outer object bound in place): as the plain shapes, with the inner group closed too.
+#[test]
+fn nested_objects_with_groups_close_as_their_bound_twin() {
+    group_cycle("nested_waited", "pump reads nested inner\ndestroy of Outer\ndestroy of Op nested inner\n\
+        destroyed nested inner\nblock ends\nmain ends\n");
+    group_cycle("nested_dropped", "block ends\nmain ends\ndestroy of Outer\ndestroy of Op nested inner\n\
+        destroyed nested inner\n");
+}
+
+/// #1311: the object holds a lamp a callee returned (a kept packet when `SPARROW_CORE_PACKET_MIN` is 1, see
+/// `the_gate_treats_a_kept_packet_as_its_members`), and its own child reads the lamp. The twins (`twin_lit_*`, bound
+/// in place) run in the same program and print the same.
+#[test]
+fn an_object_holding_a_returned_lamp_lives_as_its_bound_twin() {
+    for (shape, expected) in [("lit_dropped", "block ends\nmain ends\ndestroy of Lit\noff: lit bulb\ndestroyed lit shade\n\
+            destroyed lit bulb\n"),
+        ("lit_waited", "glows lit bulb, lit shade\ndestroy of Lit\noff: lit bulb\ndestroyed lit shade\ndestroyed lit bulb\n\
+            block ends\nmain ends\n")]
+    {
+        for shape in [shape.to_string(), format!("twin_{shape}")] {
+            let (status, stdout, stderr, types) = cycle_shape("group", GROUP_CYCLES, &shape);
+            assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+            assert_eq!(types, ["Lit", "Lamp", "Res", "Res"], "{shape}");
+        }
+    }
+}
+
+/// A group its own child borrows (as an argument), the group's owner closing first; and a group returned with such a
+/// child.
+const OWN_GROUP: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Crawler {
+    has mark is Res;
+    Crawler(mark is Res) { self.mark = mark; }
+    async crawl(group is FutureGroup<int>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("crawl ends " + mark.label());
+        1;
+    }
+    async quick(group is FutureGroup<int>, depth is int) is int { depth; }
+    launch(group is FutureGroup<int>, gate is Event) is void { group.start(self.crawl(group, gate)); }
+}
+object Factory {
+    Factory();
+    async crawling() is FutureGroup<int> {
+        let group is FutureGroup<int> = FutureGroup();
+        let crawler = Crawler(Res("crawler bound"));
+        group.start(crawler.quick(group, 1));
+        group;
+    }
+    async crawling_fresh() is FutureGroup<int> {
+        let group is FutureGroup<int> = FutureGroup();
+        group.start(Crawler(Res("crawler fresh")).quick(group, 1));
+        group;
+    }
+}
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    {
+        if shape == "inner_block" {
+            let group is FutureGroup<int> = FutureGroup();
+            {
+                let crawler = Crawler(Res("crawler"));
+                group.start(crawler.crawl(group, gate));
+            }
+            Stdout().writeln("inner ends");
+        }
+        if shape == "callee" {
+            let group is FutureGroup<int> = FutureGroup();
+            let crawler = Crawler(Res("crawler"));
+            crawler.launch(group, gate);
+        }
+        if shape == "mutual_groups" {
+            let a is FutureGroup<int> = FutureGroup();
+            let b is FutureGroup<int> = FutureGroup();
+            {
+                let one = Crawler(Res("one"));
+                let two = Crawler(Res("two"));
+                a.start(one.crawl(b, gate));
+                b.start(two.crawl(a, gate));
+            }
+            Stdout().writeln("inner ends");
+        }
+        if shape == "returned_bound" { let group = await Factory().crawling(); await group.wait(); }
+        if shape == "returned_fresh" { let group = await Factory().crawling_fresh(); await group.wait(); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1311 (G3): a running child borrows its own group, and the group's owner closes first (the child bound in an inner
+/// block, or started by a callee). Twin (the child does not borrow the group): the group closes with its owner, the
+/// running child goes to the root with what it borrows, destroyed after `main ends`.
+#[test]
+fn a_group_its_own_running_child_borrows_closes_with_its_owner() {
+    for (shape, expected) in [("inner_block", "inner ends\nblock ends\nmain ends\ndestroyed crawler\n"),
+        ("callee", "block ends\nmain ends\ndestroyed crawler\n"),
+        ("mutual_groups", "inner ends\nblock ends\nmain ends\ndestroyed two\ndestroyed one\n")]
+    {
+        let (status, stdout, stderr, types) = cycle_shape("own-group", OWN_GROUP, shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+        assert!(types.iter().all(|name| name == "Res") && !types.is_empty(), "{shape}: {types:?}");
+    }
+}
+
+/// #1311 (G1): a group returned with a finished child that was given the group. Twin (the child not given it): the
+/// crawler closes with the factory's scope, before `block ends`.
+#[test]
+fn a_returned_group_given_to_its_child_closes_with_its_new_owner() {
+    for (shape, name) in [("returned_bound", "crawler bound"), ("returned_fresh", "crawler fresh")] {
+        let (status, stdout, stderr, _) = cycle_shape("own-group", OWN_GROUP, shape);
+        assert_eq!((status, stdout), (0, format!("destroyed {name}\nblock ends\nmain ends\n")), "{shape}: {stderr}");
+    }
+}
+
+/// #1345 (G4): an action returns a lamp whose parts a running child reads through a pin; the caller drops the result,
+/// binds it, or passes it on.
+const PINNED_RESULT: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Lamp {
+    has bulb is Res;
+    has shade is Res;
+    Lamp(name is string) { bulb = Res(name + " bulb"); shade = Res(name + " shade"); }
+    label() is string { bulb.label() + ", " + shade.label(); }
+    destroy { Stdout().writeln("off: " + bulb.label()); }
+}
+object Reader {
+    Reader();
+    async later(lamp is Lamp, gate is Event) is int { await gate.wait(); Stdout().writeln("reads " + lamp.label()); 1; }
+}
+object Maker {
+    Maker();
+    launch(group is FutureGroup<int>, lamp is Lamp, gate is Event) is void { group.start(Reader().later(lamp, gate)); }
+    spawning(lamp is Lamp, gate is Event) is void { spawn Reader().later(lamp, gate); }
+    async pinned(group is FutureGroup<int>, gate is Event) is Lamp {
+        let lamp = Lamp("pinned");
+        self.launch(group, lamp, gate);
+        lamp;
+    }
+    async spawned(gate is Event) is Lamp {
+        let lamp = Lamp("spawned");
+        self.spawning(lamp, gate);
+        lamp;
+    }
+    consume(lamp is Lamp) is int { 1; }
+}
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        if shape == "dropped" { await Maker().pinned(group, gate); }
+        if shape == "bound" { let lamp = await Maker().pinned(group, gate); }
+        if shape == "argument" { let n = Maker().consume(await Maker().pinned(group, gate)); }
+        if shape == "spawned_dropped" { await Maker().spawned(gate); }
+        if shape == "spawned_bound" { let lamp = await Maker().spawned(gate); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    await group.wait();
+    await SystemClock().wait(Duration(seconds: rat(1, 200)));
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1345: a dropped result goes to the child's keeper with its parts, as the bound one does (the twin): the child reads
+/// the whole lamp, and the lamp's destroy runs before its parts', once, after `main ends`. Before, the parts were
+/// destroyed at the block's end, under the reading child.
+#[test]
+fn a_dropped_result_a_child_reads_through_a_pin_keeps_its_parts() {
+    let program = PINNED_RESULT.replace("import \"io/stdout\"",
+        "import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\nimport \"io/stdout\"");
+    for (shape, name) in [("dropped", "pinned"), ("bound", "pinned"), ("argument", "pinned"),
+        ("spawned_dropped", "spawned"), ("spawned_bound", "spawned")]
+    {
+        let (status, stdout, stderr, types) = cycle_shape("pinned", &program, shape);
+        let expected = format!("block ends\nreads {name} bulb, {name} shade\nmain ends\noff: {name} bulb\n\
+            destroyed {name} shade\ndestroyed {name} bulb\n");
+        assert_eq!((status, stdout), (0, expected), "{shape}: {stderr}");
+        assert_eq!(types, ["Lamp", "Res", "Res"], "{shape}");
+    }
+}
+
+/// Unread channel messages holding a capability of their own channel (#1312), and their twins.
+const OWN_CHANNEL: &str = r#"module app v1.0.0;
+import "async/channel" take Channel, Sending;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Job {
+    has mark is Res;
+    has more is Sending<Job>;
+    Job(mark is Res, more is Sending<Job>) { self.mark = mark; self.more = more; }
+    more() is Sending<Job> { more; }
+    label() is string { mark.label(); }
+}
+object Parcel {
+    has mark is Res;
+    has home is Channel<Parcel>;
+    Parcel(mark is Res, home is Channel<Parcel>) { self.mark = mark; self.home = home; }
+}
+object Letter {
+    has mark is Res;
+    Letter(mark is Res) { self.mark = mark; }
+}
+object Desk {
+    Desk();
+    async keep() is Job {
+        let jobs is Channel<Job> = Channel(capacity: 2);
+        await jobs.sending().send(Job(Res("first"), jobs.sending()));
+        let job = await jobs.receiving().item();
+        await jobs.sending().send(Job(Res("second"), jobs.sending()));
+        job;
+    }
+    async keep_twin() is Job {
+        let jobs is Channel<Job> = Channel(capacity: 2);
+        let other is Channel<Job> = Channel(capacity: 2);
+        await jobs.sending().send(Job(Res("first"), jobs.sending()));
+        let job = await jobs.receiving().item();
+        await jobs.sending().send(Job(Res("second"), other.sending()));
+        job;
+    }
+}
+async main() is int {
+    let shape = "SHAPE";
+    {
+        if shape == "delivered" { let job = await Desk().keep(); Stdout().writeln("kept " + job.label()); }
+        if shape == "twin_delivered" { let job = await Desk().keep_twin(); Stdout().writeln("kept " + job.label()); }
+        if shape == "fresh" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            await jobs.sending().send(Job(Res("fresh"), jobs.sending()));
+        }
+        if shape == "fresh_two" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            await jobs.sending().send(Job(Res("fresh one"), jobs.sending()));
+            await jobs.sending().send(Job(Res("fresh two"), jobs.sending()));
+        }
+        if shape == "bound" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            let more = jobs.sending();
+            await jobs.sending().send(Job(Res("bound"), more));
+        }
+        if shape == "channel" {
+            let parcels is Channel<Parcel> = Channel(capacity: 2);
+            await parcels.sending().send(Parcel(Res("channel"), parcels));
+        }
+        if shape == "closed" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            await jobs.sending().send(Job(Res("closed"), jobs.sending()));
+            jobs.sending().close();
+        }
+        if shape == "read" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            await jobs.sending().send(Job(Res("read"), jobs.sending()));
+            let job = await jobs.receiving().item();
+            Stdout().writeln("read " + job.label());
+        }
+        if shape == "read_resend" {
+            let jobs is Channel<Job> = Channel(capacity: 2);
+            await jobs.sending().send(Job(Res("first"), jobs.sending()));
+            let job = await jobs.receiving().item();
+            await job.more().send(Job(Res("second"), jobs.sending()));
+            Stdout().writeln("read " + job.label());
+        }
+        if shape == "plain" {
+            let letters is Channel<Letter> = Channel(capacity: 2);
+            await letters.sending().send(Letter(Res("plain")));
+        }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1312 (rule C): an unread message holding a capability of its own channel (fresh, bound, or the channel itself) is
+/// destroyed with the last capability outside it, at the block's end, as an unread message without one (`plain`, the
+/// twin). Two unread messages: newest first. A message read is unchanged; a second one sent through the capability the
+/// reader received is destroyed before the first (the reader's) at the block's end. A capability delivered out of the
+/// packet holds it open again (`delivered`: the action returns the received job, whose capability outlives the
+/// channel's binding; the unread second message lives until the job dies, as in its twin, whose second message holds
+/// another channel's capability).
+#[test]
+fn an_unread_message_holding_its_own_channel_is_destroyed_with_the_channels_last_outside_capability() {
+    for (shape, expected) in [("plain", "destroyed plain\nblock ends\nmain ends\n"),
+        ("fresh", "destroyed fresh\nblock ends\nmain ends\n"),
+        ("fresh_two", "destroyed fresh two\ndestroyed fresh one\nblock ends\nmain ends\n"),
+        ("bound", "destroyed bound\nblock ends\nmain ends\n"),
+        ("channel", "destroyed channel\nblock ends\nmain ends\n"),
+        ("closed", "destroyed closed\nblock ends\nmain ends\n"),
+        ("read", "read read\ndestroyed read\nblock ends\nmain ends\n"),
+        ("read_resend", "read first\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n"),
+        ("twin_delivered", "kept first\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n"),
+        ("delivered", "kept first\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n")]
+    {
+        let (status, stdout, stderr, types) = cycle_shape("channel", OWN_CHANNEL, shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+        assert!(!types.is_empty() && types.iter().all(|name| name == "Res"), "{shape}: {types:?}");
+    }
+}
+
+/// Runs `program` once on the JIT with `variables`: stdout, the destroy trace and the devtrace summary.
+fn run_with(name: &str, program: &str, variables: &[(&str, &str)]) -> (String, Vec<String>, String) {
+    let dir = run_dir(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    let trace = dir.join("destroys.txt");
+    let output = tree::okkama()
+        .args(["run", file.to_str().unwrap()])
+        .env("SPARROW_TRACE_DESTROY", &trace)
+        .env("OKKAMA_DEV", "runtime")
+        .env("OKKAMA_DEV_OUT", dir.join("dev"))
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap();
+    let destroyed = std::fs::read_to_string(&trace).unwrap_or_default().lines().map(str::to_string).collect();
+    let summary = std::fs::read_to_string(dir.join("dev/summary.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    (String::from_utf8_lossy(&output.stdout).into_owned(), destroyed, summary)
+}
+
+/// #1311 with kept packets (#1250, Fable's rake 1): with a packet formed for every kept graph
+/// (`SPARROW_CORE_PACKET_MIN=1`), what the factory's close keeps is one packet the child's walk takes whole; the gate
+/// dissolves it, so its members stay with the close and are pinned one by one. Same output and destroys as without.
+#[test]
+fn the_gate_treats_a_kept_packet_as_its_members() {
+    for shape in ["own_done", "running_dropped", "running_waited", "group_only_waited", "group_only_dropped",
+        "nested_waited", "mutual", "lit_dropped", "lit_waited"]
+    {
+        let program = GROUP_CYCLES.replace("SHAPE", shape);
+        let (stdout, destroyed, _) = run_with(&format!("cycle-packets-{shape}"), &program, &[]);
+        let (packed, packed_destroyed, summary) =
+            run_with(&format!("cycle-packets-{shape}-1"), &program, &[("SPARROW_CORE_PACKET_MIN", "1")]);
+        assert_eq!((&packed, &packed_destroyed), (&stdout, &destroyed), "{shape}");
+        assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    }
+}
+
+// ---- #1353 (fix A of the joint review; owner, 2026-12-06) ----------------------------------------------------------
+//
+// A free value another holder still reads through a pin (a child of a group, through the pins of #1252 and G2) is
+// owned by the scope that receives it, never taken over by a callee as a fresh argument. The value is destroyed when
+// that scope closes if the reader has finished, otherwise when the last hold ends (the child's keeper: its group or
+// the root, Bible 20.9); always exactly once. Expectations: the same program with the result bound to a name.
+
+/// Fable's probe j11: an object returned with its own child running in its group, the result dropped.
+const DROPPED_RUNNING: &str = r#"module app v1.0.0;
+
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Op {
+    has mark is Res;
+    has group is FutureGroup<int>;
+    Op(name is string) { mark = Res(name); group = FutureGroup(); }
+    group() is FutureGroup<int> { group; }
+    label() is string { mark.label(); }
+    async pump(gate is Event, done is Event) is int {
+        await gate.wait();
+        Stdout().writeln("pump reads " + mark.label());
+        Stdout().writeln("pump reads again " + mark.label());
+        done.set();
+        2;
+    }
+    destroy { Stdout().writeln("destroy of Op " + mark.label()); }
+}
+
+object Outside {
+    Outside();
+    async run(op is Op, gate is Event, done is Event) is int {
+        await gate.wait();
+        Stdout().writeln("outside reads " + op.label());
+        Stdout().writeln("outside reads again " + op.label());
+        done.set();
+        4;
+    }
+}
+
+object Factory {
+    Factory();
+    async running(gate is Event, done is Event) is Op { let op = Op("running"); op.group().start(op.pump(gate, done)); op; }
+    async argument(gate is Event, done is Event) is Op {
+        let op = Op("argument");
+        op.group().start(Outside().run(op, gate, done));
+        op;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    let done = Event();
+    {
+        if shape == "discarded_pump" { await Factory().running(gate, done); gate.set(); await done.wait(); }
+        if shape == "bound_pump" { let op = await Factory().running(gate, done); gate.set(); await done.wait(); }
+        if shape == "discarded_argument" { await Factory().argument(gate, done); gate.set(); await done.wait(); }
+        if shape == "bound_argument" { let op = await Factory().argument(gate, done); gate.set(); await done.wait(); }
+        if shape == "discarded_pump_after" { await Factory().running(gate, done); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Fable's probe j7: #1345's lamp, read by the child inside the block that dropped it.
+const DROPPED_READ: &str = r#"module app v1.0.0;
+
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Lamp {
+    has bulb is Res;
+    has shade is Res;
+    Lamp(name is string) { bulb = Res(name + " bulb"); shade = Res(name + " shade"); }
+    label() is string { bulb.label() + ", " + shade.label(); }
+    destroy { Stdout().writeln("off: " + bulb.label()); }
+}
+
+object Reader {
+    Reader();
+    async later(lamp is Lamp, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("reads " + lamp.label());
+        Stdout().writeln("reads again " + lamp.label());
+        1;
+    }
+}
+
+object Maker {
+    Maker();
+    launch(group is FutureGroup<int>, lamp is Lamp, gate is Event) is void {
+        group.start(Reader().later(lamp, gate));
+    }
+    async pinned_then_returned(group is FutureGroup<int>, gate is Event) is Lamp {
+        let lamp = Lamp("pinned");
+        self.launch(group, lamp, gate);
+        lamp;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        if shape == "discarded_read_in_block" { await Maker().pinned_then_returned(group, gate); gate.set(); await group.wait(); }
+        if shape == "bound_read_in_block" { let lamp = await Maker().pinned_then_returned(group, gate); gate.set(); await group.wait(); }
+        if shape == "discarded_read_after" { await Maker().pinned_then_returned(group, gate); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Fable's probe j4: a child whose result borrows the object returned with it.
+const DROPPED_RESULT: &str = r#"module app v1.0.0;
+
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Session {
+    has op is Op;
+    Session(op is Op) { self.op = op; }
+    destroy { Stdout().writeln("session returns to " + op.label()); }
+}
+
+object Op {
+    has mark is Res;
+    has group is FutureGroup<Session>;
+    Op(name is string) { mark = Res(name); group = FutureGroup(); }
+    group() is FutureGroup<Session> { group; }
+    label() is string { mark.label(); }
+    async session() is Session { Session(self); }
+    async slow_session(tick is Event, done is Event) is Session { await tick.wait(); done.set(); Session(self); }
+    destroy { Stdout().writeln("destroy of Op " + mark.label()); }
+}
+
+object Tag {
+    has mark is Res;
+    Tag(mark is Res) { self.mark = mark; }
+    destroy { Stdout().writeln("tag of " + mark.label()); }
+}
+
+object Mop {
+    has mark is Res;
+    has group is FutureGroup<Tag>;
+    Mop(name is string) { mark = Res(name); group = FutureGroup(); }
+    group() is FutureGroup<Tag> { group; }
+    async tag() is Tag { Tag(mark); }
+    async count() is Tag { Tag(Res("fresh")); }
+    destroy { Stdout().writeln("destroy of Mop " + mark.label()); }
+}
+
+object Factory {
+    Factory();
+    async own_result() is Op { let op = Op("own"); let p = op.session(); op.group().start(p); await p; op; }
+    async own_result_waited() is Op { let op = Op("own"); op.group().start(op.session()); await op.group().wait(); op; }
+    async group_only_result() is FutureGroup<Session> {
+        let op = Op("own");
+        let p = op.session();
+        op.group().start(p);
+        await p;
+        op.group();
+    }
+    async running_result(tick is Event, done is Event) is Op {
+        let op = Op("own");
+        op.group().start(op.slow_session(tick, done));
+        op;
+    }
+    async running_group_only(tick is Event, done is Event) is FutureGroup<Session> {
+        let op = Op("own");
+        op.group().start(op.slow_session(tick, done));
+        op.group();
+    }
+    async own_tag() is Mop { let op = Mop("own"); let p = op.tag(); op.group().start(p); await p; op; }
+    async group_only_tag() is FutureGroup<Tag> { let op = Mop("own"); let p = op.tag(); op.group().start(p); await p; op.group(); }
+    async group_only_fresh() is FutureGroup<Tag> { let op = Mop("own"); let p = op.count(); op.group().start(p); await p; op.group(); }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let tick = Event();
+    let done = Event();
+    {
+        if shape == "own_result" { let op = await Factory().own_result(); }
+        if shape == "twin_own_result" { let op = Op("own"); let p = op.session(); op.group().start(p); await p; }
+        if shape == "own_result_waited" { let op = await Factory().own_result_waited(); }
+        if shape == "own_result_discarded" { await Factory().own_result(); }
+        if shape == "group_only_result" { let group = await Factory().group_only_result(); }
+        if shape == "running_result" { let op = await Factory().running_result(tick, done); tick.set(); await done.wait(); }
+        if shape == "twin_running_result" {
+            let op = Op("own");
+            op.group().start(op.slow_session(tick, done));
+            tick.set();
+            await done.wait();
+        }
+        if shape == "running_result_discarded" { await Factory().running_result(tick, done); tick.set(); await done.wait(); }
+        if shape == "running_result_never" { let op = await Factory().running_result(tick, done); }
+        if shape == "running_group_only" { let group = await Factory().running_group_only(tick, done); tick.set(); await done.wait(); }
+        if shape == "own_tag" { let op = await Factory().own_tag(); }
+        if shape == "twin_own_tag" { let op = Mop("own"); let p = op.tag(); op.group().start(p); await p; }
+        if shape == "group_only_tag" { let group = await Factory().group_only_tag(); }
+        if shape == "group_only_fresh" { let group = await Factory().group_only_fresh(); }
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// `cycle_shape`, then the same program once more with `OKKAMA_VERIFY_OWNERSHIP=1` (the compiler's full ownership
+/// check), which must print the same.
+fn verified_shape(name: &str, program: &str, shape: &str) -> (i32, String, String, Vec<String>) {
+    let run = cycle_shape(name, program, shape);
+    let (stdout, _, summary) = run_with(&format!("verify-{name}-{shape}"), &program.replace("SHAPE", shape),
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, run.1, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    run
+}
+
+/// #1353, #1311: the dropped object is read by its own child before the block ends; the reader has finished when the
+/// block closes, so the object is destroyed with the block, after the reads, as the bound twin. Before fix A the
+/// first call on the object's part took the dropped object over and destroyed its part under the reader.
+#[test]
+fn a_dropped_object_its_child_reads_in_the_block_is_destroyed_with_the_block() {
+    for (shape, twin) in [("discarded_pump", "bound_pump"), ("discarded_argument", "bound_argument")] {
+        let (status, expected, _, _) = verified_shape("dropped-running", DROPPED_RUNNING, twin);
+        assert_eq!(status, 0);
+        let (status, stdout, stderr, types) = verified_shape("dropped-running", DROPPED_RUNNING, shape);
+        assert_eq!((status, &stdout), (0, &expected), "{shape}: {stderr}");
+        assert_eq!(types, ["Op", "Res"], "{shape}");
+    }
+    let (_, expected, _, _) = cycle_shape("dropped-running", DROPPED_RUNNING, "bound_pump");
+    assert_eq!(expected, "pump reads running\npump reads again running\ndestroy of Op running\ndestroyed running\n\
+        block ends\nmain ends\n");
+}
+
+/// #1353, the owner's second case: the reader still reads when the block closes, so the destroy waits for the last
+/// hold (the child's group, after `main ends`), once.
+#[test]
+fn a_dropped_object_its_child_still_reads_at_the_blocks_end_is_destroyed_after_the_last_hold() {
+    let (status, stdout, stderr, types) = verified_shape("dropped-running", DROPPED_RUNNING, "discarded_pump_after");
+    assert_eq!((status, stdout.as_str()), (0, "block ends\nmain ends\ndestroy of Op running\ndestroyed running\n"), "{stderr}");
+    assert_eq!(types, ["Op", "Res"]);
+}
+
+/// #1353 (j7): the lamp the caller dropped is read twice by the child before the block ends: it is destroyed after
+/// the reads, with the block, its own destroy first, as when it is bound. On v0.7.4 it was destroyed first. Read only
+/// after the block (`discarded_read_after`, #1345): destroyed after `main ends`.
+#[test]
+fn a_dropped_lamp_a_child_reads_inside_the_block_lives_until_the_block_ends() {
+    let (_, expected, _, _) = verified_shape("dropped-read", DROPPED_READ, "bound_read_in_block");
+    assert_eq!(expected, "reads pinned bulb, pinned shade\nreads again pinned bulb, pinned shade\noff: pinned bulb\n\
+        destroyed pinned shade\ndestroyed pinned bulb\nblock ends\nmain ends\n");
+    let (status, stdout, stderr, types) = verified_shape("dropped-read", DROPPED_READ, "discarded_read_in_block");
+    assert_eq!((status, stdout), (0, expected), "{stderr}");
+    assert_eq!(types, ["Lamp", "Res", "Res"]);
+    let (status, stdout, stderr, _) = verified_shape("dropped-read", DROPPED_READ, "discarded_read_after");
+    assert_eq!((status, stdout.as_str()), (0, "block ends\nreads pinned bulb, pinned shade\nreads again pinned bulb, pinned shade\n\
+        main ends\noff: pinned bulb\ndestroyed pinned shade\ndestroyed pinned bulb\n"), "{stderr}");
+}
+
+/// #1353, #1311 (j4): the running child's result borrows the object; the caller drops the object. As the bound twin:
+/// the result's destroy reads the object, then the object goes, before the block ends; nothing is left owned.
+#[test]
+fn a_dropped_object_a_running_childs_result_borrows_closes_as_its_bound_twin() {
+    let expected = "session returns to own\ndestroy of Op own\ndestroyed own\nblock ends\nmain ends\n";
+    for shape in ["twin_running_result", "running_result", "running_result_discarded", "own_result", "own_result_discarded"] {
+        let (status, stdout, stderr, _) = verified_shape("dropped-result", DROPPED_RESULT, shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    }
+}
+
+/// A running child borrows a sibling group of the same block, older than its own group, and that group has a finished
+/// child whose result is a resource. When the block closes, the child's group drains first and the child will go to
+/// the root: what it borrows goes with it (Bible 20.9), so the sibling group and its child's result are destroyed
+/// after `main ends`, once. On v0.7.4 the pin handed the group to the drained packet and nothing destroyed it. Twin
+/// (the child does not borrow the group): destroyed with the block.
+const SIBLING_GROUP: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Maker {
+    Maker();
+    async res(name is string) is Res { Res(name); }
+}
+object Watcher {
+    Watcher();
+    async watch(group is FutureGroup<Res>, gate is Event) is int { await gate.wait(); Stdout().writeln("watched"); 1; }
+    async plain(gate is Event) is int { await gate.wait(); Stdout().writeln("watched"); 1; }
+}
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    {
+        let other is FutureGroup<Res> = FutureGroup();
+        let holders is FutureGroup<int> = FutureGroup();
+        { let r = Maker().res("kept by other"); other.start(r); await r; }
+        if shape == "lent" { holders.start(Watcher().watch(other, gate)); }
+        if shape == "lent_inner" { { holders.start(Watcher().watch(other, gate)); } }
+        if shape == "twin" { holders.start(Watcher().plain(gate)); }
+        Stdout().writeln("block ends");
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+#[test]
+fn a_sibling_group_a_running_child_borrows_goes_with_the_child() {
+    let (status, stdout, stderr, _) = verified_shape("sibling", SIBLING_GROUP, "twin");
+    assert_eq!((status, stdout.as_str()), (0, "block ends\ndestroyed kept by other\nmain ends\n"), "{stderr}");
+    for shape in ["lent", "lent_inner"] {
+        let (status, stdout, stderr, types) = verified_shape("sibling", SIBLING_GROUP, shape);
+        assert_eq!((status, stdout.as_str()), (0, "block ends\nmain ends\ndestroyed kept by other\n"), "{shape}: {stderr}");
+        assert_eq!(types, ["Res"], "{shape}");
+    }
+}
+
+/// #1314: `lend` hands a child a Future that has already finished (or one it awaits later) and borrows `lamp`, then
+/// ends while the child waits on `gate`; the child awaits the Future after that. The owner's rule (2026-12-06): a
+/// finished Future does not keep alive what is no longer needed; a value its result borrows lives as long as the result
+/// needs it, through the end of the result's own destroy. Every case runs on the JIT, under collector stress and on
+/// the interpreter, and destroys every identity exactly once.
+const FINISHED_LENT: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "async/collect" take Raced;
+object Lamp {
+    has name is string;
+    Lamp(:name);
+    label() is string { name; }
+    async shine() is int { 1; }
+    async slow(tick is Event) is int { await tick.wait(); 2; }
+    async shade() is Shade { Shade(self); }
+    destroy { Stdout().writeln("off: " + name); }
+}
+object Shade {
+    has lamp is Lamp;
+    Shade(lamp is Lamp) { self.lamp = lamp; }
+    label() is string { "shade of " + lamp.label(); }
+    destroy { Stdout().writeln("shade ends"); }
+}
+object Watcher {
+    Watcher();
+    async later(f is Future<int>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let v = await f;
+        Stdout().writeln("watcher got " + v.string());
+        done.set();
+        v;
+    }
+}
+object ShadeReader {
+    ShadeReader();
+    async later(pending is Future<Shade>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("reads " + got.label());
+        done.set();
+        1;
+    }
+}
+object Rewrap {
+    Rewrap();
+    async again(inner is Future<Shade>) is Shade { await inner; }
+}
+object Desk {
+    Desk();
+    async lend(group is FutureGroup<int>, gate is Event, done is Event) is void {
+        START
+        Stdout().writeln("lend ends");
+    }
+}
+async main() is int {
+    let gate = Event();
+    let done = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    await Desk().lend(group, gate, done);
+    gate.set();
+    await done.wait();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Runs `FINISHED_LENT` with `start` on the three engines: exit 0, exactly `expected` on stdout, the lamps ("off:
+/// lent") destroyed `lamps` times and every traced identity once.
+fn finished_lent_exactly(name: &str, start: &str, expected: &str, lamps: usize) {
+    let program = FINISHED_LENT.replace("START", start);
+    let (status, stdout, stderr, destroyed, _) = three_engines(&format!("finished-lent-{name}"), &program);
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, expected, "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), lamps, "{destroyed:?}");
+}
+
+/// Runs `FINISHED_LENT` with `start` (a Future that has not finished when `lend` ends) on the three engines: exit 0,
+/// `read` printed once, `lamp` destroyed once and not before `lend ends` (the child can still run the Future, Bible
+/// 20.9), and every traced identity destroyed once.
+fn finished_lent(name: &str, start: &str, read: &str) {
+    let program = FINISHED_LENT.replace("START", start);
+    let (status, stdout, stderr, destroyed, _) = three_engines(&format!("finished-lent-{name}"), &program);
+    assert_eq!(status, 0, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    let position = |line: &str| lines.iter().position(|&l| l == line).unwrap_or_else(|| panic!("no {line:?}: {stdout}"));
+    assert_eq!(lines.iter().filter(|&&line| line == read).count(), 1, "{stdout}");
+    assert!(position("off: lent") > position("lend ends"), "the lamp outlives its owner's scope: {stdout}");
+    assert!(position("off: lent") > position(read), "the lamp outlives the read: {stdout}");
+    assert_lamp_destroyed_once(&destroyed, &stdout);
+}
+
+/// A finished Future's int read after `lend` ends: the lamp only its receiver named closes with `lend`'s scope.
+const INT_READ: &str = "lend ends\noff: lent\nwatcher got 1\nmain ends\n";
+
+#[test]
+fn a_group_child_awaits_a_finished_future_that_borrowed_a_lamp_of_its_starter() {
+    // #1314's shape: `f` has finished and names its borrowed receiver `lamp`; the child reads only its int, so the
+    // lamp is not kept for it.
+    finished_lent_exactly("group", "let lamp = Lamp(name: \"lent\");\n        let f = lamp.shine();\n        await f;\n        \
+        group.start(Watcher().later(f, gate, done));", INT_READ, 1);
+}
+
+#[test]
+fn a_spawned_task_awaits_a_finished_future_that_borrowed_a_lamp_of_its_spawner() {
+    // #1314: the same for a task detached to the root.
+    finished_lent_exactly("spawn", "let lamp = Lamp(name: \"lent\");\n        let f = lamp.shine();\n        await f;\n        \
+        let t = spawn Watcher().later(f, gate, done);", INT_READ, 1);
+}
+
+#[test]
+fn a_child_started_in_a_block_awaits_a_finished_future_that_borrowed_a_lamp_of_the_action() {
+    // #1314: the block that leaves the child running owns `f`; the action around it owns `lamp`, which closes with it.
+    finished_lent_exactly("block", "let lamp = Lamp(name: \"lent\");\n        \
+        { let f = lamp.shine(); await f; group.start(Watcher().later(f, gate, done)); }", INT_READ, 1);
+}
+
+#[test]
+fn a_lamp_of_a_block_closes_with_the_block_when_the_childs_future_has_finished() {
+    // #1314: the block owns both the lamp and the finished `f`; the lamp closes at the block's end.
+    finished_lent_exactly("inner-block", "{ let lamp = Lamp(name: \"lent\"); let f = lamp.shine(); await f; \
+        group.start(Watcher().later(f, gate, done)); Stdout().writeln(\"block ends\"); }",
+        "block ends\noff: lent\nlend ends\nwatcher got 1\nmain ends\n", 1);
+}
+
+#[test]
+fn children_started_in_a_loop_do_not_keep_the_lamps_of_their_finished_futures() {
+    // #1314: each iteration's lamp closes with its iteration, not with the group.
+    let start = "for 1..=3 -> n {\n            let lamp = Lamp(name: \"lent\");\n            let f = lamp.shine();\n            \
+        await f;\n            group.start(Watcher().later(f, gate, done));\n        }";
+    finished_lent_exactly("loop", start,
+        "off: lent\noff: lent\noff: lent\nlend ends\nwatcher got 1\nwatcher got 1\nwatcher got 1\nmain ends\n", 3);
+}
+
+#[test]
+fn a_child_awaits_a_future_that_finishes_after_its_block_closed_and_before_the_action_ends() {
+    // #1314: `f` is still waiting on `tick` when the block closes (the child can still run it, so the lamp is kept for
+    // the child) and finishes before `lend` ends; the child reads its int afterwards.
+    finished_lent("running", "let tick = Event();\n        let lamp = Lamp(name: \"lent\");\n        \
+        let f = lamp.slow(tick);\n        { group.start(Watcher().later(f, gate, done)); }\n        tick.set();\n        \
+        await f;", "watcher got 2");
+}
+
+#[test]
+fn a_child_awaits_a_cold_future_that_borrows_a_lamp_of_its_starter() {
+    // #1314: the Future is made in the start expression and runs only when the child awaits it.
+    finished_lent("cold", "let lamp = Lamp(name: \"lent\");\n        \
+        group.start(Watcher().later(lamp.shine(), gate, done));", "watcher got 1");
+}
+
+/// A finished Future's Shade of the lamp read after `lend` ends: the result needs the lamp, so both stay with the
+/// Future's keeper, and the lamp outlives the Shade's destroy.
+const SHADE_READ: &str = "lend ends\nreads shade of lent\nmain ends\nshade ends\noff: lent\n";
+
+#[test]
+fn a_child_reads_the_result_of_a_finished_future_that_wraps_its_borrowed_receiver() {
+    // #1314 (Fable: a result that wraps a borrowed value): `pending`'s result is a Shade of its receiver `lamp`.
+    finished_lent_exactly("shade", "let lamp = Lamp(name: \"lent\");\n        let pending = lamp.shade();\n        \
+        await pending;\n        group.start(ShadeReader().later(pending, gate, done));", SHADE_READ, 1);
+}
+
+#[test]
+fn a_spawned_task_reads_the_result_of_a_finished_future_that_wraps_its_borrowed_receiver() {
+    // #1314: the same for a task detached to the root.
+    finished_lent_exactly("shade-spawn", "let lamp = Lamp(name: \"lent\");\n        let pending = lamp.shade();\n        \
+        await pending;\n        let t = spawn ShadeReader().later(pending, gate, done);", SHADE_READ, 1);
+}
+
+#[test]
+fn a_child_reads_a_result_a_finished_future_borrows_from_the_cache_of_its_input() {
+    // #1314 (Fable: a result that borrows an input Future's cache): `pending` returns the Shade `inner` keeps; the
+    // child reads it after the block that owns both closed.
+    finished_lent_exactly("rewrap", "let lamp = Lamp(name: \"lent\");\n        { let inner = lamp.shade(); await inner; \
+        let pending = Rewrap().again(inner); await pending; group.start(ShadeReader().later(pending, gate, done)); }",
+        SHADE_READ, 1);
+}
+
+#[test]
+fn a_child_reads_the_winner_of_a_finished_race_of_futures_borrowing_a_lamp() {
+    // #1314 (Fable: `Raced` with fresh origins): the winner's Shade belongs to an origin the race's own inputs hold;
+    // the loser's Shade stays in its origin, which the race keeps until it closes.
+    finished_lent_exactly("raced", "let lamp = Lamp(name: \"lent\");\n        \
+        let pending = Raced(origins: [lamp.shade(), lamp.shade()]).winner();\n        await pending;\n        \
+        group.start(ShadeReader().later(pending, gate, done));",
+        "lend ends\nreads shade of lent\nmain ends\nshade ends\nshade ends\noff: lent\n", 1);
+}
+
+/// #1346: a group child finishes with a `Session` that borrows `pool`, before the block that started it closes; the
+/// group takes the finished child (with its cached Session) at that close. The owner's rule (2026-12-06): what a
+/// result borrows lives as long as the result needs it, through the end of the result's own destroy. `MAIN` is
+/// `main`'s body; every case runs on the JIT, under collector stress and on the interpreter.
+const RESULT_BORROWS: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "io/stdout" take Stdout;
+object Pool {
+    has name is string;
+    Pool(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+object Session {
+    has pool is Pool;
+    Session(pool is Pool) { self.pool = pool; }
+    destroy { Stdout().writeln("session returns to " + pool.label()); }
+}
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open() is Session { Session(pool); }
+    async count() is int { 1; }
+}
+async main() is int {
+    MAIN
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// Runs `RESULT_BORROWS` with `main` on the three engines: exit 0, exactly `expected`, every identity destroyed once;
+/// the devtrace summary of the plain run.
+fn result_borrows(name: &str, main: &str, expected: &str) -> String {
+    let (status, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("result-borrows-{name}"), &RESULT_BORROWS.replace("MAIN", main));
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, expected, "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    summary
+}
+
+#[test]
+fn a_finished_group_childs_session_keeps_the_pool_of_an_outer_block_through_its_destroy() {
+    // #1346: the block that owns `pool` closes before the group; the Session the group keeps still reads `pool` in its
+    // destroy, so `pool` goes to the group and closes after the Session.
+    let summary = result_borrows("outer-owner",
+        "let group is FutureGroup<Session> = FutureGroup();\n    {\n        let pool = Pool(\"outer\");\n        \
+         { let client = Client(pool); group.start(client.open()); }\n        Stdout().writeln(\"inner ends\");\n    }\n    \
+         Stdout().writeln(\"block ends\");\n    await group.wait();",
+        "inner ends\nblock ends\nmain ends\nsession returns to outer\npool closed: outer\n");
+    assert_eq!(devtrace_count(&summary, "finished child: result borrows pinned"), 1, "{summary}");
+}
+
+#[test]
+fn a_finished_group_childs_session_closes_before_the_pool_when_the_group_closes_first() {
+    // #1346: the group closes before the block that owns `pool` (it was made after it): the Session ends with the
+    // group, and `pool` with its block, after the Session's destroy.
+    result_borrows("group-first",
+        "{\n        let pool = Pool(\"outer\");\n        let group is FutureGroup<Session> = FutureGroup();\n        \
+         { let client = Client(pool); group.start(client.open()); }\n        Stdout().writeln(\"block ends\");\n    }",
+        "block ends\nsession returns to outer\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_finished_group_child_whose_result_borrows_nothing_pins_nothing() {
+    // #1346: an int result has no cache: nothing to keep, and the pool closes with its block.
+    let summary = result_borrows("plain",
+        "let group is FutureGroup<int> = FutureGroup();\n    {\n        let pool = Pool(\"outer\");\n        \
+         { let client = Client(pool); group.start(client.count()); }\n        Stdout().writeln(\"inner ends\");\n    }\n    \
+         await group.wait();",
+        "inner ends\npool closed: outer\nmain ends\n");
+    assert_eq!(devtrace_count(&summary, "finished child: result borrows pinned"), 0, "{summary}");
+}
+
+/// #1346: the Session's destroy is async and waits on `gate` before it reads `pool`; while it waits, the task that owns
+/// `pool` (`Owner.run`, which started the child in the group) ends, and only then does `gate` open. By the owner's rule
+/// `pool` lives through the end of the Session's destroy: it is destroyed once, after it.
+const RESULT_BORROWS_ASYNC: &str = r#"module app v1.0.0;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+object Pool {
+    has name is string;
+    Pool(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+object Session {
+    has pool is Pool;
+    has gate is Event;
+    Session(pool is Pool, gate is Event) { self.pool = pool; self.gate = gate; }
+    async destroy {
+        Stdout().writeln("session returning");
+        await gate.wait();
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open(gate is Event) is Session { Session(pool, gate); }
+}
+object Owner {
+    Owner();
+    async run(group is FutureGroup<Session>, gate is Event, started is Event, release is Event) is int {
+        let pool = Pool("outer");
+        { let client = Client(pool); group.start(client.open(gate)); }
+        started.set();
+        await release.wait();
+        Stdout().writeln("owner ends");
+        1;
+    }
+}
+object Releaser {
+    Releaser();
+    async run(owner is Future<int>, release is Event, gate is Event) is int {
+        release.set();
+        await owner;
+        Stdout().writeln("owner settled");
+        gate.set();
+        1;
+    }
+}
+async main() is int {
+    let gate = Event();
+    let started = Event();
+    let release = Event();
+    {
+        let group is FutureGroup<Session> = FutureGroup();
+        let owner = spawn Owner().run(group, gate, started, release);
+        await started.wait();
+        let releaser = spawn Releaser().run(owner, release, gate);
+        Stdout().writeln("block ends");
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1356/#1360 (owner's decision, 2026-12-10): the spawned `owner` borrows the block's group, so the group goes with it
+/// when the block closes, and the program's end awaits the session's async destroy (#1367). That destroy waits for the
+/// `gate` only `releaser` sets, and the end has cancelled `releaser` first (Bible 20.13): it cannot complete, the run
+/// reports it (exit 1), and the pool is destroyed once, after the destroy was given up. Before, the group closed with
+/// the block, under `owner`.
+#[test]
+fn a_group_a_running_task_borrows_goes_with_it_and_its_session_destroy_is_awaited_at_the_end() {
+    let (status, stdout, stderr, destroyed, _) = three_engines("result-borrows-async", RESULT_BORROWS_ASYNC);
+    assert_eq!(status, 1, "{stderr}");
+    assert!(stderr.contains("the end of the program cannot complete: no task can make progress"), "{stderr}");
+    assert!(!stderr.contains("released in a synchronous scope"), "{stderr}");
+    assert_eq!(stdout, "block ends\nmain ends\nsession returning\npool closed: outer\n", "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Pool ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1346 with #1311 (Fable's joint review §5, §9): one shape of a program in `tests/result_borrows`, its `SHAPE`
+/// written in, on the JIT, under collector stress and on the interpreter: the exit status, exactly `expected` on stdout,
+/// every traced identity destroyed once and nothing left owned at shutdown.
+fn result_borrows_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (code, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("result-borrows-{}-{shape}", file.trim_end_matches(".ok")), &program);
+    assert_eq!(code, status, "{stderr}");
+    assert_eq!(stdout, expected, "{stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert!(!summary.contains("left owned at shutdown"), "{summary}");
+}
+
+/// #1358 (owner's decision, 2026-12-10, variant C; Bible 11.5): a scope receives an object whose own child runs in the
+/// object's own group, waits for the child and returns only the group (`finished`): the scope destroys the object when
+/// it closes, the child having finished, as its twin that binds the object where it is made (`twin_finished`) and one
+/// that keeps the whole object (`whole`). Before, the object went with the group, after `inner ends`. With the child
+/// still running (`running`, `twin_running`), the object goes with the group, at the end.
+#[test]
+fn a_received_object_whose_finished_child_used_its_group_is_destroyed_when_the_scope_closes() {
+    let at_close = "pump reads running\nreceiver ends\ndestroy of Op running\ndestroyed running\ninner ends\nblock ends\nmain ends\n";
+    for shape in ["finished", "twin_finished", "whole"] {
+        result_borrows_shape("k18.ok", shape, 0, at_close);
+    }
+    for shape in ["running", "twin_running"] {
+        result_borrows_shape("k18.ok", shape, 0, "receiver ends\ninner ends\nblock ends\nmain ends\ndestroy of Op running\ndestroyed running\n");
+    }
+}
+
+/// #1359 (owner's decision, 2026-12-10): an action returns an unfinished Future whose fresh receiver holds a value of
+/// the action (`Client(pool).count()`): the value lives until the task finishes (its body is done with it), once, and
+/// not before the body reads it; dropped unawaited, it goes with the Future. Its twin with the value as an argument
+/// keeps it with the caller's scope, as before. Before, the value closed with the action, before the body read it.
+#[test]
+fn an_unfinished_future_returned_by_an_action_keeps_what_its_receiver_holds_until_the_task_finishes() {
+    result_borrows_shape("k10.ok", "cold_receiver", 0,
+        "maker returned\ncounts in local\npool closed: local\ngot 7\nblock ends\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_receiver_dropped", 0, "maker returned\nblock ends\npool closed: local\nmain ends\n");
+    result_borrows_shape("k10.ok", "cold_argument", 0,
+        "maker returned\ncounts in local\ngot 7\nblock ends\npool closed: local\nmain ends\n");
+}
+
+#[test]
+fn a_group_child_finishing_after_its_block_keeps_what_its_result_borrows_through_its_destroy() {
+    // Fix B: the child still runs when the inner block closes and finishes before the block owning the lamp closes;
+    // its result (a shade of the lamp) lives in the group to the end, so the lamp goes there too, after the shade.
+    result_borrows_shape("j2.ok", "late_group", 0, "inner ends\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_spawned_task_finishing_after_its_block_keeps_what_its_result_borrows_through_its_destroy() {
+    // Fix B: the same for a task detached to the root.
+    result_borrows_shape("j2.ok", "late_root", 0, "inner ends\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_future_a_group_child_read_keeps_what_its_result_borrows_after_the_child_ends() {
+    // Fix B: the finished Future went to the group with the child; the child ends, the lamp's block closes, and the
+    // Future's shade, kept by the group to the end, still reads the lamp in its destroy.
+    result_borrows_shape("j3.ok", "lent_outer_group", 0,
+        "lend ends\nreads shade of outer\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_future_a_spawned_task_read_keeps_what_its_result_borrows_after_the_task_ends() {
+    // Fix B: the same with the root as the keeper.
+    result_borrows_shape("j3.ok", "lent_outer_root", 0,
+        "lend ends\nreads shade of outer\nblock ends\nmain ends\nshade ends: outer\noff: outer\n");
+}
+
+#[test]
+fn a_finished_childs_result_holding_its_own_group_closes_with_that_group() {
+    // Result pins with #1311 G3: the Holder borrows its child's own group; no cycle, it ends when the group closes.
+    result_borrows_shape("j5.ok", "own_group", 0, "inner ends\nholder ends mark\nmain ends\ndestroyed mark\n");
+}
+
+#[test]
+fn finished_children_whose_results_hold_each_others_group_close_with_their_block() {
+    // Result pins with G3: two groups, each child's Holder borrows the other group; both end at the block's close.
+    result_borrows_shape("j5.ok", "mutual_groups", 0,
+        "inner ends\nholder ends mark\nholder ends mark\nmain ends\ndestroyed mark\n");
+}
+
+#[test]
+fn a_dropped_pool_a_finished_childs_session_borrows_stays_whole_through_the_sessions_destroy() {
+    // Result pins with #1345 G4 and #1353 (fix A): the pool returned beside the finished child is dropped by the
+    // caller; the Session (kept by the group to the end) borrows it, so it goes to the group whole, after the Session:
+    // the pool, then its parts.
+    result_borrows_shape("j8.ok", "discarded", 0, "block ends\nmain ends\nsession returns to made left, made right\n\
+        pool closed: made left\ndestroyed made right\ndestroyed made left\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_session_borrows_is_not_taken_over_by_an_action_it_is_passed_to() {
+    // Fix A with result pins: the dropped pool passed straight to an action belongs to the caller's scope, not to the
+    // action; the Session still reads it in its destroy.
+    result_borrows_shape("j8.ok", "argument", 0, "block ends\nmain ends\nsession returns to made left, made right\n\
+        pool closed: made left\ndestroyed made right\ndestroyed made left\n");
+}
+
+#[test]
+fn a_finished_childs_result_holding_an_older_sibling_group_closes_once_with_it() {
+    // Result pins with #1311's rehoming (§4.1): the Holder borrows the sibling group that keeps a finished Res; one
+    // close ends both groups, the Holder first, and nothing is destroyed twice or lost.
+    result_borrows_shape("j10.ok", "sibling_older", 0, "block ends\nholder ends\ndestroyed kept by other\nmain ends\n");
+}
+
+#[test]
+fn a_dropped_op_whose_finished_session_borrows_it_closes_as_its_bound_twin() {
+    // G2 with the deferred result pins: the dropped Op closes as when bound (`twin_own_result`), its Session first.
+    result_borrows_shape("j4.ok", "own_result_discarded", 0,
+        "session returns to own\ndestroy of Op own\ndestroyed own\nblock ends\nmain ends\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_session_borrows_outlives_the_session_when_main_fails() {
+    // Result pins on a failing exit (#1315): the root still closes, the Session before the pool.
+    result_borrows_shape("j6.ok", "main_fails", 1, "block ends\nsession returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_pool_a_finished_childs_result_borrows_outlives_its_failing_destroy() {
+    // Result pins when the result's destroy fails after reading the pool: the pool is destroyed after it, once.
+    result_borrows_shape("j6.ok", "sour_destroy", 1, "block ends\nmain ends\nsour returns to outer\npool closed: outer\n");
+}
+
+/// Fable's probe k3 (second joint review): an action returns a Future a running child still awaits through a pin.
+const PINNED_FUTURE: &str = r#"module app v1.0.0;
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Helper {
+    Helper();
+    touch(made is Future<Res>) is int { 1; }
+}
+
+object Reader {
+    Reader();
+    async touching(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        Helper().touch(made);
+        let res = await made;
+        Stdout().writeln("reads " + res.label());
+        Stdout().writeln("reads again " + res.label());
+        1;
+    }
+    async plain(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        let res = await made;
+        Stdout().writeln("reads " + res.label());
+        Stdout().writeln("reads again " + res.label());
+        1;
+    }
+}
+
+object Maker {
+    Maker();
+    async res(name is string) is Res { Res(name); }
+    async slow(name is string, tick is Event) is Res { await tick.wait(); Res(name); }
+    launch(group is FutureGroup<int>, made is Future<Res>, gate is Event, touch is bool) is void {
+        if touch { group.start(Reader().touching(made, gate)); } else { group.start(Reader().plain(made, gate)); }
+    }
+    async finished(group is FutureGroup<int>, gate is Event, touch is bool) is Future<Res> {
+        let made = Maker().res("made");
+        await made;
+        self.launch(group, made, gate, touch);
+        made;
+    }
+    async running(group is FutureGroup<int>, gate is Event, tick is Event, touch is bool) is Future<Res> {
+        let made = Maker().slow("slow", tick);
+        self.launch(group, made, gate, touch);
+        made;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    let tick = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        if shape == "discarded_touch" { await Maker().finished(group, gate, true); gate.set(); await group.wait(); }
+        if shape == "bound_touch" { let made = await Maker().finished(group, gate, true); gate.set(); await group.wait(); }
+        if shape == "discarded_plain" { await Maker().finished(group, gate, false); gate.set(); await group.wait(); }
+        if shape == "bound_plain" { let made = await Maker().finished(group, gate, false); gate.set(); await group.wait(); }
+        if shape == "discarded_touch_after" { await Maker().finished(group, gate, true); }
+        if shape == "bound_touch_after" { let made = await Maker().finished(group, gate, true); }
+        if shape == "discarded_running_touch" { await Maker().running(group, gate, tick, true); tick.set(); gate.set(); await group.wait(); }
+        if shape == "bound_running_touch" { let made = await Maker().running(group, gate, tick, true); tick.set(); gate.set(); await group.wait(); }
+        if shape == "discarded_running_after" { await Maker().running(group, gate, tick, true); }
+        if shape == "bound_running_after" { let made = await Maker().running(group, gate, tick, true); }
+        Stdout().writeln("block ends");
+    }
+    tick.set();
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1353 for a Future: the caller drops the returned Future and the child passes it to an action before awaiting it.
+/// As when the Future is bound: its result is read twice and destroyed with the block, once; when it had not started
+/// at the return, too (before, the action took it over: its result died before the reads, or was never destroyed).
+#[test]
+fn a_dropped_future_a_child_awaits_through_a_pin_is_the_receiving_scopes() {
+    for (shape, twin) in [("discarded_touch", "bound_touch"), ("discarded_running_touch", "bound_running_touch"),
+        ("discarded_touch_after", "bound_touch_after"), ("discarded_running_after", "bound_running_after")]
+    {
+        let (_, expected, _, twin_types) = verified_shape("pinned-future", PINNED_FUTURE, twin);
+        let (status, stdout, stderr, types) = verified_shape("pinned-future", PINNED_FUTURE, shape);
+        assert_eq!((status, &stdout, &types), (0, &expected, &twin_types), "{shape}: {stderr}");
+    }
+    let (_, expected, _, _) = cycle_shape("pinned-future", PINNED_FUTURE, "bound_touch");
+    assert_eq!(expected, "reads made\nreads again made\ndestroyed made\nblock ends\nmain ends\n");
+}
+
+/// Fable's probe k1 (second joint review): a running child borrows a group of its block; it is listed in one or two
+/// groups of that block.
+const LENT_KEEPERS: &str = r#"module app v1.0.0;
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+
+object Maker {
+    Maker();
+    async res(name is string) is Res { Res(name); }
+}
+
+object Watcher {
+    Watcher();
+    async watch(group is FutureGroup<Res>, gate is Event) is int {
+        await gate.wait();
+        Stdout().writeln("watched, active " + group.active().string());
+        1;
+    }
+    async plain(gate is Event) is int { await gate.wait(); Stdout().writeln("watched"); 1; }
+    async reads(made is Future<Res>, gate is Event) is int {
+        await gate.wait();
+        let res = await made;
+        Stdout().writeln("watcher reads " + res.label());
+        1;
+    }
+}
+
+async main() is int {
+    let shape = "SHAPE";
+    let gate = Event();
+    if shape == "older_lent" || shape == "older_twin" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "older_lent" { { holders.start(Watcher().watch(other, gate)); } }
+            if shape == "older_twin" { { holders.start(Watcher().plain(gate)); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "newer_lent" || shape == "newer_twin" {
+        {
+            let holders is FutureGroup<int> = FutureGroup();
+            let other is FutureGroup<Res> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "newer_lent" { { holders.start(Watcher().watch(other, gate)); } }
+            if shape == "newer_twin" { { holders.start(Watcher().plain(gate)); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups" || shape == "two_groups_twin" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let second is FutureGroup<int> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            if shape == "two_groups" { { let w = Watcher().watch(other, gate); first.start(w); second.start(w); } }
+            if shape == "two_groups_twin" { { let w = Watcher().plain(gate); first.start(w); second.start(w); } }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups_reversed" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            let second is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { let w = Watcher().watch(other, gate); first.start(w); second.start(w); }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "two_groups_outer" {
+        let second is FutureGroup<int> = FutureGroup();
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let first is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { let w = Watcher().watch(other, gate); first.start(w); second.start(w); }
+            Stdout().writeln("block ends");
+        }
+        gate.set();
+        await second.wait();
+        Stdout().writeln("second waited");
+    }
+    if shape == "future_lent" || shape == "future_older" {
+        {
+            if shape == "future_older" {
+                let made = Maker().res("made");
+                await made;
+                let holders is FutureGroup<int> = FutureGroup();
+                { holders.start(Watcher().reads(made, gate)); }
+            } else {
+                let holders is FutureGroup<int> = FutureGroup();
+                let made = Maker().res("made");
+                await made;
+                { holders.start(Watcher().reads(made, gate)); }
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "finished_lent" {
+        {
+            let other is FutureGroup<Res> = FutureGroup();
+            let holders is FutureGroup<int> = FutureGroup();
+            { let r = Maker().res("kept by other"); other.start(r); await r; }
+            { holders.start(Watcher().watch(other, gate)); }
+            gate.set();
+            await holders.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    gate.set();
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// #1311: the child is listed in two groups of the block and borrows a third, older one. When the first group drains,
+/// the second group's packet becomes its keeper; when the second drains too, the keeper is the root (the child still
+/// runs), so the borrowed group goes with the child and is destroyed after `main ends`, once, as with the groups made
+/// in the other order. Before, the keeper kept naming the drained packet and the group was never closed.
+#[test]
+fn a_child_in_two_groups_keeps_its_borrowed_group_with_it() {
+    let (_, expected, _, _) = verified_shape("lent-keepers", LENT_KEEPERS, "two_groups_reversed");
+    assert_eq!(expected, "block ends\nmain ends\ndestroyed kept by other\n");
+    let (status, stdout, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "two_groups");
+    assert_eq!((status, stdout), (0, expected), "{stderr}");
+    assert_eq!(types, ["Res"]);
+}
+
+#[test]
+fn a_late_finishing_childs_session_goes_with_the_task_that_borrows_its_group() {
+    // #1356/#1360 (owner, 2026-12-10): the group goes with the spawned task that borrows it; at the end its session's
+    // async destroy waits for a task the end cancelled: reported (exit 1), the pool destroyed once (as
+    // `a_group_a_running_task_borrows_goes_with_it_and_its_session_destroy_is_awaited_at_the_end`).
+    result_borrows_shape("k6.ok", "late", 1, "block ends\nmain ends\nsession returning\npool closed: outer\n");
+}
+
+#[test]
+fn a_finished_futures_session_a_keeper_took_goes_with_the_task_that_borrows_its_group() {
+    // The same with the finished Future taken to the readers' group with its reader (fix B in `lend`).
+    result_borrows_shape("k6.ok", "lent", 1, "reads session of outer\nblock ends\nmain ends\nsession returning\n\
+        pool closed: outer\n");
+}
+
+// ---- #1354: Futures a keeper takes with a child (Fable's design 2, owner's rule 2026-12-06) -----------------------
+
+/// `result_borrows_shape` of one shape of `tests/result_borrows/FILE`, then the same program once more with
+/// `OKKAMA_VERIFY_OWNERSHIP=1`: the same stdout, nothing left owned at shutdown.
+fn keeper_shape(file: &str, shape: &str, status: i32, expected: &str) {
+    result_borrows_shape(file, shape, status, expected);
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (stdout, _, summary) = run_with(&format!("verify-keeper-{}-{shape}", file.trim_end_matches(".ok")), &program,
+        &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(stdout, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// The session's destroy reads the pool, so the pool closes after it: the output of every shape below whose reader
+/// reads the session the keeper took (the twin `k5 taken_finished`: the Future had finished before it was taken).
+const READ_SESSION_KEPT: &str = "inner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+    pool closed: outer\n";
+
+#[test]
+fn a_future_a_keeper_takes_before_it_runs_keeps_the_pool_its_session_borrows() {
+    // #1354: the inner block gives a child of `readers` a Future that has not run yet (made through a receiver that
+    // holds the pool, or with the pool as its argument); the child runs it after the block closed. Its session lives
+    // in the group to the end and reads the pool in its destroy: the pool closes after it, as in the twin.
+    keeper_shape("k5.ok", "taken_finished", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_receiver", 0, READ_SESSION_KEPT);
+    keeper_shape("k5.ok", "taken_running_argument", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_future_two_readers_take_keeps_the_pool_its_session_borrows() {
+    // #1354: two children of one group take the Future; the one that ends first never reads it, the second runs it.
+    keeper_shape("k14.ok", "two_readers", 0, "inner ends\nreader ends\nreads session of outer\nblock ends\nmain ends\n\
+        session returns to outer\npool closed: outer\n");
+}
+
+#[test]
+fn a_future_a_finished_group_child_takes_along_keeps_the_pool_its_session_borrows() {
+    // #1354: a finished child of `readers` was given the Future; its group takes the Future with it at the inner
+    // block's close, finished already or run later by another reader.
+    keeper_shape("k14.ok", "with_finished_child", 0, "inner ends\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n");
+    keeper_shape("k14.ok", "with_finished_child_later", 0, READ_SESSION_KEPT);
+}
+
+#[test]
+fn a_taken_future_that_never_runs_or_fails_leaves_the_pool_to_its_block() {
+    // #1354, the other side: no session ever exists, so nothing holds the pool past its block.
+    keeper_shape("k14.ok", "never_run", 0, "inner ends\nreader ends\nblock ends\npool closed: outer\nmain ends\n");
+    keeper_shape("k14.ok", "fails", 0, "inner ends\nreads nothing\nblock ends\npool closed: outer\nmain ends\n");
+}
+
+#[test]
+fn a_future_a_keeper_took_before_it_ran_goes_with_the_task_that_borrows_its_group() {
+    // #1354 with fix B's async case, as its twin `lent` (the Future had finished): since #1356/#1360 the group goes
+    // with the task that borrows it, and the end reports the session's destroy that waits for a cancelled task.
+    keeper_shape("k6.ok", "taken_running", 1, "reads session of outer\nblock ends\nmain ends\nsession returning\n\
+        pool closed: outer\n");
+}
+
+// ---- #1356, #1360: a group a running task borrows goes with the task (owner, 2026-12-10) ----------------------------
+
+/// #1356/#1360 (owner's decision, 2026-12-10): a sibling group a running child borrows goes with the child, in every
+/// declaration order (older, newer, inner) and when the child was started directly in the block (`flat_*`): it lives
+/// until the child finishes, then closes once, after `main ends` here (the child runs to the end). With an async
+/// destroy the end awaits it (#1367): no "released in a synchronous scope". A block that fails delivers its failure,
+/// the group still going with the child. The twins whose group was awaited close it with their block, as before.
+#[test]
+fn a_group_a_running_child_borrows_goes_with_the_child_in_every_form() {
+    let at_end = "block ends\nmain ends\ndestroyed kept by other\n";
+    for shape in ["flat_older", "flat_newer", "inner_group"] {
+        result_borrows_shape("k9.ok", shape, 0, at_end);
+    }
+    result_borrows_shape("k9.ok", "flat_outer", 0, "block ends\nwatched, active 0\nouter waited\nmain ends\ndestroyed kept by other\n");
+    for shape in ["block_fails", "block_fails_inner"] {
+        result_borrows_shape("k16.ok", shape, 0, "block fails\ncaught\nmain ends\ndestroyed kept by other\n");
+    }
+    result_borrows_shape("k16.ok", "with_async_destroy", 0, "block ends\nslow closing\nslow closed\nmain ends\ndestroyed kept by other\n");
+    for shape in ["older", "newer"] {
+        result_borrows_shape("k17.ok", shape, 0, "block ends\nmain ends\nlease returned: kept by other\n");
+    }
+    for shape in ["older_twin", "newer_twin"] {
+        result_borrows_shape("k17.ok", shape, 0, "block ends\nlease returned: kept by other\nmain ends\n");
+    }
+}
+
+// ---- #1356: a child leaving at its group's drain carries Futures (owner, 2026-12-06), and groups (2026-12-10) -----
+
+#[test]
+fn a_future_whose_keeper_drains_while_its_reader_runs_goes_with_the_reader() {
+    // #1356 with #1354: the group that took the Future and its reader drains (with the inner block, or a block later)
+    // while the reader still runs: the Future goes to the root with the reader instead of closing with the block, so
+    // it runs once and its session's destroy runs, after `main ends` and before the pool. The twin had finished first
+    // and kept its result's pins (`twin_root`): its holder follows it to the root.
+    keeper_shape("k14.ok", "root_keeper", 0, READ_SESSION_KEPT);
+    let drained = "innermost ends\ninner ends\nreads session of outer\nblock ends\nmain ends\nsession returns to outer\n\
+        pool closed: outer\n";
+    keeper_shape("k14.ok", "then_drained", 0, drained);
+    keeper_shape("k14.ok", "twin_root", 0, drained);
+}
+
+/// One shape of `tests/result_borrows/FILE` on the three engines and with `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0 with no
+/// report, every traced identity destroyed once, nothing left owned at shutdown, the same stdout in every run.
+fn ends_cleanly_once(file: &str, shape: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/result_borrows").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let name = format!("clean-{}-{shape}", file.trim_end_matches(".ok"));
+    let (status, stdout, report, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((status, report.trim()), (0, ""), "{shape}: {stdout}");
+    let mut once = destroyed.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("verify-{name}"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, stdout, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+#[test]
+fn a_sibling_group_a_child_leaving_at_a_drain_borrows_closes_once_and_the_program_ends_cleanly() {
+    // #1356, owner's rule (2026-12-06): the child that leaves at its group's drain takes no group along, so the
+    // program's end never has to close a group whose result has an async destroy (k17 `newer`), and every group is
+    // destroyed exactly once, nothing left owned: a newer sibling group, one in an inner block, a failing block.
+    ends_cleanly_once("k17.ok", "newer");
+    ends_cleanly_once("k9.ok", "inner_group");
+    ends_cleanly_once("k16.ok", "block_fails_inner");
+    let (status, _, stderr, types) = verified_shape("lent-keepers", LENT_KEEPERS, "newer_lent");
+    assert_eq!((status, stderr.trim()), (0, ""));
+    assert_eq!(types, ["Res"]);
+}
+
+#[test]
+fn a_child_in_two_groups_borrowing_the_second_leaves_that_group_with_its_block() {
+    // #1356: the child is listed by both groups of the block and borrows the second, whose packet may be its keeper:
+    // the group is never handed to its own packet, and closes once with the block after the child ended.
+    for shape in ["two_groups_own", "two_groups_own_reversed"] {
+        keeper_shape("k16.ok", shape, 0, "block ends\ndestroyed of the block\nmain ends\n");
+    }
+}
+
+#[test]
+fn a_running_future_in_an_unread_message_keeps_the_group_or_channel_its_close_returns() {
+    // #1356 (Fable's review R1): a running Future inside an unread message of a channel that dies in the close reads
+    // a group (or a channel) that the close returns. It leaves for the program's end only after the close's groups,
+    // so it still takes the returned group along, which is destroyed after `main ends` as in the twin without the
+    // message, not by the receiving block under the task.
+    let kept = "open ends\nblock ends\nafter block\nwatched, active 0\nmain ends\ndestroyed kept by other\n";
+    keeper_shape("q2.ok", "kept_twin", 0, kept);
+    keeper_shape("q2.ok", "kept", 0, kept);
+    let pipe = "open ends\nblock ends\nafter block\nfed\nmain ends\ndestroyed late message\ndestroyed early message\n";
+    keeper_shape("q2.ok", "kept_pipe_twin", 0, pipe);
+    keeper_shape("q2.ok", "kept_pipe", 0, pipe);
+}
+
+#[test]
+fn a_future_leaving_at_a_drain_does_not_pin_a_group_another_packet_of_the_close_holds() {
+    // #1356 (Fable's review R2), owner's rule (2026-12-06): a Future out of an unread message reads a group that a
+    // sibling group's packet of the same close still holds. It leaves only after the close's groups have closed, so it
+    // pins nothing that would send the group to the program's end: the program ends cleanly, each value once, in either
+    // order of declaration and in the twin without the message.
+    ends_cleanly_once("q4.ok", "message_first");
+    ends_cleanly_once("q4.ok", "group_first");
+    ends_cleanly_once("q4.ok", "twin");
+}
+
+// ---- #1357: a finished Future returned by the action that owns what its result borrows (owner, 2026-12-06) --------
+//
+// Owner's rule: a value a result borrows lives as long as the result needs it, through the end of the result's own
+// destroy. Every expectation is the twin's: the same program returning the session itself (`k10 session`, `k15
+// twin_*`), or giving the pool as the Future's argument and passing the Future straight on (`passed_argument`).
+
+/// The session's destroy reads the pool, so the pool closes after it: `k10 session`, the twin that returns the session.
+const RETURNED_SESSION: &str = "got session of local\nblock ends\nsession returns to local\npool closed: local\nmain ends\n";
+
+/// The same with `k15`'s pool, which has two parts of its own.
+const RETURNED_SESSION_PARTS: &str = "got session of local\nblock ends\nsession returns to local\npool closed: local\n\
+    part closed: local right\npart closed: local left\nmain ends\n";
+
+#[test]
+fn a_finished_future_returned_by_the_owner_of_its_results_borrow_keeps_it_through_the_results_destroy() {
+    // #1357: the action returns a finished Future whose session borrows the action's pool: through the Future's fresh
+    // receiver (released when it finished), through its argument, from a block of the action, inside an object, two
+    // actions up, as the winner of a race. The pool goes with the Future and closes after the session.
+    keeper_shape("k10.ok", "session", 0, RETURNED_SESSION);
+    keeper_shape("k5.ok", "returned_through_receiver", 0, RETURNED_SESSION);
+    for shape in ["through_receiver", "through_argument", "wrapped", "raced"] {
+        keeper_shape("k10.ok", shape, 0, RETURNED_SESSION);
+    }
+    keeper_shape("k10.ok", "through_block", 0, &format!("block of the maker ends\n{RETURNED_SESSION}"));
+    keeper_shape("k10.ok", "twice", 0, &format!("first level ends\n{RETURNED_SESSION}"));
+    keeper_shape("k15.ok", "twin_bound", 0, RETURNED_SESSION_PARTS);
+    keeper_shape("k15.ok", "bound", 0, RETURNED_SESSION_PARTS);
+}
+
+#[test]
+fn a_returned_finished_future_taken_or_dropped_by_its_caller_keeps_the_pool_through_the_sessions_destroy() {
+    // #1357: the caller takes the result out of the returned Future (the pool goes with it), or drops the Future (the
+    // pool closes with it, after the session), whether the pool reached the session through the receiver or as the
+    // Future's argument (before the fix the argument's pool was destroyed before the read, or inside the session's
+    // destroy, by a call that took it as a fresh argument).
+    for shape in ["taken", "taken_argument"] {
+        keeper_shape("k10.ok", shape, 0, RETURNED_SESSION);
+    }
+    for shape in ["dropped", "dropped_argument"] {
+        keeper_shape("k10.ok", shape, 0, "block ends\nsession returns to local\npool closed: local\nmain ends\n");
+    }
+}
+
+#[test]
+fn a_returned_finished_future_passed_on_or_lent_keeps_the_pool_through_the_sessions_destroy() {
+    // #1357: the Future goes straight to an action (as the twin whose pool is the Future's argument), or to a child of
+    // an outer group that reads it after the block: the pool goes with it and closes after the session.
+    let passed = "consumer got session of local\nsession returns to local\npool closed: local\npart closed: local right\n\
+        part closed: local left\nconsumer returned\nblock ends\nmain ends\n";
+    keeper_shape("k15.ok", "passed_argument", 0, passed);
+    keeper_shape("k15.ok", "passed", 0, passed);
+    keeper_shape("k15.ok", "lent_to_child", 0, "block ends\nreads session of local\nmain ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\n");
+}
+
+#[test]
+fn a_returned_finished_futures_session_with_a_failing_or_async_destroy_reads_the_pool_in_it() {
+    // #1357: a session whose destroy fails (the failure is reported, the pool still closes after it), a session whose
+    // async destroy waits, `main` failing with the Future bound, and the maker's own close resuming after an async
+    // destroy of its own (the walk runs again and finds the pool in the Future): as the twins.
+    let sour = "got sour of local\nblock ends\nsour returns to local\npool closed: local\npart closed: local right\n\
+        part closed: local left\n";
+    keeper_shape("k15.ok", "twin_sour", 1, sour);
+    keeper_shape("k15.ok", "sour", 1, sour);
+    let slow = "got slow of local\nblock ends\nslow returning\nslow returns to local\npool closed: local\n\
+        part closed: local right\npart closed: local left\nmain ends\n";
+    keeper_shape("k15.ok", "twin_slow", 0, slow);
+    keeper_shape("k15.ok", "slow", 0, slow);
+    keeper_shape("k15.ok", "main_fails", 1, "got session of local\nsession returns to local\npool closed: local\n\
+        part closed: local right\npart closed: local left\n");
+    let lit = format!("lamp off\n{RETURNED_SESSION_PARTS}");
+    keeper_shape("k15.ok", "twin_lit", 0, &lit);
+    keeper_shape("k15.ok", "lit", 0, &lit);
+}
+
+#[test]
+fn a_pool_a_finished_child_read_closes_with_the_callers_scope_as_in_the_twins() {
+    // #1357: a child of the caller's group read the pool and finished before the block closed: the pool goes with the
+    // returned Future and closes with the caller's block, after the session, as in both twins (the session returned
+    // itself; the pool as the Future's argument). Before, the child's pin sent it to the group, after `main ends`.
+    let waited = "maker ends\ngot session of local\nchild reads local\nblock ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\nmain ends\n";
+    keeper_shape("k15.ok", "twin_read_by_child_waited", 0, waited);
+    keeper_shape("k15.ok", "argument_read_by_child_waited", 0, waited);
+    keeper_shape("k15.ok", "read_by_child_waited", 0, waited);
+}
+
+#[test]
+fn what_a_returned_finished_future_does_not_borrow_of_its_maker_keeps_its_owner() {
+    // #1357, the other side: the pool is the caller's (`of_callers`), returned beside the Future (`pair`, and
+    // `pair_split`, where the Future closes in the receiver of the pair and the pool goes on), the Future failed
+    // (`refused`), or a child still reads the pool when the caller's block ends (`read_by_child`: its group keeps it).
+    keeper_shape("k10.ok", "of_callers", 0, "got session of outer\nblock ends\nsession returns to outer\n\
+        pool closed: outer\nmain ends\n");
+    keeper_shape("k15.ok", "pair", 0, "got session of local, pool local\nblock ends\nsession returns to local\n\
+        pool closed: local\npart closed: local right\npart closed: local left\nmain ends\n");
+    keeper_shape("k15.ok", "pair_split", 0, "got session of local\nsession returns to local\npool still local\n\
+        block ends\npool closed: local\npart closed: local right\npart closed: local left\nmain ends\n");
+    keeper_shape("k15.ok", "refused", 0, "refused\npool closed: local\npart closed: local right\npart closed: local left\n\
+        refused again\nblock ends\nmain ends\n");
+    let read = "maker ends\ngot session of local\nblock ends\nsession returns to local\nchild reads local\nmain ends\n\
+        pool closed: local\npart closed: local right\npart closed: local left\n";
+    keeper_shape("k15.ok", "twin_read_by_child", 0, read);
+    keeper_shape("k15.ok", "read_by_child", 0, read);
+}
+
+// ---- #1347: channels whose unread messages hold each other's capabilities ------------------------------------------
+//
+// A set of channels whose unread messages hold only each other's capabilities closes with the last capability outside
+// it, as #1312's own channel does: each message is destroyed once, where its twin (the same program, the same messages
+// read in the same scope) destroys it. A capability outside the set (a receiving end the caller keeps) keeps it open.
+
+const CHANNEL_CYCLES: &str = r#"module app v1.0.0;
+import "async/channel" take Channel, Sending, Receiving;
+import "io/stdout" take Stdout;
+object Res {
+    has name is string;
+    Res(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("destroyed " + name); }
+}
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+    Ping(mark is Res, back is Sending<Pong>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object Pong {
+    has mark is Res;
+    has back is Sending<Ping>;
+    Pong(mark is Res, back is Sending<Ping>) { self.mark = mark; self.back = back; }
+    label() is string { mark.label(); }
+}
+object First {
+    has mark is Res;
+    has onward is Sending<Second>;
+    First(mark is Res, onward is Sending<Second>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Second {
+    has mark is Res;
+    has onward is Sending<Third>;
+    Second(mark is Res, onward is Sending<Third>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Third {
+    has mark is Res;
+    has onward is Sending<First>;
+    Third(mark is Res, onward is Sending<First>) { self.mark = mark; self.onward = onward; }
+    label() is string { mark.label(); }
+}
+object Left {
+    has mark is Res;
+    has right is Sending<Right>;
+    has left is Sending<Left>;
+    Left(mark is Res, right is Sending<Right>, left is Sending<Left>) { self.mark = mark; self.right = right; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Right {
+    has mark is Res;
+    has left is Sending<Left>;
+    Right(mark is Res, left is Sending<Left>) { self.mark = mark; self.left = left; }
+    label() is string { mark.label(); }
+}
+object Backs {
+    has to_pongs is Sending<Pong>;
+    has to_pings is Sending<Ping>;
+    Backs(to_pongs is Sending<Pong>, to_pings is Sending<Ping>) { self.to_pongs = to_pongs; self.to_pings = to_pings; }
+    to_pongs() is Sending<Pong> { to_pongs; }
+    to_pings() is Sending<Ping> { to_pings; }
+}
+object Ends {
+    has backs is Backs;
+    has from_pings is Receiving<Ping>;
+    has from_pongs is Receiving<Pong>;
+    Ends(backs is Backs, from_pings is Receiving<Ping>, from_pongs is Receiving<Pong>) {
+        self.backs = backs; self.from_pings = from_pings; self.from_pongs = from_pongs;
+    }
+    backs() is Backs { backs; }
+    from_pings() is Receiving<Ping> { from_pings; }
+    from_pongs() is Receiving<Pong> { from_pongs; }
+}
+object Maker {
+    Maker();
+    // The cycle of two channels; the caller keeps the receiving end of the second.
+    async kept(read is bool) is Receiving<Pong> {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if read {
+            let ping = await pings.receiving().item();
+            Stdout().writeln("read " + ping.label());
+        }
+        pongs.receiving();
+    }
+    // The messages borrow the capabilities the returned Backs holds: they go into the packets when it closes.
+    async wired() is Backs {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let backs = Backs(pongs.sending(), pings.sending());
+        await pings.sending().send(Ping(Res("ping"), backs.to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), backs.to_pings()));
+        backs;
+    }
+    // The twin: the same, and the caller gets both receiving ends too, to read the messages.
+    async wired_read() is Ends {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        let ends = Ends(Backs(pongs.sending(), pings.sending()), pings.receiving(), pongs.receiving());
+        await pings.sending().send(Ping(Res("ping"), ends.backs().to_pongs()));
+        await pongs.sending().send(Pong(Res("pong"), ends.backs().to_pings()));
+        ends;
+    }
+}
+async main() is int {
+    let shape = "SHAPE";
+    if shape == "kept" || shape == "twin_kept" {
+        let pongs = await Maker().kept(shape == "twin_kept");
+        Stdout().writeln("made");
+        let pong = await pongs.item();
+        Stdout().writeln("kept " + pong.label());
+    }
+    if shape == "kept_unread" || shape == "twin_kept_unread" {
+        let pongs = await Maker().kept(false);
+        Stdout().writeln("made");
+        if shape == "twin_kept_unread" { let pong = await pongs.item(); }
+    }
+    if shape == "backs" {
+        let backs = await Maker().wired();
+        Stdout().writeln("wired");
+    }
+    if shape == "twin_backs" {
+        let ends = await Maker().wired_read();
+        Stdout().writeln("wired");
+        let ping = await ends.from_pings().item();
+        let pong = await ends.from_pongs().item();
+        Stdout().writeln("read " + ping.label() + ", " + pong.label());
+    }
+    {
+        if shape == "two" || shape == "twin_two" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            if shape == "twin_two" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "bound" || shape == "twin_bound" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            let back_pongs = pongs.sending();
+            let back_pings = pings.sending();
+            await pings.sending().send(Ping(Res("ping"), back_pongs));
+            await pongs.sending().send(Pong(Res("pong"), back_pings));
+            if shape == "twin_bound" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "closed" || shape == "twin_closed" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            pings.sending().close();
+            if shape == "twin_closed" {
+                let ping = await pings.receiving().item();
+                let pong = await pongs.receiving().item();
+                Stdout().writeln("read " + ping.label() + ", " + pong.label());
+            }
+        }
+        if shape == "broken" || shape == "twin_broken" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + pong.label());
+            if shape == "twin_broken" {
+                let ping = await pings.receiving().item();
+                Stdout().writeln("read " + ping.label());
+            }
+        }
+        if shape == "mixed" || shape == "twin_mixed" {
+            let lefts is Channel<Left> = Channel(capacity: 1);
+            let rights is Channel<Right> = Channel(capacity: 1);
+            await lefts.sending().send(Left(Res("left"), rights.sending(), lefts.sending()));
+            await rights.sending().send(Right(Res("right"), lefts.sending()));
+            if shape == "twin_mixed" {
+                let left = await lefts.receiving().item();
+                let right = await rights.receiving().item();
+                Stdout().writeln("read " + left.label() + ", " + right.label());
+            }
+        }
+        if shape == "three" || shape == "twin_three" {
+            let firsts is Channel<First> = Channel(capacity: 1);
+            let seconds is Channel<Second> = Channel(capacity: 1);
+            let thirds is Channel<Third> = Channel(capacity: 1);
+            await firsts.sending().send(First(Res("first"), seconds.sending()));
+            await seconds.sending().send(Second(Res("second"), thirds.sending()));
+            await thirds.sending().send(Third(Res("third"), firsts.sending()));
+            if shape == "twin_three" {
+                let first = await firsts.receiving().item();
+                let second = await seconds.receiving().item();
+                let third = await thirds.receiving().item();
+                Stdout().writeln("read " + first.label() + ", " + second.label() + ", " + third.label());
+            }
+        }
+        Stdout().writeln("block ends");
+    }
+    if shape == "root" || shape == "twin_root" {
+        let pings is Channel<Ping> = Channel(capacity: 1);
+        let pongs is Channel<Pong> = Channel(capacity: 1);
+        await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+        await pongs.sending().send(Pong(Res("pong"), pings.sending()));
+        if shape == "twin_root" {
+            let ping = await pings.receiving().item();
+            let pong = await pongs.receiving().item();
+            Stdout().writeln("read " + ping.label() + ", " + pong.label());
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}
+"#;
+
+/// `shape` of `CHANNEL_CYCLES` on the three engines and under `OKKAMA_VERIFY_OWNERSHIP=1`, with the census: exits 0,
+/// prints `expected` and destroys one Res per message.
+fn channel_cycle(shape: &str, expected: &str, messages: usize) {
+    let (status, stdout, stderr, types) = verified_shape("channels", CHANNEL_CYCLES, shape);
+    assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    assert_eq!(types.iter().filter(|name| *name == "Res").count(), messages, "{shape}: {types:?}");
+}
+
+/// #1347: two channels, each with an unread message holding a capability of the other (fresh, bound, one channel closed
+/// explicitly, one message also holding its own channel's capability, or in main's own scope): both messages are
+/// destroyed when the channels' scope closes, newest first, as in the twin that reads both (its `read` line aside).
+#[test]
+fn two_channels_whose_unread_messages_hold_each_other_close_with_their_scope() {
+    let block = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    for (shape, twin, expected) in [("two", "twin_two", block), ("bound", "twin_bound", block),
+        ("closed", "twin_closed", block),
+        ("mixed", "twin_mixed", "destroyed right\ndestroyed left\nblock ends\nmain ends\n"),
+        ("root", "twin_root", "block ends\ndestroyed pong\ndestroyed ping\nmain ends\n")]
+    {
+        channel_cycle(shape, expected, 2);
+        let read = expected.find("destroyed").unwrap();
+        let words: Vec<&str> = expected.lines().filter_map(|line| line.strip_prefix("destroyed ")).collect();
+        let twin_expected = format!("{}read {}, {}\n{}", &expected[..read], words[1], words[0], &expected[read..]);
+        channel_cycle(twin, &twin_expected, 2);
+    }
+}
+
+/// #1347: the capabilities the unread messages hold are borrowed from an object the action returns; when the caller's
+/// scope closes it, its pins hand them into the packets, and the pair closes there, as in the twin, whose caller also
+/// gets both receiving ends and reads the messages.
+#[test]
+fn two_channels_whose_messages_borrowed_each_others_capabilities_close_when_the_lender_does() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("backs", &format!("wired\n{rest}"), 2);
+    channel_cycle("twin_backs", &format!("wired\nread ping, pong\n{rest}"), 2);
+}
+
+/// #1347: three channels in a ring, each unread message holding a capability of the next: all three close with their
+/// scope, newest first, as in the twin that reads all three.
+#[test]
+fn three_channels_in_a_ring_close_with_their_scope() {
+    let closes = "destroyed third\ndestroyed second\ndestroyed first\nblock ends\nmain ends\n";
+    channel_cycle("three", closes, 3);
+    channel_cycle("twin_three", &format!("read first, second, third\n{closes}"), 3);
+}
+
+/// #1347: a cycle one read breaks (the reader holds the capability it received) closes as without the fix: the read
+/// message with the reader's binding, the other with the channel's last capability, the reader's.
+#[test]
+fn a_channel_cycle_one_read_breaks_closes_through_the_reader() {
+    channel_cycle("broken", "read pong\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n", 2);
+}
+
+/// #1347: an action makes the cycle and returns the receiving end of one channel. While the caller keeps it, nothing
+/// closes: the caller reads that channel's message (`kept`, as without the fix), or the cycle closes when the
+/// receiving end does (`kept_unread`), as in its twin, which reads the message there.
+#[test]
+fn a_channel_cycle_a_capability_outside_holds_stays_open_until_it_closes() {
+    let rest = "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n";
+    channel_cycle("kept", &format!("made\nkept pong\n{rest}"), 2);
+    channel_cycle("kept_unread", &format!("made\n{rest}"), 2);
+    channel_cycle("twin_kept_unread", &format!("made\n{rest}"), 2);
+}
+
+// ---- #1347 after Fable's review (2026-12-06): pins from outside, tasks, depth, failures, structures, Futures ---------
+//
+// Programs in `tests/channel_cycles` (the review's probes). A cycle closes only when nothing outside it can read any of
+// its channels: a holder outside that pins a capability inside its packets (F1), a child, or a capability hidden in a
+// Future of a message keeps it. Expectations: the same program reading the messages (twins), the forms whose order
+// the first holder decides (`outside_then_*`, unchanged since 0.7.4), and Bible 20.9 for children and the root.
+
+/// One shape of a program in `tests/channel_cycles` (`SHAPE` written in, its twin switch `TWIN` off) on the three
+/// engines and under `OKKAMA_VERIFY_OWNERSHIP=1`: exit 0, exactly `expected` on stdout, every traced identity
+/// destroyed once and nothing left owned at shutdown.
+fn channel_cycle_file(file: &str, shape: &str, expected: &str) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/channel_cycles").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""))
+        .replace("Environment().text(\"TWIN\")", "\"0\"");
+    let name = format!("channel-cycles-{}-{shape}", file.trim_end_matches(".ok"));
+    let (code, stdout, stderr, destroyed, summary) = three_engines(&name, &program);
+    assert_eq!((code, stdout.as_str()), (0, expected), "{file} {shape}: {stderr}");
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "{shape}: an identity destroyed twice: {destroyed:?}");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+    let (verified, _, summary) = run_with(&format!("{name}-verify"), &program, &[("OKKAMA_VERIFY_OWNERSHIP", "1")]);
+    assert_eq!(verified, expected, "{shape} under OKKAMA_VERIFY_OWNERSHIP=1");
+    assert_eq!(left_owned_at_shutdown(&summary), 0, "{shape}: {summary}");
+}
+
+/// #1347 (F1): a channel of the pair (or #1312's channel in its own message) is also in an unread message of a channel
+/// main keeps and reads after the block. Whoever reads that message reads the channel, so nothing closes with the
+/// block: main reads the message, as when the outside message is sent first.
+#[test]
+fn a_channel_another_channels_unread_message_also_holds_stays_readable() {
+    for shape in ["pair_then_outside", "outside_then_pair"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["own_then_outside", "outside_then_own"] {
+        channel_cycle_file("pins.ok", shape, "block ends\nblock closed\nread msg\ndestroyed msg\nmain ends\n");
+    }
+}
+
+/// #1364: as above, but nobody reads the channel through the outside holder: its message stays unread, main takes it
+/// and never reads the channel inside, or the child it is lent to ends without reading it (in a block of its own or
+/// in the channels' block). Once that last outside holder goes, nothing can read the channel: it closes with that
+/// holder, before the end of the program, each message once (`outside_then_*`: the outside message sent first).
+#[test]
+fn a_channel_whose_last_outside_holder_goes_closes_with_it() {
+    for shape in ["pair_unread", "outside_then_pair_unread"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    channel_cycle_file("unpinned.ok", "pair_taken", "block ends\nblock closed\ntaken\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    for shape in ["own_unread", "outside_then_own_unread"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ndestroyed msg\nmain ends\n");
+    }
+    channel_cycle_file("unpinned.ok", "own_taken", "block ends\nblock closed\ntaken\ndestroyed msg\nmain ends\n");
+    for shape in ["pair_lent", "pair_lent_direct"] {
+        channel_cycle_file("unpinned.ok", shape,
+            "block ends\nblock closed\ntask done\ngroup waited\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["own_lent", "own_lent_direct"] {
+        channel_cycle_file("unpinned.ok", shape, "block ends\nblock closed\ntask done\ngroup waited\ndestroyed msg\nmain ends\n");
+    }
+}
+
+/// #1347 (F1): the channel is also lent to a child of an outer group that reads it after the block: the child reads
+/// the message, which is destroyed after it, when its last holder closes.
+#[test]
+fn a_channel_a_running_child_also_borrows_stays_readable() {
+    channel_cycle_file("lent.ok", "pair_lent", "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("lent.ok", "own_lent", "block ends\nblock closed\ntask read msg\ndestroyed msg\nmain ends\n");
+}
+
+/// #1347: a task holds a capability of the pair (a fresh receiving end, the channel itself, an object holding it): a
+/// child of an outer group reads before the pair closes with the group's wait; a spawned task keeps the pair until the
+/// program's end (Bible 20.9).
+#[test]
+fn a_channel_cycle_a_task_holds_closes_after_the_task() {
+    for shape in ["group_fresh", "group_chan", "group_hub", "group_hub_fresh"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_fresh", "spawn_chan", "spawn_hub"] {
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+}
+
+/// #1362: a bound receiving end that a child outliving the block borrows (`let rx = ch.receiving()`) closes after the
+/// child has taken it, as its fresh twin does: a group child reads the message, which is destroyed after the read; a
+/// spawned task takes the end to the program's end. Before, the end closed with the block (the region's close handled
+/// channels' capabilities with the groups, before the Futures), and the message was destroyed under the child. One
+/// channel, the #1347 pair, and a message part with an `async destroy` that the end of the program awaits (#1367).
+#[test]
+fn a_bound_receiving_end_a_surviving_child_borrows_closes_after_the_child_takes_it() {
+    for shape in ["group_bound", "group_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\ntask read job\ndestroyed job\nmain ends\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\ntask read ping\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    for shape in ["spawn_bound", "spawn_fresh"] {
+        channel_cycle_file("one_channel.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+        channel_cycle_file("tasks.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed pong\ndestroyed ping\n");
+    }
+    for shape in ["spawn_bound", "spawn_bound_unread", "spawn_fresh", "spawn_fresh_unread"] {
+        channel_cycle_file("async_destroy.ok", shape, "block ends\nblock closed\nmain ends\ndestroyed job\n");
+    }
+}
+
+/// #1347: the cycle is never closed under a reader that reaches the channel through a capability hidden in the inputs
+/// of a Future inside an unread message: main reads through a receiving end and awaits the Future (`future_read`), or a
+/// worker reads through the Future it found in a message.
+#[test]
+fn a_capability_hidden_in_a_future_of_a_message_does_not_close_the_cycle_under_its_reader() {
+    channel_cycle_file("depth.ok", "future_read",
+        "block ends\nblock closed\nread ping\ndestroyed pong\nawaited\ndestroyed ping\nmain ends\n");
+    channel_cycle_file("depth.ok", "hidden_reader",
+        "block ends\nblock closed\nread pung\nworker read pang\ndestroyed pang\nawaited\ndestroyed pung\nmain ends\n");
+}
+
+/// #1363: a capability hidden in a Future inside an unread message (its inputs own it, or those of a Future it owns; a
+/// Future that does not run and nobody pins) counts as inside the set: nobody but the message's reader can await the
+/// Future. The cycle closes as one whose messages hold the capabilities themselves: with the receiving end main keeps
+/// (`future_unread`, `future_none`), or with the block when nothing outside holds a capability (`future_cycle`,
+/// `both_hidden`, and a channel hidden in its own message, `own`, `nested`), each message once. Its twins read the
+/// message and await the Future (`*_read`), and a Future that already runs reads the channel itself (`started`): nothing
+/// closes under them.
+#[test]
+fn a_capability_hidden_in_a_future_of_a_message_counts_inside_the_cycle() {
+    for shape in ["future_unread", "future_none"] {
+        channel_cycle_file("depth.ok", shape, "block ends\nblock closed\ndestroyed pong\ndestroyed ping\nmain ends\n");
+    }
+    channel_cycle_file("depth.ok", "future_cycle", "block ends\ndestroyed pong\ndestroyed ping\nblock closed\nmain ends\n");
+    channel_cycle_file("depth.ok", "both_hidden", "block ends\ndestroyed pung\ndestroyed pang\nblock closed\nmain ends\n");
+    for shape in ["own", "nested"] {
+        channel_cycle_file("hidden.ok", shape, "block ends\ndestroyed note\nblock closed\nmain ends\n");
+    }
+    channel_cycle_file("hidden.ok", "own_read", "block ends\nblock closed\nread note\nheld\nawaited\ndestroyed note\nmain ends\n");
+    channel_cycle_file("hidden.ok", "nested_read",
+        "block ends\nblock closed\nread note\nheld\nouter\nawaited\ndestroyed note\nmain ends\n");
+    channel_cycle_file("hidden.ok", "started",
+        "block ends\nblock closed\nworker read note\ndestroyed note\ngroup waited\nmain ends\n");
+}
+
+/// #1347: the cycle in an action's scope on the failure paths. A failing message destroy is delivered to the caller;
+/// on an unwind the action's own failure stays the primary one; an async destroy is awaited; a cancelled task and a
+/// group child destroy the messages once, when their scope closes.
+#[test]
+fn a_channel_cycle_closes_on_the_failure_paths() {
+    for (shape, expected) in [
+        ("plain", "action ends\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("destroy_fails", "action ends\ndestroyed pong\ndestroyed ping\ncaught 5\nmain ends\n"),
+        ("unwind", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("unwind_destroy_fails", "destroyed pong\ndestroyed ping\ncaught 7\nmain ends\n"),
+        ("async_destroy", "action ends\nspawned\ndestroyed pong\ndestroyed ping\ngot 1\nmain ends\n"),
+        ("cancelled", "spawned\ndestroyed pong\ndestroyed ping\ncancelled\nmain ends\n"),
+        ("group_child", "started\naction ends\ndestroyed pong\ndestroyed ping\nwaited\nmain ends\n"),
+    ] {
+        channel_cycle_file("failures.ok", shape, expected);
+    }
+}
+
+/// #1347: structures of a cycle: two messages in each channel, one bound capability in two messages (of one channel,
+/// or of two members of the set), a third channel holding both, a message read and sent again or answered, a cycle
+/// made in each pass of a loop, both channels closed explicitly. Each message once, newest first, as its twin.
+#[test]
+fn channel_cycles_of_several_messages_and_channels_close_once_newest_first() {
+    for (shape, expected) in [
+        ("two_each", "destroyed pong 2\ndestroyed pong 1\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_twice", "destroyed pong\ndestroyed ping 2\ndestroyed ping 1\nblock ends\nmain ends\n"),
+        ("bound_in_two_members", "destroyed ping\ndestroyed both\ndestroyed pong\nblock ends\nmain ends\n"),
+        ("third_holds_both", "destroyed both\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_resend", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("read_answer", "answered ping\ndestroyed answer\ndestroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+        ("loop", "destroyed pong 0\ndestroyed ping 0\ndestroyed pong 1\ndestroyed ping 1\ndestroyed pong 2\n\
+            destroyed ping 2\nblock ends\nmain ends\n"),
+        ("closed_explicitly_both", "destroyed pong\ndestroyed ping\nblock ends\nmain ends\n"),
+    ] {
+        channel_cycle_file("shapes.ok", shape, expected);
+    }
+}
+
+/// #1347: a Future in an unread message of the pair (a running child of an outer group, or cold and owned by the
+/// packet): the pair closes with its block, and the child goes on; a child holding the last outside capability of
+/// one channel keeps the pair until it ends.
+#[test]
+fn a_channel_cycle_whose_message_holds_a_future_closes_with_its_block() {
+    channel_cycle_file("futures.ok", "job_group",
+        "block ends\ndestroyed pong\ndestroyed ping\nblock closed\njob done\nmain ends\n");
+    channel_cycle_file("futures.ok", "job_cold", "block ends\ndestroyed pong\ndestroyed ping\nblock closed\nmain ends\n");
+    channel_cycle_file("futures.ok", "holder_group",
+        "block ends\nblock closed\nholder done\ndestroyed pong\ndestroyed ping\nmain ends\n");
+}
+
+/// #1367 (owner, 2026-12-06): the programs in `tests/root_cleanup`, a value with an `async destroy` that the
+/// program's end keeps (Bible 20.9), with `SHAPE` replaced, on the three engines: exit status, stdout, report and
+/// the destroy trace. Every identity is destroyed at most once and none is left owned at shutdown.
+fn root_cleanup_shape(file: &str, shape: &str) -> (i32, String, String, Vec<String>) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let (code, stdout, stderr, destroyed, summary) =
+        three_engines(&format!("root-cleanup-{}-{shape}", file.trim_end_matches(".ok")), &program);
+    let mut identities = destroyed.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), destroyed.len(), "an identity destroyed twice: {destroyed:?}");
+    assert!(!summary.contains("left owned at shutdown"), "{summary}");
+    (code, stdout, stderr, destroyed)
+}
+
+/// The lent `Slow`'s async destroy ran to its end exactly once: one trace line (never refused) and its last line.
+fn assert_slow_destroyed_once(destroyed: &[String], stdout: &str) {
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    assert!(!destroyed.iter().any(|line| line.starts_with("destroy refused")), "{destroyed:?}");
+    assert_eq!(stdout.lines().filter(|line| *line == "off: lent").count(), 1, "the destroy ran to its end: {stdout}");
+}
+
+/// #1367: the program's end awaits the async destroy of a value it keeps (lent to a spawned child that outlived its
+/// lender): the destroy suspends on a timer and completes, once, after `main ends`; the run exits 0. Before, the
+/// root closed synchronously and refused it ("released in a synchronous scope", exit 1).
+#[test]
+fn the_end_of_the_program_awaits_a_suspended_async_destroy_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "suspends");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: while the end awaits the destroy, the tasks the destroy starts make progress (two group members, each after
+/// a timer), and the destroy finishes after them.
+#[test]
+fn tasks_an_async_destroy_starts_at_the_end_of_the_program_make_progress() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "helper");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper a runs\nhelper b runs\noff: lent\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a task the destroy spawns and leaves running ends as `main`'s spawned tasks do: cancelled after the
+/// destroy, its cleanup runs, and the run exits 0 (§20.13: a plain cancellation is not a failure).
+#[test]
+fn a_task_an_async_destroy_spawns_at_the_end_is_cancelled_as_mains_are() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "spawns");
+    assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper cancelled\n"),
+        "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: when `main` fails, the end still awaits the destroy; the report and the exit status are
+/// `main`'s alone (before, the refusal followed as a secondary).
+#[test]
+fn the_end_awaits_an_async_destroy_when_main_fails_and_keeps_mains_report() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: the same when a spawned child's failure ends the run (§20.13): the child's report, exit 1.
+#[test]
+fn the_end_awaits_an_async_destroy_when_a_tasks_failure_ends_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "child_fails");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"cancelled reading lent\")\n"), "{stderr}");
+    assert!(!stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315: an async destroy that fails at the end, with no other failure, fails the run as a synchronous
+/// one does there.
+#[test]
+fn an_async_destroy_failing_at_the_end_fails_the_run() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "destroy_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.cleanup\n"), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 with #1315 and #1318: a task's failure, `main`'s failure and a failing async destroy at the end: the task's
+/// report first, `main`'s as its secondary, then the destroy's, each once; the destroy's failure replaces nothing.
+#[test]
+fn an_async_destroy_failing_at_the_end_follows_the_runs_failures_in_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "both_fail");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nfails reading lent\nclosing lent\noff: lent\n", "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"cancelled reading lent\")\n",
+        "Secondary cleanup failure:\n  Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.cleanup").count(), 1, "{stderr}");
+    assert_eq!(stderr.matches("main gives up").count(), 1, "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367: a destroy that waits for an event nobody can set any more cannot complete; the end reports it as `async
+/// main` reports a stall (Bible 20.13, "When nothing can run"), with no timeout. The destroy ran once (it began).
+#[test]
+fn an_async_destroy_that_cannot_complete_at_the_end_is_reported() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stall");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\n"), "{stderr}");
+    assert!(stderr.starts_with(
+        "RuntimeError: the end of the program cannot complete: no task can make progress"
+    ), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367 with #1317: a let-go member's failing result destroy and a failing async destroy of the root: the let-go
+/// failure first, the root's after it, each once; with `main` failing, `main`'s report leads (#1318's order).
+#[test]
+fn a_let_go_failure_and_a_failing_async_destroy_at_the_end_keep_their_order() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("let_go.ok", "quiet");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with("Broken: Broken.outcome\nSecondary cleanup failure:\n  Broken: Broken.slow\n"), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+    let (status, stdout, stderr, _) = root_cleanup_shape("let_go.ok", "main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\noutcome destroyed\noff: lent\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.outcome\n",
+        "Secondary cleanup failure:\n  Broken: Broken.slow\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("Broken.slow").count(), 1, "{stderr}");
+}
+
+/// #1367: a child the destroy leaves running when its inner block closes goes to the end with the lamp it borrows,
+/// as any running child does (Bible 20.9): it reads the lamp, the destroy ends, and the lamp is destroyed after it,
+/// once (the end closes the root it made). The root is closing only while its own close runs.
+#[test]
+fn a_child_an_async_destroy_leaves_running_at_the_end_keeps_what_it_borrows() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "leaves");
+    assert_eq!(status, 0, "{stderr}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing lent\nhelper reads inner\noff: lent\noff: inner\n", "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Lamp ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1367: a task the destroy spawns and that cannot settle when the end cancels it stalls the end; the stall follows
+/// `main`'s failure as a secondary, which stays the report and keeps the exit status.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_follows_mains_failure() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("end.ok", "stuck_task");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing lent\noff: lent\nhelper stuck\n"), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
+    )), "{stderr}");
+    assert_slow_destroyed_once(&destroyed, &stdout);
+}
+
+/// #1367 (Fable's review, F1): a plain destroy of the root spawns a task (or starts a group member) that borrows a
+/// local of its body; the root's synchronous close closes that task while it runs and destroys the local. While the
+/// end then awaits an async destroy, that task is never resumed: it would read the destroyed lamp ("helper reads
+/// inner" after "off: inner"). The end gives up what the root's own close spawned.
+#[test]
+fn a_task_the_roots_synchronous_close_spawned_is_never_resumed_by_the_end() {
+    for shape in ["sync_spawns", "sync_group"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("closed_by_root.ok", shape);
+        assert_eq!(status, 0, "{shape}: {stderr}");
+        assert_eq!(stdout, "lend ends\nmain ends\nclosing quick\noff: inner\noff: quick\nclosing slow\noff: slow\n",
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 3, "{shape}: {destroyed:?}");
+    }
+}
+
+/// #1367 (Fable's review, F2): a destroy the end reported as stalled is given up: a later destroy of the root that
+/// sets what it waited for does not make it run on and read the pool destroyed meanwhile. The stall is the run's
+/// failure, once; every value is still destroyed once, in reverse order.
+#[test]
+fn a_stalled_destroy_of_the_end_never_runs_on_after_what_it_reads_was_destroyed() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("stalled_destroy.ok", "");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, "lend ends\nmain ends\nclosing waiter\nsetter rings\npool closed: outer\nclosing tail\noff: tail\n",
+        "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed, ["Waiter 6", "Setter 5", "Pool 4", "Tail 3"], "{stdout}");
+}
+
+/// #1367 (Fable's review, F3): a task a destroy of the end leaves that cannot settle when the end cancels it is one
+/// stall, reported once, not once per round of the end; the values the end still holds are destroyed after it.
+#[test]
+fn a_task_of_the_end_that_cannot_settle_is_reported_once() {
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("several.ok", "stuck_rounds");
+    assert_eq!(status, 1, "{stdout}");
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "helper stuck with inner\nclosing inner of outer\noff: inner\npool closed: outer\n"), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 5, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review): several values the end keeps, plain and async destroys, are destroyed newest first, one
+/// at a time; with `main` failing, its report leads and each failing destroy follows once.
+#[test]
+fn several_values_the_end_keeps_close_newest_first_and_report_in_order() {
+    let (status, stdout, _, _) = root_cleanup_shape("several.ok", "none");
+    assert_eq!(status, 0);
+    assert_eq!(stdout, concat!("lend ends\nmain ends\nclosing c of outer\noff: c\noff: b\nclosing a of outer\noff: a\n",
+        "pool closed: outer\n"));
+    let (status, _, stderr, destroyed) = root_cleanup_shape("several.ok", "fail_all");
+    assert_eq!(status, 1);
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"c\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"b\")\n",
+        "Secondary cleanup failure:\n  Broken: Broken.cleanup(\"a\")\n",
+    )), "{stderr}");
+    assert_eq!(destroyed.len(), 4, "{destroyed:?}");
+}
+
+/// #1367 (Fable's review, F5): a Future made before the end and never started, which a destroy of the end starts and
+/// awaits (a flush made early and run late), runs to its end as it does in an ordinary scope (`immediate` is that
+/// twin): the destroy completes, once, and the run exits 0. The same when the destroy starts it in a group, waits
+/// for the group, or leaves it to the end, which cancels it as it cancels main's tasks.
+#[test]
+fn a_cold_future_from_before_the_end_that_a_destroy_starts_runs() {
+    for shape in ["kept", "immediate"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cold_future.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+            "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 1, "{shape}: {destroyed:?}");
+    }
+    for (shape, expected) in [
+        ("grouped", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left_waits", "lend ends\nmain ends\nclosing lent\nflushed lent\noff: lent\n"),
+        ("grouped_left", "lend ends\nmain ends\nclosing lent\noff: lent\nflush of lent cancelled\n"),
+    ] {
+        let (status, stdout, stderr, _) = root_cleanup_shape("cold_future_started.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, expected), "{shape}: {stderr}");
+    }
+}
+
+/// #1367 A2, owner's ruling (2026-12-06): an unfinished cleanup is an error. The end cancels the program's tasks before
+/// it destroys what they borrowed, so a destroy at the end that needs such a task cannot finish: waiting for its
+/// answer stalls, awaiting its Future gives `Cancelled`. Without an earlier failure that is the run's failure (exit 1),
+/// once; with `main` failing, `main`'s report and code stay, the cleanup's failure follows once. The twin in a scope
+/// (`*_scope`), where the manager still runs, completes the destroy and exits 0.
+#[test]
+fn a_destroy_at_the_end_that_needs_a_cancelled_task_is_a_cleanup_failure() {
+    let started = "main ends\nsession asks to return to outer\npool closed: outer\n";
+    for (shape, report) in [
+        ("asks", "RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        ("awaits", "Cancelled: Operation was cancelled\n"),
+    ] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("cancelled_dependency.ok", shape);
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(report), "{shape}: {stderr}");
+        assert!(!stderr.contains("Secondary cleanup failure"), "{shape}: {stderr}");
+        assert_eq!(destroyed, ["Session 5", "Pool 4"], "{shape}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_main_fails"));
+        assert_eq!((status, stdout.as_str()), (1, started), "{shape}: {stderr}");
+        assert!(stderr.starts_with(&format!(
+            "Refused: Refused.because(\"main gives up\")\nSecondary cleanup failure:\n  {report}"
+        )), "{shape}: {stderr}");
+        assert_eq!(stderr.matches("Secondary cleanup failure").count(), 1, "{shape}: {stderr}");
+        let (status, stdout, stderr, _) = root_cleanup_shape("cancelled_dependency.ok", &format!("{shape}_scope"));
+        assert_eq!((status, stdout.as_str()), (0, concat!("session asks to return to outer\nmanager answers\n",
+            "session returned to outer\npool closed: outer\nmain ends\n")), "{shape}: {stderr}");
+    }
+}
+
+/// #1391 (N1 of Fable's review of #1367): `tests/root_cleanup/given_up_waits.ok` in `shape` on the three engines, each
+/// run under a watchdog. The program's given-up task sleeps for a day or watches a quiet directory, so a run that
+/// waited for it would not end: the watchdog (far shorter than that day, far longer than any of these runs) kills
+/// it and fails the test instead of hanging it. Exit status, stdout, report, destroy trace; every identity destroyed
+/// at most once, none left owned at shutdown, the engines agreeing.
+fn given_up_waits(shape: &str) -> (i32, String, String, Vec<String>) {
+    const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(120);
+    let source = std::fs::read_to_string(
+        tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup/given_up_waits.ok")).unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let dir = run_dir(&format!("given-up-waits-{shape}"));
+    let quiet = run_dir(&format!("given-up-waits-{shape}-quiet"));
+    std::fs::create_dir_all(&quiet).unwrap();
+    let mut runs = Vec::new();
+    for variables in [[("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_INTERPRET", "0")],
+        [("SPARROW_CORE_GC_STRESS", "0"), ("SPARROW_CORE_INTERPRET", "1")]]
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, &program).unwrap();
+        let trace = dir.join("destroys.txt");
+        let mut child = tree::okkama()
+            .args(["run", file.to_str().unwrap()])
+            .env("WATCHED", &quiet)
+            .env("SPARROW_TRACE_DESTROY", &trace)
+            .env("OKKAMA_DEV", "runtime")
+            .env("OKKAMA_DEV_OUT", dir.join("dev"))
+            .envs(variables)
+            .stdout(std::fs::File::create(dir.join("stdout.txt")).unwrap())
+            .stderr(std::fs::File::create(dir.join("stderr.txt")).unwrap())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if started.elapsed() > WATCHDOG {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_dir_all(&quiet);
+                panic!("{shape} {variables:?}: the run waited for a task the end gave up (killed after {WATCHDOG:?})");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let destroyed: Vec<String> = read("destroys.txt").lines().map(str::to_string).collect();
+        let summary = read("dev/summary.txt");
+        let stderr = read("stderr.txt");
+        let report = stderr.split("okkama-dev:").next().unwrap_or_default().to_string();
+        runs.push((status.code().unwrap_or(-1), read("stdout.txt"), report, destroyed, summary));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&quiet);
+    let plain = runs.remove(0);
+    for (config, run) in ["gc-stress", "interp"].into_iter().zip(&runs) {
+        assert_eq!((run.0, &run.1, &run.2, &run.3), (plain.0, &plain.1, &plain.2, &plain.3), "{shape} {config}: {}", run.4);
+    }
+    let mut identities = plain.3.clone();
+    identities.sort();
+    identities.dedup();
+    assert_eq!(identities.len(), plain.3.len(), "{shape}: an identity destroyed twice: {:?}", plain.3);
+    assert!(!plain.4.contains("left owned at shutdown"), "{shape}: {}", plain.4);
+    (plain.0, plain.1, plain.2, plain.3)
+}
+
+/// #1391: the shapes' common start: the reader that held both values was cancelled, the root closed `quick` (whose
+/// plain destroy started the task the end gives up), then began `slow`'s async destroy.
+const GIVEN_UP_START: &str = "lend ends\nmain ends\nclosing quick\nclosing slow\n";
+
+/// #1391 (N1): an async destroy of the end stalls while a task the end gave up sleeps for a day (the `u5` probe of the
+/// review, its sleep made a day long). The stall is reported at once, before that task's timer: the run ends with the
+/// report (exit 1), each value destroyed once; the given-up task never wakes. Before, the report waited for the timer
+/// (3.5 s instead of 0.5 s in the probe; here a day).
+#[test]
+fn a_stall_of_the_end_is_reported_without_waiting_for_a_given_up_tasks_timer() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("stall");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391 (N1): the same when the given-up task waits for I/O that never comes (a watch of a quiet directory). Before,
+/// the run hung instead of reporting.
+#[test]
+fn a_stall_of_the_end_is_reported_while_a_given_up_task_waits_for_io_forever() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("watch_stall");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with("RuntimeError: the end of the program cannot complete: no task can make progress\n"),
+        "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391 with #1315/#1318 and A2: when `main` fails, its report and exit status stay; the stall follows once as a
+/// secondary, still without waiting for the given-up task's timer.
+#[test]
+fn a_stall_of_the_end_beside_a_given_up_tasks_timer_follows_mains_failure_once() {
+    let (status, stdout, stderr, destroyed) = given_up_waits("stall_main_fails");
+    assert_eq!((status, stdout.as_str()), (1, GIVEN_UP_START), "{stderr}");
+    assert!(stderr.starts_with(concat!(
+        "Refused: Refused.because(\"main gives up\")\n",
+        "Secondary cleanup failure:\n  RuntimeError: the end of the program cannot complete: no task can make progress\n",
+    )), "{stderr}");
+    assert_eq!(stderr.matches("cannot complete").count(), 1, "{stderr}");
+    // The report names main's failure once (its source line, quoted below the report, is not a report).
+    assert_eq!(stderr.matches("Refused.because(\"main gives up\")\n").count(), 1, "{stderr}");
+    assert_eq!(destroyed.len(), 2, "{destroyed:?}");
+}
+
+/// #1391, the control (F5 of the #1367 review): the end still waits for the timers of its own work while a given-up
+/// task sleeps for a day. A task the destroy starts and awaits (`helper`) and a Future made before the end that the
+/// destroy starts and awaits (`flush`) run after their timers; the destroy completes, once, and the run exits 0
+/// without waiting for the given-up task.
+#[test]
+fn the_end_still_waits_for_the_timers_of_its_own_work_beside_a_given_up_task() {
+    for (shape, ran) in [("helper", "helper runs\n"), ("flush", "flush runs\n")] {
+        let (status, stdout, stderr, destroyed) = given_up_waits(shape);
+        assert_eq!(status, 0, "{shape}: {stderr}");
+        assert_eq!(stdout, format!("{GIVEN_UP_START}{ran}off: slow\n"), "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.len(), 2, "{shape}: {destroyed:?}");
+    }
+}
+
+/// #1411: a plain destroy at the end starts a task the end gives up, which awaits a shared Future and so starts it (a
+/// timer); an older value's async destroy awaits the same Future before its timer fires (`early_end`) or after
+/// (`late_end`). Either way the Future completes for the destroy and the run exits 0, as its twins in a scope of
+/// `main` do; the given-up task is never resumed. Before, the end consumed the timer's wake of a frame that was not
+/// its own then and dropped it: `late_end` was a false "the end of the program cannot complete", exit 1.
+#[test]
+fn the_end_keeps_the_wake_of_a_future_that_becomes_its_own() {
+    for shape in ["early_end", "late_end"] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("shared_wake.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0,
+            "lend ends\nmain ends\nclosing quick\nclosing slow\nshared work done\nasync destroy joined 7\noff: slow 7\nhub off\n"),
+            "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{shape}: {destroyed:?}");
+    }
+    for shape in ["early_scope", "late_scope"] {
+        let (status, stdout, stderr, _) = root_cleanup_shape("shared_wake.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, "lend ends\nclosing quick\nclosing slow\nshared work done\n\
+            task of the plain destroy joined 7\nasync destroy joined 7\noff: slow 7\nhub off\nmain ends\n"), "{shape}: {stderr}");
+    }
+}
+
+/// #1394: an async destroy at the end of the program awaits a recursion of async calls 200 deep with a timer at the
+/// bottom, as `main` may: it completes, once, and the run exits 0 (before, a chain deeper than 61 calls was not the
+/// end's work: a false "the end of the program cannot complete", exit 1). With `main` failing, `main`'s report and
+/// exit status stay and the destroy still completes (#1315).
+#[test]
+fn an_async_destroy_at_the_end_awaits_a_deep_chain_of_calls() {
+    for (shape, depth) in [("shallow", 3), ("deep", 200)] {
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("deep_chain.ok", shape);
+        assert_eq!((status, stdout.as_str()), (0, format!("lend ends\nmain ends\nclosing slow\noff: slow {depth}\n").as_str()),
+            "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{shape}: {destroyed:?}");
+    }
+    let (status, stdout, stderr, destroyed) = root_cleanup_shape("deep_chain.ok", "deep_main_fails");
+    assert_eq!((status, stdout.as_str()), (1, "lend ends\nmain ends\nclosing slow\noff: slow 200\n"), "{stderr}");
+    assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
+    assert!(!stderr.contains("cannot complete") && !stderr.contains("Secondary cleanup failure"), "{stderr}");
+    assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
 }

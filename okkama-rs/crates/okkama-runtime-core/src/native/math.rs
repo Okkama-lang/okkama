@@ -216,8 +216,9 @@ fn format_integer(value: &Value, conversion: char, flags: &str, width: usize, pr
         if precision == 0 && magnitude.is_zero() {
             digits.clear();
         }
-        while (digits.len() as i64) < precision {
-            digits.insert(0, '0');
+        // #1234: the zeros at once (one by one at the front was quadratic in the precision).
+        if (digits.len() as i64) < precision {
+            digits.insert_str(0, &"0".repeat(precision as usize - digits.len()));
         }
     }
     let mut prefix = "";
@@ -392,6 +393,46 @@ fn format_one(
             format_float(value, conversion, flags, width, precision)
         }
     }
+}
+
+/// #1234: an upper bound, in bytes, of what the widths and the precisions of `pattern`'s fields add to its text (the
+/// literal text and each field's value apart): a pattern's `%500000000d` builds half a gigabyte. A field's width or
+/// precision is at most `i32::MAX`, as `sprintf` reads them. The engine measures it against a memory budget first.
+pub(crate) fn field_bytes(pattern: &str) -> u64 {
+    let text = pattern.as_bytes();
+    let number = |offset: &mut usize| {
+        let start = *offset;
+        while *offset < text.len() && text[*offset].is_ascii_digit() {
+            *offset += 1;
+        }
+        std::str::from_utf8(&text[start..*offset]).ok().and_then(|digits| digits.parse::<i32>().ok())
+            .map_or(if *offset > start { i32::MAX as u64 } else { 0 }, |n| n.max(0) as u64)
+    };
+    let (mut offset, mut bytes) = (0, pattern.len() as u64);
+    while offset < text.len() {
+        if text[offset] != b'%' {
+            offset += 1;
+            continue;
+        }
+        offset += 1;
+        if text.get(offset) == Some(&b'%') {
+            offset += 1;
+            continue;
+        }
+        while offset < text.len() && b"-+ 0#".contains(&text[offset]) {
+            offset += 1;
+        }
+        let width = number(&mut offset);
+        let precision = if text.get(offset) == Some(&b'.') {
+            offset += 1;
+            number(&mut offset)
+        } else {
+            0
+        };
+        // A width counts code points: a fill character is one byte, a value's own characters are the value's.
+        bytes = bytes.saturating_add(width).saturating_add(precision);
+    }
+    bytes
 }
 
 fn sprintf(native: Native, context: &Context, pattern: &str, values: &[Value]) -> Result<String, Error> {
@@ -906,3 +947,31 @@ mod statistics_tests {
     }
 }
 
+
+#[cfg(test)]
+mod field_bytes_tests {
+    use super::*;
+
+    /// #1234: the widths and precisions a pattern adds, its own text included; a number past `i32` counts as
+    /// `i32::MAX`, as `sprintf` reads it; `%%` and plain text add nothing more.
+    #[test]
+    fn a_patterns_fields_are_measured_before_the_text_is_built() {
+        assert_eq!(field_bytes("plain"), 5);
+        assert_eq!(field_bytes("%d|%s"), 5);
+        assert_eq!(field_bytes("%500000000d"), 11 + 500_000_000);
+        assert_eq!(field_bytes("%-08.3f and %.20g"), 17 + 8 + 3 + 20);
+        assert_eq!(field_bytes("100%% %5d"), 9 + 5);
+        assert_eq!(field_bytes("%99999999999d"), 13 + i32::MAX as u64);
+        assert_eq!(field_bytes("%.99999999999d"), 14 + i32::MAX as u64);
+    }
+
+    /// #1234: a large precision pads with zeros at once: a million digits, as the precision asks.
+    #[test]
+    fn a_large_precision_pads_its_digits_with_zeros() {
+        let context = Context { enums: Vec::new(), objects: Vec::new() };
+        let text = sprintf(Native::FormatSprintfValues, &context, "%.1000000d", &[Value::Int(IntValue::from_i64(42))])
+            .unwrap();
+        assert_eq!(text.len(), 1_000_000);
+        assert!(text.ends_with("42") && text[..999_998].bytes().all(|b| b == b'0'));
+    }
+}

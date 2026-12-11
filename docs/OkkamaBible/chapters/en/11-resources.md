@@ -159,7 +159,16 @@ identities, not names.
 - **Parameters and receivers borrow.** An action that receives an existing
   object does not own it. A *fresh* argument nobody owns yet, such as
   `use(Handle(...))`, is adopted by the called action and destroyed when it
-  returns, unless the action returns it.
+  returns, unless the action returns it. A value a running task still reads
+  (Section 20.9) is never fresh: an action that returns it hands it to the
+  caller's scope, even when the caller does not bind the result, and no
+  action it is passed to adopts it. The caller's scope destroys it when it
+  closes, unless something still holds the value for the task: the task
+  while it runs, or, once the task has finished, its result when the result
+  borrows the value and the task's group or the program keeps that result
+  (Section 20.9). A value still held goes to whoever keeps it for the task,
+  the task's group or the program, and is destroyed when that closes.
+  Either way it is destroyed exactly once.
 - **A returned object moves to the caller.** When an action ends, the
   resources reachable from its result are released from its ownership and
   taken over by the caller. In the opening example, `kept` closes
@@ -310,6 +319,9 @@ to wait, and Okkama lets it: `async destroy` (#154).
 - **It is awaited where the owner's scope ends**, in the same reverse
   order as other `destroy`s, on every exit, a failure included. `talk`
   delivers its result only after the connection has flushed and closed.
+  When the owner is the program itself, which keeps what a task still
+  running at its end borrows (Section 20.9), the end of the program awaits
+  it too, after `main` has returned or failed.
 - **A cancellation does not interrupt it.** A task cancelled while an async
   destroy runs gets `Cancelled` at its next `await`, after the scope has
   closed. Cleanup that can be interrupted halfway is worse than no cleanup.

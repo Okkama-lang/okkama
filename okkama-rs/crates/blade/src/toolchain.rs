@@ -439,6 +439,20 @@ mod tests {
         }
     }
 
+    /// Runs a probe of a script the test has just written. A test thread that
+    /// forks while another holds such a file open for writing leaves the child
+    /// holding it until its exec: running the file then fails with ETXTBSY for
+    /// a moment (#1424). Wait that out; any other result is returned as is.
+    fn through_busy<T>(script: &Path, mut run: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+        for _ in 0..200 {
+            match run() {
+                Err(error) if error.contains("os error 26") => std::thread::sleep(std::time::Duration::from_millis(10)),
+                result => return result,
+            }
+        }
+        panic!("{} stayed busy", script.display())
+    }
+
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -626,17 +640,7 @@ mod tests {
         temp.write("other/io/stdout.ok", "module io/stdout; // other\n");
         temp.write("std-dir", &temp.0.join("std").display().to_string());
         let cache = temp.0.join("target/app.spb.blade-cache");
-        // A test thread that forks while `script` holds the file open for writing leaves the child holding it
-        // until its exec: running the file then fails with ETXTBSY for a moment. Wait it out.
-        let probe = || {
-            for _ in 0..200 {
-                match Probe::start(&okkama, &temp.0, &cache).finish() {
-                    Err(error) if error.contains("os error 26") => std::thread::sleep(std::time::Duration::from_millis(10)),
-                    result => return result.unwrap(),
-                }
-            }
-            panic!("{} stayed busy", okkama.display())
-        };
+        let probe = || through_busy(&okkama, || Probe::start(&okkama, &temp.0, &cache).finish()).unwrap();
 
         let first = probe();
         assert_eq!(first.version, "okkama 0.6.5");
@@ -666,10 +670,11 @@ mod tests {
         assert_eq!(moved.std, Digests::load(&temp.0.join("none")).tree(list(&temp.0.join("other")).unwrap()).unwrap());
 
         temp.write("std-dir", &temp.0.join("gone").display().to_string());
-        assert!(Probe::start(&okkama, &temp.0, &cache).finish().is_err(), "a std that cannot be listed");
+        let gone = through_busy(&okkama, || Probe::start(&okkama, &temp.0, &cache).finish()).unwrap_err();
+        assert!(gone.contains(&temp.0.join("gone").display().to_string()), "a std that cannot be listed: {gone}");
         let failing = temp.write("failing", "#!/bin/sh\necho broken >&2\nexit 3\n");
         std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let error = Probe::start(&failing, &temp.0, &cache).finish().unwrap_err();
+        let error = through_busy(&failing, || Probe::start(&failing, &temp.0, &cache).finish()).unwrap_err();
         assert!(error.contains("env` failed") && error.contains("broken"), "{error}");
     }
 
@@ -699,7 +704,7 @@ mod tests {
         let (lib, vendor) = (temp.0.join("lib").display().to_string(), temp.0.join("vendor").display().to_string());
         let probe = |extra: &str| {
             std::fs::write(temp.0.join("extra"), extra).unwrap();
-            Probe::start(&okkama, &project, &cache).finish().unwrap()
+            through_busy(&okkama, || Probe::start(&okkama, &project, &cache).finish()).unwrap()
         };
 
         let none = probe("");

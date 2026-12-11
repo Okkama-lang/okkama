@@ -1,4 +1,4 @@
-# Пакеты Okkama: tar.gz для всех платформ, .pkg (macOS) и .deb (Linux).
+# Пакеты Okkama: tar.gz для всех платформ, .pkg (macOS) и .deb (Linux); VSIX расширения VS Code (vscode.yml, #1398).
 #
 # - push в develop (слияние в песочницу): ночная сборка — пакеты версии
 #   `<версия>-nightly.<дата>.<sha>`, пре-релиз `okkama-nightly-ГГГГ-ММ-ДД`;
@@ -134,6 +134,10 @@ jobs:
           run "$bin/okkama" run --max-steps 1000000000 okkama-rs/tools/pgo/workloads/02-calls/main.ok
           run "$bin/sparrow" --version
           run "$bin/blade" --version
+          # The language server as the VS Code extension starts it (#1398): the installation's own std, this
+          # release's version, diagnostics without missing-docs (#1382), hover, symbols, formatting, clean exit.
+          version="${{ steps.version.outputs.version }}"
+          python3 tools/vscode/lsp-smoke.py --expect-version "${version%%-*}" -- ${{ matrix.emulate }} "$bin/okkama"
       # Install the packages where v0.5.3's did not (glibc 2.26-2.34, #485)
       # and where they did, and run from /usr.
       - name: Install test
@@ -171,9 +175,14 @@ jobs:
   gate:
     uses: ./.github/workflows/gate.yml
 
+  # One platform-independent VSIX of the VS Code extension and its checksum, published with the packages, and the
+  # release notes' section about it (#1398).
+  vscode:
+    uses: ./.github/workflows/vscode.yml
+
   publish:
     name: Publish
-    needs: [build, gate]
+    needs: [build, gate, vscode]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     env:
@@ -186,11 +195,22 @@ jobs:
           path: dist
           pattern: okkama-*
           merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-notes
+          path: notes
+      # Every asset against its .sha256 after the artifact round trip, the VSIX's among them (#1398).
+      - name: Checksums
+        working-directory: dist
+        run: |
+          ls *.sha256 | grep -q '^okkama-vscode-.*\.vsix\.sha256$'
+          for sum in *.sha256; do sha256sum -c "$sum"; done
+      # The VS Code section comes first, GitHub's generated notes after it.
       - name: Release ${{ github.ref_name }}
         if: github.ref_type == 'tag'
         run: >
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
-          --title "Okkama ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          --title "Okkama ${GITHUB_REF_NAME#v}" --notes-file notes/release-notes.md --generate-notes --verify-tag
       # Trunk-based flow (owner, 2026-11-27): a merge into develop is a nightly build, one pre-release per day,
       # okkama-nightly-YYYY-MM-DD; a second merge the same day replaces that day's; the last 14 are kept.
       - name: Nightly

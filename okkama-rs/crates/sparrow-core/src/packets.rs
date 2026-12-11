@@ -92,6 +92,9 @@ pub(super) struct WalkInfo {
     /// #1313: a lent walk (`lend`): a finished Future reaches its result besides its retained arguments, since the
     /// child that awaits it reads the result after the Future's own inputs are gone.
     pub(super) lent: bool,
+    /// #1357: a finished Future is where the walk stops (neither its retained arguments nor its result): what a close
+    /// keeps beside the finished Futures it keeps.
+    pub(super) beside_finished: bool,
 }
 
 impl WalkInfo {

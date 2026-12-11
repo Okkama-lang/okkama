@@ -243,6 +243,13 @@ jobs:
       - name: Package and consume
         run: python3 tools/sdk/check.py "$RUNNER_TEMP/sdk" --toolchain "${{ matrix.toolchain }}"
 
+  # The release's VS Code VSIX as packages.yml builds it (#1398): editor tests, package checks, checksum.
+  vscode:
+    if: inputs.suites != 'conformance'
+    uses: ./.github/workflows/vscode.yml
+    with:
+      ref: ${{ inputs.ref || github.ref }}
+
   maps:
     name: Code maps current
     runs-on: ubuntu-24.04

@@ -1,0 +1,164 @@
+module app v1.0.0;
+
+// #1367: a value with an async destroy that the program's end keeps (lent to a spawned child that outlives its
+// lender, Bible 20.9), in the end's shapes.
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+enum Refused is Error = (because(reason is string));
+
+enum Broken is Error = (cleanup);
+
+object Helper {
+    Helper();
+
+    async tick(name is string) is int {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Stdout().writeln("helper " + name + " runs");
+        1;
+    }
+
+    async reads(lamp is Lamp, done is Event) is int {
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        Stdout().writeln("helper reads " + lamp.label());
+        done.set();
+        1;
+    }
+
+    async forever(never is Event) is int {
+        try {
+            await never.wait();
+        }
+        catch e is Cancelled {
+            Stdout().writeln("helper cancelled");
+        }
+        1;
+    }
+
+    // Cancelled, it waits again for what nobody brings.
+    async stuck(never is Event) is int {
+        try {
+            await never.wait();
+        }
+        catch e is Cancelled {
+            Stdout().writeln("helper stuck");
+            await never.wait();
+        }
+        1;
+    }
+}
+
+object Lamp {
+    has name is string;
+
+    Lamp(:name);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+
+    Slow(:name, :shape);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        if shape == "helper" {
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(Helper().tick("a"));
+            group.start(Helper().tick("b"));
+            await group.wait();
+        }
+        if shape == "spawns" {
+            let never = Event();
+            let left = spawn Helper().forever(never);
+        }
+        if shape == "stuck_task" {
+            let never = Event();
+            let left = spawn Helper().stuck(never);
+        }
+        // A child the destroy leaves running when its block closes goes to the end with what it borrows (§20.9).
+        if shape == "leaves" {
+            let done = Event();
+            {
+                let lamp = Lamp(name: "inner");
+                {
+                    let group is FutureGroup<int> = FutureGroup();
+                    group.start(Helper().reads(lamp, done));
+                }
+            }
+            await done.wait();
+        }
+        if shape == "stall" {
+            let never = Event();
+            await never.wait();
+        }
+        Stdout().writeln("off: " + name);
+        if shape == "destroy_fails" || shape == "both_fail" {
+            throw Broken.cleanup;
+        }
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, gate is Event) is int {
+        await gate.wait();
+        slow.label().length();
+    }
+
+    async at_shutdown(slow is Slow, gate is Event) is int {
+        try {
+            await gate.wait();
+        }
+        catch e is Cancelled {
+            Stdout().writeln("fails reading " + slow.label());
+            throw Refused.because("cancelled reading " + slow.label());
+        }
+        1;
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, shape is string) is void {
+        let slow = Slow(name: "lent", shape: shape);
+        if shape == "child_fails" || shape == "both_fail" {
+            let child = spawn Reader().at_shutdown(slow, gate);
+        }
+        else {
+            let child = spawn Reader().quiet(slow, gate);
+        }
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    await Desk().lend(gate, shape);
+    Stdout().writeln("main ends");
+    if shape == "main_fails" || shape == "both_fail" || shape == "stuck_task" {
+        throw Refused.because("main gives up");
+    }
+    0;
+}

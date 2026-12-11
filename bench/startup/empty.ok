@@ -1,0 +1,2 @@
+module baseline;
+main() is int { 0; }

@@ -1,0 +1,100 @@
+module app v1.0.0;
+
+// k10 (design for #1357): a Future returned by the action that owns what the Future (its result, or its body through
+// a fresh receiver) borrows. Twins: the value passed as a direct argument; the result itself returned.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "async/collect" take Raced;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Pool {
+    has name is string;
+    Pool(name is string) { self.name = name; }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+
+object Session {
+    has pool is Pool;
+    Session(pool is Pool) { self.pool = pool; }
+    label() is string { "session of " + pool.label(); }
+    destroy { Stdout().writeln("session returns to " + pool.label()); }
+}
+
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open() is Session { Session(pool); }
+    async count() is int { Stdout().writeln("counts in " + pool.label()); 7; }
+}
+
+object Opener {
+    Opener();
+    async open(pool is Pool) is Session { Session(pool); }
+    async count(pool is Pool) is int { Stdout().writeln("counts in " + pool.label()); 7; }
+}
+
+object Wrap {
+    has made is Future<Session>;
+    Wrap(made is Future<Session>) { self.made = made; }
+    made() is Future<Session> { made; }
+}
+
+object Maker {
+    Maker();
+    yes() is bool { true; }
+    // finished, the pool reached only through the released receiver (#1357)
+    async through_receiver() is Future<Session> { let pool = Pool("local"); let f = Client(pool).open(); await f; f; }
+    async through_argument() is Future<Session> { let pool = Pool("local"); let f = Opener().open(pool); await f; f; }
+    // the same from a block of the action, and from a synchronous action that got the Future finished
+    async through_block() is Future<Session> {
+        let made = if self.yes() { let pool = Pool("local"); let f = Client(pool).open(); await f; f; } else { let pool = Pool("other"); let f = Client(pool).open(); await f; f; };
+        Stdout().writeln("block of the maker ends");
+        made;
+    }
+    // the finished Future inside an object
+    async wrapped() is Wrap { let pool = Pool("local"); let f = Client(pool).open(); await f; Wrap(f); }
+    // two levels: the receiver of the first returns it further
+    async twice() is Future<Session> { let f = await self.through_receiver(); Stdout().writeln("first level ends"); f; }
+    // cold: the body reads the pool through its fresh receiver after the maker has returned
+    cold_receiver() is Future<int> { let pool = Pool("local"); Client(pool).count(); }
+    cold_argument() is Future<int> { let pool = Pool("local"); Opener().count(pool); }
+    // the pool is the caller's: nothing to take (control)
+    async of_callers(pool is Pool) is Future<Session> { let f = Client(pool).open(); await f; f; }
+    // the pool is also returned beside the Future (in an array): it stays the caller's
+    async session() is Session { let pool = Pool("local"); Session(pool); }
+    // a finished race over such a Future
+    async raced() is Future<Session> {
+        let pool = Pool("local");
+        let origins is @Future<Session> = [Client(pool).open()];
+        let race is Raced<Session> = Raced(origins: origins);
+        let f = race.winner();
+        await f;
+        f;
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    if shape == "through_receiver" { { let f = await Maker().through_receiver(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "through_argument" { { let f = await Maker().through_argument(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "through_block" { { let f = await Maker().through_block(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "wrapped" { { let w = await Maker().wrapped(); let s = await w.made(); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "twice" { { let f = await Maker().twice(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "session" { { let s = await Maker().session(); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    // the caller takes the result out of the returned Future
+    if shape == "taken" { { let s = await (await Maker().through_receiver()); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "taken_argument" { { let s = await (await Maker().through_argument()); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    // the caller drops the returned Future
+    if shape == "dropped" { { await Maker().through_receiver(); Stdout().writeln("block ends"); } }
+    if shape == "dropped_argument" { { await Maker().through_argument(); Stdout().writeln("block ends"); } }
+    if shape == "cold_receiver" { { let f = Maker().cold_receiver(); Stdout().writeln("maker returned"); let n = await f; Stdout().writeln("got " + n.string()); Stdout().writeln("block ends"); } }
+    if shape == "cold_receiver_dropped" { { let f = Maker().cold_receiver(); Stdout().writeln("maker returned"); Stdout().writeln("block ends"); } }
+    if shape == "cold_argument" { { let f = Maker().cold_argument(); Stdout().writeln("maker returned"); let n = await f; Stdout().writeln("got " + n.string()); Stdout().writeln("block ends"); } }
+    if shape == "of_callers" { { let pool = Pool("outer"); let f = await Maker().of_callers(pool); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "raced" { { let f = await Maker().raced(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    Stdout().writeln("main ends");
+    0;
+}
