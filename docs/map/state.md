@@ -1,5 +1,147 @@
 # State (update at the end of every task)
 
+## #1351 role-equality migration — feature/1351-migration on feature/1349-equality (2026-12-12)
+
+Worktree p-0790-1351, target t-0790-1351 (Allowed, this tree). A throwaway scanner with
+`ROLE_POLICY = Refused` was built from a detached copy (p-0790-1351r → t-0790-1351r); the
+compiler on the branch is untouched. Card In Progress; #1352 flips the policy.
+
+| Surface | What compared what | Migration | Allowed | Refused |
+|---|---|---|---|---|
+| std/os/port `PortWaiter.settle` | CAS on `Atomic<@PortOutcome>` (reaches the opaque JSON handle; failed already under #1350) | CAS on a private `Atomic<bool>` claim; the outcome is stored with `replace` before `done.set()` | import OK; examples/port/text.ok and okkama-cli tests/port/suite.ok match .expected (JIT; suite also interpreter) | same |
+| std/url/value `UrlParts` (public, documented `==` over canonical parts) | `UrlParts.hosts: @UrlHost` (hidden role), 22 test sites | hidden enum `UrlHostForm` (empty/name/address/future) is the stored field; the hidden role gains `form()`; `UrlHostOfForm` rebuilds the role. No public declaration changed | run -t PASS | run -t PASS (also interpreter); url/query, url/form, http/redirect PASS |
+| std/html/events test | `Cursor<HtmlEvent>` and `HtmlEvent` (public roles), 5 asserts | explicit projections: `item().kind()` per step, `available()`, dispatched `EventLog` text; document identity asserts kept | PASS | PASS |
+| std/xml/parse test | `XmlElement` (children `@XmlNode`, role) | root name `lexical()` and `xml()` text | PASS | PASS |
+| examples/bible/04-equality.ok | `Shape == Shape` | `first.area() == second.area()`; output unchanged | .expected | .expected |
+| Bible §4.7, §12.9, §14.3 (EN/RU, chapters only); docs/agents/language.md §3.5, §4 | text: role values equal when same kind and fields; `contains` on `@Shape` | roles do not compare, nor anything holding one; compare what the role answers; payload-free constructor stays a tag test; `replaced(0, …)` as the builtin-parameter example | agents check 36/36 | 36/36 |
+| OCS L04.once.computed-once | `Stats == Stats` (field `source: Source`, role) | slot-not-in-equality observed on `Total` (comparable field); stdout unchanged | run | run |
+| OCS L04.roles.contextual-wrap (#299) | `contains`/`index_of` on `@Shape`; `s == t` | builtin parameter shown by `replaced`; last line compares `area()`; stdout changed | run | run |
+| OCS L04.roles.compare-implementer-rejected (#299) | `Shape == Square` | purpose text only; rejection line 16 holds | reject | reject |
+| OCS L02.equality.static-comparable, L05.equality.generic-role-allowed | assert roles Allowed | marked in `notes` for #1352; not flipped | pass | reject (expected) |
+| okkama-clickhouse (PR #3 → develop) | `Value`/`@Value` (`Value.uuid(Uuid)`, role): 30 src + 6 tests/types.ok | test helper `ValueForm` + `Compared(value:).form()`, UUID as canonical text (hidden in src; exported from tests/support.ok) | 0.7.5 + this tree: check, lint, fmt, run -t; live types suite (0.7.5) | check, run -t (JIT, interpreter), live types suite |
+
+Scans (both compilers, `okkama check`, stdlib = this tree): all 506 std modules, t/, examples/,
+1452 conformance main.ok: after migration only the two staging cases differ. Packages: 28 org
+repos cloned shallow (develop where present) into okkama-work/scan-pkgs; src from the package
+root, tests/examples through a path-dependency consumer Blade project (native allowed);
+the layout-specific files (openapi, mini-apps, sql-migrate mysql, ok-mail consumer) by hand.
+Only ClickHouse differs. okkama-research `formal/adt-equality/{binding,direct_role,selected_role,structural}.ok`
+are #1348 probes whose Refused rejection is the design's own prediction: left as is.
+
+Public std types that stop comparing under Refused (probe: `a == b` per public object/enum,
+generics at `int`): 371 in 391 probed modules, almost all mechanisms holding a role
+(readers, clients, iterators, DB/Postgres, TOML/plist/XML trees, `HtmlStartTag`,
+`Statement`). None but UrlParts documents `==`; no other model needs a decision.
+List: scratchpad probe-types/lost-table.txt of this session (not kept).
+
+Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
+CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
+## #1349 DEC-04 follow-up — feature/1349-equality (2026-12-12)
+
+Worktree p-0790-1349, after #1349/#1350 and merge of release/079. Uncommitted.
+
+- [x] Symmetric binary constructor selection: either payload-free constructor selects
+  tag-only equality; otherwise both explicit payload cases require their own fields.
+  General consumers, RolePolicy, runtime representation and once-only left-to-right
+  evaluation remain unchanged. Type arguments/grouping were already recognized.
+- [x] Three new Rust characterization groups fail on the prior implementation at the
+  intended comparisons. `--test equality`: 28/28 pass, including JIT/interpreter and
+  passes none/all, generic obligations for both cases, values and side-effect order.
+- [x] Adapt equality test helpers and the comparability unit fixture to SourceModule's
+  new `source` field from release/079; without this the existing test target did not compile.
+- [x] Author 3 OCS run cases and 12 check-reject/control pairs (`static-symmetric*`,
+  `static-explicit-forms`), with stdout, exact rejection lines and authority anchors.
+- [x] Offline compiler clippy `--test equality -- -D warnings` passes; unit filter
+  `--lib growing_comparability_summary` passes 1/1. Clippy's pre-existing useless
+  format! in the touched diagnostic fixture was replaced with a string literal.
+- [x] `./ocs validate` passes (1479 cases). All 66 selected L02.equality cases pass
+  on JIT and interpreter (`SPARROW_CORE_INTERPRET=1`, timeout-scale 4), including
+  all 27 new cases. All 12 new refusals report the intended opaque payload at
+  main.ok:4. Full-release exits 1 because 1413 unrelated cases are NOT_RUN.
+  Reports: t-0790-1349/ocs-dec04 and t-0790-1349/ocs-dec04-interpreter.
+- [x] Decisions/pipeline maps updated; `python3 tools/map/gen.py` regenerated files.md.
+
+Minor fixture adjustments: generic constructors receive an already typed any, and
+left payload-free generic constructors use explicit arguments when no context exists.
+The first cold adapter run timed out during its build and the initial explicit-forms
+fixture had an any/int inference conflict; both were corrected and the runs repeated.
+No pending DEC-04 work, commits, CHANGELOG edits, push, fmt or role-policy changes.
+
+
+## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
+
+Compiler scope implemented in p-0790-1349, uncommitted, on #1349's 34e4170e4.
+
+- [x] Design 1–2: ParamInfo.compared retains the first action, module/span, short
+  comparison description and structural path; symbolic bodies mark their own parameters.
+- [x] Design 3: nested objects, collections and selected ADT payloads reuse #1349's
+  registry-cached structural summaries; action/Future identity leaves add no payload duty.
+- [x] Design 4: a finite parameter fixpoint follows written/inferred specializations.
+  Dedicated equality_uses supplements key_uses: body annotations without construction,
+  expected-type inference, enum payloads and role signatures must also be covered.
+- [x] Design 5: semantic refusals name the parameter, declaration and first comparison,
+  and report at the specialization with the structural refusal path.
+- [x] Design 6: Atomic CAS calls and bound CAS extraction check the payload; generic
+  wrappers inherit the obligation. Atomic<any> value/replace remain legal.
+- [x] Design 7: first witnesses are immutable and the parameter lattice is finite;
+  recursive and mutually recursive generic positive/negative cases terminate.
+- [x] Characterization tests preceded implementation (four new groups rejected the old
+  acceptance); equality now passes 25/25, including std collection/CAS JIT+interpreter
+  and existing constructor semantics with passes none/all. First-use diagnostic spans
+  and selected payload paths are asserted. Roles remain Allowed until #1352.
+- [x] Offline compiler cargo check, clippy, --lib growing_comparability_summary (1/1),
+  --test analysis generic_map_keys_take_key_types (1/1); target t-0790-1349, -j 4.
+- [x] 34 equality.generic-* conformance cases PASS on JIT and interpreter
+  (SPARROW_CORE_INTERPRET=1, timeout-scale 4); ./ocs validate passes, 1139 cases total.
+  Selection uses --case L05.equality (OCS prefixes end at a dot); the 1105 unrelated
+  cases are NOT_RUN, so the full-release runner exits 1 without a selected-case failure.
+  Reports: t-0790-1349/ocs-1350/{jit,interpreter}.
+
+Std inventory: all 506 production modules statically analyzed in one import graph.
+16 generic object declarations have compared T (12 public, 4 hidden); temporary test
+and eprintln instrumentation were removed. With #1352 role refusal these instantiations
+would exclude role arguments, even when their comparing action is unused:
+
+- collections/frequencies: Frequencies; hidden FrequencyTally, FrequencyBuilding,
+  FrequencyRevision.
+- collections/set: OrderedSet, Union, Intersection, Difference, SymmetricDifference,
+  SetWith, SetWithout, DifferentFrom, DistinctList.
+- testing/check: SequenceEquals.
+- statistics: Modes; hidden ModeValues.
+
+Migration finding, left for #1351: the full std graph has one semantic refusal in
+os/port's PortWaiter.settle CAS. Minimal consumer: `import "os/port"; main() is int { 0; }`.
+Its path is `@PortOutcome → PortOutcome.answered(reply) → PortReply.json_payload →
+Json.node → JsonNodeState` (opaque handle). Merely importing the module checks that body.
+This is an existing equality-dependent std consumer exposed by the new CAS check;
+no std API/model or runtime change was made. Targeted std set/frequency/Atomic execution
+passes on both engines; the full std release gate is not claimed. No commits, push,
+CHANGELOG edits, new syntax/opcodes, SPB or runtime changes.
+
+
+## #1349 equality — feature/1349-equality, release/079 (2026-12-12)
+
+Worktree p-0790-1349; compiler implementation committed as 34e4170e4. Static equality now
+uses one registry-cached declaration-summary fixpoint: nested any/caps/handles are semantic
+refusals with field/payload paths; roles stay Allowed (#1352 changes one policy constant),
+Param obligations stay in #1350. Binary AST constructors select tag/one case only; bindings,
+calls, collections, searches, array difference, test assertions and value patterns use the
+general rule. Runtime, IR opcodes, SPB and numeric/action/Future identity are unchanged.
+
+Validation (offline, `-j 4`, compiler only, target `t-0790-1349`): characterization 3/3
+before implementation; regression `--test equality` 15/15, including JIT/interpreter with
+passes none/all; `--lib growing_comparability_summary` 1/1, bypassing the declaration guard;
+legacy `--test analysis` filters `values_holding_any_are_never_compared` and
+`arrays_of_payload_enums_have_searches_and_errors_name_the_full_type` each 1/1.
+`cargo check` and `cargo clippy` pass. 24 L02 `equality.static-*` conformance cases authored
+but deliberately not run; std/full suites and release gates remain for the owner.
+
+Separate existing defect, not fixed: `const REST = [1, 2] - [2];` reports `expected array
+value` because const evaluation passes elements to an API expecting arrays. Module constants
+also cannot hold VariantNew (`Maybe<any>.none`), so that contract row is an earlier refusal.
+Generic constructor payloads in fixtures use an already typed `any`; constructor on the left
+uses explicit type arguments when context cannot infer them. `next` payload names use `child`
+or `tail`, because `next` is reserved. No CHANGELOG, commits or push in this task.
 ## #1438 variant pattern on a role — feature/1438-role-pattern on release/079 782f16e95 (2026-12-12)
 
 Worktree okkama-work/p-0790-patterns, target t-0790-patterns; card In Progress. `check/variants.rs`

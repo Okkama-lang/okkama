@@ -415,7 +415,10 @@ is `true` in the opening example. Okkama compares objects structurally, field
 by field, without calling any of their actions. An object has an identity
 too: it decides who owns a resource (Chapter 11), and a successor gets a
 new one (Chapter 13). But identity is not what `==` compares. There is no
-`equals` to override and no `hashCode` to keep consistent with it.
+`equals` to override and no `hashCode` to keep consistent with it. A field
+whose type is a role puts the object out of comparison altogether: the role
+promises actions, not fields, so there is nothing structural to compare
+behind it (Section 4.7).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are

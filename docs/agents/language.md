@@ -396,7 +396,12 @@ enough. Parameter types must match exactly, and `^Object` satisfies
 actions are reachable and nothing casts it back. A value becomes one only
 where the role is the declared type (a typed `let`, field, parameter, result
 or `@Role` element). A role may have `async` actions (implementations repeat
-`async`), type parameters, successors and one `fake` block (3.12).
+`async`), type parameters, successors and one `fake` block (3.12). A role
+value does not compare (#1351): `==`, `!=`, `contains`, `index_of`, array
+`-` and `test.is` refuse a role, and so do objects, collections and enum
+payloads that hold one. Compare what the role answers (`a.area() ==
+b.area()`) or a canonical value chosen for the purpose. A payload-free
+constructor on either side stays a tag test: `found == Maybe<Shape>.none`.
 
 ```okkama,run
 module roles;
@@ -424,7 +429,7 @@ main() is int {
     let total = shapes.reduce(0.rat()) -> sum, shape { sum + shape.area(); };
     let first is Shape = Square(side: 2);
     let second is Shape = Square(side: 2);
-    Stdout().writeln(total.string(), " ", (first == second).string());
+    Stdout().writeln(total.string(), " ", (first.area() == second.area()).string());
     0;
 }
 ```
@@ -1035,6 +1040,7 @@ reference narrows to another role its object does whose actions it already
 offers; it never widens or casts back. **Equality** is by value everywhere:
 `1 / 2 == 2 / 4`, collections element by element, objects field by field.
 Comparing two different concrete types is a compile error, not `false`.
+Roles do not compare, nor does anything that holds one (3.5).
 
 ```okkama,fail
 module types;

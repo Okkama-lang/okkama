@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Node<T> { has kids is @Node<T>; has tag is T; Node(:kids, :tag); eq(other is Node<T>) is bool { self == other; } } main() is int { let opaque is any = 1; Node(kids: [], tag: opaque); 0; }

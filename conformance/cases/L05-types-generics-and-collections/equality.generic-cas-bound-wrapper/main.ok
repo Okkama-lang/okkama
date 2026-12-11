@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; object Cache<T> { has a is Atomic<@T>; Cache(:a); swap() is (@T, @T) is bool { a.compare_and_replace; } } main() is int { let c is Cache<any> = panic "unused"; 0; }

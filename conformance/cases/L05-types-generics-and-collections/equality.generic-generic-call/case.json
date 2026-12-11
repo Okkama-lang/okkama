@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.equality.generic-generic-call",
+  "title": "Generic equality: generic-call",
+  "purpose": "Check declaration equality obligations and the Atomic CAS call exception.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "invalid",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ]
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1350 accepted declaration-level design",
+    "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
+  },
+  "status": "mandatory"
+}

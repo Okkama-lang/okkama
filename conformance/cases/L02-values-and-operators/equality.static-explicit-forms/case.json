@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-explicit-forms",
+  "title": "Type arguments and parentheses preserve explicit constructors",
+  "purpose": "DEC-04: type arguments and grouping preserve constructor recognition on either side; Reading has an opaque alternative to distinguish selected-case equality from general equality. Roles retain the current Allowed policy.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "false\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 DEC-04 owner clarification, 2026-12-12, comment in #1348",
+    "expected_basis": "DEC-04: type arguments and grouping preserve constructor recognition on either side; Reading has an opaque alternative to distinguish selected-case equality from general equality. Roles retain the current Allowed policy."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

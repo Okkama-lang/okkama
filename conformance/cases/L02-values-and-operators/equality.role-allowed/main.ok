@@ -1,0 +1,20 @@
+module ocs/role_equality_allowed v1.0.0;
+import "io/stdout" take Stdout;
+role Pricing { price() is int; }
+object P does Pricing { P(); price() is int { 7; } }
+enum Payment = (pending, accepted(payment is Pricing), rejected(reason is string));
+main() is int {
+    let out = Stdout();
+    let r is Pricing = P();
+    let x = Payment.accepted(r);
+    out.writeln((x == Payment.pending).string());
+    out.writeln((Payment.pending != x).string());
+    out.writeln((x == Payment.rejected("e")).string());
+    out.writeln((Payment.pending == Payment.accepted(r)).string());
+    let m is Maybe<Pricing> = Maybe.some(r);
+    out.writeln((m == Maybe.none).string());
+    out.writeln((Maybe<Pricing>.none != m).string());
+    out.writeln((r.price() == P().price()).string());
+    match x { case Payment.accepted(p): out.writeln(p.price().string()); case _: out.writeln("other"); }
+    0;
+}

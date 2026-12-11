@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.equality.generic-role-refused",
+  "title": "A role argument of a compared generic parameter is refused",
+  "purpose": "Box<T> compares T in a body; instantiating it with a role is a semantic error at the instantiation (#1350, #1352).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1350 accepted declaration-level design",
+    "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+object Owner { Owner(); cap View { number is int { 1; } } } object Box<T> { has value is T; Box(:value); } main() is int { let b = Box(value: Owner()::View); b == b; 0; }

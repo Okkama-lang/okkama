@@ -7,6 +7,68 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
+
+- A private role behind a public value with a documented `==` gets a hidden closed form in
+  the stored field (UrlParts: `UrlHostForm`); the role stays for behaviour. No public
+  declaration changes; `inventory_std.py --check` stays current.
+- A CAS on a payload that cannot compare becomes a CAS on a private `Atomic<bool>` claim,
+  with the payload stored by `replace` before the waiter is woken (os/port `PortWaiter`).
+- Tests compare deliberate projections (`kind()`, dispatched text, `xml()`, canonical UUID
+  text), never identity. Where a public role made an equality unobservable (HtmlEventCursor),
+  the comment says so; the hidden object is not changed.
+- Packages migrate in tests only, through a comparable mirror of their value enum (ClickHouse
+  `ValueForm`); a UUID compares by canonical text, so two implementations of one UUID are
+  now equal (they were unequal under role equality). Stated in the package PR.
+- Staging cases that assert Allowed are marked in `notes` and flipped by #1352, not here.
+
+## Generic equality obligations (#1350, accepted design, 2026-12-12)
+
+- Use declaration granularity, like #242 key parameters: any equality use marks the
+  declaration's parameter, and a finite fixpoint transfers that obligation through
+  nested specializations. This avoids holes through dispatch, bound actions and
+  implicit calls; #1351 owns migration, #1352 switches roles from Allowed.
+- Atomic<T> remains legal without CAS. A compare_and_replace call checks T;
+  extracting its bound action checks too, before an action type erases the receiver.
+- Track written body annotations and inferred constructors separately from key_uses:
+  key_uses misses annotations without construction and enum/role specializations.
+  Preserve the first action/span and structural path as the diagnostic witness.
+
+## DEC-04: symmetric explicit ADT equality (#1349; owner comment in #1348, 2026-12-12)
+
+- For binary `==`/`!=`, an explicit payload-free constructor on either side selects
+  tag-only comparison, without any payload comparability obligation. This supersedes
+  the original right-first selection.
+- Otherwise every explicit payload constructor requires comparability of the fields
+  of its own case, including when the other constructor names a different case.
+  Equal tags compare that case's fields; unequal tags are unequal. With just one
+  explicit payload constructor, only its case is required, as before.
+- Explicit type arguments (`Maybe<Pricing>.none`, `Reading<int>.missing`) and grouping
+  (`(Maybe.none)`, `(PaymentResult.rejected("x"))`) preserve constructor recognition;
+  `explicit_variant_case` already covers both through `variant_receiver` and grouping
+  removal. Bindings, constants and action calls do not gain constructor status.
+- Operands still execute exactly once, left to right, including their constructor
+  arguments on unequal tags. Runtime lowering can select either checked payload case:
+  matching tags imply the same case; differing tags short-circuit before payload reads.
+  RolePolicy stays Allowed; the #1350 generic obligations follow both selected cases.
+
+## Static equality boundary for 0.7.9 (#1349; owner contract #1348, 2026-12-12)
+
+- One compositional query rejects statically reachable any, caps and handles, through object
+  fields, arrays, map values and every variant payload. Map subtraction only removes keys.
+- Declaration summaries reach a finite fixpoint over fixed refusal witnesses and required
+  parameters, cached on the registry (rebuilt only when declarations were added). Witnesses are retained on first discovery so recursive
+  paths cannot grow on later rounds. Growing variants remain refused at declaration; the
+  query terminates independently of that registry guard.
+- Only binary `==`/`!=` recognize explicit resolved constructors from AST (symmetric
+  selection per DEC-04 above). They compare tags and the required payload, with once-only
+  left-to-right operand evaluation. General comparisons, assertions, searches and value patterns gain no
+  constructor exception. No constant propagation or call inlining grants it.
+- Per the #1349 staging instruction, RolePolicy is Allowed until #1352; Param remains
+  allowed pending #1350. Numeric/action/Future identity and runtime ValCompare stay unchanged.
+- Module const evaluation uses the same expression checker; its existing inability to store
+  variant values is retained. No constant expressiveness is added for the otherwise
+  inexpressible module-constant constructor row.
 ## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
 
 - A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant

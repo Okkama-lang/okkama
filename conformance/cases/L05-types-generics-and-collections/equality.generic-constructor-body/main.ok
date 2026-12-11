@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Checked<T> { has value is T; Checked(value is T) { self.value = value; confirm value == value; } } main() is int { let opaque is any = 1; Checked(opaque); 0; }

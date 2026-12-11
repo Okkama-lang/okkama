@@ -135,6 +135,7 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         };
         self.check_cell_arguments(&types, span);
+        self.reg.note_equality_instance(&Ty::Variant(id, types.clone()), span);
         let env: Vec<_> = decl.params.iter().copied().zip(types.clone()).collect();
         for (value, (_, pattern)) in values.iter_mut().zip(fields) {
             let target = pattern.subst(&env);
@@ -865,6 +866,23 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// Resolve the written constructor, never a constant-inlined checked value.
+    pub(super) fn explicit_variant_case(&mut self, syntax: &ast::Expr, checked: &Expr) -> Option<usize> {
+        let Ty::Variant(expected, _) = Self::ty_of(checked).taken() else { return None; };
+        let syntax = strip_grouping(syntax);
+        let callee = match &syntax.kind {
+            ast::ExprKind::Call { callee, .. } => strip_grouping(callee),
+            _ => syntax,
+        };
+        let ast::ExprKind::Get { object, name } = &callee.kind else { return None; };
+        let (id, _) = self.variant_receiver(object)?;
+        if id != expected {
+            return None;
+        }
+        self.reg.enums[id.0].cases.iter().position(|case| case == &name.text)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn variant_compare(
         &mut self,
         lhs: Expr,
@@ -873,6 +891,7 @@ impl Checker<'_, '_> {
         types: Vec<Ty>,
         negate: bool,
         span: Span,
+        selected: Option<usize>,
     ) -> Expr {
         let decl = self.reg.enums[id.0].clone();
         let env: Vec<_> = decl.params.iter().copied().zip(types).collect();
@@ -889,6 +908,10 @@ impl Checker<'_, '_> {
         let mut cases = Vec::new();
         let mut offset = 1;
         for (case, fields) in decl.payloads.iter().enumerate() {
+            if selected.is_some_and(|selected| selected != case) {
+                offset += fields.len();
+                continue;
+            }
             let mut equal = Self::typed(ExprKind::Constant(Constant::Bool(true)), Ty::Bool, span);
             for (_, ty) in fields {
                 let ty = ty.subst(&env);
@@ -926,8 +949,8 @@ impl Checker<'_, '_> {
             ExprKind::Match(Box::new(Match {
                 subject: tag(left),
                 arms: cases,
-                else_block: None,
-                exhaustive: true,
+                else_block: selected.map(|_| self.block_of(Self::typed(ExprKind::Constant(Constant::Bool(false)), Ty::Bool, span))),
+                exhaustive: selected.is_none(),
                 tree: None,
             })),
             Ty::Bool,
@@ -1081,7 +1104,10 @@ impl Checker<'_, '_> {
         let mut value = self.value(source, optional_expected.as_ref());
         self.open_try = false;
         let Ty::Variant(id, mut args) = Self::ty_of(&value) else {
-            self.error(span, "Optional fallback requires Maybe<T>");
+            // A source that already failed has its error; the fallback adds none (#1439).
+            if !Self::ty_of(&value).is_error() {
+                self.error(span, "Optional fallback requires Maybe<T>");
+            }
             return Self::poisoned(span);
         };
         if id != EnumId(0) || args.len() != 1 {

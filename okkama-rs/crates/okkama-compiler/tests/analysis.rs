@@ -1094,9 +1094,9 @@ fn values_holding_any_are_never_compared() {
              if a == a || xs == xs || m == m { 1; } else { 0; } }"
         ),
         [
-            "Cannot compare any and any",
-            "Cannot compare @any and @any",
-            "Cannot compare %string:any and %string:any",
+            "Cannot compare any and any: any is opaque",
+            "Cannot compare @any and @any: @any → any is opaque",
+            "Cannot compare %string:any and %string:any: %string:any → any is opaque",
         ]
     );
 }
@@ -1933,7 +1933,7 @@ fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     }
     assert_eq!(
         messages("main() is int { let a is any = 1; let xs is @any = [a]; let b = xs.contains(a); 0; }"),
-        ["Type \"@any\" has no builtin action \"contains\"; its builtin actions: drop, first, item, join, last, ordering, removed_at, replaced, reversed, size, slice, take; with a block: map, filter, reduce, any, all, find"]
+        ["Cannot compare any and any: any is opaque"]
     );
 }
 
@@ -2091,20 +2091,23 @@ fn generic_cases_do_not_impose_an_uninferred_parameter_on_their_payloads() {
 
 #[test]
 fn builtin_role_parameters_wrap_implementers_and_nothing_else_does() {
-    // #299: role.wrap where the role is the declared type, as for action parameters.
+    // #299: role.wrap where the role is the declared type, as for action parameters. Since #1352 a role does not
+    // compare, so the searches over roles are refused and the wrapping is shown by `replaced`.
     let decls = "role Shape { area() is int; } \
                  object Square does Shape { has side is int; Square(:side); area() is int { side * side; } } \
                  object Rect does Shape { has w is int; Rect(:w); area() is int { w; } }";
     let check = |body: &str| messages(&format!("{decls} main() is int {{ let c = 1 > 0; let shapes is @Shape = [Square(side: 1)]; {body} 0; }}"));
     for body in [
-        "let a = shapes.contains(Square(side: 1));",
-        "let a = shapes.index_of(Rect(w: 2)) else -1;",
-        "let s is Shape = Rect(w: 1); let a = shapes.contains(s);",
+        "let a = shapes.replaced(0, Square(side: 1));",
+        "let a = shapes.replaced(0, Rect(w: 2));",
+        "let s is Shape = Rect(w: 1); let a = shapes.replaced(0, s);",
     ] {
         assert!(check(body).is_empty(), "{body}: {:?}", check(body));
     }
     for (body, expected) in [
-        ("let a = shapes.contains(5);", "Cannot pass int to builtin action \"contains\" parameter of type Shape"),
+        ("let a = shapes.replaced(0, 5);", "Cannot pass int to builtin action \"replaced\" parameter of type Shape"),
+        ("let a = shapes.contains(Square(side: 1));", "Cannot compare Shape and Shape: Shape is a role"),
+        ("let a = shapes.index_of(Rect(w: 2)) else -1;", "Cannot compare Shape and Shape: Shape is a role"),
         ("let s is Shape = Rect(w: 1); let a = s == Rect(w: 1);", "Cannot compare Shape and Rect"),
         ("let a = if c { Rect(w: 1); } else { Square(side: 1); };", "Branches produce different types: Rect and Square"),
     ] {

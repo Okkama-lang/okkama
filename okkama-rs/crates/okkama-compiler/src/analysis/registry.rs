@@ -94,6 +94,16 @@ pub struct ModuleInfo<'a> {
     pub source: Option<&'a crate::source::SourceFile>,
 }
 
+/// The first equality use, retained while obligations propagate (#1350).
+#[derive(Clone, Debug)]
+pub struct CompareUse {
+    pub module: usize,
+    pub span: Span,
+    pub action: String,
+    pub text: String,
+    pub path: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ParamInfo {
     pub name: String,
@@ -101,6 +111,8 @@ pub struct ParamInfo {
     pub bound: Option<Ty>,
     /// `%T:V` в объявлении: аргумент должен быть типом ключа (#242).
     pub key: bool,
+    /// Equality required by this declaration, including transitive instantiations (#1350).
+    pub compared: Option<CompareUse>,
     /// The first use of the parameter as a value (#1295), said when `void`
     /// is inferred for it; `None`: it stands only for a result and may be
     /// `void`.
@@ -353,6 +365,9 @@ pub struct Operators {
 
 #[derive(Debug)]
 pub struct Registry<'a> {
+    /// Static equality summaries of every object and enum (#1349), built on the first comparison and rebuilt
+    /// only when declarations were added since.
+    pub comparability: Option<crate::analysis::check::ComparabilitySummaries>,
     pub modules: Vec<ModuleInfo<'a>>,
     pub objects: Vec<ObjectInfo<'a>>,
     pub roles: Vec<RoleInfo<'a>>,
@@ -404,6 +419,8 @@ pub struct Registry<'a> {
     pending_keys: Vec<(usize, Ty, Span)>,
     /// Specializations whose key parameters are checked after the bodies (#242).
     pub key_uses: Vec<(usize, ObjectId, Vec<Ty>, Span)>,
+    /// Written and inferred nominal specializations, including body annotations (#1350).
+    pub equality_uses: Vec<(usize, Ty, Span)>,
     /// Names two or more nominal declarations of the program share: their
     /// types are qualified in diagnostics (#338).
     shared_names: HashSet<String>,
@@ -501,7 +518,9 @@ impl<'a> Registry<'a> {
             current: 0,
             pending_bounds: Vec::new(),
             pending_keys: Vec::new(),
+            comparability: None,
             key_uses: Vec::new(),
+            equality_uses: Vec::new(),
             shared_names: HashSet::new(),
         };
         registry.entry_module = registry.root();
@@ -991,6 +1010,7 @@ impl<'a> Registry<'a> {
                 name: "T".into(),
                 bound: None,
                 key: false,
+                compared: None,
                 value: None,
             });
             let mut payloads = vec![Vec::new(); cases.len()];
@@ -1090,6 +1110,7 @@ impl<'a> Registry<'a> {
                     name: param.name.text.clone(),
                     bound: None,
                     key: false,
+                    compared: None,
                     value: None,
                 });
                 ParamId(self.params.len() - 1)
@@ -1836,10 +1857,18 @@ impl<'a> Registry<'a> {
             TypeRef::Handle(id) => Ty::Handle(id),
         };
         if arity > 0 {
+            self.note_equality_instance(&result, ty.span);
             self.pending_bounds
                 .push((self.current, result.clone(), ty.span));
         }
         result
+    }
+
+    /// Equality needs every nominal specialization, even an annotation whose initializer diverges.
+    pub fn note_equality_instance(&mut self, ty: &Ty, span: Span) {
+        if matches!(ty, Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) if !args.is_empty()) {
+            self.equality_uses.push((self.current, ty.clone(), span));
+        }
     }
 
     /// Ограничения параметров применённого generic-типа.
@@ -3296,6 +3325,7 @@ impl<'a> Registry<'a> {
                 name: name.to_string(),
                 bound: None,
                 key: false,
+                compared: None,
                 value: None,
             });
             ParamId(registry.params.len() - 1)
