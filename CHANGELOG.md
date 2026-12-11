@@ -31,7 +31,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   offered only when no other name is as near. What is accepted does not change. The module's documentation and Bible
   23.5 answer a `CliFailure` in `main` with one line and `Try '… --help'.`, no trace (#1403).
 
+- `http/request_context`: the server reports how each exchange ended on the wire (#1281). `context.watch(watcher)`
+  tells an `ExchangeWatching` once: `ExchangeEnd.answered(status)` (the whole response went out), `cut(status)` (it
+  began and did not finish), `reset` (an HTTP/2 stream reset with no status) or `dropped` (nothing went out).
+  HttpServer over HTTP/1 and HTTP/2 and `WebTestClient` report; `report(end)` is theirs to call, and only the first
+  report counts.
+
 ### Changed
+
+- Request logs (`WebApplication(logger:)`, `AccessLog`) are written from the server's report, not predicted from
+  what the handler returned (#1281): a handler its deadline cancelled is 503, a response whose body broke keeps its
+  status with `end: "cut"`, and an exchange with nothing written is `-` with `end: "dropped"` (or `"reset"` over
+  HTTP/2). The time taken now runs until the response was written.
 
 - `okkama exec` no longer shows instruction numbers, opcodes and registers in a failure's stack by default: without
   a matching map it names the functions only; `OKKAMA_TRACE=vm` asks for the stack in Sparrow terms (#1403).

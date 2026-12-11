@@ -5,6 +5,16 @@ are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeate
 the session's memory; older rulings live in the commits and tickets named.
 
 
+
+## The server tells the request how its exchange ended; logs write from that (#1281; owner 2026-12-11)
+
+- A watcher on the request's context, not a completion Future: logging needs no task of its own and the server
+  calls a synchronous `ended` at the moment it knows. Four ends: `answered(status)`, `cut(status)` (began, did not
+  finish: the bytes may or may not have reached the peer), `reset` (HTTP/2, no status), `dropped`.
+- `report` is public because the reporters live in other modules (server, HTTP/2, the test client); only the first
+  report counts, so a handler cannot rewrite what the server said after it.
+- Log lines keep their format; `-` for no status and an `end` field only when no whole response went out. The time
+  taken now ends when the response was written.
 ## A refused argument names what it clearly meant, inside CliFailure's message (#1403 part 2; owner 2026-12-11)
 
 - Owner chose sketch A: no new API; the message itself ends with "; did you mean --NAME?" and `main` prints

@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+
+## #1281 the server reports what it wrote — feature/1281-wire-outcome on feature/1403-source-stacks 047cb7bfb (2026-12-11)
+
+Worktree okkama-work/p-0770-1281. Owner 2026-12-11: do it in 0.7.7, API by std principles. `http/request_context`:
+`ExchangeEnd` (answered/cut/reset/dropped), role `ExchangeWatching`, `HttpRequestContext.watch`/`report` (one hidden
+`Atomic<ExchangeWatch>` per context, shared by routed successors; first report wins; a throwing watcher is ignored;
+a late watcher is told at once). Reporters: server.ok `HttpServerPeer` (`exchange`, `report`, `delivered`;
+failure_response answered/cut, else dropped; Cancelled → dropped; WebSocket 101 after the handshake),
+http2_server.ok `Http2ServerStream` (`exchange`, `answering`; reset/dropped become cut once HEADERS went),
+web/testing (the five rethrown errors as the server's statuses), around.ok's test dispatcher. Logs:
+request_log `LoggedExchange`/`WrittenExchange`, `RequestLogEnd`; `status(cause)` prediction removed.
+
 ## #1403 source stacks for `blade run` — feature/1403-source-stacks on release/076 a5d65e367 (2026-12-11)
 
 Worktree okkama-work/p-0770-1403. Part 1 (runtime stacks) done: map beside the SPB, `exec` renders from it (decision

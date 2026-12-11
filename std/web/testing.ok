@@ -39,19 +39,19 @@ module web/testing v1.0.0;
 // The arounds of the routes see the error pass through them, as under a
 // server: the 500 is made after the whole chain, so an around that records
 // failures sees the error, not a 500 reply. A WebApplication's logger logs it
-// at error with its cause and the status the server answers (#1270); a
-// cancelled handler and an HTTP/2 stream fault, which the server answers by
-// its own state, are logged 500 (#1281). Five errors reach the test instead,
+// at error with its cause and the status the server answers (#1270): the
+// client tells the request's context what an HTTP/1.1 server would have
+// written, as a server does (#1281). Five errors reach the test instead,
 // because the server answers them from the state of its connection, which a
 // test client has not got: Cancelled, TimedOut (503 from a server), HttpServerBodyTimedOut
 // (408), InvalidHttpMessage (400) and Http1LimitExceeded (413 or 431). A test
 // that wants the error itself calls handling() of the table directly.
 
 import "http/handler" take Handling, HandlingKind;
-import "http/request_context" take HttpRequestContext;
+import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/message" take Request, Response, Responding, InvalidHttpMessage;
 import "http/method" take Method;
-import "http/status" take Status;
+import "http/status" take Status, StatusCode;
 import "http/header" take Headers, Header, HeaderName;
 import "http/target" take ParsedRequestTarget;
 import "http/body" take Content, EmptyBody, TextBody, JsonBody, BytesBody;
@@ -59,7 +59,7 @@ import "http/exchange" take ClientResponse, ExchangeDetails;
 import "http/version" take HttpVersion;
 import "http/server" take HttpServer, HttpServerBodyTimedOut;
 import "http/http1_head" take Http1LimitExceeded;
-import "http/internal/failure_response" take FailureResponse;
+import "http/internal/failure_response" take FailureResponse, Http1FailureStatus;
 import "async/timeout" take TimedOut;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
@@ -139,7 +139,8 @@ object WebTestClient {
             cancellation: Cancellation().cancelling()
         );
         // The catch set of HttpServer (#1269): it answers these five itself,
-        // from the state of its connection, so they reach the test.
+        // from the state of its connection, so they reach the test. The
+        // context is told what the server would have written (#1281).
         let answered is Response = try {
             let result = await routes.handling(sent, context);
             if result.kind() == HandlingKind.websocket {
@@ -150,23 +151,35 @@ object WebTestClient {
             }
         }
         catch e is Cancelled {
+            context.report(ExchangeEnd.dropped);
             throw;
         }
         catch e is TimedOut {
+            context.report(
+                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
+            );
             throw;
         }
         catch e is HttpServerBodyTimedOut {
+            context.report(ExchangeEnd.answered(Status.request_timeout));
             throw;
         }
         catch e is InvalidHttpMessage {
+            context.report(
+                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
+            );
             throw;
         }
         catch e is Http1LimitExceeded {
+            context.report(
+                ExchangeEnd.answered(StatusCode(Http1FailureStatus(e, 1).code()).status())
+            );
             throw;
         }
         catch e is Error {
             FailureResponse().response();
         };
+        context.report(ExchangeEnd.answered(answered::Head::status));
         if pathed {
             cookies.store(site, answered::Head::headers, cookie_context);
         }

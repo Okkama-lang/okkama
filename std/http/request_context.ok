@@ -6,28 +6,55 @@ module http/request_context v1.0.0;
 //     context.endpoints();                               // local and remote addresses
 //     context.parameters()["id"];                        // from the route pattern
 //     context.cancelling().check();                      // Cancelled once the client left
+//     context.watch(log);                                // told how the exchange ended
 //
 // One context per request. Routing adds the parameters of the matched pattern;
-// the connection gives the rest.
+// the connection gives the rest. The server reports how the exchange ended on
+// the wire (#1281): a request log written from that report says what the
+// client got, not what the handler returned.
 
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
 import "async/cancellation" take Cancelling;
+import "async/atomic" take Atomic;
+import "http/status" take Status;
 import "error" take InvalidArgument;
+
+// How one exchange ended on the wire, as the server knows it (#1281).
+enum ExchangeEnd = (
+    // The whole response went out with this status.
+    answered(status is Status),
+    // The response began with this status and did not finish: the body
+    // failed, or the client went away while it was sent.
+    cut(status is Status),
+    // HTTP/2: the stream was reset before any response.
+    reset,
+    // The connection ended before any response: the client went away, or the
+    // server could not write.
+    dropped
+);
+
+// Told how an exchange ended.
+role ExchangeWatching {
+    // Called once, when the server knows; a watcher that throws is ignored.
+    ended(end is ExchangeEnd) is void;
+}
 
 // The transport facts and route parameters of a request.
 object HttpRequestContext {
     has details is ExchangeDetails;
     has cancellation is Cancelling;
     has parameters is %string:string;
+    has watching is Atomic<ExchangeWatch>;
 
     // A context without parameters.
     HttpRequestContext(details is ExchangeDetails, cancellation is Cancelling) {
         self.details = details;
         self.cancellation = cancellation;
         parameters = [:];
+        watching = Atomic(ExchangeWatch());
     }
 
     // A context with parameters.
@@ -39,6 +66,7 @@ object HttpRequestContext {
         self.details = details;
         self.cancellation = cancellation;
         self.parameters = HttpContextParameters(parameters).parameters();
+        watching = Atomic(ExchangeWatch());
     }
 
     // The local and remote addresses.
@@ -66,9 +94,82 @@ object HttpRequestContext {
         parameters;
     }
 
-    // This context with origin as its parameters.
+    // This context with origin as its parameters; it shares the original's
+    // watchers.
     parameters(origin is %string:string) is ^HttpRequestContext {
         ^parameters = HttpContextParameters(origin).parameters();
+    }
+
+    // Tells watcher how the exchange ended, once the server knows; at once
+    // when it already ended.
+    watch(watcher is ExchangeWatching) is void {
+        let current = watching.value();
+        if current.over() {
+            ExchangeTelling(watcher).tell(current.end());
+        }
+        else {
+            watching.replace(current.joined(watcher));
+        }
+    }
+
+    // How the exchange ended, for every watcher: the server's report, and a
+    // test client's. Only the first report counts.
+    report(end is ExchangeEnd) is void {
+        let current = watching.value();
+        if !current.over() {
+            watching.replace(ExchangeWatch(watchers: [], ends: [end]));
+            for current.watchers() -> watcher {
+                ExchangeTelling(watcher).tell(end);
+            }
+        }
+    }
+}
+
+// The watchers of an exchange, and its end once reported.
+hidden object ExchangeWatch {
+    has watchers is @ExchangeWatching;
+    has ends is @ExchangeEnd;
+
+    ExchangeWatch() {
+        watchers = [];
+        ends = [];
+    }
+
+    ExchangeWatch(watchers is @ExchangeWatching, ends is @ExchangeEnd) {
+        self.watchers = watchers;
+        self.ends = ends;
+    }
+
+    over() is bool {
+        ends.size() > 0;
+    }
+
+    end() is ExchangeEnd {
+        ends[0];
+    }
+
+    watchers() is @ExchangeWatching {
+        watchers;
+    }
+
+    joined(watcher is ExchangeWatching) is ExchangeWatch {
+        ExchangeWatch(watchers: watchers + [watcher], ends: ends);
+    }
+}
+
+// One watcher told; what it throws stays with it.
+hidden object ExchangeTelling {
+    has watcher is ExchangeWatching;
+
+    ExchangeTelling(watcher is ExchangeWatching) {
+        self.watcher = watcher;
+    }
+
+    tell(end is ExchangeEnd) is void {
+        try {
+            watcher.ended(end);
+        }
+        catch _ignored is Error {}
     }
 }
 

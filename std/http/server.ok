@@ -31,7 +31,7 @@ module http/server v1.0.0;
 import "http/http2_server" take Http2ServerSession;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
-import "http/request_context" take HttpRequestContext;
+import "http/request_context" take HttpRequestContext, ExchangeEnd, ExchangeWatching;
 import "http/message" take Response, InvalidHttpMessage, Request;
 import "http/status" take Status, StatusCode;
 import "http/method" take Method, MethodName;
@@ -69,7 +69,8 @@ import "async/cancellation" take Cancellation;
 import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing, SystemClock;
 import "time/duration" take Duration;
-import "http/body" take TextBody, EmptyBody, BodyOpening, UnknownBodyLength;
+import "http/body" take TextBody, EmptyBody, BodyOpening, BodyReading, OneShotBody,
+    UnknownBodyLength;
 import "http/client" take HttpClient, HttpTimeout;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/ip" take IpAddress;
@@ -529,6 +530,8 @@ hidden object HttpServerPeer {
     has tls is @TlsServerPolicy;
     has sent, departed is Atomic<bool>;
     has phase, seen is Atomic<int>;
+    // The request being answered, told how its exchange ended (#1281).
+    has exchange is Atomic<@HttpRequestContext>;
 
     HttpServerPeer(
         made is Atomic<@HttpServerPeer>,
@@ -561,6 +564,8 @@ hidden object HttpServerPeer {
         departed = Atomic(false);
         phase = Atomic(0);
         seen = Atomic(0);
+        let no_exchange is @HttpRequestContext = [];
+        exchange = Atomic(no_exchange);
     }
 
     id() is int {
@@ -673,6 +678,7 @@ hidden object HttpServerPeer {
             await processing;
         }
         catch e is Cancelled {
+            self.report(ExchangeEnd.dropped);
             throw;
         }
         catch e is HttpServerBodyTimedOut {
@@ -737,7 +743,8 @@ hidden object HttpServerPeer {
 
     async failure_response(stream is HttpServerStream, status is int) is bool {
         if !sent.value() && !(phase.value() == 0 && seen.value() == 0) {
-            let response = FailureResponse(StatusCode(status).status()).response();
+            let answer = StatusCode(status).status();
+            let response = FailureResponse(answer).response();
             let pending = Http1ResponseWriting(
                 origin: stream.output(),
                 response: response,
@@ -746,9 +753,35 @@ hidden object HttpServerPeer {
             ).output();
             try {
                 await pending;
+                self.report(ExchangeEnd.answered(answer));
             }
-            catch e is Error {}
+            catch e is Error {
+                self.report(ExchangeEnd.cut(answer));
+            }
         }
+        // An exchange the server could not answer at all.
+        self.report(ExchangeEnd.dropped);
+        true;
+    }
+
+    // Tells the current request's watchers how its exchange ended; only the
+    // first report counts (#1281).
+    hidden report(end is ExchangeEnd) is void {
+        for exchange.value() -> context {
+            context.report(end);
+        }
+    }
+
+    // The response's writing awaited, and its end reported either way.
+    hidden async delivered(sending is Future<AsyncWriting>, status is Status) is bool {
+        try {
+            await sending;
+        }
+        catch e is Error {
+            self.report(ExchangeEnd.cut(status));
+            throw;
+        }
+        self.report(ExchangeEnd.answered(status));
         true;
     }
 
@@ -798,6 +831,8 @@ hidden object HttpServerPeer {
             sent.replace(false);
             phase.replace(0);
             seen.replace(prefix.value().size());
+            let no_exchange is @HttpRequestContext = [];
+            exchange.replace(no_exchange);
             if completed.value() > 0 && prefix.value().size() == 0 {
                 // As much as the next request may need, not one byte: its
                 // head usually arrives whole and needs no second read (#100).
@@ -892,6 +927,7 @@ hidden object HttpServerPeer {
                 details: details,
                 cancellation: cancelled.cancelling()
             );
+            exchange.replace([context]);
             phase.replace(1);
             let handlers is FutureGroup<HandlingResult> = FutureGroup();
             let handler_cleanup = WebSocketOutputSettlement(handlers);
@@ -946,7 +982,7 @@ hidden object HttpServerPeer {
                         method: head::Head::method,
                         limits: limits
                     ).output();
-                    await refusing;
+                    await self.delivered(refusing, Status.internal_server_error);
                     return true;
                 }
                 let destination = destinations[0];
@@ -960,7 +996,14 @@ hidden object HttpServerPeer {
                     clock: clock
                 );
                 sent.replace(true);
-                let socket = await connecting.connection();
+                let socket = try {
+                    await connecting.connection();
+                }
+                catch e is Error {
+                    self.report(ExchangeEnd.dropped);
+                    throw;
+                };
+                self.report(ExchangeEnd.answered(Status.switching_protocols));
                 let pending = result.application().handle(socket, request, context);
                 await pending;
                 await socket.close(1000, "");
@@ -999,7 +1042,7 @@ hidden object HttpServerPeer {
             );
             let sending = writing.output();
             sent.replace(true);
-            await sending;
+            await self.delivered(sending, response::Head::status);
             // The writer framed the response already (#503).
             let outgoing = writing.plan();
             if server.stopping_acceptance()
@@ -1497,6 +1540,180 @@ hidden object EchoApplication does Handling {
             body: body,
         ));
     }
+}
+
+// Records how each exchange ended, by path, as the server reports it (#1281).
+hidden object EndsApplication does Handling {
+    has ends is Atomic<@string>;
+    has clock is Timing;
+
+    EndsApplication(clock is Timing) {
+        let empty is @string = [];
+        ends = Atomic(empty);
+        self.clock = clock;
+    }
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        let path = request::Head::target.path();
+        context.watch(EndsRecord(ends: ends, path: path));
+        if path == "/slow" {
+            await clock.wait(Duration(seconds: 5.rat()));
+        }
+        if path == "/broken" {
+            return ResponseHandling(
+                Response(status: Status.ok, body: OneShotBody(BreakingReading()))
+            );
+        }
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "fine")));
+    }
+
+    // The ends reported so far, once count of them are in.
+    async reported(count is int) is @string {
+        for 0..500 -> _attempt {
+            last if ends.value().size() >= count;
+            await clock.wait(Duration(seconds: rat(1, 100)));
+        }
+        ends.value();
+    }
+}
+
+hidden object EndsRecord does ExchangeWatching {
+    has ends is Atomic<@string>;
+    has path is string;
+
+    EndsRecord(ends is Atomic<@string>, path is string) {
+        self.ends = ends;
+        self.path = path;
+    }
+
+    ended(end is ExchangeEnd) is void {
+        let told = match end {
+            case ExchangeEnd.answered(status) {
+                "answered " + StatusCode(status).number().string();
+            }
+            case ExchangeEnd.cut(status) {
+                "cut " + StatusCode(status).number().string();
+            }
+            case ExchangeEnd.reset {
+                "reset";
+            }
+            case ExchangeEnd.dropped {
+                "dropped";
+            }
+        };
+        ends.replace(ends.value() + [path + " " + told]);
+    }
+}
+
+// A body that gives one chunk and then fails.
+hidden object BreakingReading does BodyReading {
+    has given is Atomic<bool>;
+
+    BreakingReading() {
+        given = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm !given.value() else throw UnknownBodyLength.unknown;
+        given.replace(true);
+        Utf8Encoded("partial").bytes();
+    }
+
+    trailers() is Headers {
+        Headers();
+    }
+
+    closed() is bool {
+        false;
+    }
+
+    close() is void {}
+}
+
+async test "the server reports what it wrote for each request (#1281)" {
+    let listener = await TcpListening(port: 0).listener();
+    let clock = SystemClock();
+    let application = EndsApplication(clock);
+    let timeouts = ServerTimeouts(
+        headers: Duration(seconds: 30.rat()),
+        body_idle: Duration(seconds: 30.rat()),
+        keep_alive: Duration(seconds: 5.rat()),
+        handling: Duration(seconds: rat(3, 10))
+    );
+    let policy = ServerPolicy(
+        protocols: OrderedSet([HttpVersion.http_1_1]),
+        limits: HttpLimits(),
+        timeouts: timeouts,
+        connections: 8,
+        ranges: 16
+    );
+    let server = HttpServer(
+        listener: listener,
+        handling: application,
+        policy: policy,
+        clock: clock
+    ).started();
+    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let client = HttpClient(endpoints: LoopbackEndpoints());
+    test.is(await (await client.get(base + "/ok")).text(), "fine");
+    test.is((await client.get(base + "/slow"))::Head::status, Status.service_unavailable);
+    let broken = try {
+        await (await client.get(base + "/broken")).text();
+        "read";
+    }
+    catch e is Error {
+        "failed";
+    };
+    test.is(broken, "failed");
+    test.is(
+        await application.reported(3),
+        ["/ok answered 200", "/slow answered 503", "/broken cut 200"]
+    );
+    client.close();
+    await server.drain(limit: Duration(seconds: 5.rat()));
+}
+
+async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
+    let listener = await TcpListening(port: 0).listener();
+    let clock = SystemClock();
+    let application = EndsApplication(clock);
+    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let policy = ServerPolicy(
+        protocols: two,
+        limits: HttpLimits(),
+        timeouts: ServerTimeouts(
+            headers: Duration(seconds: 30.rat()),
+            body_idle: Duration(seconds: 30.rat()),
+            keep_alive: Duration(seconds: 5.rat()),
+            handling: Duration(seconds: rat(3, 10))
+        ),
+        connections: 8,
+        ranges: 16
+    );
+    let server = HttpServer(
+        listener: listener,
+        handling: application,
+        policy: policy,
+        clock: clock
+    ).started();
+    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: two);
+    test.is(await (await client.get(base + "/ok")).text(), "fine");
+    test.is((await client.get(base + "/slow"))::Head::status, Status.service_unavailable);
+    let broken = try {
+        await (await client.get(base + "/broken")).text();
+        "read";
+    }
+    catch e is Error {
+        "failed";
+    };
+    test.is(broken, "failed");
+    test.is(
+        await application.reported(3),
+        ["/ok answered 200", "/slow answered 503", "/broken cut 200"]
+    );
+    client.close();
+    await server.drain(limit: Duration(seconds: 5.rat()));
 }
 
 async test "a server answers over loopback, reads bodies, and drains" {

@@ -13,14 +13,15 @@ import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecom
 import "compression/state" take UnsupportedCompression;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "web/request" take WebRequest;
-import "web/internal/request_log" take RequestLog;
+import "web/internal/request_log" take RequestLog, WrittenExchange;
 import "web/exception" take Exception, ProblemReply;
 import "http/message" take Request, Response, Responding;
 import "http/status" take Status, StatusCode;
 import "http/header" take Headers, Header, HeaderName, HeadersWithout;
 import "compare" take Order;
 import "http/method" take Method;
-import "http/request_context" take HttpRequestContext;
+import "http/request_context" take HttpRequestContext, ExchangeEnd;
+import "http/internal/failure_response" take Http1FailureStatus;
 import "http/target" take OriginTarget;
 import "http/exchange" take ExchangeDetails;
 import "http/version" take HttpVersion;
@@ -69,21 +70,19 @@ object AccessLog does Surrounding {
 
     // Runs the endpoint and logs it.
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
-        let log = RequestLog(
-            request: request.request(),
-            context: request.context(),
-            clock: clock,
-            start: clock.monotonic_instant()
+        // The line is written when the server reports what it wrote (#1281).
+        request.context().watch(
+            WrittenExchange(
+                log: RequestLog(
+                    request: request.request(),
+                    context: request.context(),
+                    clock: clock,
+                    start: clock.monotonic_instant()
+                ),
+                out: out
+            )
         );
-        let answer is Responding = try {
-            await inner(request);
-        }
-        catch failure is Error {
-            log.write(out, log.status(failure));
-            throw failure;
-        };
-        log.write(out, StatusCode(answer.response()::Head::status).number().string());
-        answer;
+        await inner(request);
     }
 }
 
@@ -501,8 +500,18 @@ hidden object AroundDispatch {
             Headers(Header(name: "Authorization", value: authorization));
         };
         let request = Request(target: OriginTarget(path: path, query: query), headers: headers);
-        let result = await routes.handling(request, context);
+        // As the server does: the context is told what went out (#1281).
+        let result = try {
+            await routes.handling(request, context);
+        }
+        catch failure is Error {
+            context.report(
+                ExchangeEnd.answered(StatusCode(Http1FailureStatus(failure, 1).code()).status())
+            );
+            throw failure;
+        };
         let response = result.response();
+        context.report(ExchangeEnd.answered(response::Head::status));
         let code = StatusCode(response::Head::status).number().string();
         if response::Head::status == Status.unauthorized {
             return code + " " + response::Head::headers.first(HeaderName("WWW-Authenticate"));
