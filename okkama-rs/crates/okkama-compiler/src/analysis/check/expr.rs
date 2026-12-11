@@ -159,7 +159,12 @@ impl Checker<'_, '_> {
                 } else {
                     self.value(right, None)
                 };
-                self.binary_values(*op, lhs, rhs, span)
+                let selected = if matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual) {
+                    self.explicit_variant_case(right, &rhs).or_else(|| self.explicit_variant_case(left, &lhs))
+                } else {
+                    None
+                };
+                self.binary_values_selected(*op, lhs, rhs, span, selected)
             }
             ast::ExprKind::If {
                 condition,
@@ -468,6 +473,18 @@ impl Checker<'_, '_> {
         rhs: Expr,
         span: Span,
     ) -> Expr {
+        self.binary_values_selected(op, lhs, rhs, span, None)
+    }
+
+    /// Only the binary AST boundary supplies a selected constructor case.
+    fn binary_values_selected(
+        &mut self,
+        op: ast::BinaryOp,
+        lhs: Expr,
+        rhs: Expr,
+        span: Span,
+        selected: Option<usize>,
+    ) -> Expr {
         use ast::BinaryOp as B;
         if lhs.diverges || rhs.diverges {
             let mut out = Self::typed(ExprKind::Unreachable, Ty::Error, span);
@@ -482,23 +499,23 @@ impl Checker<'_, '_> {
             (lhs, rhs)
         };
         let (left, right) = (Self::ty_of(&lhs).taken(), Self::ty_of(&rhs).taken());
-        // A recursive variant compares with the runtime's deep equality (#287): expanding it field by field would
-        // not end.
-        if left == right && matches!(op, B::Equal | B::NotEqual)
-            && let Ty::Variant(id, types) = &left {
-                if !self.reg.enums[id.0].recursive {
-                    return self.variant_compare(lhs, rhs, *id, types.clone(), op == B::NotEqual, span);
-                }
-                // The runtime compares what the expansion would have compared: a payload that `==` refuses (an
-                // `any`) is refused here as it would be there, not at run time.
-                if let Some(refused) = self.uncomparable_payload(&left) {
-                    let name = self.type_name(&refused);
-                    self.error(span, format!("Cannot compare {name} and {name}"));
-                    return Self::poisoned(span);
-                }
-            }
         if left.is_error() || right.is_error() {
             return Self::poisoned(span);
+        }
+        if left == right && matches!(op, B::Equal | B::NotEqual) {
+            let comparison = match selected {
+                Some(case) => self.comparable_case(&left, case),
+                None => self.comparable(&left),
+            };
+            if let Err(refusal) = comparison {
+                self.error(span, self.comparison_error(&left, &refusal));
+                return Self::poisoned(span);
+            }
+            if let Ty::Variant(id, types) = &left
+                && (selected.is_some() || !self.reg.enums[id.0].recursive)
+            {
+                return self.variant_compare(lhs, rhs, *id, types.clone(), op == B::NotEqual, span, selected);
+            }
         }
         let arith = match op {
             B::Add => Some(ArithOp::Add),
@@ -799,7 +816,7 @@ impl Checker<'_, '_> {
     }
 
     /// `+`/`-` над массивами и словарями: тип результата — общий тип операндов.
-    fn collection_operator(&self, op: ast::BinaryOp, arith: ArithOp, left: &Ty, right: &Ty) -> Result<(BinaryOp, Ty), String> {
+    fn collection_operator(&mut self, op: ast::BinaryOp, arith: ArithOp, left: &Ty, right: &Ty) -> Result<(BinaryOp, Ty), String> {
         let ty = if left.is_untagged() {
             right.clone()
         } else if right.is_untagged() || left == right {
@@ -813,11 +830,8 @@ impl Checker<'_, '_> {
             ));
         };
         let array = matches!(ty, Ty::Array(_));
-        if arith == ArithOp::Sub && holds_any(&ty) {
-            return Err(format!(
-                "Operator - compares elements, and {} holds any, which cannot be compared",
-                self.type_name(&ty)
-            ));
+        if arith == ArithOp::Sub && let Ty::Array(element) = &ty {
+            self.comparable(element).map_err(|refusal| self.comparison_error(element, &refusal))?;
         }
         let kind = match (array, arith) {
             (true, ArithOp::Add) => BinaryOp::ArrayConcat,
@@ -2058,16 +2072,6 @@ pub(super) fn float_value(literal: &crate::syntax::token::FloatLiteral) -> Optio
         .filter(|value| value.is_finite())
 }
 
-/// Тип, чьё значение при `==` всегда встречает `any`: `any` и коллекции из него.
-fn holds_any(ty: &Ty) -> bool {
-    match ty {
-        Ty::Any => true,
-        Ty::Array(element) => holds_any(element),
-        Ty::Map(key, value) => holds_any(key) || holds_any(value),
-        _ => false,
-    }
-}
-
 /// Первый тип, не пересекающий границу процесса-воркера (§18.1, Библия
 /// 21.5.1). Пересекают только значения, которые кодирует формат передачи
 /// OKW2 (`sparrow-core/src/worker.rs`): `int`, `float`, `string`, `char`,
@@ -2119,36 +2123,8 @@ pub(super) fn conflict(types: &[Ty]) -> (Ty, Ty) {
     unreachable!("the types have no common type")
 }
 
-/// Как сравниваются на равенство два значения типа `ty` (`==`, `contains`).
-/// `any` не распаковывается: коллекция из `any` не сравнима никогда.
-impl Checker<'_, '_> {
-    /// The first payload type, at any depth of a variant, that `==` cannot compare (#287).
-    fn uncomparable_payload(&self, ty: &Ty) -> Option<Ty> {
-        let mut seen = Vec::new();
-        let mut stack = vec![ty.clone()];
-        while let Some(ty) = stack.pop() {
-            match &ty {
-                Ty::Variant(id, args) => {
-                    if seen.contains(&ty) {
-                        continue;
-                    }
-                    seen.push(ty.clone());
-                    let decl = &self.reg.enums[id.0];
-                    let env: Vec<_> = decl.params.iter().copied().zip(args.iter().cloned()).collect();
-                    stack.extend(decl.payloads.iter().flatten().map(|(_, field)| field.subst(&env)));
-                }
-                other if equality_kind(other).is_none() => return Some(other.clone()),
-                _ => {}
-            }
-        }
-        None
-    }
-}
-
+/// Comparison opcode category; every semantic caller also uses `comparable`.
 pub(super) fn equality_kind(ty: &Ty) -> Option<CompareKind> {
-    if holds_any(ty) {
-        return None;
-    }
     match ty {
         Ty::Int => Some(CompareKind::Int),
         Ty::Byte => Some(CompareKind::Byte),
@@ -2168,7 +2144,8 @@ pub(super) fn equality_kind(ty: &Ty) -> Option<CompareKind> {
         | Ty::Range
         | Ty::Param(_)
         | Ty::Future(_)
-        | Ty::Action(_) => Some(CompareKind::Value),
+        | Ty::Action(_)
+        | Ty::Never => Some(CompareKind::Value),
         _ => None,
     }
 }

@@ -7,6 +7,24 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Static equality boundary for 0.7.9 (#1349; owner contract #1348, 2026-12-12)
+
+- One compositional query rejects statically reachable any, caps and handles, through object
+  fields, arrays, map values and every variant payload. Map subtraction only removes keys.
+- Declaration summaries reach a finite fixpoint over fixed refusal witnesses and required
+  parameters, cached on the registry (rebuilt only when declarations were added). Witnesses are retained on first discovery so recursive
+  paths cannot grow on later rounds. Growing variants remain refused at declaration; the
+  query terminates independently of that registry guard.
+- Only binary `==`/`!=` recognize explicit resolved constructors from AST: right operand
+  first, then left. They compare tags and the selected payload, with once-only left-to-right
+  operand evaluation. General comparisons, assertions, searches and value patterns gain no
+  constructor exception. No constant propagation or call inlining grants it.
+- Per the #1349 staging instruction, RolePolicy is Allowed until #1352; Param remains
+  allowed pending #1350. Numeric/action/Future identity and runtime ValCompare stay unchanged.
+- Module const evaluation uses the same expression checker; its existing inability to store
+  variant values is retained. No constant expressiveness is added for the otherwise
+  inexpressible module-constant constructor row.
+
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
 - Owner, 2026-12-11: #1431 is fixed in 0.7.8. `ParsedPrivateKey.pkcs8()` accepts an `RSA PRIVATE KEY` block and

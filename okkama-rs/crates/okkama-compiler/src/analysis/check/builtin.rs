@@ -200,11 +200,8 @@ fn signature(standard: &Standard, receiver: &Ty, name: &str) -> Option<(Builtin,
         (Ty::Array(_), "ordering") => (Builtin::ArrayOrdering, vec![], Some(receiver.clone())),
         // Search and shape (#211): equality is that of `==`.
         (Ty::Array(element), "contains" | "index_of") => {
-            let kind = if **element == Ty::Never {
-                CompareKind::Value
-            } else {
-                equality_kind(element)?
-            };
+            // Availability is separate from semantic equality at the call.
+            let kind = equality_kind(element).unwrap_or(CompareKind::Value);
             if name == "contains" {
                 (Builtin::ArrayContains(kind), vec![Param::Element], Some(Ty::Bool))
             } else {
@@ -705,6 +702,15 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         };
+        if matches!(name.text.as_str(), "contains" | "index_of")
+            && let Ty::Array(element) = &receiver
+            && !self.require_comparable(element, span)
+        {
+            for arg in args {
+                let _ = self.expr(&arg.value, true, None);
+            }
+            return Self::poisoned(span);
+        }
         let Some((op, params, result)) = self.builtin_signature(&receiver, &name.text) else {
             // An action whose result is a std type exists only once that type
             // is loaded (#952): say what to import, not that it is missing.

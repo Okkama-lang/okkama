@@ -349,6 +349,9 @@ pub struct Operators {
 
 #[derive(Debug)]
 pub struct Registry<'a> {
+    /// Static equality summaries of every object and enum (#1349), built on the first comparison and rebuilt
+    /// only when declarations were added since.
+    pub comparability: Option<crate::analysis::check::ComparabilitySummaries>,
     pub modules: Vec<ModuleInfo<'a>>,
     pub objects: Vec<ObjectInfo<'a>>,
     pub roles: Vec<RoleInfo<'a>>,
@@ -472,6 +475,7 @@ impl<'a> Registry<'a> {
             current: 0,
             pending_bounds: Vec::new(),
             pending_keys: Vec::new(),
+            comparability: None,
             key_uses: Vec::new(),
             shared_names: HashSet::new(),
         };

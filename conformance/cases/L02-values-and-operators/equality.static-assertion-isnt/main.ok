@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+object Box<T> { has value is T; Box(:value); } test "opaque" { let opaque is any = 1; let b is Box<any> = Box(value: opaque); test.isnt(b, b); } main() is int { 0; }

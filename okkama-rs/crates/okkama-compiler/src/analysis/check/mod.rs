@@ -14,6 +14,8 @@ mod builtin;
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
 mod collections;
+mod comparable;
+pub use comparable::Summaries as ComparabilitySummaries;
 mod consts;
 mod expr;
 mod frame;

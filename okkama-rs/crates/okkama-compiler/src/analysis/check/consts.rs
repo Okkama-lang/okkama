@@ -68,6 +68,8 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
         checker.module = info.module;
         checker.reg.set_module(info.module);
         let declared = info.decl.ty.as_ref().map(|ty| checker.reg.resolve(ty, &[]));
+        // The ordinary expression checker applies static comparability and the
+        // AST constructor boundary before Eval sees any folded values (#1349).
         let value = checker.value(&info.decl.value, declared.as_ref());
         let value = match &declared {
             Some(ty) if !value.diverges => checker.coerce(value, ty, info.decl.value.span, "Constant"),

@@ -1803,6 +1803,11 @@ impl Checker<'_, '_> {
                 self.error(span, message);
                 return Self::poisoned(span);
             }
+            if lt == rt && !lt.is_error() && !left.diverges && !right.diverges
+                && !self.require_comparable(&lt, span)
+            {
+                return Self::poisoned(span);
+            }
             values = vec![left, right];
         }
         let call = ExprKind::Call {

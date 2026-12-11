@@ -1,0 +1,291 @@
+//! Static equality boundary (#1349), independent of optimization.
+use okkama_compiler::{SourceFile, analysis::{self, SourceModule}, syntax::{self, ParseOptions}};
+
+fn messages(text: &str) -> Vec<String> {
+    let source = SourceFile::new("equality.ok", format!("module app v1.0.0; {text}")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
+    let program = syntax::prune::desugar_test_items(program);
+    match analysis::analyze_mode(vec![SourceModule { path: "app".into(), program: &program, imports: vec![] }], 1, true) {
+        Ok(_) => vec![],
+        Err(errors) => errors.into_iter().map(|error| error.message).collect(),
+    }
+}
+
+fn accepts(text: &str) {
+    assert_eq!(messages(text), Vec::<String>::new(), "{text}");
+}
+
+fn refuses(text: &str, part: &str) {
+    let errors = messages(text);
+    assert!(errors.iter().any(|error| error.contains(part)), "{text}: {errors:?}");
+}
+
+const BOX: &str = "object Box<T> { has value is T; Box(:value); }";
+const PAYMENT: &str = "enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string));";
+
+#[test]
+fn opaque_fields_are_refused_at_every_entry_point() {
+    for expression in ["b == b", "b != b", "[b] == [b]", "[b].contains(b)", "[b].index_of(b)", "[b] - [b]"] {
+        refuses(&format!("{BOX} main() is int {{ let opaque is any = 1; let b is Box<any> = Box(value: opaque); {expression}; 0; }}"), "Box.value → any");
+    }
+    refuses(&format!("{BOX} test \"opaque\" {{ let opaque is any = 1; let b is Box<any> = Box(value: opaque); test.is(b, b); test.isnt(b, b); }} main() is int {{ 0; }}"), "Box.value → any");
+    refuses("main() is int { let a is any = 1; a == a; 0; }", "Cannot compare");
+    refuses("main() is int { let a is @any = [1]; a == a; 0; }", "Cannot compare");
+}
+
+#[test]
+fn adt_boundary_and_unchanged_role_policy() {
+    for expression in ["p == PaymentResult.pending", "PaymentResult.pending != p", "p == PaymentResult.rejected(\"x\")"] {
+        accepts(&format!("{PAYMENT} main() is int {{ let p = PaymentResult.pending; {expression}; 0; }}"));
+    }
+    refuses("enum Grow<T> = (end, more(tail is Grow<@T>)); main() is int { 0; }", "grows its type arguments without bound");
+    accepts("enum Expr = (num(n is int), add(children is @Expr)); main() is int { let e = Expr.num(1); e == e; 0; }");
+    // #1352 flips the single role policy; roles stay allowed for #1349.
+    accepts("role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } object Q { Q(); equal(a is Pricing, b is Pricing) is bool { a == b; } } main() is int { 0; }");
+}
+
+#[test]
+fn caps_recursion_and_constant_limits() {
+    let cap = "object Owner { Owner(); cap View { number is int { 1; } } }";
+    refuses(&format!("{cap} {BOX} main() is int {{ let b = Box(value: Owner()::View); b == b; [b].contains(b); [b] - [b]; 0; }}"), "Box.value → Owner::View");
+    refuses(&format!("{cap} main() is int {{ let c = Owner()::View; c == c; 0; }}"), "Cannot compare");
+    // Module constants cannot hold even a payload-free case of a variant today.
+    refuses("const NONE is Maybe<any> = Maybe<any>.none; main() is int { 0; }", "cannot be computed by the compiler");
+    accepts("object Node<T> { has kids is @Node<T>; has tag is T; Node(:kids, :tag); } main() is int { let n is Node<int> = Node(kids: [], tag: 1); n == n; 0; }");
+    refuses("object Node<T> { has kids is @Node<T>; has tag is T; Node(:kids, :tag); } main() is int { let opaque is any = 1; let n is Node<any> = Node(kids: [], tag: opaque); n == n; 0; }", "Node.tag → any");
+    refuses("enum E = (end, more(tail is @E), opaque(value is any)); main() is int { let e = E.end; e == e; 0; }", "Cannot compare");
+}
+
+#[test]
+fn constructor_table_both_sides_and_operators() {
+    for op in ["==", "!="] {
+        for constructor in ["PaymentResult.pending", "PaymentResult.rejected(\"x\")"] {
+            for expr in [format!("p {op} {constructor}"), format!("{constructor} {op} p")] {
+                accepts(&format!("{PAYMENT} main() is int {{ let p = PaymentResult.accepted(1); {expr}; 0; }}"));
+            }
+        }
+        for expr in [format!("p {op} PaymentResult.accepted(1)"), format!("PaymentResult.accepted(1) {op} p"), format!("p {op} p")] {
+            refuses(&format!("{PAYMENT} main() is int {{ let p = PaymentResult.pending; {expr}; 0; }}"), "PaymentResult.accepted(payment) → any");
+        }
+        for expr in [format!("m {op} Maybe.none"), format!("Maybe<any>.none {op} m")] {
+            accepts(&format!("main() is int {{ let opaque is any = 1; let m is Maybe<any> = Maybe.some(opaque); {expr}; 0; }}"));
+        }
+        for expr in [format!("m {op} absent"), format!("absent {op} m"), format!("m {op} m"), format!("m {op} Maybe<any>.some(opaque)"), format!("Maybe<any>.some(opaque) {op} m")] {
+            refuses(&format!("main() is int {{ let opaque is any = 1; let m is Maybe<any> = Maybe.some(opaque); let absent is Maybe<any> = Maybe.none; {expr}; 0; }}"), "Cannot compare");
+        }
+        accepts(&format!("main() is int {{ let a is Maybe<int> = Maybe.some(1); let b is Maybe<int> = Maybe.none; a {op} b; 0; }}"));
+    }
+    // Both constructors: the right one selects the case, even if the left has opaque payload.
+    accepts(&format!("{PAYMENT} main() is int {{ PaymentResult.accepted(1) == PaymentResult.pending; 0; }}"));
+    refuses(&format!("{PAYMENT} main() is int {{ PaymentResult.pending == PaymentResult.accepted(1); 0; }}"), "accepted(payment)");
+    accepts("main() is int { let p is Presence<any> = Presence.missing; p == Presence.missing; 0; }");
+}
+
+#[test]
+fn bindings_and_calls_do_not_select_a_case() {
+    for expr in ["p == Maker().value()", "Maker().value() != p", "p == q", "q != p"] {
+        refuses(&format!("{PAYMENT} object Maker {{ Maker(); value() is PaymentResult {{ PaymentResult.pending; }} }} main() is int {{ let p = PaymentResult.pending; let q = PaymentResult.pending; {expr}; 0; }}"), "accepted(payment)");
+    }
+    accepts(&format!("{PAYMENT} main() is int {{ let p = PaymentResult.pending; p == (PaymentResult.rejected(\"x\")); 0; }}"));
+}
+
+#[test]
+fn qualified_constructors_resolve_without_treating_value_members_as_constructors() {
+    let library = SourceFile::new("model.ok", format!("module model v1.0.0; {PAYMENT}")).unwrap();
+    let library = syntax::parse(&library, &ParseOptions::default()).unwrap();
+    for (expression, allowed) in [
+        ("p == model.PaymentResult.pending", true),
+        ("model.PaymentResult.rejected(\"x\") != p", true),
+        ("p == model.PaymentResult.accepted(1)", false),
+    ] {
+        let source = SourceFile::new("qualified.ok", format!("module app v1.0.0; import \"model\"; main() is int {{ let p = model.PaymentResult.pending; {expression}; 0; }}")).unwrap();
+        let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+        let result = analysis::analyze(vec![
+            SourceModule { path: "model".into(), program: &library, imports: vec![] },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|i| (0, i)).collect() },
+        ]);
+        if allowed {
+            assert!(result.is_ok(), "{expression}: {:?}", result.err());
+        } else {
+            assert!(result.err().unwrap().iter().any(|error| error.message.contains("accepted(payment)")));
+        }
+    }
+    refuses(&format!("{PAYMENT} object Maker {{ Maker(); pending() is PaymentResult {{ PaymentResult.pending; }} }} main() is int {{ let p = PaymentResult.pending; let PaymentResult = Maker(); p == PaymentResult.pending(); 0; }}"), "accepted(payment)");
+}
+
+#[test]
+fn selected_payload_checks_substitution_and_each_named_field() {
+    let decls = "enum E<T> = (end, selected(first is int, second is T));";
+    accepts(&format!("{decls} main() is int {{ let e is E<string> = E.end; e == E.selected(1, \"x\"); 0; }}"));
+    refuses(&format!("{decls} main() is int {{ let opaque is any = 1; let e is E<any> = E.end; e == E.selected(1, opaque); 0; }}"), "E.selected(second) → any");
+    refuses("native object Handle; object Box { has hidden is Handle; Box(:hidden); eq() is bool { self == self; } } main() is int { 0; }", "Box.hidden → Handle");
+    let decls = "object Owner { Owner(); cap View { number is int { 1; } } } object Wrapped { has view is Owner::View; Wrapped(:view); } enum E = (end, bad(value is Wrapped));";
+    accepts(&format!("{decls} main() is int {{ let e = E.end; e == E.end; 0; }}"));
+    refuses(&format!("{decls} main() is int {{ let e = E.end; e == E.bad(Wrapped(view: Owner()::View)); 0; }}"), "E.bad(value) → Wrapped.view → Owner::View");
+}
+
+#[test]
+fn collections_and_assertions_always_use_general_comparability() {
+    for expr in ["[p] == [PaymentResult.pending]", "[p] != [p]", "[\"k\": p] == [\"k\": p]", "[p].contains(PaymentResult.pending)", "[p].index_of(PaymentResult.pending)", "[p] - [PaymentResult.pending]"] {
+        refuses(&format!("{PAYMENT} main() is int {{ let p = PaymentResult.pending; {expr}; 0; }}"), "accepted(payment)");
+    }
+    for assertion in ["is", "isnt"] {
+        refuses(&format!("{PAYMENT} test \"opaque\" {{ let p = PaymentResult.pending; test.{assertion}(p, PaymentResult.pending); }}"), "accepted(payment)");
+        accepts(&format!("{BOX} test \"comparable\" {{ let b = Box(value: 1); test.{assertion}(b, b); test.{assertion}([], [1]); }}"));
+    }
+    // Map subtraction compares keys only, including when values contain any.
+    accepts("main() is int { let m is %string:any = [\"k\": 1]; m - m; 0; }");
+}
+
+#[test]
+fn nested_object_paths_and_caps_at_every_entry() {
+    let decls = "object Leaf { has secret is any; Leaf(:secret); } object Order { has items is @%string:Leaf; Order(:items); }";
+    for expr in ["o == o", "o != o", "[o].contains(o)", "[o].index_of(o)", "[o] - [o]"] {
+        refuses(&format!("{decls} main() is int {{ let o = Order(items: [[\"k\": Leaf(secret: 1)]]); {expr}; 0; }}"), "Order.items → @%string:Leaf → %string:Leaf → Leaf.secret → any");
+    }
+    let decls = format!("object Owner {{ Owner(); cap View {{ number is int {{ 1; }} }} }} {BOX}");
+    for expr in ["b == b", "b != b", "[b] == [b]", "[b].contains(b)", "[b].index_of(b)", "[b] - [b]"] {
+        refuses(&format!("{decls} main() is int {{ let b = Box(value: Owner()::View); {expr}; 0; }}"), "Box.value → Owner::View");
+    }
+    for assertion in ["is", "isnt"] {
+        refuses(&format!("{decls} test \"cap\" {{ let b = Box(value: Owner()::View); test.{assertion}(b, b); }}"), "Box.value → Owner::View");
+    }
+}
+
+#[test]
+fn value_patterns_use_general_comparability() {
+    refuses(&format!("{BOX} main() is int {{ let opaque is any = 1; let b is Box<any> = Box(value: opaque); match b {{ case b {{ 1; }} else {{ 0; }} }}; 0; }}"), "Box.value → any");
+    accepts(&format!("{BOX} main() is int {{ let b = Box(value: 1); match b {{ case b {{ 1; }} else {{ 0; }} }}; 0; }}"));
+}
+
+#[test]
+fn recursive_summaries_substitute_only_reachable_parameters() {
+    let nodes = "object Node<T> { has kids is @Branch<T>; Node(:kids); } object Branch<U> { has parents is %string:Node<U>; has tag is U; Branch(:parents, :tag); }";
+    accepts(&format!("{nodes} main() is int {{ let n is Node<int> = Node(kids: []); n == n; 0; }}"));
+    refuses(&format!("{nodes} main() is int {{ let n is Node<any> = Node(kids: []); n == n; 0; }}"), "Branch.tag → any");
+    let enums = "enum A<T> = (end, more(items is @B<T>)); enum B<U> = (end, more(items is %string:A<U>), tag(value is U));";
+    accepts(&format!("{enums} main() is int {{ let a is A<int> = A.end; a == a; 0; }}"));
+    refuses(&format!("{enums} main() is int {{ let a is A<any> = A.end; a == a; 0; }}"), "B.tag(value) → any");
+    // The unused parameter is not an obligation; action/future results are identity leaves.
+    accepts("object Phantom<T> { has kids is @Phantom<T>; Phantom(:kids); } main() is int { let p is Phantom<any> = Phantom(kids: []); p == p; 0; }");
+    accepts("object Identity { Identity(); eq(a is () is any, b is Future<any>) is bool { a == a && b == b; } } main() is int { 0; }");
+    refuses("object Bad { has kids is @Bad; has secret is any; Bad(:kids, :secret); } main() is int { let b = Bad(kids: [], secret: 1); b == b; 0; }", "Bad.secret → any");
+}
+
+#[test]
+fn recursive_selected_payload_uses_general_rule_for_recursive_fields() {
+    let decls = "enum E = (end, text(value is string), more(items is @E), bad(value is any));";
+    accepts(&format!("{decls} main() is int {{ let e = E.end; e == E.end; E.text(\"x\") != e; 0; }}"));
+    refuses(&format!("{decls} main() is int {{ let e = E.end; e == E.more([]); 0; }}"), "E.more(items)");
+    refuses(&format!("{decls} main() is int {{ let e = E.end; e == e; 0; }}"), "E.bad(value)");
+    accepts("enum E<T> = (end, text(value is T), more(items is @Maybe<E<T>>)); main() is int { let e is E<int> = E.end; e == e; e == E.more([]); 0; }");
+}
+
+#[test]
+fn permitted_objects_roles_and_containers_remain_comparable() {
+    for expr in ["b == b", "b != b", "[b] == [b]", "[b].contains(b)", "[b].index_of(b)", "[b] - [b]", "[\"k\": b] == [\"k\": b]"] {
+        accepts(&format!("{BOX} main() is int {{ let b = Box(value: 1); {expr}; 0; }}"));
+    }
+    // #1352 changes the policy, including roles nested in objects/containers/ADTs.
+    accepts("role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } object Order { has pricing is @%string:Pricing; Order(:pricing); } main() is int { let r is Pricing = P(); let o = Order(pricing: [[\"k\": r]]); o == o; [o].contains(o); [o].index_of(o); [o] - [o]; let m is Maybe<Pricing> = Maybe.some(r); m == m; 0; }");
+    accepts("main() is int { [] == []; [:] == [:]; [[]] == [[1]]; 1 == 1; byte(1) != byte(2); 1.0 == 1.0; (1 / 2) == (1 / 2); 0; }");
+    refuses("main() is int { 1 == 1.0; 0; }", "Cannot compare int and float");
+}
+
+#[test]
+fn constant_equality_agrees_with_runtime_categories() {
+    accepts("enum E = (a, b); const SAME = [1, 2] == [1, 2]; const DIFF = E.a != E.b; main() is int { confirm SAME && DIFF; 0; }");
+    refuses("const BAD = 1 == 1.0; main() is int { 0; }", "Cannot compare");
+}
+
+struct Stdlib;
+
+impl okkama_compiler::lowering::ModuleLoader for Stdlib {
+    fn load(&mut self, path: &str, _importer: &str) -> Result<Option<okkama_compiler::lowering::LoadedModule>, String> {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std").join(format!("{path}.ok"));
+        let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        let id = file.to_string_lossy().into_owned();
+        let source = SourceFile::new(id.clone(), text).unwrap();
+        let program = syntax::parse(&source, &ParseOptions::default()).map_err(|errors| format!("{errors:?}"))?;
+        Ok(Some(okkama_compiler::lowering::LoadedModule { id, source, program: syntax::prune::strip_test_items(program) }))
+    }
+}
+
+#[test]
+fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
+    use okkama_compiler::{codegen, ir, lowering};
+    let text = r#"module app v1.0.0;
+        import "async/atomic" take Atomic;
+        enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string));
+        enum Expr = (end, number(n is int), more(children is @Expr));
+        enum Pair = (end, values(first is int, second is string));
+        enum Recursive = (end, text(value is string), more(children is @Recursive), bad(value is any));
+        enum Generic<T> = (end, full(item is T), bad(value is any));
+        object Effects {
+            has log is Atomic<string>;
+            Effects(:log);
+            left() is PaymentResult { log.replace(log.value() + "L"); PaymentResult.pending; }
+            argument() is string { log.replace(log.value() + "R"); "error"; }
+        }
+        main() is int {
+            let p = PaymentResult.accepted(1);
+            confirm p != PaymentResult.pending && PaymentResult.pending != p;
+            confirm !(p == PaymentResult.pending) && !(PaymentResult.pending == p);
+            let r = PaymentResult.rejected("error");
+            confirm r == PaymentResult.rejected("error") && PaymentResult.rejected("error") == r;
+            confirm !(r != PaymentResult.rejected("error")) && !(PaymentResult.rejected("error") != r);
+            confirm r != PaymentResult.rejected("other") && PaymentResult.rejected("other") != r;
+            confirm !(r == PaymentResult.rejected("other")) && !(PaymentResult.rejected("other") == r);
+            confirm !(p == PaymentResult.rejected("error")) && PaymentResult.rejected("error") != p;
+            confirm PaymentResult.accepted(1) != PaymentResult.pending;
+            let opaque is any = 1;
+            let m is Maybe<any> = Maybe.some(opaque);
+            confirm m != Maybe.none && Maybe<any>.none != m;
+            confirm !(m == Maybe.none) && !(Maybe<any>.none == m);
+            let absent is Maybe<any> = Maybe.none;
+            confirm absent == Maybe.none && Maybe<any>.none == absent;
+            let a is Maybe<int> = Maybe.some(1);
+            let b is Maybe<int> = Maybe.some(1);
+            confirm a == b;
+            let e = Expr.more([Expr.number(1)]);
+            confirm e == Expr.more([Expr.number(1)]);
+            confirm Expr.more([Expr.number(1)]) == e;
+            confirm e != Expr.more([Expr.number(2)]) && e != Expr.end;
+            let f = Expr.more([Expr.number(1)]);
+            confirm e == f;
+            let pair = Pair.values(1, "x");
+            confirm pair == Pair.values(1, "x");
+            confirm pair != Pair.values(1, "y") && pair != Pair.values(2, "x");
+            let recursive = Recursive.bad(1);
+            confirm recursive != Recursive.end && Recursive.end != recursive;
+            confirm recursive != Recursive.text("x");
+            let recursive_text = Recursive.text("x");
+            confirm recursive_text == Recursive.text("x");
+            confirm Recursive.text("y") != recursive_text;
+            let generic is Generic<string> = Generic.end;
+            confirm generic != Generic.full("x");
+            let generic_full is Generic<string> = Generic.full("x");
+            confirm Generic<string>.full("x") == generic_full;
+            let log = Atomic("");
+            let effects = Effects(log: log);
+            confirm effects.left() != PaymentResult.rejected(effects.argument());
+            confirm log.value() == "LR";
+            log.replace("");
+            confirm PaymentResult.rejected(effects.argument()) != effects.left();
+            confirm log.value() == "RL";
+            0;
+        }"#;
+    let source = SourceFile::new("values.ok", text).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    for passes in ["none", "all"] {
+        let module = lowering::with_passes(passes, || lowering::lower_linked(&program, source.name(), &mut Stdlib)).unwrap();
+        ir::verify(&module).unwrap();
+        let bytes = okkama_sparrow::encode(&codegen::sparrow::generate(&module).unwrap()).unwrap();
+        for engine in [sparrow_core::Engine::Jit, sparrow_core::Engine::Interpreter] {
+            let limits = sparrow_core::budget::Limits { steps: Some(100_000), ..Default::default() };
+            let observed = sparrow_core::observe(engine, bytes.clone(), vec![], limits).unwrap();
+            assert_eq!(observed.result, Ok(0), "{passes}, {engine:?}");
+            assert!(observed.stdout.is_empty() && observed.stderr.is_empty(), "{observed:?}");
+        }
+    }
+}

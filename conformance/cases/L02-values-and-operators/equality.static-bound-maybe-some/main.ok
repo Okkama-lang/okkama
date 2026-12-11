@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+main() is int { let opaque is any = 1; let m is Maybe<any> = Maybe.some(opaque); let n is Maybe<any> = Maybe.none; m == n; 0; }

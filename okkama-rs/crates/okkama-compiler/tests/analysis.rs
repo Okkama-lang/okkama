@@ -1091,9 +1091,9 @@ fn values_holding_any_are_never_compared() {
              if a == a || xs == xs || m == m { 1; } else { 0; } }"
         ),
         [
-            "Cannot compare any and any",
-            "Cannot compare @any and @any",
-            "Cannot compare %string:any and %string:any",
+            "Cannot compare any and any: any is opaque",
+            "Cannot compare @any and @any: @any → any is opaque",
+            "Cannot compare %string:any and %string:any: %string:any → any is opaque",
         ]
     );
 }
@@ -1853,7 +1853,7 @@ fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     }
     assert_eq!(
         messages("main() is int { let a is any = 1; let xs is @any = [a]; let b = xs.contains(a); 0; }"),
-        ["Type \"@any\" has no builtin action \"contains\"; its builtin actions: drop, first, item, join, last, ordering, removed_at, replaced, reversed, size, slice, take; with a block: map, filter, reduce, any, all, find"]
+        ["Cannot compare any and any: any is opaque"]
     );
 }
 

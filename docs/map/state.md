@@ -1,5 +1,29 @@
 # State (update at the end of every task)
 
+## #1349 equality — feature/1349-equality, release/079 (2026-12-12)
+
+Worktree p-0790-1349; compiler implementation complete, uncommitted. Static equality now
+uses one per-checker declaration-summary fixpoint: nested any/caps/handles are semantic
+refusals with field/payload paths; roles stay Allowed (#1352 changes one policy constant),
+Param obligations stay in #1350. Binary AST constructors select tag/one case only; bindings,
+calls, collections, searches, array difference, test assertions and value patterns use the
+general rule. Runtime, IR opcodes, SPB and numeric/action/Future identity are unchanged.
+
+Validation (offline, `-j 4`, compiler only, target `t-0790-1349`): characterization 3/3
+before implementation; regression `--test equality` 15/15, including JIT/interpreter with
+passes none/all; `--lib growing_comparability_summary` 1/1, bypassing the declaration guard;
+legacy `--test analysis` filters `values_holding_any_are_never_compared` and
+`arrays_of_payload_enums_have_searches_and_errors_name_the_full_type` each 1/1.
+`cargo check` and `cargo clippy` pass. 24 L02 `equality.static-*` conformance cases authored
+but deliberately not run; std/full suites and release gates remain for the owner.
+
+Separate existing defect, not fixed: `const REST = [1, 2] - [2];` reports `expected array
+value` because const evaluation passes elements to an API expecting arrays. Module constants
+also cannot hold VariantNew (`Maybe<any>.none`), so that contract row is an earlier refusal.
+Generic constructor payloads in fixtures use an already typed `any`; constructor on the left
+uses explicit type arguments when context cannot infer them. `next` payload names use `child`
+or `tail`, because `next` is reserved. No CHANGELOG, commits or push in this task.
+
 ## Release 0.7.8 — release/078 (2026-12-11)
 
 Board v0.7.8 complete. The packages #1272–#1279 live in their own repos and are not in the CHANGELOG: Telegram Bot

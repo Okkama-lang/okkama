@@ -23,6 +23,16 @@ trace.
 Where one ownership rule lives in several rows, rules.md lists them. The aim is lowering plus the runtime, with
 one elaboration pass (#909) and one debug-only checker (#910).
 
+Static equality (#1349) belongs to `analysis/check/comparable.rs`: per-checker cached
+object/variant declaration summaries reach a finite fixpoint, recording a fixed refusal
+and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.
+`expr.rs`, `builtin.rs` and `call.rs` share this query for binary operators, value patterns,
+array membership/search, array subtraction and test.is/isnt. `variants.rs` recognizes direct
+constructors from the binary AST boundary and compares tags plus only the selected payload;
+recursive payload fields use general deep equality. `consts.rs` checks the original AST
+before evaluation. The role policy stays Allowed until #1352; generic obligations are #1350.
+Runtime ValCompare, IR opcodes and SPB do not change.
+
 Documentation (#512/#513) is a separate read-only path: `doc::document` reuses
 the module graph and declaration registry, then `doc::Documentation` resolves
 public declaration links and warning spans. `doc::render` supplies man pages,

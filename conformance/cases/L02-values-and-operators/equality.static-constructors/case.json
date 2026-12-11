@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-constructors",
+  "title": "Constructor-directed ADT equality",
+  "purpose": "Tag tests, selected string payloads, Maybe<any>, recursive variants, and left-to-right once-only effects.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "left\nargument\ndone\n"
+    }
+  },
+  "spec_refs": [
+    "https://github.com/Okkama-lang/okkama/issues/1348",
+    "https://github.com/Okkama-lang/okkama/issues/1349"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 accepted 0.7.9 design",
+    "expected_basis": "Explicit constructors select only their case; operands and payload arguments execute once left to right even on tag mismatch."
+  },
+  "status": "mandatory",
+  "notes": "Exercise JIT and SPARROW_CORE_INTERPRET=1; any stands in for roles until #1352."
+}

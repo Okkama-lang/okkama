@@ -1,0 +1,14 @@
+module ocs/equality v1.0.0;
+role Pricing { price() is int; }
+object P does Pricing { P(); price() is int { 1; } }
+object Order { has pricing is @%string:Pricing; Order(:pricing); }
+object Node<T> { has kids is @Node<T>; has tag is T; Node(:kids, :tag); }
+object Identity { Identity(); eq(a is () is any, b is Future<any>) is bool { a == a && b == b; } }
+main() is int {
+    let n is Node<int> = Node(kids: [], tag: 1); n == n;
+    let r is Pricing = P(); let o = Order(pricing: [["k": r]]);
+    o == o; [o].contains(o); [o].index_of(o); [o] - [o];
+    let m is Maybe<Pricing> = Maybe.some(r); m == m;
+    let values is %string:any = ["k": 1]; values - values;
+    [] == []; [:] == [:]; 0;
+}
