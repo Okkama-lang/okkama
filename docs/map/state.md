@@ -34,6 +34,11 @@ generics at `int`): 371 in 391 probed modules, almost all mechanisms holding a r
 `Statement`). None but UrlParts documents `==`; no other model needs a decision.
 List: scratchpad probe-types/lost-table.txt of this session (not kept).
 
+Follow-up on feature/1351-corpora (after #1352 merged): t/gen roles and structures
+(tools/t/gen.py: name()/area() instead of role ==), the plist/toml micro benches
+(kind(), a TomlVisitor, the XML encoding; checksums unchanged) and the
+12-cap-compare-rejected expectation (the #1349 message with its refusal path).
+
 Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
 CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
 ## #1349 DEC-04 follow-up — feature/1349-equality (2026-12-12)

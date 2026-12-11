@@ -909,7 +909,7 @@ def roles_family():
             a = f("a")
             yield "map identity", [f"let {a} is @Shape = [{V}];"], f"({a}.map() -> s {{ s; }})[0]", "let"
             a = f("a")
-            yield "find", [f"let {a} is @Shape = [{O}, {V}];"], f"{a}.find() -> s {{ s == {V}; }} else {O}", "let"
+            yield "find", [f"let {a} is @Shape = [{O}, {V}];"], f"{a}.find() -> s {{ s.name() == {V}.name(); }} else {O}", "let"
             yield "an if branch", [], f"if 2 > 1 {{ {V}; }} else {{ {O}; }}", "typed"
             yield "a match arm", [], f"match 3 {{ case 3 {{ {V}; }} else {{ {O}; }} }}", "typed"
             yield "loop last", [], f"loop {{ last {V}; }}", "typed"
@@ -919,17 +919,19 @@ def roles_family():
 
         for where, setup, expr, mode in containers():
             r, vr, orr = f("r"), f("vr"), f("or")
-            # The role on both sides: an implementer is not wrapped in == or
-            # else (#299).
+            # The role on both sides of else: an implementer is not wrapped
+            # there (#299). Roles do not compare (#1351): name() tells the
+            # implementation and its value apart, so it stands for ==.
             setup = [f"let {vr} is Shape = {V};", f"let {orr} is Shape = {O};"] + setup + [f"let {r} is Shape = {expr};"]
-            setup = [line.replace(f"else {O}", f"else {orr}").replace(f"s == {V}", f"s == {vr}") for line in setup]
+            setup = [line.replace(f"else {O}", f"else {orr}").replace(f"{V}.name()", f"{vr}.name()") for line in setup]
             label = f"{shape.name()} in {where}"
             program.is_(f"{r}.area()", lit_int(shape.area()), f"{label}: area", setup)
             program.is_(f"{r}.name()", lit_str(shape.name()), f"{label}: name")
             program.is_(f"{r}.scaled(3).area()", lit_int(shape.scaled(3).area()), f"{label}: successor through the role")
-            program.ok(f"{r} == {vr}", f"{label}: equal to itself")
-            program.is_(f"{r} == {orr}", lit_bool(shape == other), f"{label}: against another implementation")
-            program.ok(f"{r}.scaled(1) == {vr}", f"{label}: a successor with no change")
+            program.ok(f"{r}.name() == {vr}.name() && {r}.area() == {vr}.area()", f"{label}: the same implementation and value")
+            program.is_(f"{r}.name() == {orr}.name()", lit_bool(shape == other), f"{label}: against another implementation")
+            program.ok(f"{r}.scaled(1).name() == {vr}.name() && {r}.scaled(1).area() == {vr}.area()",
+                       f"{label}: a successor with no change")
         if shape.kind == "square":
             batch.is_(f"(n is Named) is string {{ n.name(); }}({V})", lit_str(shape.name()), "a closure taking the second role")
     # Mixed arrays of implementations under the functional operations.
@@ -954,9 +956,12 @@ def roles_family():
             program.is_(f"({a}.map() -> s {{ s.scaled(2); }}).reduce(0) -> sum, s {{ sum + s.area(); }}", lit_int(sum(s.scaled(2).area() for s in combo)), f"{desc}: successors in a map")
             program.is_(f"{a}.size()", lit_int(len(combo)), f"{desc}: size")
             if combo:
-                program.ok(f"{a}.reversed()[0] == {last}", f"{desc}: reversed")
-                program.ok(f"{a}.contains({first_one})", f"{desc}: contains")
-                program.is_(f"{a}.index_of({last}) else -1", lit_int(combo.index(combo[-1])), f"{desc}: index_of finds the first equal element")
+                # Roles do not compare (#1351): the searches run over the names,
+                # which tell the implementation and its value apart.
+                named = f"({a}.map() -> s {{ s.name(); }})"
+                program.ok(f"{a}.reversed()[0].name() == {last}.name()", f"{desc}: reversed")
+                program.ok(f"{named}.contains({first_one}.name())", f"{desc}: contains")
+                program.is_(f"{named}.index_of({last}.name()) else -1", lit_int(combo.index(combo[-1])), f"{desc}: index_of finds the first equal element")
     return batch.programs
 
 
@@ -1822,8 +1827,16 @@ def structures_family():
                     program.is_(kind[1], kind[2], f"{label}: the leaf", setup)
                 else:
                     program.ok(kind[1], f"{label}: the leaf", setup)
-                program.ok(f"{v} == {same}", f"{label}: equal to the same structure")
-                program.ok(f"{v} != {diff}", f"{label}: a different leaf")
+                if leaf_type == "Shape":
+                    # A structure holding a role does not compare (#1351): the
+                    # leaf each one reaches is compared by area() instead.
+                    def reach(name):
+                        return expr.replace("{v}", name) + ".area()"
+                    program.ok(f"{reach(v)} == {reach(same)}", f"{label}: the same leaf in the same structure")
+                    program.ok(f"{reach(v)} != {reach(diff)}", f"{label}: a different leaf")
+                else:
+                    program.ok(f"{v} == {same}", f"{label}: equal to the same structure")
+                    program.ok(f"{v} != {diff}", f"{label}: a different leaf")
     return batch.programs
 
 
