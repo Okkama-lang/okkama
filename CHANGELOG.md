@@ -13,6 +13,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   of the program it loads, before any user code runs, and `run -t` also covers test and fake bodies. Reaching a stub
   is a panic: not catchable, the run reports the site and exits 1. A built artifact keeps the sites, so an unused
   stub still warns. The SPB format moves to version 20. Editor highlighting in VS Code extension 0.13.0.
+- Language: a variant pattern takes literals and plain enum cases as subpatterns: `case Expr.add(Expr.num(0), x)`,
+  `case Expr.bin(Op.add, l, r)`, `case Token.word("let")`, negative and based ints, chars and bools. A float or a
+  constant's name stays refused. Scalar `match` uses the same exhaustiveness checker, so a bool `match` with `true`
+  and `false` needs no `else` (#1241).
+- Language: case guards, `case P if cond`, in variant and scalar matches. A false guard goes on to the next case; a
+  guarded case never counts for exhaustiveness; the bindings are borrowed during the guard; a guard cannot `await`,
+  and a `catch` takes none (#1242).
 - Language: a variant is a map key when every payload of every case is a key type, recursively:
   `[Reading.value(1): "one"]`, `%Maybe<int>:V`. Keys compare by case and payloads and sort by case declaration
   order, then payloads (#289).
