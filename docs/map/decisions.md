@@ -7,6 +7,15 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
+
+- Owner, 2026-12-11: #1431 is fixed in 0.7.8. `ParsedPrivateKey.pkcs8()` accepts an `RSA PRIVATE KEY` block and
+  returns the PKCS#8 that `openssl pkcs8 -topk8 -nocrypt` writes for it. No new public names. TLS identities stay
+  PKCS#8-only, as documented in net/tls.
+- Because of that std change, 0.7.8 is released and not closed as a package-only board.
+- Owner, 2026-12-11: every finding and change of a release goes through a ticket with the board's Release field set.
+- The micro A/B passes: 24 reliable pairs in the noise, geomean −0.16%.
+
 ## Release 0.7.7: the micro A/B passes; package work stays out of the CHANGELOG (2026-12-11)
 
 - No cell past the band (29 reliable pairs in the noise, geomean −0.61%).

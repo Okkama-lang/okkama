@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.8] — 2026-12-11
+
+Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older
+OpenSSL give them in (#1431).
+
+### Changed
+
+- std: `ParsedPrivateKey` (`crypto/key_format`) also reads a PKCS#1 `RSA PRIVATE KEY` PEM block, the form GitHub
+  gives App keys in and older OpenSSL writes. `pkcs8()` returns it wrapped as a PKCS#8 `PrivateKeyInfo`, byte for
+  byte what `openssl pkcs8 -topk8 -nocrypt` writes, so `algorithm()` answers `rsa` and
+  `RsaPrivateKey(pkcs8: parsed.pkcs8())` loads it (#1431).
+
 ## [0.7.7] — 2026-12-11
 
 Okkama 0.7.7 continues the 0.7.x series with diagnostics and Blade. A built program that fails under `blade run`
@@ -10729,7 +10741,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
