@@ -7,6 +7,23 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Compiler findings of the #1400 review (#1433–#1437, 2026-12-12)
+
+- **Based literals** (owner 2026-12-07, #1400 A05; #1433): `0x`/`0b` literals are exact `int`s of any width, like
+  decimal; only bitwise operations keep the signed 64-bit window (a run failure outside it).
+- **Argument order** (owner 2026-12-12, DEC-03 option a; #1434): explicit arguments run in the order written, then
+  the left-out defaults in declaration order, for action calls (object, role, native) and constructors, shorthand
+  ones included; a shorthand constructor's omitted field defaults run inside the constructor, after its arguments.
+  Settled: THIR keeps arguments in parameter order and carries the evaluation order beside them (`Call.order`),
+  so every consumer that matches on `Call` keeps working; no temporaries are introduced.
+- **Public constants** (#1435): a public `const` is a public position; its type, inferred or declared, may not
+  reach a hidden type, also inside collections. `hidden const` may.
+- **Missing entry point** (owner 2026-12-12, DEC-07 option a; #1436): `okkama run` of a module without `main` is a
+  semantic error before execution (`FILE: semantic error: Program requires main() declaration`, no position);
+  `check` accepts the module and `run -t` runs its tests. Settled: one function, `commands::require_entry`, for the
+  CLI and the OCS path; `build`/`exec`/`sparrow`/playground are not changed by this ruling.
+- **Constant collections** (#1437): array and map differences in constants compute as at run time.
+
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 
 - Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,

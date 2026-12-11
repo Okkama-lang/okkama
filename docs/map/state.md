@@ -1,5 +1,34 @@
 # State (update at the end of every task)
 
+## #1433–#1437 compiler findings — feature/1433-1437-findings on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-findings, target t-0790-findings; not pushed, not merged; CHANGELOG left to the merge.
+Most from the #1400 Fable review (okkama-docs/docs/design/1400-fable-review.md IMPL-01/02/03, DEC-03, DEC-07).
+- **#1433** (0de80793c): `0x`/`0b` literals are exact of any width (lexer cap removed; `IntLiteral::value` →
+  `IntValue::from_radix_digits` → `Big::parse_radix`); bitwise window unchanged (`0x8000_0000_0000_0000 & 1` fails
+  at run time). Tests: compiler `--lib literal`/`integer_values`; OCS `L01.lex.based.above-int64-max` (converted to
+  exact values) and new `…-bitwise` (run failure). Bible A.1/5, language.md, Book, LEX.BASED-LITERALS title.
+- **#1434** (2e54b78df): named arguments run as written, then left-out defaults in declaration order. THIR
+  `ExprKind::Call` has `order: Option<Box<[usize]>>` (None = parameter order, so unchanged IR for calls already in
+  order); `arrange` computes it, lowering `arguments_in` evaluates in it and binds in parameter order (worker spawn
+  too), flow walks the same order. Tests: lowering_objects `named_arguments_run_as_written_then_defaults`; OCS
+  `L02.eval-order.named-arguments`. Survey (temporary compiler patch, `okkama check` over std, t/, examples, Bible
+  examples): no reordered call whose moved arguments contain an action, role or native call, await, spawn or
+  panic; 63 sites reorder only object constructions (std http client/server/web app options, template, smtp). No
+  test changed.
+- **#1435** (05c5c6fd1): `Public constant "N" exposes hidden type "T"` in `consts::evaluate` via
+  `Registry::hidden_in`. Tests: analysis `public_constants_do_not_expose_hidden_types`; OCS
+  `L06.hidden.public-const-leak`. No std/t/examples/conformance constant affected.
+- **#1436** (b351135b2): `okkama run` without `main` → `FILE: semantic error: Program requires main() declaration`
+  before execution (`commands::require_entry`, shared with the OCS path). Tests: compiler `--lib
+  a_run_requires_the_entry_point`, okkama-cli `--test cli a_run_without_main_is_a_semantic_error`; OCS
+  `L00.entry.missing-main-fails` now check/semantic. `build`, `exec`, `sparrow` and the playground unchanged (open).
+- **#1437** (7a766d710): the const evaluator passes the right array to `ops::array_difference`. Tests: consts
+  `differences_of_constant_collections` (array and map); OCS `L06.const.collection-difference`.
+- Verified: OCS `L01.lex.based`, `L02.eval-order`, `L06.hidden`, `L00.entry`, `L06.const` all PASS on the JIT and
+  with `SPARROW_CORE_INTERPRET=1` (host, adapter build in t-0790-findings); `./ocs validate`; docs/agents/check.py
+  36/36; std `run -t` of template/engine, template/html, http/message. Mutants red for every fix.
+
 ## #1220 Unicode property classes in Regex Dialect 1 — feature/1220-unicode-properties on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-1220, target t-0790-1220; contract: the owner's #1220 section of
