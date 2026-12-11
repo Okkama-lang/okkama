@@ -1766,9 +1766,9 @@ mod layout_tests {
     }
 
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_COLD: usize = 5920;
+    const PINNED_COLD: usize = 5944;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6248;
+    const PINNED_SIZE: usize = 6272;
 }
 
 #[cfg(test)]

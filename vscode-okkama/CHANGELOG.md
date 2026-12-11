@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Highlighted the `...` statement stub (#1402) as a keyword-like statement,
+  distinct from the `..` and `..=` range operators and from variadic `...T`.
+
 ## 0.12.0
 
 - Highlighted `test.case(name) { … }`, a named sub-case of a test, as a test

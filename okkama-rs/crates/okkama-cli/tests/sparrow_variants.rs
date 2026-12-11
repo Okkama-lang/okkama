@@ -205,7 +205,8 @@ fn bad_patterns_and_recursive_variants_are_rejected() {
             "main() is int { match Maybe.some(1) { case Maybe.some(a, b) { 0; } case Maybe.none { 0; } } }",
             "number of variant",
         ),
-        ("main() is int { let a = [Maybe.some(1): 1]; 0; }", "key"),
+        // A variant keys a map when its payloads are keys (#289); an array payload is not one.
+        ("main() is int { let a = [Maybe.some([1]): 1]; 0; }", "cannot be a key"),
         (
             "object Bad { Bad(); get() is string { Maybe.some(\"x\"); } } main() is int { 0; }",
             "string",

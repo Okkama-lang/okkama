@@ -18,9 +18,10 @@ fn executable(bytes: Vec<u8>, trace: bool) -> Result<Execution, sparrow_core::Ex
 #[test]
 fn invalid_spb_preserves_decode_and_verification_errors() {
     let mut invalid_entry = okkama_sparrow::encode(&main_program("0: const r0, int 7\n1: ret r0")).unwrap();
+    // The entry, then the tests (none) and, since SPB 20, the stub sites (none, #1402).
     let end = invalid_entry.len();
-    assert_eq!(&invalid_entry[end - 3..], &[1, 0, 0]);
-    invalid_entry[end - 2] = 5;
+    assert_eq!(&invalid_entry[end - 4..], &[1, 0, 0, 0]);
+    invalid_entry[end - 3] = 5;
     for (bytes, pinned) in [
         (b"not SPB".to_vec(), "SPB byte 0: not a Sparrow bytecode file"),
         (invalid_entry, "SPB: invalid program: Sparrow program: function f5 is out of bounds"),

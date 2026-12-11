@@ -324,10 +324,11 @@ fn the_categories_are_those_of_unicode_dat() {
 }
 
 /// The binary properties are those of the pinned PropList.txt, DerivedCoreProperties.txt and emoji-data.txt, and
-/// four of them those of Rust's `char` (the toolchain's Unicode is 17.0.0 too).
+/// four of them those of Rust's `char` when the toolchain's Unicode is 17.0.0 too. CI's toolchains may carry
+/// another Unicode version; the pinned files are the authority, Rust's tables only a second witness.
 #[test]
 fn the_binary_properties_are_the_pinned_ucd_files_and_rusts() {
-    assert_eq!(char::UNICODE_VERSION, (17, 0, 0), "the toolchain's Unicode changed: compare anew");
+    let same_unicode = char::UNICODE_VERSION == (17, 0, 0);
     for (index, name, file) in [
         (0, "Alphabetic", "DerivedCoreProperties.txt"),
         (1, "White_Space", "PropList.txt"),
@@ -347,7 +348,7 @@ fn the_binary_properties_are_the_pinned_ucd_files_and_rusts() {
         assert_eq!(Property::named(name), Some(property));
         for point in ALL {
             assert_eq!(property.contains(point), expected[point as usize], "{name} U+{point:04X}");
-            let Some(c) = char::from_u32(point) else { continue };
+            let Some(c) = char::from_u32(point).filter(|_| same_unicode) else { continue };
             let rust = match index {
                 0 => c.is_alphabetic(),
                 1 => c.is_whitespace(),
