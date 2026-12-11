@@ -42,9 +42,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.11",
-    "docs/okkama-spec-11072026.md#7.2",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#if",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
   ],
   "budget": {
     "timeout_s": 30

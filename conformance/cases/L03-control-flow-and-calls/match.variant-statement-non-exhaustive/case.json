@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.variant-statement-non-exhaustive",
+  "title": "A statement match over a variant that misses a case is rejected",
+  "purpose": "The variant exception: even as a statement, a match over a variant covers every case or has a remainder.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ]
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-07) from the cited reference",
+    "expected_basis": "Bible 16.3 Exhaustiveness and language.md 5: a match over a variant must cover every case; Stage.paid has no arm. The diagnostic points at the match (line 10)."
+  },
+  "status": "mandatory"
+}

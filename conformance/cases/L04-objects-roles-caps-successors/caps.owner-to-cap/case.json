@@ -40,8 +40,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.2.1",
-    "docs/object-caps-0.0.1-ru.md"
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
   ],
   "budget": {
     "timeout_s": 30

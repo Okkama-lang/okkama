@@ -30,6 +30,9 @@
     }
   },
   "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.6",
     "docs/OkkamaBible/chapters/en/13-actions.md"
   ],
   "budget": {

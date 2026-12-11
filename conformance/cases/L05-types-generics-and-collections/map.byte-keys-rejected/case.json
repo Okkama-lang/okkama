@@ -40,8 +40,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.3",
-    "docs/OkkamaBook.md#5.3",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-007",
     "contracts/DISCREPANCY-LEDGER.md#d-007"
   ],
   "budget": {

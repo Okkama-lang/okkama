@@ -46,8 +46,11 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.2",
-    "docs/okkama-llm-context-1.0.md#7"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#match",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
   ],
   "budget": {
     "timeout_s": 30

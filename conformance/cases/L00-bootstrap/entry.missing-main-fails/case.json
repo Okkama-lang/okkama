@@ -35,8 +35,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#3",
-    "docs/okkama-grammar-1.0.md#context-sensitive-restrictions"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
   ],
   "budget": {
     "timeout_s": 30

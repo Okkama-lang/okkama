@@ -31,7 +31,9 @@
     "justification": "Assertions cover the state; the test report format is not normative."
   },
   "spec_refs": [
-    "docs/OkkamaBook.md#chapter-23-role-fakes-and-testing"
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.3",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
   ],
   "budget": {
     "timeout_s": 30

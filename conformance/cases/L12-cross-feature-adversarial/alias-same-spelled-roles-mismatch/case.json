@@ -39,8 +39,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2",
-    "docs/okkama-spec-11072026.md#12"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
   ],
   "budget": {
     "timeout_s": 30

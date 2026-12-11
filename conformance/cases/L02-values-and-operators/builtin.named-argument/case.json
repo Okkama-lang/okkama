@@ -40,7 +40,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.6.2"
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
   ],
   "budget": {
     "timeout_s": 30

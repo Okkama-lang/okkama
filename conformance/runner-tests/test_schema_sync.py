@@ -27,6 +27,9 @@ class SchemaSync(unittest.TestCase):
         self.assertEqual(s["contracts"]["items"]["properties"]["aspects"]["items"]["enum"], list(model.ASPECTS))
         self.assertEqual(set(load("case")["required"]), set(model.CASE_KEYS_REQUIRED))
 
+    def test_scopes(self):
+        self.assertEqual(load("contracts")["properties"]["scope"]["enum"], list(model.SCOPES))
+
     def test_response_outcomes(self):
         self.assertEqual(load("adapter-response")["properties"]["outcome"]["enum"], list(ADAPTER_OUTCOMES))
 

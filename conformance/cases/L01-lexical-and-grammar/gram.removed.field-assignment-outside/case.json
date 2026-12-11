@@ -35,7 +35,11 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.12"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-021",
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.2"
   ],
   "budget": {
     "timeout_s": 30

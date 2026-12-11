@@ -121,10 +121,12 @@ profile = {"$schema": D, "$id": "ocs-profile/2", "title": "Profile", "type": "ob
                               "statuses": {"type": "array", "items": {"enum": list(model.CASE_STATUSES)}}}}}}
 aspect = {"oneOf": [{"const": "required"}, {"type": "string", "pattern": "^n/a: .{4,}"}]}
 contracts = {"$schema": D, "$id": "ocs-contracts/2", "title": "Contract inventory", "type": "object",
-             "required": ["schema", "contracts"],
+             "required": ["schema", "contracts", "scope"],
              "properties": {"schema": {"const": model.CONTRACTS_SCHEMA}, "family": {"type": "string"}, "description": {"type": "string"},
-                            "contracts": {"type": "array", "items": {"type": "object", "required": ["id", "title", "status", "aspects", "spec_refs"],
+                            "scope": {"enum": list(model.SCOPES)},
+                            "contracts": {"type": "array", "items": {"type": "object", "required": ["id", "title", "status", "aspects", "spec_refs", "scope"],
                                 "properties": {"id": {"type": "string", "pattern": model.CONTRACT_RE.pattern}, "title": {"type": "string"},
+                                               "scope": {"enum": list(model.SCOPES)}, "scope_rationale": {"type": "string", "minLength": 12},
                                                "status": {"enum": ["mandatory", "unresolved", "deferred", "informative"]},
                                                "spec_refs": {"type": "array", "items": {"type": "string"}},
                                                "discrepancies": {"type": "array", "items": {"type": "string", "pattern": "^D-[0-9]{3}$"}},

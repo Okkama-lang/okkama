@@ -39,7 +39,8 @@
     }
   },
   "spec_refs": [
-    "docs/async-guide.md#6.4"
+    "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+    "contracts/DISCREPANCY-LEDGER.md#D-034"
   ],
   "budget": {
     "timeout_s": 30

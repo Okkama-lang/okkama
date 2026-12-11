@@ -1,79 +1,91 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Control flow and calls",
-  "description": "Scope, control flow and call semantics (spec sections 8.10-8.13, 9, 10, 11.6, 11.8).",
+  "description": "Scope, control flow and call semantics (docs/agents/language.md 3.3, 3.9 and 5; Bible 9, 13 and 18).",
+  "scope": "language",
   "contracts": [
     {
       "id": "CTRL.SCOPE",
       "title": "Blocks create lexical scopes; nested shadowing allowed; same-scope redeclaration rejected",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.2",
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CTRL.IF",
       "title": "if/else if/else select by strict bool; complete if is an expression",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.7",
-        "docs/okkama-spec-11072026.md#8.11"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#if",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: condition typing is VAL.BOOL-STRICT and the typing of arm values is TYPE.BOUNDARIES; the rule adds no other combination"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CTRL.MATCH",
       "title": "match compares cases with strict equality; multi-value cases; else branch",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.8",
-        "docs/okkama-spec-11072026.md#8.12"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#match",
+        "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CTRL.MATCH-EXHAUSTIVENESS",
-      "title": "Match exhaustiveness and branch type compatibility",
+      "title": "A match used as a value, or over a variant, covers every case or has a remainder; a statement match over a plain enum may leave cases out",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.12"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
       ],
-      "status": "deferred",
+      "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-        "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
       },
       "discrepancies": [
         "D-024"
       ],
+      "notes": "D-024 is closed (2026-12-12): a match used as a value, or over a variant, covers every case or has a remainder; a statement match over a plain enum may leave cases out.",
       "family": "Control flow and calls"
     },
     {
       "id": "CTRL.FOR",
-      "title": "for over arrays, ranges and nominal Iterable sources with one binding",
+      "title": "for over arrays, ranges and nominal `Iterating<T>` or `Batching<T>` sources with one binding; a map is not a for source",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.9"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#for",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -87,23 +99,27 @@
     {
       "id": "CTRL.LOOP",
       "title": "loop is an unbounded expression; only `last value` supplies its value",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.13"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#loop"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the value of a loop is its `last value`; the transfers it meets are CTRL.NEXT-LAST and ERR.CONTROL-NOT-CAUGHT"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CTRL.NEXT-LAST",
       "title": "next/last target the nearest loop; conditional forms evaluate the condition first and the payload lazily",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.10"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#next-last-and-the-postfix-condition"
       ],
       "status": "mandatory",
       "aspects": {
@@ -117,8 +133,10 @@
     {
       "id": "CTRL.RETURN",
       "title": "return exits the current action from nested constructs; anonymous actions are boundaries",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.6"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -132,13 +150,16 @@
     {
       "id": "CTRL.SHORT-CIRCUIT",
       "title": "&& and || evaluate the right operand only when needed",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.5"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: each operator has two outcomes of its left operand, and both are normal cases",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -147,44 +168,50 @@
     {
       "id": "CTRL.RECURSION",
       "title": "Actions may call themselves recursively; depth is memory-bound, self tail calls run in constant stack, recursion that cannot complete is rejected",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.6",
-        "docs/okkama-spec-11072026.md#11.6.1"
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: recursion through closures is CALL.ANON-ACTIONS; stack depth and budgets are implementation limits (OUT-06)"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.ARGUMENTS",
       "title": "Positional or named arguments, never mixed; duplicate names, wrong arity and unknown actions fail",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.10"
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.LEXICAL-ISOLATION",
       "title": "A callee never sees caller locals; declaration bodies resolve names lexically",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#3.9",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.2",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a caller's name is visible to the callee or it is not; there is no partial visibility",
         "invalid": "required",
         "interaction": "required"
       },
@@ -193,9 +220,12 @@
     {
       "id": "CALL.ANON-ACTIONS",
       "title": "Anonymous actions capture lexical values, can be stored, passed, returned and called later",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.10.2",
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#3.9",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.1",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.2",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -209,38 +239,44 @@
     {
       "id": "CALL.ACTION-TYPES",
       "title": "Action-value types are exact at typed boundaries; no variance",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5.1"
+        "docs/agents/language.md#3.9",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: exact action types at generic and collection boundaries are TYPE.BOUNDARIES and GEN.INFERENCE"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.BOUND-ACTIONS",
       "title": "`receiver.action` without parentheses is a bound action value; hidden actions cannot escape",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.10.1"
+        "docs/agents/language.md#3.9",
+        "docs/OkkamaBible/chapters/en/18-closures.md#18.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a bound action's receiver identity and the hidden-action escape are its normal and invalid cases; spawn of a bound action is ASYNC.SPAWN-TASK"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.FUNCTIONAL-OPS",
-      "title": "Eager map/filter/reduce on arrays, ranges, typed maps and Iterable objects",
+      "title": "Eager functional blocks map, filter, reduce, any, all and find on arrays, ranges, maps and `Iterating<T>` sources",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.8"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.2"
       ],
       "status": "mandatory",
       "aspects": {
@@ -254,38 +290,44 @@
     {
       "id": "CALL.VOID",
       "title": "void is a result marker; using a void call as a value is rejected",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.6"
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: void has no values, so there is no edge to test",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: async void results are ASYNC.VOID"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.OVERLOADS",
       "title": "Typed overload selection by arity, names, types and specificity; fixed before variadic; ambiguity fails",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.8"
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: overloads of constructors are OBJ.CONSTRUCTORS and OBJ.VARIADIC-CONSTRUCTOR"
       },
       "family": "Control flow and calls"
     },
     {
       "id": "CALL.VARIADIC",
       "title": "Variadic tails: positional-only, checked elements, opaque binding, unpack forwarding",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.8.1"
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
       ],
       "status": "mandatory",
       "aspects": {

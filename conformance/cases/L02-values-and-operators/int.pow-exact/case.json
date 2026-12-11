@@ -37,8 +37,10 @@
     }
   },
   "spec_refs": [
-    "docs/bitwise-guide.md",
-    "docs/okkama-llm-context-1.0.md#6"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
   ],
   "budget": {
     "timeout_s": 30

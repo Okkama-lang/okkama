@@ -35,8 +35,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.8",
-    "docs/okkama-spec-11072026.md#11.8.1"
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
   ],
   "budget": {
     "timeout_s": 30

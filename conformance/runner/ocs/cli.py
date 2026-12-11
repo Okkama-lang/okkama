@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from . import coverage as cov
+from . import refs as refs_mod
 from .discovery import discover
 from .execute import Adapter, run_case, tree_hashes, sha256_file
 from .judge import STATUSES
@@ -128,11 +129,15 @@ def cmd_validate(args):
                     errors.append("ledger %s cites unknown contract %s" % (e["id"], k))
     else:
         errors.append("contracts/discrepancy-ledger.json is missing")
+    ref_errors, stale_outside = reference_problems(contracts, rep.cases)
+    errors.extend(ref_errors)
     print("cases: %d (%d mandatory)" % (len(rep.cases), sum(1 for c in rep.cases if c.mandatory)))
     print("contracts: %d" % len(contracts))
     print("profiles: %s" % ", ".join(sorted(profiles)))
     print("coverage gaps: %d, uncovered mandatory contracts: %d, unresolved contracts: %d" % (
         len(problems["gaps"]), len(problems["uncovered_contracts"]), len(problems["unresolved"])))
+    if stale_outside:
+        print("stale references outside the language scope (reported, not gated): %d" % len(stale_outside))
     if errors:
         print("VALIDATION FAILED (%d problems):" % len(errors))
         for e in errors:
@@ -140,6 +145,29 @@ def cmd_validate(args):
         return 1
     print("validation OK")
     return 0
+
+
+def language_contract_ids(contracts):
+    return {cid for cid, c in contracts.items() if c.get("scope") == "language"}
+
+
+def reference_problems(contracts, cases):
+    """Reference errors of the language scope, and stale path references outside it (#1400, MECH-01)."""
+    errors, stale = [], []
+    language = language_contract_ids(contracts)
+    for cid, c in sorted(contracts.items()):
+        if cid in language:
+            errors.extend("contract %s: %s" % (cid, p)
+                          for p in refs_mod.check_language_contract_refs(c.get("spec_refs", []), SUITE_ROOT))
+        else:
+            stale.extend("contract %s: %s" % (cid, r) for r in refs_mod.stale_refs(c.get("spec_refs", []), SUITE_ROOT))
+    for case in cases:
+        if set(case.contract_ids()) & language:
+            errors.extend("case %s: %s" % (case.id, p)
+                          for p in refs_mod.check_language_case_refs(case["spec_refs"], SUITE_ROOT))
+        else:
+            stale.extend("case %s: %s" % (case.id, r) for r in refs_mod.stale_refs(case["spec_refs"], SUITE_ROOT))
+    return errors, stale
 
 
 def select_cases(rep, profile, args):

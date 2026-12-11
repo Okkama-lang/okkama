@@ -6,7 +6,7 @@
   "level": "L01",
   "contracts": [
     {
-      "contract": "GRAM.PROJECTED-DIRECTIVE",
+      "contract": "GRAM.REMOVED-SYNTAX",
       "aspects": [
         "invalid"
       ]
@@ -29,7 +29,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.3"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-021"
   ],
   "budget": {
     "timeout_s": 30

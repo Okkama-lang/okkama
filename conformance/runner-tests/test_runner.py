@@ -26,6 +26,19 @@ from ocs.judge import Observation, judge, validate_response  # noqa: E402
 
 LEVEL_DIR = "L00-bootstrap"
 SRC_OK = "module app v1.0.0;\n\nmain() is int {\n    0;\n}\n"
+LANG_REF = "docs/agents/language.md#1"
+NA = {"boundary": "n/a: synthetic contract", "invalid": "n/a: synthetic contract",
+      "interaction": "n/a: synthetic contract"}
+
+
+def contract(cid, scope="language", status="mandatory", **aspects):
+    a = dict(NA)
+    a["normal"] = "required"
+    a.update(aspects)
+    c = {"id": cid, "title": cid.lower(), "status": status, "scope": scope, "spec_refs": [LANG_REF], "aspects": a}
+    if scope != "language":
+        c["scope_rationale"] = "synthetic contract outside the language"
+    return c
 
 
 def base_case(cid, **over):
@@ -34,7 +47,7 @@ def base_case(cid, **over):
         "level": "L00", "contracts": [{"contract": "T.ONE", "aspects": ["normal"]}],
         "mode": "run", "sources": ["main.ok"], "entry": "main.ok",
         "expect": {"outcome": "success", "exit_status": 0, "stdout": {"text": "hello\n"}},
-        "spec_refs": ["self-test"], "budget": {"timeout_s": 20},
+        "spec_refs": [LANG_REF], "budget": {"timeout_s": 20},
         "provenance": {"origin": "runner self-test", "expected_basis": "synthetic"},
         "status": "mandatory",
     }
@@ -44,7 +57,13 @@ def base_case(cid, **over):
 
 class MiniSuite(object):
     def __init__(self):
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="ocs-selftest-"))
+        # The suite sits in a repository: references resolve against its parent directory.
+        self.base = os.path.realpath(tempfile.mkdtemp(prefix="ocs-selftest-"))
+        self.root = os.path.join(self.base, "conformance")
+        os.makedirs(os.path.join(self.base, "docs", "agents"))
+        with open(os.path.join(self.base, "docs", "agents", "language.md"), "w") as fh:
+            fh.write("# Language\n\n## 1. Lexical structure\n\n### Exhaustiveness\n")
+        os.makedirs(self.root)
         shutil.copytree(os.path.join(SUITE, "runner"), os.path.join(self.root, "runner"),
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(os.path.join(SUITE, "ocs"), os.path.join(self.root, "ocs"))
@@ -68,21 +87,20 @@ class MiniSuite(object):
                    "entries": [{"id": "D-999", "subject": "synthetic", "sources": [], "observed": "", "intended_contract": "",
                                 "authority": "", "conformance_expectation": "", "resolution": "unresolved", "cases": [], "contracts": []}]},
                   open(os.path.join(self.root, "contracts", "discrepancy-ledger.json"), "w"))
-        self.contracts([{"id": "T.ONE", "title": "one", "status": "mandatory", "spec_refs": ["x"],
-                         "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                                     "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+        self.contracts([contract("T.ONE")])
         self.profile("everything", "release-member", {"levels": list(model.LEVELS), "environment_within":
                                                       ["stdout", "stderr", "sqlite"]})
         self.profile("full-release", "release-gate", {"levels": list(model.LEVELS)}, members=["everything"])
 
-    def contracts(self, items):
-        json.dump({"schema": "ocs-contracts/2", "family": "T", "contracts": items},
+    def contracts(self, items, scope="language"):
+        json.dump({"schema": "ocs-contracts/2", "family": "T", "scope": scope, "contracts": items},
                   open(os.path.join(self.root, "contracts", "t.json"), "w"))
 
-    def profile(self, name, kind, select, members=None):
+    def profile(self, name, kind, select, members=None, **extra):
         doc = {"schema": "ocs-profile/2", "name": name, "kind": kind, "description": "self-test", "select": select}
         if members:
             doc["members"] = members
+        doc.update(extra)
         json.dump(doc, open(os.path.join(self.root, "profiles", name + ".json"), "w"))
 
     def add(self, slug, data, files=None):
@@ -120,7 +138,7 @@ class MiniSuite(object):
         return recs["L00." + cid], recs, p
 
     def close(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        shutil.rmtree(self.base, ignore_errors=True)
 
 
 class RunnerBehaviour(unittest.TestCase):
@@ -308,13 +326,7 @@ class GateBehaviour(unittest.TestCase):
             self.assertEqual(g.returncode, 0, g.stdout)
             self.assertIn("PASSED", g.stdout)
             # A coverage gap blocks the gate even when every case passes.
-            s.contracts([
-                {"id": "T.ONE", "title": "one", "status": "mandatory", "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}},
-                {"id": "T.TWO", "title": "two", "status": "mandatory", "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "required", "interaction": "n/a: synthetic contract"}}])
+            s.contracts([contract("T.ONE"), contract("T.TWO", invalid="required")])
             full2 = os.path.join(s.root, "reports", "full2")
             s.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", full2, "--quiet",
                   behavior="success")
@@ -325,10 +337,9 @@ class GateBehaviour(unittest.TestCase):
             g = s.ocs("gate", "--results", full)
             self.assertIn("suite trees", g.stdout)
             # Unresolved contracts block the gate.
-            s.contracts([
-                {"id": "T.ONE", "title": "one", "status": "unresolved", "discrepancies": ["D-999"], "spec_refs": ["x"],
-                 "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                             "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+            c = contract("T.ONE", status="unresolved")
+            c["discrepancies"] = ["D-999"]
+            s.contracts([c])
             full3 = os.path.join(s.root, "reports", "full3")
             s.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", full3, "--quiet",
                   behavior="success")
@@ -405,9 +416,9 @@ class DiscoveryBehaviour(unittest.TestCase):
     def test_unknown_ledger_reference(self):
         def setup(s):
             s.add("ok", base_case("ok"))
-            s.contracts([{"id": "T.ONE", "title": "one", "status": "unresolved", "discrepancies": ["D-404"], "spec_refs": ["x"],
-                          "aspects": {"normal": "required", "boundary": "n/a: synthetic contract",
-                                      "invalid": "n/a: synthetic contract", "interaction": "n/a: synthetic contract"}}])
+            c = contract("T.ONE", status="unresolved")
+            c["discrepancies"] = ["D-404"]
+            s.contracts([c])
         rc, out = self.validate(setup)
         self.assertNotEqual(rc, 0)
         self.assertIn("unknown ledger entry D-404", out)
@@ -421,6 +432,100 @@ class DiscoveryBehaviour(unittest.TestCase):
         rc, out = self.validate(setup)
         self.assertNotEqual(rc, 0)
         self.assertIn("does not match directory", out)
+
+
+class ContractInventoryValidation(unittest.TestCase):
+    """#1400 slice 1: scopes, references and N/A rationales are validated (MECH-01, MECH-02, MECH-14)."""
+
+    def validate(self, items=None, case=None, inventory_scope="language", files=None):
+        s = MiniSuite()
+        try:
+            s.add("ok", case or base_case("ok"))
+            if items is not None:
+                s.contracts(items, scope=inventory_scope)
+            for rel, text in (files or {}).items():
+                path = os.path.join(s.base, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").write(text)
+            p = s.ocs("validate")
+            return p.returncode, p.stdout
+        finally:
+            s.close()
+
+    def test_control_anchored_reference_validates(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md#1", "docs/agents/language.md#exhaustiveness", "#1400"]
+        rc, out = self.validate([c])
+        self.assertEqual(rc, 0, out)
+
+    def test_broken_anchor_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md#11.9"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unknown anchor #11.9", out)
+
+    def test_dead_document_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/okkama-spec-11072026.md#11.9"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unknown reference path docs/okkama-spec-11072026.md", out)
+
+    def test_unanchored_authority_fails(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/agents/language.md"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("needs an anchor", out)
+
+    def test_narrative_document_is_not_an_authority(self):
+        c = contract("T.ONE")
+        c["spec_refs"] = ["docs/OkkamaBook.md#once-let"]
+        rc, out = self.validate([c], files={"docs/OkkamaBook.md": "# Book\n\n## once let\n"})
+        self.assertNotEqual(rc, 0)
+        self.assertIn("is not a language authority", out)
+
+    def test_stale_case_reference_fails(self):
+        rc, out = self.validate(case=base_case("ok", spec_refs=[LANG_REF, "docs/okkama-spec-11072026.md#3"]))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("case L00.ok: stale or unknown reference", out)
+
+    def test_unknown_scope_fails(self):
+        c = contract("T.ONE")
+        c["scope"] = "core"
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("scope 'core' is unknown", out)
+
+    def test_missing_scope_fails(self):
+        c = contract("T.ONE")
+        del c["scope"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("scope None is unknown", out)
+
+    def test_out_of_scope_contract_needs_rationale(self):
+        c = contract("T.ONE", scope="tooling")
+        del c["scope_rationale"]
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("needs a scope_rationale", out)
+        rc, out = self.validate([contract("T.ONE", scope="tooling")])
+        self.assertEqual(rc, 0, out)
+
+    def test_blanket_interaction_na_fails(self):
+        c = contract("T.ONE", interaction="n/a: no fragile cross-feature interaction is identified in the audited sources")
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("blanket N/A", out)
+
+    def test_blanket_boundary_na_fails(self):
+        c = contract("T.ONE", boundary="n/a: the contract defines no boundary values distinct from its normal behaviour")
+        rc, out = self.validate([c])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("aspect boundary has a blanket N/A", out)
+
 
 
 class ModelValidation(unittest.TestCase):

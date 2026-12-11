@@ -58,6 +58,10 @@ CATEGORIES = (
 
 ASPECTS = ("normal", "boundary", "invalid", "interaction")
 
+# What a contract is a promise of (#1400, MECH-02). Only `language` contracts are obligations of the
+# language gate; the others keep their own gates (std inventory, the release gate).
+SCOPES = ("language", "tooling", "native-abi", "stdlib", "application", "cross-surface")
+
 CASE_STATUSES = ("mandatory", "informative", "unresolved")
 
 # Environment requirements. A profile that selects a case must provide every

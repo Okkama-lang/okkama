@@ -44,7 +44,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#12.2"
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
   ],
   "budget": {
     "timeout_s": 30

@@ -38,7 +38,8 @@
     }
   },
   "spec_refs": [
-    "docs/OkkamaBook.md#186-once-let"
+    "docs/agents/language.md#3.8",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.13"
   ],
   "budget": {
     "timeout_s": 30

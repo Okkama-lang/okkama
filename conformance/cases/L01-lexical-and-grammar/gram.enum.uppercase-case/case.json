@@ -32,8 +32,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf",
-    "docs/okkama-spec-11072026.md#15"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums"
   ],
   "budget": {
     "timeout_s": 30

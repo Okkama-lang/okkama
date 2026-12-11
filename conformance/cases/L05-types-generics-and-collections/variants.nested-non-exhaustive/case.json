@@ -10,6 +10,12 @@
       "aspects": [
         "invalid"
       ]
+    },
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "interaction"
+      ]
     }
   ],
   "mode": "check",
@@ -29,7 +35,11 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#15"
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.2",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
   ],
   "budget": {
     "timeout_s": 30

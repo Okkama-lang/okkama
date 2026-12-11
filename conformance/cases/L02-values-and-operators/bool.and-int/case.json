@@ -40,8 +40,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#7.1",
-    "docs/okkama-spec-11072026.md#8.5"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
   ],
   "budget": {
     "timeout_s": 30

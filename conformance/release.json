@@ -3,11 +3,18 @@
   "suite_version": "0.1.0",
   "suite_status": "draft: coverage obligations incomplete (see coverage/COVERAGE.md); not a final release",
   "language_contract": {
-    "name": "Okkama 1.0 implementation line",
-    "document": "docs/okkama-spec-11072026.md",
-    "snapshot": "2026-07-11",
-    "document_last_updated": "2026-10-18",
-    "grammar": "docs/okkama-grammar-1.0.md",
+    "name": "Okkama language reference of the release (#1400, owner ruling DEC-01, 2026-12-12)",
+    "document": "docs/agents/language.md",
+    "bible": "docs/OkkamaBible/chapters/en (appendices A and B, then the chapters), at the revision of the release tree",
+    "snapshot": "the release tree; the suite tree hash pins it",
+    "order_of_authority": [
+      "owner rulings: the issue texts, docs/map/decisions.md and contracts/discrepancy-ledger.json",
+      "docs/agents/language.md",
+      "Bible appendices A and B",
+      "Bible chapters"
+    ],
+    "narrative_only": "docs/OkkamaBook.md",
+    "implementation": "evidence, never an oracle",
     "precedence_of_sources": "contracts/README.md"
   },
   "stdlib": {

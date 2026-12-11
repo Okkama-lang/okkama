@@ -36,8 +36,9 @@
     }
   },
   "spec_refs": [
-    "std/io/stdout.ok (header contract)",
-    "docs/okkama-spec-11072026.md#8.4.1"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15",
+    "std/io/stdout.ok"
   ],
   "budget": {
     "timeout_s": 30
