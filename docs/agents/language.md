@@ -1276,7 +1276,7 @@ the current block ends (7).
 | Failure | Raised by | Catchable |
 |---|---|---|
 | expected | `throw`, `confirm … else throw`, std operations | yes, by type |
-| bug | `panic "…"`, a bare `confirm` that fails, a runtime error (index out of range, division by zero, missing key) | no: the run unwinds, reports, exits 1 |
+| bug | `panic "…"`, a bare `confirm` that fails, a `...` stub that runs, a runtime error (index out of range, division by zero, missing key) | no: the run unwinds, reports, exits 1 |
 | budget | `--max-steps`, `--max-memory`, `--max-output`, `--timeout` | no |
 | cancellation | `Cancelled`, thrown by `await` | yes |
 
@@ -1374,6 +1374,88 @@ example.ok:4:24: syntax error at "{": Expect "is" after catch error name.
   |
 4 |     try { 1; } catch e { 0; };
   |                        ^
+```
+
+### 6.1 Stubs: `...`
+
+`...` is a statement that stands for code not written yet, so a model and its
+contracts can be sketched before every action is implemented. It is not a
+value and not an argument: `let x = ...;` and `book(...);` are syntax
+errors. Its `;` follows the rule of an expression statement: it may be left
+out before the block's `}` and is needed before another statement.
+
+```okkama,run
+module shop;
+
+import "io/stdout" take Stdout;
+
+object Shop {
+    Shop();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}
+
+main() is int {
+    Stdout().writeln(Shop().price(true).string());
+    0;
+}
+```
+```output
+10
+```
+
+- **Checking.** A path ending in `...` never completes normally, as one ending
+  in `throw` does, so the action may declare any result. The other paths, the
+  declaration and the rest of the program are checked as usual: a `return
+  "ten";` in `price` above is still an error.
+- **Startup warnings.** Every launch of a program (`okkama run`, `okkama
+  exec`, `sparrow`, a test run) first writes one line to stderr for each
+  distinct stub of the program, imported modules included, whether or not it
+  can run: `unimplemented at "shop.ok" line 9`, with the file as diagnostics
+  name it and the one-based line. The warnings do not change the exit status.
+  A built `.spb` keeps the list, so a stub whose code the compiler left out
+  (an imported action nothing calls) still warns.
+- **Reaching one.** Control that arrives at a stub panics with the same text,
+  `Panic: unimplemented at "shop.ok" line 20`, at that site. Entering an action
+  whose stub is on a branch not taken does not. As any panic, it passes every
+  `catch`, runs the `defer`s and destroys of the scopes it leaves, and the run
+  exits 1.
+
+Run as `shop.ok`, the program above prints `10` and exits 0; before that, its
+stderr gets:
+
+```text
+unimplemented at "shop.ok" line 9
+unimplemented at "shop.ok" line 13
+unimplemented at "shop.ok" line 20
+```
+
+```okkama,fail
+module stub;
+
+main() is int {
+    let x = ...;
+    0;
+}
+```
+```error
+example.ok:4:13: syntax error at "...": Expect expression.
+  |
+4 |     let x = ...;
+  |             ^^^
 ```
 
 ## 7. Ownership and resources
@@ -1542,6 +1624,7 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
               | "throw" [ expression ] ) [ "if" expression ] ";"
             | "defer" expression ";"
             | "confirm" expression [ "else" ( "throw" | "panic" ) expression ] ";"
+            | "..." ";"                            (* a stub, §6.1 *)
             | expression [ "if" expression ] ";" ;
 
 expression  = binary [ "else" ( "throw" expression | expression ) ] ;
