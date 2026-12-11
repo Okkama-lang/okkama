@@ -371,6 +371,10 @@ impl Parser<'_> {
             }
             (None, Vec::new(), patterns)
         };
+        // A `catch` pattern binds names and `_` only: no guard (#1242).
+        if self.check(TokenKind::If) {
+            return Err(self.error_here("Catch patterns take no guard; test the error inside the catch."));
+        }
         if !self.check(TokenKind::LeftBrace) {
             return Err(self.error_here("Expect \"{\" before catch body."));
         }
@@ -454,8 +458,9 @@ impl Parser<'_> {
         Ok(IfStmt { condition, then_block, else_branch, span: start.to(end) })
     }
 
-    /// After `match`: `expr "{" ("case" patterns body | "else" body)* "}"`, where a body is a block or, in the
-    /// compact form (#893), `":" expression ";"`. `case _` is the remainder, another spelling of `else`.
+    /// After `match`: `expr "{" ("case" patterns ("if" expr)? body | "else" body)* "}"`, where a body is a block
+    /// or, in the compact form (#893), `":" expression ";"`. `case _` is the remainder, another spelling of `else`;
+    /// `if expr` is the case's guard (#1242).
     /// Shared by statements and expressions.
     pub(super) fn finish_match(&mut self, start: Span) -> PResult<MatchBody> {
         let subject = self.expression()?;
@@ -487,13 +492,12 @@ impl Parser<'_> {
                 while self.eat(TokenKind::Comma) {
                     patterns.push(self.expression()?);
                 }
-                // Guards are not part of the language (#288): say so instead of expecting a block.
-                if self.check(TokenKind::If) {
-                    return Err(self.error_here("Case guards are not supported; test the binding inside the case."));
-                }
+                // A guard (#1242): the case runs only when it holds.
+                let guard = if self.eat(TokenKind::If) { Some(self.expression()?) } else { None };
                 let (body, compact) = self.case_body()?;
                 cases.push(MatchCase {
                     patterns,
+                    guard,
                     span: keyword.span.to(body.span),
                     body,
                     compact,

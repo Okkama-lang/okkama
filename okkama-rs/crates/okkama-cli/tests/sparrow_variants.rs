@@ -432,13 +432,59 @@ fn nested_pattern_mistakes_are_rejected() {
             "Unreachable case: earlier cases already cover Maybe.some(Maybe.none)",
         ),
         (
-            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(Maybe.some(1)) { 0; } else { 1; } } }",
-            "Literal patterns are not supported inside a variant pattern",
+            "main() is int { match Maybe.some(Maybe.some(1.5)) { case Maybe.some(Maybe.some(1.5)) { 0; } else { 1; } } }",
+            "Float patterns are not supported; compare in the case body",
         ),
     ] {
         let error = lower(source).unwrap_err();
         assert!(error.contains(diagnostic), "{source}: {error}");
     }
+}
+
+/// #1241: literal and payload-free enum subpatterns choose by the scalar
+/// `==`, one comparison chain per tested payload, with a default.
+#[test]
+fn literal_and_enum_subpatterns_run() {
+    check(
+        "enum Op = (add, sub, mul); enum E = (num(v is int), bin(op is Op, l is E, r is E), word(w is string), mark(c is char, on is bool)); \
+         object M { M(); \
+         f(e is E) is int { match e { case E.bin(Op.add, E.num(0), r) { self.f(r); } case E.bin(Op.add, l, r) { self.f(l) + self.f(r); } \
+         case E.bin(Op.sub, l, r) { self.f(l) - self.f(r); } case E.bin(_, _, _) { 50; } case E.num(-1) { 7; } case E.num(0x10) { 16; } \
+         case E.num(0b11) { 3; } case E.num(n) { n; } case E.word(\"let\") { 1; } case E.word(_) { 2; } \
+         case E.mark('x', true) { 4; } case E.mark('x', false) { 5; } case E.mark(_, _) { 6; } } } } \
+         main() is int { let m = M(); \
+         m.f(E.bin(Op.add, E.num(0), E.num(9))) * 0 + m.f(E.bin(Op.sub, E.num(16), E.num(3))) + m.f(E.num(-1)) + m.f(E.num(0x10)) \
+         + m.f(E.num(3)) + m.f(E.num(4)) + m.f(E.word(\"let\")) + m.f(E.word(\"var\")) + m.f(E.mark('x', true)) \
+         + m.f(E.mark('x', false)) + m.f(E.mark('y', true)) + m.f(E.bin(Op.mul, E.num(1), E.num(1))) + m.f(E.bin(Op.add, E.num(1), E.num(0))); }",
+        // 13 + 7 + 16 + 3 + 4 + 1 + 2 + 4 + 5 + 6 + 50 + 1
+        "112",
+    );
+}
+
+/// #1242: a false guard goes on with the next rows, a guarded arm reached
+/// by several alternatives runs once per value, a guard reads the payload
+/// without moving it (the arm after a false guard still has it), a
+/// throwing guard leaves the match like a throw in a body, and a scalar
+/// match's guard covers every value of its case.
+#[test]
+fn guards_fall_through_borrow_and_throw() {
+    check(
+        "enum E = (a, b, text(s is string), pair(x is Maybe<int>, y is int)); enum Oops is Error = (bad(code is int)); \
+         object M { M(); long(s is string) is bool { s.length() > 3; } boom(v is int) is bool { throw Oops.bad(v); } \
+         f(e is E, gate is bool) is int { match e { case E.a, E.b if gate { 1; } case E.a { 2; } case E.b { 3; } \
+         case E.text(s) if self.long(s) { 10; } case E.text(s) { s.length(); } \
+         case E.pair(Maybe.some(x), y) if x == y { 20; } case E.pair(Maybe.some(x), y) if y < 0 && self.boom(y) { 0; } \
+         case E.pair(Maybe.some(x), _) { x; } case E.pair(Maybe.none, y) { y; } } } \
+         g(e is E) is int { try { self.f(e, false); } catch Oops.bad(code) { 100 - code; } } \
+         s(n is int, gate is bool) is int { match n { case 1, 7 if gate { 40; } case 7 { 5; } else { 0; } } } } \
+         main() is int { let m = M(); \
+         m.f(E.a, true) + m.f(E.b, true) + m.f(E.a, false) + m.f(E.b, false) \
+         + m.f(E.text(\"long text\"), false) + m.f(E.text(\"ab\"), false) \
+         + m.f(E.pair(Maybe.some(4), 4), false) + m.f(E.pair(Maybe.some(4), 5), false) + m.f(E.pair(Maybe.none, 6), false) \
+         + m.g(E.pair(Maybe.some(1), -30)) + m.s(7, false) + m.s(1, true) + m.s(1, false); }",
+        // 1 + 1 + 2 + 3 + 10 + 2 + 20 + 4 + 6 + 130 + 5 + 40 + 0
+        "224",
+    );
 }
 
 /// #288 review: an arm with several alternatives (the one flat shape whose

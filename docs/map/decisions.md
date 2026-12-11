@@ -24,6 +24,37 @@ the session's memory; older rulings live in the commits and tickets named.
   CLI and the OCS path; `build`/`exec`/`sparrow`/playground are not changed by this ruling.
 - **Constant collections** (#1437): array and map differences in constants compute as at run time.
 
+## Literal subpatterns and case guards (#1241, #1242; owner's contract 2026-12-12, details settled by me)
+
+- Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md): inside a variant pattern, int literals
+  (decimal, hex, binary, leading `-`), string, char, `true`/`false`, payload-free enum cases; floats refused (`Float
+  patterns are not supported; compare in the case body`); a constant's name binds and keeps #1244's error. An int,
+  string or char column is covered by `_` or a name only (witness `_`), bool by `true` and `false`, an enum by its
+  cases. Scalar `match` uses the same checker; only acceptance change: a bool `match` with `true` and `false` is
+  exhaustive. Guards `case P [, P…] if cond` (block or compact), one guard for all patterns, `bool`, bindings
+  borrowed, patterns first then the guard, false continues; a guarded row never covers but can be unreachable; it may
+  call and throw; no await (`Guards cannot await; await before the match`); no guards in `catch`; scalar guards.
+- Settled, 2026-12-12: literals are `thir::Pat::Value` of a `Constant` whose type equals the payload's exactly; an
+  int literal in a float payload gets the float message; an int literal in a byte payload is refused like a scalar
+  byte `match` refuses it (`Cannot compare byte and int` there, `Pattern 7 cannot match payload` here). `Op.add(x)`
+  is `Wrong number of variant pattern bindings`.
+- Settled: one redundancy wording for both matches: a flat repeat of an earlier unguarded row's case or literal is
+  `Duplicate variant pattern` (an enum or variant case) or `Duplicate case pattern` (a literal or bool), any other
+  cover `Unreachable case: earlier cases already cover P`. A scalar pattern the checker cannot see into (a local, a
+  call, a cast, a float) is checked as a guarded `_` and never reported, so nothing the base accepted is refused.
+- Settled: a guard is THIR `MatchArm.guard`, a block of the arm's binding `let`s (payload reads, borrows) and the
+  condition; the arm body re-reads them. The decision tree gets `Decision::Guard { row, fail }`; a guarded match
+  enters its shared arms and subtrees through `join`, because a guard may rebind a successor local (an `if`
+  expression in the guard); unguarded matches keep their bytecode (1732 programs identical). The witness of a column
+  no unguarded row names is `_` in the flat path too (the walk's answer).
+- Settled messages: `Guard must be bool, got T` (the `expect` wording), `Catch patterns take no guard; test the
+  error inside the catch.` (parse error at `if`).
+- Not decided (owner): `case _ if cond` is refused today (variant: `Expected an enum variant pattern`; scalar:
+  `Undefined variable "_"`); options: a guarded remainder row that never covers, or a dedicated refusal. The
+  sketch's scalar `case n if n < 0` does not bind: in a scalar `match` a name is a value compared by `==` (a local,
+  #992 constants); options: keep (write `case _ if …` once allowed), bind an unknown name, or bind every name
+  (breaking).
+
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 
 - Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,

@@ -1407,6 +1407,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
     }
 
+    /// A THIR constant as an IR one.
+    fn ir_constant(&self, constant: &thir::Constant, span: Span) -> Result<Constant> {
+        Ok(match constant {
+            thir::Constant::Int(text) => {
+                Constant::Int(IntValue::parse(text).ok_or_else(|| LoweringError::internal(span, "malformed integer constant"))?)
+            }
+            thir::Constant::Float(bits) => Constant::Float(*bits),
+            thir::Constant::Str(text) => Constant::Str(text.clone()),
+            thir::Constant::Char(ch) => Constant::Char(*ch),
+            thir::Constant::Bool(value) => Constant::Bool(*value),
+            thir::Constant::Byte(value) => Constant::Byte(*value),
+        })
+    }
+
     fn constant(&mut self, constant: Constant, span: Span) -> Typed {
         let ty = constant.ty();
         self.emit(InstKind::Const(constant), ty, span)
@@ -2373,21 +2387,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let span = expr.span;
         match &expr.kind {
             ExprKind::Constant(constant) => {
-                let constant = match constant {
-                    thir::Constant::Int(text) => {
-                        Constant::Int(IntValue::parse(text).ok_or_else(|| {
-                            LoweringError::internal(
-                                span,
-                                "malformed integer constant",
-                            )
-                        })?)
-                    }
-                    thir::Constant::Float(bits) => Constant::Float(*bits),
-                    thir::Constant::Str(text) => Constant::Str(text.clone()),
-                    thir::Constant::Char(ch) => Constant::Char(*ch),
-                    thir::Constant::Bool(value) => Constant::Bool(*value),
-                    thir::Constant::Byte(value) => Constant::Byte(*value),
-                };
+                let constant = self.ir_constant(constant, span)?;
                 Ok(Out::Value(self.constant(constant, span)))
             }
             ExprKind::Global(constant) => {
@@ -3513,6 +3513,9 @@ fn assigned_in_expr(expr: &thir::Expr, locals: &mut Vec<LocalId>, fields: &mut V
         ExprKind::Match(body) => {
             assigned_in_expr(&body.subject, locals, fields);
             for arm in &body.arms {
+                if let Some(guard) = &arm.guard {
+                    assigned_in_block(guard, locals, fields);
+                }
                 assigned_in_block(&arm.body, locals, fields);
             }
             if let Some(block) = &body.else_block {

@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Oops is Error = (bad(code is int));
+
+object Probe {
+    Probe();
+    boom(code is int) is bool { throw Oops.bad(code); }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe();
+    let m = Maybe.some(3);
+    out.writeln("before");
+    let n = match m {
+        case Maybe.some(v) if p.boom(v): 1;
+        case Maybe.some(v): v;
+        case Maybe.none: 0;
+    };
+    out.writeln("after " + n.string());
+    0;
+}

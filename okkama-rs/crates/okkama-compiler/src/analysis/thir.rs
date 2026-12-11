@@ -156,7 +156,7 @@ pub struct Expr {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Constant {
     /// Каноническая десятичная запись.
     Int(String),
@@ -598,10 +598,23 @@ pub struct Match {
 #[derive(Clone, Debug)]
 pub struct MatchArm {
     pub pats: Vec<Pat>,
+    /// `case p if cond` (#1242): the arm's binding `let`s again, then `cond`
+    /// as the block's value. It runs after a pattern matched; when false,
+    /// matching goes on with the next rows. The bindings only read payloads,
+    /// so nothing moves before the guard holds.
+    pub guard: Option<Block>,
     pub body: Block,
 }
 
 impl MatchArm {
+    /// The guard's condition, without the binding `let`s before it.
+    pub fn condition(&self) -> Option<&Expr> {
+        self.guard.as_ref().and_then(|guard| match guard.stmts.last().map(|stmt| &stmt.kind) {
+            Some(StmtKind::Expr(value)) => Some(value),
+            _ => None,
+        })
+    }
+
     /// The value patterns of a scalar match, compared with `==`.
     pub fn values(&self) -> impl Iterator<Item = &Expr> {
         self.pats.iter().filter_map(|pat| match &pat.kind {
@@ -773,7 +786,11 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         }
         ExprKind::Match(found) => {
             expr_uses_receiver(&found.subject)
-                || found.arms.iter().any(|arm| arm.values().any(expr_uses_receiver) || block_uses_receiver(&arm.body))
+                || found.arms.iter().any(|arm| {
+                    arm.values().any(expr_uses_receiver)
+                        || arm.guard.as_ref().is_some_and(block_uses_receiver)
+                        || block_uses_receiver(&arm.body)
+                })
                 || found.else_block.as_ref().is_some_and(block_uses_receiver)
         }
         ExprKind::Loop(block) | ExprKind::Block(block) => block_uses_receiver(block),
@@ -963,7 +980,11 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         }
         ExprKind::Match(found) => {
             one(&found.subject)
-                + found.arms.iter().map(|arm| arm.values().map(one).sum::<usize>() + block(&arm.body)).sum::<usize>()
+                + found
+                    .arms
+                    .iter()
+                    .map(|arm| arm.values().map(one).sum::<usize>() + arm.guard.as_ref().map_or(0, block) + block(&arm.body))
+                    .sum::<usize>()
                 + found.else_block.as_ref().map_or(0, block)
         }
         ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
@@ -1132,6 +1153,9 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
             visit(&found.subject);
             for arm in &found.arms {
                 arm.values().for_each(&mut *visit);
+                if let Some(guard) = &arm.guard {
+                    each_block_expr(guard, visit);
+                }
                 each_block_expr(&arm.body, visit);
             }
             if let Some(block) = &found.else_block {

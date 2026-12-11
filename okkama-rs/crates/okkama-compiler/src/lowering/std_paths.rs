@@ -350,6 +350,9 @@ impl Rewrite {
             for pattern in &mut case.patterns {
                 self.expr(pattern, false);
             }
+            if let Some(guard) = &mut case.guard {
+                self.expr(guard, false);
+            }
             self.block(&mut case.body);
         }
         if let Some(block) = &mut body.else_block {

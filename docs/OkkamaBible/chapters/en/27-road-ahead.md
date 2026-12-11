@@ -80,13 +80,8 @@ finding.
 
 Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
 were the largest difference between Okkama's enums and the algebraic data
-types of ML, Rust or Haskell (Section 16.7). What remains is smaller:
-
-- **Literal patterns and guards.** A literal or a payload-free enum case
-  inside a variant pattern (`case Reading.value(0)`, #1241) and a guard
-  (`case Maybe.some(x) if x > 0`, #1242) are refused; the field is bound and
-  compared in the branch. The pattern checker was built so that literals can join it
-  without another rewrite.
+types of ML, Rust or Haskell (Section 16.7). Literal patterns (#1241) and
+guards (#1242) followed in 0.7.9.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched

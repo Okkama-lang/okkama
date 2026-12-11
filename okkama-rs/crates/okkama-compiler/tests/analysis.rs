@@ -2581,9 +2581,9 @@ fn find_takes_the_expected_element_as_a_boundary() {
 }
 
 /// #288: a nested variant pattern names what is missing by a witness, an arm
-/// that earlier arms cover together is unreachable, and what this release
-/// does not take inside a variant pattern is a semantic error. Flat matches
-/// keep their wording.
+/// that earlier arms cover together is unreachable, and what a variant
+/// pattern does not take is a semantic error. Flat matches keep their
+/// wording.
 #[test]
 fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
     let program = |body: &str| {
@@ -2599,16 +2599,8 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
             "Non-exhaustive match: missing Pair.both(Maybe.none, _)",
         ),
         (
-            "match p { case Pair.both(Maybe.some(_), 1) { 0; } else { 1; } }",
-            "Literal patterns are not supported inside a variant pattern",
-        ),
-        (
-            "match p { case Pair.both(Maybe.some(-1), _) { 0; } else { 1; } }",
-            "Literal patterns are not supported inside a variant pattern",
-        ),
-        (
-            "match e { case E.bin(Op.plus, _) { 0; } else { 1; } }",
-            "Payload-free enum patterns are not supported inside a variant pattern",
+            "match p { case Pair.both(Maybe.some(_), 1.5) { 0; } else { 1; } }",
+            "Float patterns are not supported; compare in the case body",
         ),
         (
             "match e { case E.opt(Presence.some(x)) { 0; } else { 1; } }",
@@ -2653,12 +2645,12 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
     }
     // A reported pattern leaves no gap and hides nothing: one message each.
     assert_eq!(
-        messages(&program("match e { case E.opt(Maybe.some(0)) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
-        ["Literal patterns are not supported inside a variant pattern"]
+        messages(&program("match e { case E.opt(Maybe.some(\"0\")) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
+        ["Pattern \"0\" cannot match payload \"value\" of type int"]
     );
     assert_eq!(
-        messages(&program("match p { case Pair.both(m, 1) { 0; } case Pair.none { 1; } else { 2; } }")),
-        ["Literal patterns are not supported inside a variant pattern"]
+        messages(&program("match p { case Pair.both(m, 'x') { 0; } case Pair.none { 1; } else { 2; } }")),
+        ["Pattern 'x' cannot match payload \"second\" of type int"]
     );
     // Valid nested matches, generic and recursive, check cleanly.
     let valid = "enum Expr = (num(v is int), add(l is Expr, r is Expr), neg(e is Expr)); \
@@ -2668,6 +2660,155 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
                  let b = match m { case Maybe.some(Maybe.some(v)) { v; } case Maybe.some(Maybe.none) { 0; } case Maybe.none { -1; } }; \
                  a + b; } } main() is int { 0; }";
     assert_eq!(messages(valid), Vec::<String>::new());
+}
+
+/// #1241: int (decimal, hex, binary, negative), string, char and bool
+/// literals and payload-free enum cases are subpatterns of a variant
+/// pattern. An int, string or char column is covered by a wildcard only and
+/// its witness is `_`; bool by `true` and `false`; an enum by its cases.
+/// Floats and constants are refused.
+#[test]
+fn literal_and_enum_subpatterns_check_like_cases() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); \
+             enum T = (num(v is int), op(o is Op, l is int), word(w is string), mark(c is char, on is bool), real(x is float), raw(b is byte)); \
+             const LIMIT = 3; object Q {{ Q(); f(t is T) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    let rest = "case T.real(_): 10; case T.raw(_): 11;";
+    let valid = format!(
+        "match t {{ case T.num(0): 0; case T.num(-1): 1; case T.num(0x10): 2; case T.num(0b11): 3; case T.num(n): n; \
+         case T.op(Op.plus, 0): 4; case T.op(Op.minus, l): l; case T.op(_, _): 5; case T.word(\"let\"): 6; case T.word(_): 7; \
+         case T.mark('x', true): 8; case T.mark(_, false): 9; case T.mark(_, true): 12; {rest} }}"
+    );
+    assert_eq!(messages(&program(&valid)), Vec::<String>::new());
+    let float = "Float patterns are not supported; compare in the case body";
+    for (body, expected) in [
+        ("match t { case T.real(1.5): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.real(-0.0): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.real(1): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.num(2.0): 0; else { 1; } }".to_string(), float.to_string()),
+        (
+            "match t { case T.num(LIMIT): 0; else { 1; } }".to_string(),
+            "Constant \"LIMIT\" cannot be rebound by a pattern; bind another name".to_string(),
+        ),
+        ("match t { case T.num(\"x\"): 0; else { 1; } }".to_string(), "Pattern \"x\" cannot match payload \"v\" of type int".to_string()),
+        ("match t { case T.mark(1, _): 0; else { 1; } }".to_string(), "Pattern 1 cannot match payload \"c\" of type char".to_string()),
+        ("match t { case T.op(Op.plus(1), _): 0; else { 1; } }".to_string(), "Wrong number of variant pattern bindings".to_string()),
+        ("match t { case T.op(Op.times, _): 0; else { 1; } }".to_string(), "Unknown enum variant".to_string()),
+        ("match t { case T.op(_, Op.plus): 0; else { 1; } }".to_string(), "Pattern Op.plus cannot match payload \"l\" of type int".to_string()),
+        ("match t { case T.num(-x): 0; else { 1; } }".to_string(), "Expected a binding or _ in variant pattern".to_string()),
+        ("match t { case T.mark(_, !true): 0; else { 1; } }".to_string(), "Expected a binding or _ in variant pattern".to_string()),
+        // Witnesses: `_` for an infinite column, the missing value of a bool or an enum.
+        (
+            format!("match t {{ case T.num(0): 0; case T.op(_, _): 1; case T.word(_): 2; case T.mark(_, _): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.num(_)".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(Op.plus, _): 1; case T.word(_): 2; case T.mark(_, true): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.op(Op.minus, _), T.mark(_, false)".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(_, _): 1; case T.word(\"a\"): 2; case T.mark('a', _): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.word(_), T.mark(_, _)".to_string(),
+        ),
+        // Redundancy: a repeated literal (in any spelling), and rows that cover a column together.
+        (
+            "match t { case T.num(1): 0; case T.num(0x1): 1; else { 2; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.num(1)".to_string(),
+        ),
+        (
+            "match t { case T.op(Op.plus, _): 0; case T.op(Op.minus, _): 1; case T.op(o, _): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.op(o, _)".to_string(),
+        ),
+        (
+            "match t { case T.mark(_, true): 0; case T.mark(_, false): 1; case T.mark(c, b): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.mark(c, b)".to_string(),
+        ),
+        (
+            "match t { case T.word(\"a\"): 0; case T.word(_): 1; case T.word(\"b\"): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.word(\"b\")".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(Op.plus, _): 1; case T.op(Op.minus, _): 2; case T.word(_): 3; case T.mark(_, true): 4; case T.mark(_, false): 5; {rest} else {{ 6; }} }}"),
+            "Unreachable else: the cases already cover every value".to_string(),
+        ),
+    ] {
+        assert_eq!(messages(&program(&body)), [expected.as_str()], "{body}");
+    }
+}
+
+/// #1241: a scalar `match` is checked by the variant checker. What it
+/// accepts is unchanged; a repeated value keeps its message, and a value the
+/// checker cannot see into (a local, a call, a float) is never reported.
+#[test]
+fn a_scalar_match_shares_the_variant_checker() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); object Q {{ Q(); f(n is int, s is string, c is char, b is bool, o is Op, x is float) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        ("match n { case 1: 0; case 0x1: 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match n { case -1, 2, -1: 0; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match s { case \"a\", \"a\": 0; else { 1; } }", vec!["Duplicate case pattern"]),
+        ("match c { case 'a': 0; case 'a': 1; else { 1; } }", vec!["Duplicate case pattern"]),
+        ("match b { case true: 0; case true: 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match o { case Op.plus: 0; case Op.plus: 1; else { 2; } }", vec!["Duplicate variant pattern"]),
+        ("match b { case true: 0; case false: 1; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        ("match o { case Op.plus, Op.minus: 0; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        ("let k = match b { case true: 0; case false: 1; }; k;", vec![]),
+        ("let k = match o { case Op.plus: 0; case Op.minus: 1; }; k;", vec![]),
+        ("let k = match b { case true: 0; }; k;", vec!["match over bool does not cover false, so it has no value here; add the case or an `else` branch"]),
+        ("let m = 3; let k = match n { case m: 0; case m: 1; else { 2; } }; k;", vec![]),
+        ("let k = match b { case true: 0; case false: 1; case b: 2; }; k;", vec![]),
+        ("match x { case 1.5: 0; case 1.5: 1; else { 2; } }", vec![]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
+/// #1242: `case P if cond`: `cond` is a bool over the case's bindings; a
+/// guarded row covers nothing but can be unreachable; a guard may not await.
+#[test]
+fn case_guards_check_bool_conditions_over_the_bindings() {
+    let program = |body: &str| {
+        format!(
+            "enum Pair = (both(first is Maybe<int>, second is int), none); \
+             object Q {{ Q(); g(v is int) is bool {{ v > 0; }} async later(v is int) is bool {{ v > 0; }} \
+             async f(p is Pair, m is Maybe<int>, n is int, b is bool) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        // Valid: a guard over the bindings, alternatives under one guard, a scalar guard.
+        ("match m { case Maybe.some(x) if x > 0 && self.g(x): x; case Maybe.some(y): -y; case Maybe.none: 0; }", vec![]),
+        ("match p { case Pair.both(Maybe.some(x), y) if x == y { x; } case Pair.both(_, y): y; case Pair.none: 0; }", vec![]),
+        ("match n { case 1, 2 if self.g(n): 0; case 1: 1; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(_): 1; case Maybe.none if self.g(n): 0; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.some(_): 1; case Maybe.none: 0; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        // A guarded row covers nothing.
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.none: 0; }", vec!["Non-exhaustive match: missing some"]),
+        (
+            "match p { case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.both(Maybe.none, _): 0; case Pair.none: 1; }",
+            vec!["Non-exhaustive match: missing Pair.both(Maybe.some(_), _)"],
+        ),
+        ("let k = match b { case true if self.g(n): 0; case false: 1; }; k;", vec!["match over bool does not cover true, so it has no value here; add the case or an `else` branch"]),
+        // ... but can be unreachable.
+        ("match m { case Maybe.some(_): 0; case Maybe.some(x) if x > 0: x; case Maybe.none: 1; }", vec!["Duplicate variant pattern"]),
+        (
+            "match p { case Pair.both(_, _): 0; case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.none: 1; }",
+            vec!["Unreachable case: earlier cases already cover Pair.both(Maybe.some(x), _)"],
+        ),
+        ("match n { case 1: 0; case 1 if self.g(n): 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        // The condition.
+        ("match m { case Maybe.some(x) if x: x; else { 0; } }", vec!["Guard must be bool, got int"]),
+        ("match m { case Maybe.some(x) if y > 0: x; else { 0; } }", vec!["Undefined variable \"y\""]),
+        ("match m { case Maybe.some(x) if await self.later(x): x; else { 0; } }", vec!["Guards cannot await; await before the match"]),
+        ("match n { case 1 if await self.later(n): 0; else { 1; } }", vec!["Guards cannot await; await before the match"]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
 }
 
 /// #288: a match whose decision tree would grow past its budget is a semantic

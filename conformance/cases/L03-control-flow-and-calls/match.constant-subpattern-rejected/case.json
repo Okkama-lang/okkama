@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.constant-subpattern-rejected",
+  "title": "match.constant-subpattern-rejected",
+  "purpose": "Verify a constant name inside a variant pattern is not taken as its value.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ]
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
+    "expected_basis": "#1241 contract: an identifier in a pattern binds; a constant name cannot be rebound by a pattern, so the program is rejected."
+  },
+  "status": "mandatory"
+}

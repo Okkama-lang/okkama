@@ -1456,6 +1456,10 @@ impl<'s> Printer<'s> {
                 p.word("case ");
                 let tail = if case.compact { ":".len() } else { " {".len() };
                 p.filled(&case.patterns, tail, |p, pattern| p.expr(pattern), |pattern| pattern.span);
+                if let Some(guard) = &case.guard {
+                    p.word(" if ");
+                    p.expr(guard);
+                }
                 if case.compact {
                     p.word(": ");
                     p.compact_value(&case.body);

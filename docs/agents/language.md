@@ -508,14 +508,18 @@ A variant may carry itself, directly or through an array, `Maybe`, an
 object or another variant; it needs a case that ends the recursion, an
 error enum cannot contain itself, and a generic one cannot grow its type
 arguments. `==` compares such values at any depth. A payload pattern is a
-name, `_` or a variant pattern (nested up to the parser's depth limit); the
-first case whose whole pattern matches runs. Refused inside a variant
-pattern: literals (`Literal patterns are not supported inside a variant
-pattern`), payload-free enum cases, guards (`case p if c`), grouping
-(`(x)`), and a constant's name (`Constant "zero" cannot be rebound by a
-pattern; bind another name`: a pattern never rebinds a constant); a `catch`
-pattern binds names and `_` only. A gap is named by a
-witness, and a case earlier cases cover is an error:
+name, `_`, a variant pattern (nested up to the parser's depth limit), a
+payload-free enum case (`Op.add`) or a literal: an int (decimal, hex or
+binary, with a leading `-`), a string, a char, `true` or `false`, matched by
+the scalar `==`. The first case whose whole pattern matches, and whose guard
+holds (below), runs. Refused inside a variant pattern: a float (`Float
+patterns are not supported; compare in the case body`), grouping (`(x)`),
+and a constant's name (`Constant "zero" cannot be rebound by a pattern; bind
+another name`: a name in a pattern always binds); a `catch` pattern binds
+names and `_` only and takes no guard. An int, string or char payload is
+covered only by `_` or a name, a bool by `true` and `false`, an enum by its
+cases. A gap is named by a witness (`_` for an uncovered int, string or
+char), and a case earlier cases cover is an error:
 
 ```okkama,run
 module eval;
@@ -529,7 +533,8 @@ object Calc {
     eval(e is Expr) is int {
         match e {
             case Expr.neg(Expr.neg(inner)) { self.eval(inner); }
-            case Expr.add(Expr.num(a), Expr.num(b)) { a + b; }
+            case Expr.add(Expr.num(0), right) { self.eval(right); }
+            case Expr.add(Expr.num(a), Expr.num(b)) if a > 0 { a + b; }
             case Expr.add(left, right) { self.eval(left) + self.eval(right); }
             case Expr.neg(inner) { 0 - self.eval(inner); }
             case Expr.num(value) { value; }
@@ -1084,10 +1089,16 @@ every branch; `else if` chains work everywhere. The compact form
 blocks.
 
 **`match`** compares the subject with each case by `==`, or takes a variant
-apart with `Enum.case(name, _)` (one level deep; no ranges). There is no
-fall-through. `case a, b` lists values; `case _` or `else { … }` takes the
-rest; `case p: value;` is a compact case. A `match` used as a value, or over
-a variant, must cover every case or have a remainder.
+apart with patterns (3.6; no ranges). There is no fall-through. `case a, b`
+lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
+compact case. `case p, q if cond` adds a guard to the case: a `bool` checked
+after a pattern matched, which sees the case's bindings (read, never moved);
+when it is false, matching goes on with the next cases. A guard may call
+actions and throw (the throw leaves the `match` like one in a case body), but
+not await (`Guards cannot await; await before the match`). A guarded case
+never counts toward covering, and like any case it is an error when earlier
+cases cover it. A `match` used as a value, or over a variant, must cover
+every case or have a remainder; `true` and `false` cover a bool.
 
 ```okkama,run
 module choosing;
@@ -1103,6 +1114,7 @@ object Grade {
     verdict() is string {
         match self.letter() {
             case "A", "B" { "pass"; }
+            case "C" if score >= 45 { "resit"; }
             else { "retake"; }
         }
     }
@@ -1657,7 +1669,7 @@ primary     = literal | NAME | "self" | "(" expression ")"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" | expression { "," expression } )
+match       = "match" expression "{" { "case" ( "_" | expression { "," expression } [ "if" expression ] )
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
 try         = "try" block { "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block } ;
 type        = "@" type | "%" type ":" type

@@ -314,10 +314,13 @@ impl Linter<'_, '_> {
             }
             let cases = &self.registry.enums[id.0].cases;
             let mut seen = vec![false; cases.len()];
-            for pattern in matched.arms.iter().flat_map(|arm| arm.values()) {
-                match &pattern.kind {
-                    ExprKind::EnumCase { ty, case } if ty == id => seen[*case] = true,
-                    _ => return,
+            for arm in &matched.arms {
+                for pattern in arm.values() {
+                    match &pattern.kind {
+                        // A guarded case covers nothing (#1242).
+                        ExprKind::EnumCase { ty, case } if ty == id => seen[*case] |= arm.guard.is_none(),
+                        _ => return,
+                    }
                 }
             }
             let missing: Vec<&str> = cases
@@ -665,6 +668,10 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
                 for pattern in arm.values() {
                     walk_expr(pattern, visit);
                 }
+                // The guard's binding `let`s repeat the body's: only its condition.
+                if let Some(condition) = arm.condition() {
+                    walk_expr(condition, visit);
+                }
                 walk_block(&arm.body, visit);
             }
             if let Some(block) = &found.else_block {
@@ -879,6 +886,7 @@ fn children_of<'b>(
             out.push(&found.subject);
             for arm in &found.arms {
                 out.extend(arm.values());
+                out.extend(arm.condition());
                 blocks.push(&arm.body);
             }
             if let Some(block) = &found.else_block {

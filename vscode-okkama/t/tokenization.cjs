@@ -64,6 +64,9 @@ let checks = 0;
   check('test.case("empty") {\n  test.ok(true);\n}', 0, 'test', 'variable.language.test.okkama');
   check('test.case("empty") {\n  test.ok(true);\n}', 0, 'case', 'keyword.control.conditional.okkama', true);
   check('match s { case Shape.dot: 0; }', 0, 'case', 'keyword.control.conditional.okkama');
+  // A case guard (#1242): `if` after the patterns is the conditional keyword, the patterns keep their scopes.
+  check('match o { case Order.paid(amount) if amount > 1000: review(o); }', 0, 'if', 'keyword.control.conditional.okkama');
+  check('match o { case Order.paid(amount) if amount > 1000 { review(o); } }', 0, 'paid', 'constant.other.enum.okkama');
   for (const declaration of ['cap Card {', 'cap Customer::Card {', 'cap Box::lowercase {', 'cap\nCustomer::Card\n{']) {
     const source = declaration + '\n label is string { "}"; }\n}';
     check(source, 0, 'cap', 'keyword.declaration.cap.okkama');
