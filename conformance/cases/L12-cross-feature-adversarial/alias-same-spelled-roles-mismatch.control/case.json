@@ -1,0 +1,39 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.alias-same-spelled-roles-mismatch.control",
+  "title": "positive control of L12.alias-same-spelled-roles-mismatch",
+  "purpose": "The fixture of L12.alias-same-spelled-roles-mismatch with its one offending expression repaired (`let p is money.Amount = Price();` for `let p is stock.Amount = Price();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.ALIAS-NOMINAL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "billing/money.ok",
+    "inventory/money.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L12.alias-same-spelled-roles-mismatch",
+    "expected_basis": "The program of L12.alias-same-spelled-roles-mismatch with `let p is money.Amount = Price();` in place of `let p is stock.Amount = Price();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

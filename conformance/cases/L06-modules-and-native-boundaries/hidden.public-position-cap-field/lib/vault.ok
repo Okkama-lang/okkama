@@ -1,0 +1,17 @@
+module lib/vault v1.0.0;
+
+hidden object Secret {
+    Secret();
+}
+
+hidden role Quiet {
+    hush() is int;
+}
+
+object Box {
+    has n is int;
+    Box(:n);
+    cap View {
+        secret is Secret { Secret(); }
+    }
+}

@@ -17,3 +17,4 @@ the record documents the failing implementation.
 | [DEF-010](DEF-010.md) | okkama-perl | `L02.string.trim-whitespace-set` | chomp removes a lone trailing CR |
 | [DEF-011](DEF-011.md) | okkama-perl | `L02.*-rejected`, `L05.array.byte-index-rejected` | numeric categories are promoted implicitly instead of requiring a cast |
 | [DEF-012](DEF-012.md) | okkama-perl | `L05.map.mixed-key-types-rejected` | a map literal accepts keys of different types |
+| [DEF-013](DEF-013.md) | okkama-rs | `L01.gram.test.body-checked-by-check` | the OCS check mode skips test bodies, which `okkama check` analyses |

@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+object Source {
+    Source();
+    async ready(v is int) is bool { v > 0; }
+    async pick(m is Maybe<int>) is int {
+        match m {
+            case Maybe.some(v) if v > 0: v;
+            case Maybe.some(_): 0;
+            case Maybe.none: 1;
+        }
+    }
+}
+
+main() is int { 0; }

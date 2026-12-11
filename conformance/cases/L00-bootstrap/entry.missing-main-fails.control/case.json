@@ -1,0 +1,39 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L00.entry.missing-main-fails.control",
+  "title": "positive control of L00.entry.missing-main-fails",
+  "purpose": "The fixture of L00.entry.missing-main-fails with its one offending expression repaired (`main() is int {\n    0;\n}\n\nobject Marker {` for `object Marker {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L00",
+  "contracts": [
+    {
+      "contract": "ENTRY.REQUIRED",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L00.entry.missing-main-fails",
+    "expected_basis": "The program of L00.entry.missing-main-fails with `main() is int {\n    0;\n}\n\nobject Marker {` in place of `object Marker {`; the cited reference accepts it, as check mode observes. It runs, not only checks: check accepts a module without main, so only a run tells the two apart (DEC-07, #1436)."
+  },
+  "status": "mandatory"
+}

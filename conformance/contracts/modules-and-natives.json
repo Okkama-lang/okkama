@@ -303,6 +303,24 @@
         "interaction": "n/a: linking happens before any other feature takes part (OUT-02)"
       },
       "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.ONE-FILE",
+      "title": "A program loads one file per module name: two files that declare the same module, even with different versions, are refused before execution",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.7"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: one physical file reached by two spellings is one file, which is MOD.FILE-IDENTITY",
+        "invalid": "required",
+        "interaction": "n/a: the major version in a type's identity cannot be observed in one program, because two files of one module name are refused before any type meets (OUT-07)"
+      },
+      "family": "Modules and native boundaries"
     }
   ]
 }

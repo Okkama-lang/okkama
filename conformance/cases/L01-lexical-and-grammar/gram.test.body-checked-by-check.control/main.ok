@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    Stdout().writeln("ran");
+    0;
+}
+
+test "refused only where tests are read" {
+    let x is int = 1;
+}

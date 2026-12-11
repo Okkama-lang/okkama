@@ -1,0 +1,6 @@
+module lib/vault;
+
+enum Secret = (a, b);
+
+hidden const KEPT = Secret.b;
+const LIST = [Secret.a];

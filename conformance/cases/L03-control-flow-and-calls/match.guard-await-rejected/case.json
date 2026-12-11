@@ -31,7 +31,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     }
   },
   "spec_refs": [
@@ -45,5 +49,6 @@
     "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
     "expected_basis": "#1242 contract: a guard may not await (Guards cannot await; await before the match)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.match.guard-await-rejected.control"
 }

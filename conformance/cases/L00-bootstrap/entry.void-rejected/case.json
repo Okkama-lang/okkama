@@ -43,5 +43,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 3: result declarations other than int (including void) MUST be rejected before executing the entry body; the body would print, so empty stdout also shows it did not run. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L00.entry.void-rejected.control"
 }

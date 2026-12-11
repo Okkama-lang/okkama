@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.2.0 from the cited contract text",
     "expected_basis": "spec 5.2.1: std is reserved and cannot name a variable. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L06.std-path.reserved-name.control"
 }

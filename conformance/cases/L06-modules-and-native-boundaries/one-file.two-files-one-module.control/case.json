@@ -1,0 +1,40 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.one-file.two-files-one-module.control",
+  "title": "positive control of L06.one-file.two-files-one-module",
+  "purpose": "The fixture of L06.one-file.two-files-one-module with its one offending expression repaired (`module shop/cash v2.0.0;` for `module shop/money v2.0.0;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.ONE-FILE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "a/money.ok",
+    "b/money.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.one-file.two-files-one-module",
+    "expected_basis": "The program of L06.one-file.two-files-one-module with `module shop/cash v2.0.0;` in place of `module shop/money v2.0.0;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}
