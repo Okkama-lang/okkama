@@ -6,6 +6,13 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+
+## Release 0.7.7: the micro A/B passes; package work stays out of the CHANGELOG (2026-12-11)
+
+- No cell past the band (29 reliable pairs in the noise, geomean −0.61%).
+- Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
+  packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
+  without a release and its version is skipped, once every package on its board is done.
 ## The server tells the request how its exchange ended; logs write from that (#1281; owner 2026-12-11)
 
 - A watcher on the request's context, not a completion Future: logging needs no task of its own and the server

@@ -6,6 +6,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.7] — 2026-12-11
+
+Okkama 0.7.7 continues the 0.7.x series with diagnostics and Blade. A built program that fails under `blade run`
+or `okkama exec` now shows the same source-level stack as `okkama run`, from a location map written beside the
+artifact (#1403), and a mistyped command-line option is answered with the declared spelling it clearly meant. Blade
+builds and runs several named programs of one project, alone or together (#1406). HTTP request logs say what the
+server actually wrote, from a report the server makes for each exchange (#1281). Sparrow's current version is
+called Tweed everywhere (#1426).
+
 ### Added
 
 - Blade: several programs in one project (#1406). `[apps."NAME"]` (a project-relative path such as `cmd/web`)
@@ -10720,7 +10729,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4

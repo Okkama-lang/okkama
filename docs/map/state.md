@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## Release 0.7.7 — release/077 (2026-12-11)
+
+Board v0.7.7 complete: #1403, #1406, #1281, #1426 (language and std) and the packages #1285–#1287 (their own repos,
+not in the CHANGELOG). Version 0.7.7 (5f275220b), CHANGELOG [0.7.7], the Bible rebuilt with okkama 0.7.7.
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.7/micro.html): v0.7.6 (tc-0760-rc, code a5d65e367)
+  against tc-0770-rc (5f275220b), A1 B1 B2 A2, 66 cells: 29 reliable pairs, all noise, geomean −0.61%; role-call
+  +13.3% inconclusive (seed spread 25%, noisy in 0.7.5 too).
+- Next: PR release/077 → main, tag v0.7.7 on the merge commit (explicit SHA, checked before push), Packages, then the
+  image (`gh workflow run image.yml --ref main -f version=0.7.7 -f publish=true`), main into develop.
+
 
 ## #1281 the server reports what it wrote — feature/1281-wire-outcome on feature/1403-source-stacks 047cb7bfb (2026-12-11)
 
