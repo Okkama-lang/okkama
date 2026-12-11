@@ -7,7 +7,6 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
-<<<<<<< HEAD
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 
 - Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,
@@ -39,7 +38,6 @@ the session's memory; older rulings live in the commits and tickets named.
   in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
 - A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
   `Registry::mark_key_params`.
-=======
 ## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
 
 1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
@@ -70,7 +68,6 @@ Choices the owner's specification left open, settled in the implementation:
   launch that started it already warned).
 - **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
   expression an unpack. Variadic parameters and ranges are unchanged.
->>>>>>> feature/1402-stubs
 
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
