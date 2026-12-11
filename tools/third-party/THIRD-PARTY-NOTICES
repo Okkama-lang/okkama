@@ -21,6 +21,11 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
       source: properties read from ICU4C 78 by okkama-rs/tools/runtime-data/gen-unicode.c; ICU's own code is not shipped
       in: okkama-runtime-core/data/unicode.dat (in okkama, sparrow)
       text: LICENSE.unicode
+  Unicode Character Database, regex property tables (17.0.0)
+      licence: Unicode-3.0
+      source: UCD 17.0.0 files from unicode.org (tools/data/ucd-17.0.0/manifest.json, SHA-256 pinned) by tools/generate-unicode-properties.py
+      in: okkama-runtime-core/src/regex_dialect/unicode.rs (in every binary that links okkama-runtime-core)
+      text: LICENSE.unicode
   Unicode IDNA Mapping Table (UTS #46) and Bidi_Class/Joining_Type (as in Net::IDN::UTS46 2.591 and Perl's Unicode::UCD)
       licence: Unicode-3.0
       source: okkama-rs/tools/runtime-data/gen-idna.pl; the Perl modules' code is not shipped
