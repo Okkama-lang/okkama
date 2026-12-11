@@ -1731,6 +1731,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
             tests: self.tests.clone(),
             functions,
             entry: self.entry,
+            unimplemented: self.reg.unimplemented_sites(),
             span: program.span,
             debug: ir::DebugInfo::default(),
         }

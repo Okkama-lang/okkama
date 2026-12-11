@@ -571,7 +571,22 @@ fn configured_runtime(
     Ok(runtime)
 }
 
+/// A launch warns of each `...` stub site of the program on stderr before any of its code runs (#1402), whether
+/// or not the site's code was kept or will run. The warnings never change how the run ends.
+fn warn_unimplemented(program: &okkama_sparrow::Program) {
+    if program.unimplemented.is_empty() {
+        return;
+    }
+    let mut text = String::new();
+    for site in &program.unimplemented {
+        text.push_str(&okkama_runtime_core::failure::unimplemented_message(&site.file, site.line));
+        text.push('\n');
+    }
+    let _ = okkama_runtime_core::stdout::write_error(text.as_bytes());
+}
+
 fn execute(runtime: &mut Box<runtime::Runtime>) -> Result<i64, Box<(Error, Option<Uncaught>)>> {
+    warn_unimplemented(&runtime.loaded.program);
     let result = runtime.run_entry(STACK_BYTES);
     if let Some(report) = runtime.stats_report() {
         // The program's buffered output goes first (#132).
@@ -707,6 +722,7 @@ fn test_program(
         return Err(Error("Test run requires at least one test".into()));
     }
     let names = tests.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    warn_unimplemented(&program);
     report_suite(&names, plan.seed, out, |index| {
         let function = tests[index].1;
         let declaration = &program.functions[function.0 as usize];
@@ -1156,7 +1172,7 @@ mod feature_tests {
     #[test]
     fn a_runtime_interprets_without_the_jit_or_when_chosen() {
         let program = okkama_sparrow::assemble(
-            "sparrow 19\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
+            "sparrow 20\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
         )
         .unwrap();
         let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::verified(program).unwrap()).unwrap());

@@ -1,0 +1,63 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.reached",
+  "title": "a stub that runs panics with its startup warning's text",
+  "purpose": "The program terminates unsuccessfully after the observable effects listed.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "ERR.PANIC",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/shop.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "panic"
+      ]
+    },
+    "stdout": {
+      "text": "10\ndeferred\n"
+    },
+    "stderr": {
+      "text": "unimplemented at \"lib/shop.ok\" line 7\nunimplemented at \"lib/shop.ok\" line 11\nunimplemented at \"lib/shop.ok\" line 18\nPanic: unimplemented at \"lib/shop.ok\" line 18\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs",
+    "expected_basis": "#1402: entering price(true) does not throw (the stub is on the untaken branch); price(false) reaches the stub of line 18, which fails with the warning's message; an uncaught failure runs the defers of the scopes it leaves and ends the run with its report. Owner 2026-12-12: warnings follow module load order (imports in the order imported, the root last), lines ascending within a file."
+  },
+  "status": "mandatory"
+}

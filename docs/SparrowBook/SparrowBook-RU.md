@@ -5,7 +5,7 @@ Sparrow — байткод Okkama: его пишет `okkama build`, а рант
 Sparrow (`sparrow`, `okkama exec`; его текущая версия — Tweed) проверяет его и исполняет
 как машинный код. Книга учит текстовой форме байткода — ассемблеру Sparrow
 (`.spa`) — настолько, чтобы читать то, что выдаёт компилятор, и писать
-программы вручную. Описана версия SPB 19, формат Okkama 0.6.7.
+программы вручную. Описана версия SPB 20, формат Okkama 0.7.9.
 
 Все примеры лежат в [examples/](examples/); при сборке книги каждый из них
 ассемблируется, проверяется и запускается, а показанный после примера
@@ -55,7 +55,7 @@ okkama exec prog.spb                       # запуск SPB внутри okkam
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 19
+sparrow 20
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -97,7 +97,7 @@ Hello, Sparrow!
 ## 3. Устройство файла
 
 ```text
-sparrow 19                      ; версия формата
+sparrow 20                      ; версия формата
 module "name" "version"         ; имя и версия модуля (можно "")
 type t0 …                       ; таблица типов по порядку
 enum enum0 "Name" ["a", "b"]    ; enum и его варианты
@@ -109,6 +109,7 @@ global g0 t3 f2 [data …]       ; константа модуля: тип, init
 function f0 "symbol" [async] [native "…"] [intrinsic "…" [obj…] [f…]] { … }
 entry f3                        ; main программы
 tests { test "name" f5 … }      ; или тестовый профиль
+unimplemented "app.ok" 12       ; место заглушки `...` в исходнике (#1402)
 ```
 
 Константа модуля (`const`, #153) — это global: его читает `global.get`, а
@@ -120,13 +121,19 @@ N пар ключ–значение. Init такой константы тол�
 тысяч строк стоит в файле по несколько байт на элемент и ни одной инструкции;
 до формата 15 каждый элемент был инструкцией init.
 
+Строка `unimplemented` (формат 20, #1402) называет заглушку `...` исходника:
+её файл и строку (с единицы). Запуск печатает в stderr
+`unimplemented at "app.ok" line 12` для каждой, раньше любого кода программы;
+код заглушки, где он остался, — `panic` с этим текстом.
+
 Каждая таблица индексируется по позиции, и индекс пишется явно: `t3`, `obj2`,
 `role0`, `f5`, `enum1`, `cap0`. Ассемблер проверяет, что индексы идут подряд,
 так что объявление не может незаметно сдвинуться. Тип может ссылаться только
 на более ранние типы (`type t3 array t0`).
 
 Дизассемблер печатает объявления в таком порядке: типы, enum, роли, объекты,
-handle, cap, функции, затем `entry` или `tests`; ассемблер принимает их в
+handle, cap, функции, затем `entry` или `tests`, затем места `unimplemented`;
+ассемблер принимает их в
 любом порядке, у каждой таблицы своя нумерация.
 
 ## 4. Типы
@@ -182,7 +189,7 @@ BigInt.
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 19
+sparrow 20
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -242,7 +249,7 @@ $ sparrow run factorial.spb
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 19
+sparrow 20
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -292,7 +299,7 @@ $ sparrow run fibonacci.spb; echo $?
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 19
+sparrow 20
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -382,7 +389,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 19
+sparrow 20
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -456,7 +463,7 @@ $ sparrow run collections.spb; echo $?
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 19
+sparrow 20
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -501,7 +508,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 19
+sparrow 20
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -589,7 +596,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 19
+sparrow 20
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -663,7 +670,7 @@ closing data.txt
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 19
+sparrow 20
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -711,7 +718,7 @@ async.
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 19
+sparrow 20
 module "testing" "1.0.0"
 type t0 int
 type t1 bool

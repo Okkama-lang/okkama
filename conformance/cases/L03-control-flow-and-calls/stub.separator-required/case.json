@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.separator-required",
+  "title": "a statement after `...` needs the separating `;`",
+  "purpose": "The implementation rejects the program before execution.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "invalid",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ]
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs",
+    "expected_basis": "#1402: `...` uses the expression statement's terminator rule: the `;` may be omitted only at the end of a block."
+  },
+  "status": "mandatory"
+}

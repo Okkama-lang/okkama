@@ -340,19 +340,25 @@ impl Walk<'_> {
 pub(super) fn source_modules<'a>(graph: &'a Graph, roots: &[Root<'a>]) -> Vec<SourceModule<'a>> {
     let mut modules = Vec::new();
     for (index, loaded) in graph.loaded.iter().enumerate() {
-        modules.push(source_module(&loaded.program, &graph.imports[index]));
+        modules.push(source_module(&loaded.program, &graph.imports[index], Some(&loaded.source)));
     }
-    for (position, (program, ..)) in roots.iter().enumerate() {
+    for (position, (program, _, source)) in roots.iter().enumerate() {
         modules.push(source_module(
             program,
             &graph.imports[graph.loaded.len() + position],
+            *source,
         ));
     }
     modules
 }
 
-fn source_module<'a>(program: &'a ast::Program, imports: &[(usize, usize)]) -> SourceModule<'a> {
+fn source_module<'a>(
+    program: &'a ast::Program,
+    imports: &[(usize, usize)],
+    source: Option<&'a crate::source::SourceFile>,
+) -> SourceModule<'a> {
     SourceModule {
+        source,
         path: module_path(program),
         program,
         imports: imports

@@ -77,6 +77,9 @@ pub enum StmtKind {
         name: Name,
         value: Expr,
     },
+    /// `...` (#1402): a stub. It never completes; reaching it panics with its site, and every launch of the
+    /// program warns of it first. Its `;` follows the expression statement's rule.
+    Unimplemented,
     /// `expr;` or `expr if cond;`. A statement-level `loop { }` is also an
     /// expression statement (its `;` is optional).
     Expr { expr: Expr, condition: Option<Expr> },

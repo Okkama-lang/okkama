@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.run-skips-fakes",
+  "title": "a production run does not warn of the stub in a fake's body",
+  "purpose": "Observe which stub sites a launch warns of in production and in test runs.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/rates.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the rulings of 2026-12-12",
+    "expected_basis": "Owner 2026-12-12: `run` warns only of the sites of the production code it loads; fake and test bodies are not production code, so stderr stays empty."
+  },
+  "status": "mandatory"
+}

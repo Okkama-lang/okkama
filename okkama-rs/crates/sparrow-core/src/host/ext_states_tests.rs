@@ -96,7 +96,7 @@ static DESCRIPTOR: okk_extension = okk_extension {
     states: TYPES.as_ptr(), state_count: TYPES.len() as u32,
 };
 fn runtime() -> Box<Runtime> {
-    let p = okkama_sparrow::assemble(r#"sparrow 19
+    let p = okkama_sparrow::assemble(r#"sparrow 20
 module "states" "1"
 handle "states::State"
 type t0 handle 0
@@ -331,7 +331,7 @@ fn ext_states_descriptor_names_are_unique_short_names() {
 
 /// A runtime whose f0 creates a state declaring its argument as `bytes`, f1 releases one (#1324).
 fn sized_runtime() -> Box<Runtime> {
-    let p = okkama_sparrow::assemble(r#"sparrow 19
+    let p = okkama_sparrow::assemble(r#"sparrow 20
 module "states" "1"
 handle "states::State"
 type t0 handle 0

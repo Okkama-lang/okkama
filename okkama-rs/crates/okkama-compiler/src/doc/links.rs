@@ -242,7 +242,7 @@ fn external_doc(loaded: LoadedModule) -> Option<ModuleDoc> {
     // Register names with the same compiler symbol model as an imported
     // module. Only its own public declarations can be explicit targets.
     let doc = ModuleDoc::of(&loaded.source, &loaded.program);
-    let registry = Registry::build(vec![SourceModule { path: doc.path.clone(), program: &loaded.program, imports: Vec::new() }]);
+    let registry = Registry::build(vec![SourceModule { path: doc.path.clone(), program: &loaded.program, imports: Vec::new(), source: None }]);
     let names = &registry.modules[0].own;
     let mut doc = doc;
     doc.items.retain(|item| names.types.contains_key(&item.name) || names.natives.contains_key(&item.name)

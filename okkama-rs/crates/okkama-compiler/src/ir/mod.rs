@@ -308,6 +308,8 @@ pub struct Module {
     pub functions: Vec<Function>,
     /// Индекс функции-точки входа в `functions`.
     pub entry: Option<FuncId>,
+    /// Every `...` stub site of the program (#1402), lowered or not: file and one-based line, warned of at launch.
+    pub unimplemented: Vec<(String, u32)>,
     pub span: Span,
     pub debug: DebugInfo,
 }

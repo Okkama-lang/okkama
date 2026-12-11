@@ -72,7 +72,7 @@ fn links_use_public_inventory_across_files_and_keep_stable_versioned_targets() {
     ];
     let programs: Vec<_> = files.iter().map(|file| syntax::parse(file, &ParseOptions::default()).unwrap()).collect();
     let registry = Registry::build_files(programs.iter().map(|program| SourceModule {
-        path: "multi".into(), program, imports: Vec::new(),
+        path: "multi".into(), program, imports: Vec::new(), source: None,
     }).collect(), 2);
     let docs = super::Documentation::new(&registry, &files, &mut NoModules);
     let link = &docs.modules[0].item("First").unwrap().doc.as_ref().unwrap().links[0];

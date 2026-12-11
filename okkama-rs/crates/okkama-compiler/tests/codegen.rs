@@ -109,3 +109,53 @@ fn unresolved_imports_are_rejected_before_serialization() {
     let imported = module("module app v1.0.0; import \"missing\"; main() is int { 1; }");
     assert!(generate(&imported).unwrap_err().to_string().contains("imports must be resolved"));
 }
+
+/// Modules from memory by import path, named `/lib/PATH.ok`.
+struct Memory(Vec<(&'static str, &'static str)>);
+
+impl okkama_compiler::lowering::ModuleLoader for Memory {
+    fn load(&mut self, path: &str, _importer: &str) -> Result<Option<okkama_compiler::lowering::LoadedModule>, String> {
+        let Some((_, text)) = self.0.iter().find(|(name, _)| *name == path) else {
+            return Ok(None);
+        };
+        let source = SourceFile::new(format!("/lib/{path}.ok"), *text).unwrap();
+        let program = syntax::parse(&source, &ParseOptions::default()).map_err(|_| format!("syntax error in {path}"))?;
+        Ok(Some(okkama_compiler::lowering::LoadedModule { id: source.name().to_string(), program, source }))
+    }
+
+    fn resolve(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
+        Ok(self.0.iter().any(|(name, _)| *name == path).then(|| format!("/lib/{path}.ok")))
+    }
+}
+
+/// #1402: the SPB names every `...` site of the program, the imported module's first, though lowering keeps no
+/// code of an imported action nothing calls; a kept stub is a panic with the site's text.
+#[test]
+fn every_stub_site_survives_into_the_artifact() {
+    let shop = "module shop v1.0.0;\nobject Shop {\n    Shop();\n    book() is void {\n        ...\n    }\n    \
+                price(known is bool) is int {\n        if known {\n            return 10;\n        }\n        ...;\n    }\n}\n";
+    let root = "module app v1.0.0;\nimport \"shop\" take Shop;\nobject Unused {\n    Unused();\n    never() is string {\n        \
+                ...\n    }\n}\nmain() is int {\n    Shop().price(true);\n}\n";
+    let source = SourceFile::new("/app/main.ok", root).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let files = [okkama_compiler::lowering::RootFile { program: &program, source: &source }];
+    let (module, _) = okkama_compiler::lowering::lower_linked_files(&files, &mut Memory(vec![("shop", shop)])).unwrap();
+    let spb = okkama_sparrow::decode(&generate(&module).unwrap()).unwrap();
+    let site = |file: &str, line| okkama_sparrow::Unimplemented { file: file.to_string(), line };
+    assert_eq!(spb.unimplemented, [site("/lib/shop.ok", 5), site("/lib/shop.ok", 11), site("/app/main.ok", 6)]);
+    let symbols: Vec<&str> = spb.functions.iter().map(|function| function.symbol.as_str()).collect();
+    // The imported `book` is never called: no function of it is left, only its site.
+    assert!(!symbols.iter().any(|symbol| symbol.contains("book")), "{symbols:?}");
+    let mut panics: Vec<String> = spb
+        .functions
+        .iter()
+        .flat_map(|function| &function.code)
+        .filter_map(|instruction| match instruction {
+            okkama_sparrow::Instruction::Const { value: okkama_sparrow::Constant::Str(text), .. }
+                if text.starts_with("unimplemented") => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    panics.sort();
+    assert_eq!(panics, ["unimplemented at \"/app/main.ok\" line 6", "unimplemented at \"/lib/shop.ok\" line 11"]);
+}

@@ -412,6 +412,7 @@ fn stmt_node(stmt: &Stmt) -> Node {
                 }),
             )
             .field("body", Value::node(block_node(body))),
+        StmtKind::Unimplemented => Node::new("UnimplementedStatement", span),
         StmtKind::Next { condition } => Node::new("NextStatement", span)
             .field("condition", opt_node(condition.as_ref(), expr_node)),
         StmtKind::Last { value, condition } => Node::new("LastStatement", span)

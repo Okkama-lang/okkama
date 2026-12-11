@@ -107,6 +107,7 @@ impl Parser<'_> {
             TokenKind::Loop => self.loop_statement(start)?,
             TokenKind::Next => self.next_statement()?,
             TokenKind::Last => self.last_statement()?,
+            TokenKind::Ellipsis => self.unimplemented_statement()?,
             // `once let` (#491): `once` is a word only right before `let`.
             _ if self.check_name() && self.lexeme(self.peek()) == "once" && self.check_next(TokenKind::Let) => {
                 self.advance();
@@ -121,6 +122,15 @@ impl Parser<'_> {
             kind,
             span: start.to(end),
         })
+    }
+
+    /// `...` (#1402): the `;` may be left out before the block's `}`, as after an expression statement.
+    fn unimplemented_statement(&mut self) -> PResult<StmtKind> {
+        self.advance();
+        if !self.check(TokenKind::RightBrace) {
+            self.consume(TokenKind::Semicolon, "Expect \";\" after \"...\".")?;
+        }
+        Ok(StmtKind::Unimplemented)
     }
 
     /// `defer expr ;`

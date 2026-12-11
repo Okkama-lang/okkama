@@ -15,6 +15,7 @@ fn errors(text: &str) -> Vec<SemanticError> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     match analysis::analyze(vec![module]) {
         Ok(_) => Vec::new(),
@@ -209,6 +210,7 @@ fn warnings(text: &str) -> Vec<String> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     analysis::analyze(vec![module])
         .expect("valid program")
@@ -297,6 +299,7 @@ fn boundaries_are_explicit_coercions_in_thir() {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     }])
     .expect("valid program");
     let main = analysis
@@ -1275,6 +1278,7 @@ fn test_mode_located(text: &str) -> Vec<(String, String)> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     analysis::analyze(vec![module])
         .err()
@@ -1753,6 +1757,7 @@ fn defaults_name_the_declaring_objects_type_parameters() {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     }])
     .expect("valid program");
     let unresolved = |ty: &okkama_compiler::analysis::ty::Ty| ty.is_error() || format!("{ty:?}").contains("Param(");
@@ -2354,7 +2359,7 @@ fn a_repeated_constant_key_in_a_map_literal_is_rejected() {
 fn field_type(text: &str, object: &str, field: &str) -> String {
     let source = SourceFile::new("test.ok", format!("module app v1.0.0; {text}")).expect("small source");
     let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
-    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new() };
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: None };
     let analysis = analysis::analyze(vec![module]).unwrap_or_else(|errors| panic!("{text}: {errors:?}"));
     let registry = &analysis.registry;
     let info = registry.objects.iter().find(|info| info.name == object).expect("object");
@@ -2850,5 +2855,65 @@ fn void_is_refused_where_the_parameter_stands_for_a_value() {
     assert_eq!(
         messages(&format!("{job} enum E<T> = (held(f is Future<T>), empty); async main() is int {{ let e = E.held(W().run()); 0; }}")),
         ["Cannot infer type arguments for E.held; provide an expected type or explicit type arguments"]
+    );
+}
+
+/// #1402: the program's `...` sites (file and line, in source order) and the messages of the panics that the stubs
+/// standing directly in action bodies became.
+fn stub_sites(text: &str) -> (Vec<(String, u32)>, Vec<String>) {
+    let source = SourceFile::new("lib/shop.ok", text).expect("small source");
+    let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source) };
+    let analysis = analysis::analyze(vec![module]).expect("valid program");
+    let mut panics = Vec::new();
+    for body in &analysis.bodies {
+        for stmt in &body.block.stmts {
+            if let StmtKind::Expr(expr) = &stmt.kind
+                && let ExprKind::Panic(message) = &expr.kind
+                && let ExprKind::Constant(analysis::thir::Constant::Str(text)) = &message.kind
+            {
+                assert!(expr.diverges, "a stub never completes");
+                panics.push(text.clone());
+            }
+        }
+    }
+    (analysis.registry.unimplemented_sites(), panics)
+}
+
+#[test]
+fn a_stub_ends_its_path_and_the_other_paths_are_checked() {
+    // #1402: any declared result; a path ending in `...` never completes normally, like a throw.
+    let stubs = "object B { B(); book() is void { ... } available() is bool { ...; } \
+                 price(known is bool) is int { if known { return 10; } ... } \
+                 later() is @string { ...; } }";
+    assert_eq!(messages(&format!("{stubs} main() is int {{ 0; }}")), Vec::<String>::new());
+    assert_eq!(messages("main() is int { ... }"), Vec::<String>::new());
+    // The other paths are not excused: a wrong result, or a path that ends without one.
+    assert_eq!(
+        messages("object B { B(); price(known is bool) is int { if known { return \"ten\"; } ... } } main() is int { 0; }"),
+        ["Return value must be int, got string"]
+    );
+    assert_ne!(
+        messages("object B { B(); price(known is bool) is int { if known { ... } } } main() is int { 0; }"),
+        Vec::<String>::new()
+    );
+    // The declaration and the rest of the body are still checked.
+    assert_eq!(
+        messages("object B { B(); book() is Missing { ... } } main() is int { 0; }"),
+        ["Type \"Missing\" is not declared"]
+    );
+}
+
+#[test]
+fn every_stub_site_is_kept_and_its_panic_names_it() {
+    // #1402: unused actions and untaken branches count; the panic's text is the warning's.
+    let text = "module app v1.0.0;\nobject B {\n    B();\n    book() is void {\n        ...\n    }\n    \
+                price(known is bool) is int {\n        if known {\n            ...;\n        }\n        ...\n    }\n}\n\
+                main() is int {\n    0;\n}\n";
+    let (sites, panics) = stub_sites(text);
+    assert_eq!(sites, [("lib/shop.ok".to_string(), 5), ("lib/shop.ok".to_string(), 9), ("lib/shop.ok".to_string(), 11)]);
+    assert_eq!(
+        panics,
+        ["unimplemented at \"lib/shop.ok\" line 5", "unimplemented at \"lib/shop.ok\" line 11"]
     );
 }

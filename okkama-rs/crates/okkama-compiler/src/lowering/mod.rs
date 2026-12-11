@@ -215,6 +215,7 @@ pub fn lower_program(program: &ast::Program) -> Result<ir::Module> {
         path: modules::module_path(program),
         program,
         imports: Vec::new(),
+        source: None,
     }];
     let unresolved = program
         .imports
@@ -1315,7 +1316,7 @@ mod internal_error_tests {
                     case P.both(Maybe.none, _) { 1; } case P.none { 0; } } }";
         let source = SourceFile::new("test.ok", text).unwrap();
         let ast = syntax_program(&source);
-        let modules = vec![crate::analysis::SourceModule { path: modules::module_path(&ast), program: &ast, imports: Vec::new() }];
+        let modules = vec![crate::analysis::SourceModule { path: modules::module_path(&ast), program: &ast, imports: Vec::new(), source: None }];
         let mut analysis = crate::analysis::analyze_mode(modules, 1, false).unwrap();
         assert!(lower_analyzed(&analysis, &ast, Vec::new(), false, false).is_ok());
         let mut stripped = 0;

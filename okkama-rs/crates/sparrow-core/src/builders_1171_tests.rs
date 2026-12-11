@@ -146,7 +146,7 @@ fn a_published_array_stays_as_it_was_while_new_builders_fill() {
 #[cfg_attr(miri, ignore = "builds a Runtime, whose JIT Miri cannot run")]
 fn a_sized_builder_takes_its_count_as_room_within_bounds() {
     let program = okkama_sparrow::assemble(
-        "sparrow 19\nmodule \"sized\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
+        "sparrow 20\nmodule \"sized\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
     )
     .unwrap();
     let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::new(program.clone())).unwrap());

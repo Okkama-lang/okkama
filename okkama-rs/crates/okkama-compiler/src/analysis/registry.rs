@@ -20,6 +20,8 @@ pub struct SourceModule<'a> {
     pub program: &'a ast::Program,
     /// Импорты: индекс импортированного модуля и объявление.
     pub imports: Vec<(usize, &'a ast::ImportDecl)>,
+    /// The file's text and name, when the caller has them: a `...` stub names its site by them (#1402).
+    pub source: Option<&'a crate::source::SourceFile>,
 }
 
 /// Имя типа в области модуля.
@@ -88,6 +90,8 @@ pub struct ModuleInfo<'a> {
     pub imports: Vec<(usize, &'a ast::ImportDecl)>,
     /// `hidden` объявления: видны только внутри модуля.
     pub hidden: HashSet<String>,
+    /// [`SourceModule::source`].
+    pub source: Option<&'a crate::source::SourceFile>,
 }
 
 #[derive(Clone, Debug)]
@@ -385,6 +389,9 @@ pub struct Registry<'a> {
     pub worker_actions: bool,
     pub errors: Vec<SemanticError>,
     pub warnings: Vec<SemanticError>,
+    /// Every `...` stub the bodies hold (#1402): module and span, as checked (a body may be checked more than
+    /// once); [`Registry::unimplemented_sites`] gives the program's sites.
+    pub unimplemented: Vec<(usize, Span)>,
     /// Calls whose default value checks where it is declared but not at the
     /// call (#1294): reported after the bodies, when nothing else is.
     pub default_failures: Vec<SemanticError>,
@@ -423,6 +430,26 @@ impl<'a> Registry<'a> {
     }
 
     /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
+    /// Where the `...` stub at `span` of `module` is (#1402): the file as diagnostics name it and the one-based
+    /// line. Without the module's text (a caller that lowers a bare tree) the module path stands for the file and
+    /// the line is 0.
+    pub fn unimplemented_site(&self, module: usize, span: Span) -> (String, u32) {
+        let info = &self.modules[module];
+        match info.source {
+            Some(source) => (source.name().to_string(), source.location(span.start).line),
+            None => (info.path.clone(), 0),
+        }
+    }
+
+    /// The program's distinct `...` stub sites (#1402), by module (imports first, as loaded) and then in source
+    /// order.
+    pub fn unimplemented_sites(&self) -> Vec<(String, u32)> {
+        let mut found = self.unimplemented.clone();
+        found.sort_by_key(|(module, span)| (*module, span.start, span.end));
+        found.dedup();
+        found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
+    }
+
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,
@@ -441,6 +468,7 @@ impl<'a> Registry<'a> {
                     namespaces: HashMap::new(),
                     imports: source.imports,
                     hidden: hidden_names(source.program),
+                    source: source.source,
                 })
                 .collect(),
             objects: Vec::new(),
@@ -467,6 +495,7 @@ impl<'a> Registry<'a> {
             test_mode,
             tests: Vec::new(),
             errors: Vec::new(),
+            unimplemented: Vec::new(),
             default_failures: Vec::new(),
             warnings: Vec::new(),
             current: 0,

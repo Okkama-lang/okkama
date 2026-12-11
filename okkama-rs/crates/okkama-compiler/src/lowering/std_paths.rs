@@ -314,6 +314,7 @@ impl Rewrite {
                 }
                 self.block(body);
             }
+            S::Unimplemented => {}
             S::Next { condition } => {
                 if let Some(condition) = condition {
                     self.expr(condition, false);

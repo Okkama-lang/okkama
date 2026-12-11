@@ -29,7 +29,6 @@ the session's memory; older rulings live in the commits and tickets named.
   never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
 - Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
   are unknown names now.
-=======
 ## Variants with payloads are map keys (#289, owner sketch accepted 2026-12-12)
 
 - A variant is a key type when every payload of every case is a key type: scalar, payload-free enum, value object
@@ -40,7 +39,38 @@ the session's memory; older rulings live in the commits and tickets named.
   in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
 - A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
   `Registry::mark_key_params`.
->>>>>>> feature/289-variant-keys
+=======
+## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
+
+1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
+2. `run`, `exec` and `sparrow` warn of the sites of the production code they load; `run -t` also of those in test
+   and fake bodies (an imported module's fakes too; its own tests are not loaded, so they do not warn).
+3. The file is spelled as diagnostics spell it; warnings follow module load order, lines ascending in a file.
+4. `...` stands wherever a statement does (constructor, destroy, successor and anonymous actions, main, tests,
+   fakes); where an expression is required (`let x = ...;`, `f(...)`, `defer ...;`, a compact `if` branch, a
+   compact `case p: …;`) it is a parse-stage syntax error.
+
+## `...` stubs: how the sites are named, kept and warned of (#1402, 2026-12-12)
+
+Choices the owner's specification left open, settled in the implementation:
+- **The text is made in one place** (`okkama_runtime_core::failure::unimplemented_message`): the checker writes it
+  into the panic, Sparrow into each warning. A site is named as diagnostics name its file (the root as the user
+  gave it, an import relative to the current directory when under it, otherwise as found); a built `.spb` keeps
+  the name it was built with.
+- **One warning per site, not per line or message**: two stubs on one line warn twice, in column order. Order:
+  modules as loaded (imports first, the root's files last), then source order (ruled by the owner, see above);
+  conformance cases assert it exactly.
+- **The sites are a table of the artifact, SPB 20**, not code: an imported action nothing calls is never lowered,
+  and its site must still warn. A new table is an incompatible format change, so the version grows (the #1061
+  rule) and every assembly header moves with it; an optional trailing section was rejected because a 0.7.8
+  runtime would refuse such a file only by "trailing bytes".
+- **Who warns**: every launch that runs the program's code (`okkama run`, `okkama exec`, `sparrow`, `okkama run -t`
+  once per run, the playground, the conformance adapter), through the runtime's stderr writer, before any code.
+  Not `okkama check`, `lint` or the LSP (no lint rule, per the specification), and not a worker process (the
+  launch that started it already warned).
+- **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
+  expression an unpack. Variadic parameters and ranges are unchanged.
+>>>>>>> feature/1402-stubs
 
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 

@@ -1356,7 +1356,7 @@ mod abi_tests {
     fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
         use crate::abi::{Signature, Type as A};
         let program = crate::assemble_unverified(
-            r#"sparrow 19
+            r#"sparrow 20
 module "abi-1223" "1.0.0"
 type t0 int
 type t1 float

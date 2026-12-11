@@ -225,6 +225,69 @@ service that must survive its own bugs does what Erlang does: it runs the
 risky work in a separate unit (a task or a worker process) and lets the
 supervising code react to the unit's death, not to the bug inside it.
 
+### Stubs: code not written yet
+
+A model is often sketched before it works: the objects, their actions and
+their result types first, the bodies later. Okkama has a statement for the
+bodies not written yet, three dots:
+
+```okkama
+book() is void {
+    ...
+}
+
+available() is bool {
+    ...;
+}
+```
+
+`...` stands alone, wherever a statement may: in an action, `main`, a
+constructor, `destroy`, an anonymous action, a test or a fake. It is not a
+value and not an argument, so `let x = ...;`, `book(...);`, `defer ...;` and a
+compact `if` or `case` branch made of it are syntax errors, and its `;` follows the rule of an
+expression statement: it may be left out before the block's `}` and is needed
+before another statement. A path that ends in `...` never completes, as one
+that ends in `throw` does, so the action may declare any result without
+returning a dummy value. Only that path is excused. The other paths, the
+declaration and the rest of the program are checked as usual:
+
+{{example:10-stub}}
+
+A stub is never silent. Every launch of the program first writes one line to
+standard error for each stub in it, before any of the program's own code runs:
+in imported modules too, in actions nothing calls, and on branches that will
+not be taken. A test run also warns of the stubs in tests and fakes. The
+lines follow the order in which the modules load, imports first, and the line
+order within a file. Each names the file and the line:
+
+```text
+unimplemented at "10-stub.ok" line 11
+unimplemented at "10-stub.ok" line 15
+unimplemented at "10-stub.ok" line 22
+```
+
+The warnings change nothing else: a run that never reaches a stub ends as it
+would without them. A run that does reach one panics with the same text at
+that site. Here `left(2)` takes the branch that is written and prints `1`, and
+`left(5)` reaches the stub on line 22:
+
+```text
+Panic: unimplemented at "10-stub.ok" line 22
+  --> 10-stub.ok:22:9
+   |
+22 |         ...
+   |         ^^^
+Stack trace (most recent call first):
+  at Desk.left (10-stub.ok:22:9)
+  at main (10-stub.ok:29:22)
+```
+
+The three dots come from Perl, whose "yada yada" statement (5.12, 2010) dies
+with "Unimplemented" when it runs. Python's `...` is a value, often written as
+a placeholder body that does nothing, and Rust's `todo!()` panics. Okkama adds
+the warning at every start, so a program that still has gaps says so before it
+does anything else, and a built program keeps the list of its gaps.
+
 ## 10.5 Error enums
 
 An expected failure is a value, and its type is an **error enum**: an enum
