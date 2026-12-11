@@ -1,5 +1,42 @@
 # State (update at the end of every task)
 
+## #1351 role-equality migration — feature/1351-migration on feature/1349-equality (2026-12-12)
+
+Worktree p-0790-1351, target t-0790-1351 (Allowed, this tree). A throwaway scanner with
+`ROLE_POLICY = Refused` was built from a detached copy (p-0790-1351r → t-0790-1351r); the
+compiler on the branch is untouched. Card In Progress; #1352 flips the policy.
+
+| Surface | What compared what | Migration | Allowed | Refused |
+|---|---|---|---|---|
+| std/os/port `PortWaiter.settle` | CAS on `Atomic<@PortOutcome>` (reaches the opaque JSON handle; failed already under #1350) | CAS on a private `Atomic<bool>` claim; the outcome is stored with `replace` before `done.set()` | import OK; examples/port/text.ok and okkama-cli tests/port/suite.ok match .expected (JIT; suite also interpreter) | same |
+| std/url/value `UrlParts` (public, documented `==` over canonical parts) | `UrlParts.hosts: @UrlHost` (hidden role), 22 test sites | hidden enum `UrlHostForm` (empty/name/address/future) is the stored field; the hidden role gains `form()`; `UrlHostOfForm` rebuilds the role. No public declaration changed | run -t PASS | run -t PASS (also interpreter); url/query, url/form, http/redirect PASS |
+| std/html/events test | `Cursor<HtmlEvent>` and `HtmlEvent` (public roles), 5 asserts | explicit projections: `item().kind()` per step, `available()`, dispatched `EventLog` text; document identity asserts kept | PASS | PASS |
+| std/xml/parse test | `XmlElement` (children `@XmlNode`, role) | root name `lexical()` and `xml()` text | PASS | PASS |
+| examples/bible/04-equality.ok | `Shape == Shape` | `first.area() == second.area()`; output unchanged | .expected | .expected |
+| Bible §4.7, §12.9, §14.3 (EN/RU, chapters only); docs/agents/language.md §3.5, §4 | text: role values equal when same kind and fields; `contains` on `@Shape` | roles do not compare, nor anything holding one; compare what the role answers; payload-free constructor stays a tag test; `replaced(0, …)` as the builtin-parameter example | agents check 36/36 | 36/36 |
+| OCS L04.once.computed-once | `Stats == Stats` (field `source: Source`, role) | slot-not-in-equality observed on `Total` (comparable field); stdout unchanged | run | run |
+| OCS L04.roles.contextual-wrap (#299) | `contains`/`index_of` on `@Shape`; `s == t` | builtin parameter shown by `replaced`; last line compares `area()`; stdout changed | run | run |
+| OCS L04.roles.compare-implementer-rejected (#299) | `Shape == Square` | purpose text only; rejection line 16 holds | reject | reject |
+| OCS L02.equality.static-comparable, L05.equality.generic-role-allowed | assert roles Allowed | marked in `notes` for #1352; not flipped | pass | reject (expected) |
+| okkama-clickhouse (PR #3 → develop) | `Value`/`@Value` (`Value.uuid(Uuid)`, role): 30 src + 6 tests/types.ok | test helper `ValueForm` + `Compared(value:).form()`, UUID as canonical text (hidden in src; exported from tests/support.ok) | 0.7.5 + this tree: check, lint, fmt, run -t; live types suite (0.7.5) | check, run -t (JIT, interpreter), live types suite |
+
+Scans (both compilers, `okkama check`, stdlib = this tree): all 506 std modules, t/, examples/,
+1452 conformance main.ok: after migration only the two staging cases differ. Packages: 28 org
+repos cloned shallow (develop where present) into okkama-work/scan-pkgs; src from the package
+root, tests/examples through a path-dependency consumer Blade project (native allowed);
+the layout-specific files (openapi, mini-apps, sql-migrate mysql, ok-mail consumer) by hand.
+Only ClickHouse differs. okkama-research `formal/adt-equality/{binding,direct_role,selected_role,structural}.ok`
+are #1348 probes whose Refused rejection is the design's own prediction: left as is.
+
+Public std types that stop comparing under Refused (probe: `a == b` per public object/enum,
+generics at `int`): 371 in 391 probed modules, almost all mechanisms holding a role
+(readers, clients, iterators, DB/Postgres, TOML/plist/XML trees, `HtmlStartTag`,
+`Statement`). None but UrlParts documents `==`; no other model needs a decision.
+List: scratchpad probe-types/lost-table.txt of this session (not kept).
+
+Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
+CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
+
 ## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
 
 Compiler scope implemented in p-0790-1349, uncommitted, on #1349's 34e4170e4.

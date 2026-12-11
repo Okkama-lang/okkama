@@ -7,6 +7,21 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
+
+- A private role behind a public value with a documented `==` gets a hidden closed form in
+  the stored field (UrlParts: `UrlHostForm`); the role stays for behaviour. No public
+  declaration changes; `inventory_std.py --check` stays current.
+- A CAS on a payload that cannot compare becomes a CAS on a private `Atomic<bool>` claim,
+  with the payload stored by `replace` before the waiter is woken (os/port `PortWaiter`).
+- Tests compare deliberate projections (`kind()`, dispatched text, `xml()`, canonical UUID
+  text), never identity. Where a public role made an equality unobservable (HtmlEventCursor),
+  the comment says so; the hidden object is not changed.
+- Packages migrate in tests only, through a comparable mirror of their value enum (ClickHouse
+  `ValueForm`); a UUID compares by canonical text, so two implementations of one UUID are
+  now equal (they were unequal under role equality). Stated in the package PR.
+- Staging cases that assert Allowed are marked in `notes` and flipped by #1352, not here.
+
 ## Generic equality obligations (#1350, accepted design, 2026-12-12)
 
 - Use declaration granularity, like #242 key parameters: any equality use marks the
