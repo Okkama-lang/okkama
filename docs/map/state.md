@@ -1,5 +1,37 @@
 # State (update at the end of every task)
 
+## #1241 literal subpatterns, #1242 case guards — feature/1241-1242-patterns on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-patterns, target t-0790-patterns; contract: the owner's #1241/#1242 sections of
+okkama-docs/docs/design/079-language-sketches.md (accepted 2026-12-12). Board cards stay In Progress. Commits:
+b62f00f18 (#1241), eb43741be (#1242), then the docs (language.md, Bible 16 and 27 EN/RU, Book 24.1, maps). Not
+pushed; CHANGELOG not touched.
+- #1241: `analysis/patterns.rs` (`Pattern::Lit`, `Head`, `specialize_lit`; bool and payload-free enums are case
+  columns of `Variants`), `check/variants.rs` (`literal_pattern`, enum cases in `payload_pattern`, `scalar_pattern`,
+  `redundant_message`, `scalar_coverage`), `check/expr.rs` (scalar `match` on the shared checker, `covers` and the
+  `seen_patterns` keys removed), `lowering/body/matching.rs` (`head_value`: a scalar occurrence is compared by itself,
+  a variant by its tag), `lowering/body/mod.rs` (`ir_constant`).
+- #1242: AST `MatchCase.guard`, parser (the old refusal replaced; `catch … if` refused by name), formatter, printer,
+  limits, std_paths; THIR `MatchArm.guard` = the binding `let`s again + the condition (`MatchArm::condition`), walked
+  by flow, frame, thir walkers, ide index/lint, lowering; `case_guard` (bool, no await); `Decision::Guard` in the
+  tree (flat chains in `decide_flat`); lowering `guard()` and, in a guarded match, shared arms and subtrees entered
+  through `join` (a guard may rebind a successor local); scalar lowering joins the miss and the false guard.
+- Tests: compiler `--lib analysis::patterns` 16 (4 new: literal columns, guarded rows, literal trees, failed
+  guards; flat = walk over guard masks), `--test analysis` 97 (3 new), `--test parser_statements` 20,
+  `--test lowering_match`, `--test printer`; okkama-cli `--test sparrow_variants` 2 new (literals, guards incl.
+  scalar, rebinding none, throw). OCS L03 13 new cases (`match.literal-*`, `match.guard*`, `match.*-rejected`,
+  `match.bool-exhaustive`): with L03.match, L05.variants, L01.gram.match/try 39/39 PASS on JIT and on the
+  interpreter (`--timeout-scale 4`). docs/agents/check.py 120/120. Mutants red (10): guarded row covers, any literal
+  matches, guard ignored in the tree, flat literal repeats unseen, await allowed, float accepted, guarded case
+  counted in the flat message, failed guard ends the match, scalar guard ignored, literal compared with another.
+- SPB identical to release/079 (e9875848a) for 1732 programs (conformance, examples, t, tests, bench; 777 more fail
+  the same way); the only difference is the `catch … if` message (L01.gram.try.guard still a parse rejection).
+- Not run locally: vscode-okkama `t/tokenization.cjs` (no node deps here; two checks added, grammar unchanged, no
+  version bump), the Bible build/check (chapters only), clippy.
+- Open for the owner: `case _ if cond`; a name in a scalar `case n if n < 0` (see decisions). Separate defects found:
+  decisions.md conflict markers from the #289 merge; `sparrow_variants` `bad_patterns_and_recursive_variants_are_rejected`
+  still expects a variant map key to be refused (#289).
+
 ## #1220 Unicode property classes in Regex Dialect 1 — feature/1220-unicode-properties on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-1220, target t-0790-1220; contract: the owner's #1220 section of

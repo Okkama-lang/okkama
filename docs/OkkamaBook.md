@@ -3432,10 +3432,18 @@ active payload. A case may carry its own enum (`enum Expr = (num(value is int),
 add(left is Expr, right is Expr))`), and a payload pattern may itself be a
 variant pattern: `case Expr.add(Expr.num(a), right)`. The first case whose
 whole pattern matches runs, and a missing value is named
-(`Non-exhaustive match: missing Pair.both(Maybe.none, _)`). Literals,
-payload-free enum cases and guards inside a case pattern are not supported
-yet. A variant is a map key when every payload of every case is a key type
-(#289).
+(`Non-exhaustive match: missing Pair.both(Maybe.none, _)`). A payload
+pattern may also be a literal — an int (decimal, hex or binary, with a
+leading `-`), a string, a char, `true` or `false` — or a case of a
+payload-free enum (`case Expr.bin(Op.add, l, r)`), matched by the scalar `==`
+(#1241); a float is refused (`Float patterns are not supported; compare in
+the case body`), and a name always binds. An int, string or char field is
+covered only by `_` or a name (its gap is named `_`), a bool by `true` and
+`false`. A case may end with a guard, `case P if cond` (#1242): `cond` is a
+`bool` over the case's bindings, checked after a pattern matched; when it is
+false, matching goes on with the next cases. A guarded case never counts
+toward covering, may call actions and throw, and may not await. A variant is
+a map key when every payload of every case is a key type (#289).
 
 ### 24.2 `Maybe` and `Presence`
 
