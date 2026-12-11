@@ -2123,11 +2123,11 @@ main() is int {
     // Values compare by what they are: equal fields, equal elements, equal entries.
     out.writeln((Square(side: 2) == Square(side: 2)).string());
     out.writeln(([1, 2, 3] == [1, 2, 3]).string() + " " + (["a": 1] == ["a": 1, "b": 2]).string());
-    // Behind a role, different objects are simply different values.
+    // A role does not compare: compare what it answers.
     let first is Shape = Square(side: 2);
     let second is Shape = Circle(radius: 1);
     let third is Shape = Square(side: 2);
-    out.writeln((first == second).string() + " " + (first == third).string());
+    out.writeln((first.area() == second.area()).string() + " " + (first.area() == third.area()).string());
     // Exact numbers are equal when they are the same number; floats are equal when they are the same bits.
     out.writeln((1 / 2 == 2 / 4).string() + " " + (0.1 + 0.2 == 0.3).string());
     // Order: numbers have < and >; text has order() and less(), by code point.
@@ -2152,10 +2152,12 @@ true true true
 - **Collections compare element by element.** Arrays are equal when they
   have the same length and equal elements in order; maps when they have the
   same keys with equal values.
-- **Values behind a role** are equal when they are the same kind of object
-  with equal fields. A `Square` and a `Circle` behind `Shape` are simply
-  unequal: the comparison is allowed, because both are `Shape` values, and
-  its answer is `false`.
+- **Values behind a role do not compare.** A role promises actions, not
+  what an equality would look at, so `first == second` on two `Shape` values
+  is a compile-time error, and so is comparing an array, a map, an object or
+  an enum payload that holds a role. The program compares what the role
+  answers, `first.area() == second.area()`, or a value it chooses for the
+  purpose (Chapter 14).
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
   true: both are the rational one half. A `float` is equal only to the same
   binary64 value, so `0.1 + 0.2 == 0.3` is false (Chapter 5).
@@ -2232,8 +2234,9 @@ The Okkama compiler checks, before anything runs:
 - that conditions are `bool`, successors are used, fields are not accessed
   from outside, and objects that claim a role implement all of it;
 - that a `match` used as a value covers every case of its enum, so that it
-  always produces one (a non-exhaustive `match` used as a statement is
-  allowed, and the editor flags it with a lint).
+  always produces one, and that a `match` over a variant covers every case
+  even as a statement (a non-exhaustive statement `match` over a plain enum
+  is allowed, and the editor flags it with a lint).
 
 Three short programs show what such a refusal looks like. The first
 multiplies a count by a price:
@@ -2665,7 +2668,10 @@ operation is modular, and it is deliberate. A shift asks for a bit pattern,
 not for a number, and the result is the pattern a hash or a checksum expects.
 Arithmetic never does this, and neither does an operand outside the window.
 `(2).pow(70) & 1` is not silently truncated to 64 bits; it is a runtime error,
-"Bitwise operand is outside signed-64 range".
+"Bitwise operand is outside signed-64 range". A literal is a number like any
+other, in every base: `0x8000_0000_0000_0000` is 2⁶³, exact, so
+`0x8000_0000_0000_0000 & 1` fails the same way. The high bit of the window is
+`1 << 63`.
 
 **Comparisons.** `==`, `!=`, `<`, `<=`, `>` and `>=` compare two values of one
 category, and so do the methods `less`, `greater`, `less_or_equal` and
@@ -3887,9 +3893,11 @@ Expression Complexity [[MITRE CWE](#ref-cwe)], and a history of outages.
 Okkama's dialect makes the same choice those engines made. It has
 literals, classes, groups, alternation and the usual quantifiers, but no
 backreferences, lookaround, conditionals or recursion, so a bounded
-Thompson automaton can run every pattern in linear time. Its limits are
-explicit, typed failures: 4,096 code points of expression, 256 nested
-groups, 1,024 captures and 16,384 states. Its Unicode data is pinned to
+Thompson automaton can run every pattern in linear time. Its classes know
+Unicode: `\p{L}+` is a word in any script, `\p{Script=Greek}` a Greek
+letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
+4,096 code points of expression, 256 nested groups, 1,024 captures and
+16,384 states. Its Unicode data is pinned to
 version 17.0, the same as the string type's. A program that needs a
 backreference writes the check as code after the match. The cost of that
 is a few lines. The cost of a catastrophic pattern is an outage.
@@ -5920,8 +5928,9 @@ if evaluates one branch:
 
 An expression is evaluated by these rules:
 
-- the receiver first, then the arguments left to right, each exactly once,
-  all before the call;
+- the receiver first, then the arguments left to right as written (named
+  ones too, whatever the parameters' order), then the defaults the call
+  leaves out, in declaration order; each exactly once, all before the call;
 - the left operand, then the right one, for every binary operator. Only `&&`
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
@@ -9529,7 +9538,7 @@ main() is int {
 The compiler answers:
 
 ```text
-12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown
+12-cap-compare-rejected.ok:12:8: semantic error: Cannot compare Point::Shown and Point::Shown: Point::Shown is a cap
 ```
 
 A cap cannot become a role, have constructors, actions, `has` fields or
@@ -9590,7 +9599,10 @@ is `true` in the opening example. Okkama compares objects structurally, field
 by field, without calling any of their actions. An object has an identity
 too: it decides who owns a resource (Chapter 11), and a successor gets a
 new one (Chapter 13). But identity is not what `==` compares. There is no
-`equals` to override and no `hashCode` to keep consistent with it.
+`equals` to override and no `hashCode` to keep consistent with it. A field
+whose type is a role puts the object out of comparison altogether: the role
+promises actions, not fields, so there is nothing structural to compare
+behind it (Section 4.7).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are
@@ -10448,7 +10460,10 @@ int 7 / string x / something else
   parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
   `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
-  left to right, in the caller's scope.
+  left to right as written, in the caller's scope. Named arguments run in the
+  order the call writes them, not the order of the parameters, and so do a
+  shorthand constructor's. The defaults a call leaves out run after them, in
+  declaration order.
 
 Variadic actions, role signatures, natives and enum payloads have no
 defaults.
@@ -11419,12 +11434,13 @@ The compiler answers:
 
 An object becomes such a reference only where the role is already the
 expected type: a typed `let`, a field, a parameter of an action or of a
-builtin (`shapes.contains(Square(side: 2))` on a `@Shape`), a result, the
+builtin (`shapes.replaced(0, Square(side: 2))` on a `@Shape`), a result, the
 fallback of a `Maybe<Shape>` or of `find()`, and the branches of an `if`,
 `match` or choice whose value has a declared role type. Okkama never looks
 for a role two values happen to share. `shape == Square(side: 2)` is
-rejected: the operands keep their exact types, and the comparison goes
-through a role-typed binding. `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
+rejected: the operands keep their exact types. Two role-typed values do not
+compare either, because a role promises actions and not what equality would
+look at (Section 4.7); compare what the role answers. `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
 with no declared type is rejected too, even though both objects do `Shape`.
 The conversion happens where the program states the contract, and nowhere
 else.
@@ -13529,6 +13545,43 @@ Patterns are of two kinds:
   `const zero = 0` in scope, `case Shape.circle(zero)` is refused
   (`Constant "zero" cannot be rebound by a pattern; bind another name`)
   rather than read as a new name that hides it or as a comparison (#1244).
+- **A literal or an enum case inside a variant pattern** (since 0.7.9,
+  #1241). A field may hold an int (decimal, hex or binary, with a leading
+  `-`), a string, a char, `true` or `false`, or a case of a payload-free
+  enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
+  `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
+  same `==` a value pattern uses.
+
+A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
+
+```okkama
+match order {
+    case Order.paid(amount) if amount > 1000 { review(order); }
+    case Order.paid(amount) { ship(order); }
+    case Order.draft { hold(order); }
+}
+```
+
+The patterns are tried first; when one matches, the guard runs with the
+case's bindings, and when it is false, matching goes on with the next cases.
+One guard covers every pattern its case lists. The guard reads the bindings
+and moves nothing, so the case after a false guard still has the whole value.
+It may call actions and throw, and the throw leaves the `match` as a throw
+in a branch would; it may not wait (`Guards cannot await; await before the
+match`).
+
+`case _ if cond` is a guarded remainder: any value that reaches it is taken
+when the guard holds, and the cases after it are tried when it does not. In a
+`match` over a scalar a name is a value compared with `==`, not a binding, so
+the guard reads the subject itself:
+
+```okkama
+let sign = match n {
+    case 0 { "zero"; }
+    case _ if n < 0 { "negative"; }
+    else { "positive"; }
+};
+```
 
 All branches of a `match` that produces a value must produce one type:
 
@@ -13657,6 +13710,16 @@ pattern`), so is a nested case that earlier cases already cover together
 (`Unreachable case`), and so is an `else` after cases that already cover every
 value (`Unreachable else`). Until 0.6.0 only the first of those was reported
 (issue #286).
+
+Literals and guards keep both checks honest. An `int`, a `string` or a `char`
+has more values than any list of literals, so only `_` or a name covers such a
+field, and the gap is named with `_` (`Non-exhaustive match: missing
+Maybe.some(_)`); `true` and `false` cover a `bool`, and the cases of an enum
+cover it. A guard may be false, so a guarded case never counts toward
+covering. It can still be unreachable, and that is an error like any other
+covered case: a guarded remainder is unreachable only when the unguarded
+cases before it cover every value. A `match` over a scalar is checked the same way, and a `match`
+over a `bool` with both `true` and `false` produces a value without `else`.
 
 ### Nested patterns
 
@@ -14028,14 +14091,13 @@ interpreters in ML and Haskell.
 | Data per case | variants | no (unions are separate and untagged) | variant records, unchecked tag | sealed classes and records | yes | yes | no |
 | Exhaustiveness checked | yes; lint only for statement matches over payload-free enums | no | no | `switch` expressions and pattern `switch` | yes | warning (`-Wincomplete-patterns`) | no |
 | Recursive data | yes | through pointers | through pointers | yes | through `Box` | yes | — |
-| Nested patterns | yes: cases, names and `_` | — | — | yes | yes | yes | — |
+| Nested patterns | yes: cases, literals, names, `_`; guards | — | — | yes | yes | yes | — |
 | Actions on cases | no | — | — | yes | `impl` blocks | type classes | methods on the type |
 
 Okkama's enum keeps the type safety of the Haskell and Rust column, with
-nested patterns since 0.7.1. It leaves out what those languages build on top
-of it: literal patterns inside a variant, guards, derived orderings and
-methods. The first two are not there yet. The last two are left out on
-purpose, for the reasons in §16.1.
+nested patterns since 0.7.1 and literal patterns and guards since 0.7.9. It
+leaves out what those languages build on top of it: derived orderings and
+methods. Both are left out on purpose, for the reasons in §16.1.
 
 ## 16.9 Limits
 
@@ -14099,17 +14161,22 @@ The compiler answers:
 ```text
 16-recursive-rejected.ok:3:1: semantic error: Recursive variant "Tree" has no case that ends the recursion
 ```
-- **Nested patterns take cases, names and `_`.** A literal inside a variant
-  pattern is refused (`case Reading.value(0)`: `Literal patterns are not
-  supported inside a variant pattern`), and so is a case of a payload-free
-  enum (`case Expr.bin(Op.add, l, r)`: `Payload-free enum patterns are not
-  supported inside a variant pattern`); bind the field and compare it in the
-  branch. A case has no guard (`case Maybe.some(x) if x > 0`: `Case guards
-  are not supported`), and a `catch` pattern binds names and `_` only. A
-  pattern of the wrong enum names the field: `Pattern Presence.some(x) cannot
-  match payload "amount" of type Maybe<int>`.
-- **Variants are not map keys.** A payload-free enum is a key; a variant is
-  not: `Map key type Reading is not a scalar key type` (issue #289).
+- **Nested patterns take cases, literals, names and `_`.** A float is
+  refused (`case Reading.value(0.5)`: `Float patterns are not supported;
+  compare in the case body`), because NaN and `-0.0` make float equality a
+  trap; bind the field and compare it in the branch. A constant's name binds
+  and is refused, as above. A guard may not wait, and a `catch` pattern
+  binds names and `_` only and takes no guard (`Catch patterns take no
+  guard; test the error inside the catch.`). A pattern of the wrong enum
+  names the field: `Pattern Presence.some(x) cannot match payload "amount"
+  of type Maybe<int>`.
+- **A variant is a map key when its payloads are.** Every payload of every
+  case must itself be a key type: a scalar, a payload-free enum, a value
+  object or a key variant, recursively, so `[Reading.value(1): "one"]` and
+  `[Expr.add(Expr.num(1), Expr.num(2)): 3]` are maps (#289). Keys order by
+  case declaration, then by payloads. A payload that is an array, a map, a
+  role, `any` or an action keeps the variant out: `Map key type Holder cannot
+  be a key: case "some" field "v" (@int): @int is not a key type`.
 
 ## 16.10 What this design costs
 
@@ -16260,7 +16327,10 @@ patch parts are for people and for `blade` (19.7), which uses them to choose
 among releases.
 
 A module's `main()` is the program's entry point when the module is the one
-being run, and it is nothing at all when the module is imported. There is no
+being run, and it is nothing at all when the module is imported. A module
+without `main()` is one that is only imported: `okkama check` accepts it, and
+`okkama run` refuses it before anything runs, with the semantic error
+"Program requires main() declaration". There is no
 `if __name__ == "__main__"` test to write, because importing never runs
 anything: not `main()`, not a static initializer, not the top level of a
 file, because a file has no executable top level. The only things a module
@@ -16734,8 +16804,9 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   converts back (Chapter 14), so outside code holds only the view.
 - **Public signatures cannot name hidden types.** Parameters and results of
   public actions, constructor parameters, role signatures, enum payloads,
-  generic arguments and bounds, and cap fields are all public. Any of them
-  that names a hidden type is an error at the declaration. Hidden actions,
+  generic arguments and bounds, cap fields and the types of public constants
+  are all public. Any of them that names or holds a hidden type is an error
+  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`. Hidden actions,
   fields and bodies may use hidden types freely.
 - **A public object cannot do a hidden role.** Its `does` list is part of its
   public contract. A hidden object may do public and hidden roles, which is
@@ -26405,15 +26476,8 @@ finding.
 
 Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
 were the largest difference between Okkama's enums and the algebraic data
-types of ML, Rust or Haskell (Section 16.7). What remains is smaller:
-
-- **Literal patterns and guards.** A literal or a payload-free enum case
-  inside a variant pattern (`case Reading.value(0)`, #1241) and a guard
-  (`case Maybe.some(x) if x > 0`, #1242) are refused; the field is bound and
-  compared in the branch. The pattern checker was built so that literals can join it
-  without another rewrite.
-- **Variants as map keys (#289).** A payload-free enum can key a map; a
-  variant cannot, even when its payloads could.
+types of ML, Rust or Haskell (Section 16.7). Literal patterns (#1241) and
+guards (#1242) followed in 0.7.9.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
@@ -26558,7 +26622,7 @@ example runs, and a gap counts as closed when the issue that names it is.
 
 # Appendix A. Grammar
 
-This appendix gives the syntax that the 0.6.2 parser accepts, written in EBNF:
+This appendix gives the syntax that the parser of this release accepts, written in EBNF:
 `=` defines a production, `|` separates alternatives, `[ … ]` is optional,
 `{ … }` repeats zero or more times, and `"…"` is a terminal. Names in
 CAPITALS are lexical tokens (A.1). A program that matches the grammar can still
@@ -26643,7 +26707,7 @@ the parser rejects every one of them with a message:
 ```text
 INT       = DIGITS                                       (* decimal, unbounded *)
           | ( "0x" | "0X" ) HEX { HEX | "_" }            (* "_" only between digits *)
-          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* based literals at most 2^63 - 1 *)
+          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* exact, unbounded, like decimal *)
 DIGITS    = digit { digit | "_" } ;                      (* "_" only between two digits *)
 FLOAT     = DIGITS "." DIGITS [ EXPONENT ]
           | DIGITS EXPONENT ;                            (* 1e5, 1.5E-3, 2e+10; no ".5", no "1." *)
@@ -26744,7 +26808,8 @@ They remain free as binding names.
 action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
-param_group    = LOWER_NAME { "," LOWER_NAME } "is" type          (* names share one type *)
+param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
+                                                   (* names share one type; the default is the last name's *)
                | parameter ;
 parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ```
@@ -26970,7 +27035,8 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ param_group { "," param_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
@@ -27056,7 +27122,7 @@ result      = "void" | "^" type | type ;                        (* after "is" in
 # Appendix B. Builtin Actions
 
 The values of the built-in types answer a fixed set of actions without any
-import. This appendix lists them as the compiler of version 0.6.2 knows them
+import. This appendix lists them as the compiler of this release knows them
 (its table of builtin signatures). "Same" in a parameter list means a value
 of the receiver's own type; `T`, `K` and `V` are an array's element type and
 a map's key and value types. Two actions need a standard role in scope,
