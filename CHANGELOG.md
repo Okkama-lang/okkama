@@ -6,6 +6,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- `okkama build` writes `FILE.spb.map` beside the artifact: the source places of its instructions, with project
+  files named relative to the build directory, std files relative to the std directory and no source text. `okkama
+  exec`, and so `blade run`, reports an uncaught failure with the source line and stack `okkama run` shows, when the
+  map was written for that very artifact (checked by digest) and a source line only when the file still has the
+  text it was built from (#1403).
+
+### Changed
+
+- `okkama exec` no longer shows instruction numbers, opcodes and registers in a failure's stack by default: without
+  a matching map it names the functions only; `OKKAMA_TRACE=vm` asks for the stack in Sparrow terms (#1403).
+
 ### Changed
 
 - One check of a native's ABI signature serves both the SPB verifier (std natives) and the extension binder; the only

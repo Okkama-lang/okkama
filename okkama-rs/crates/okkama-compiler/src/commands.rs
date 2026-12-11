@@ -16,6 +16,7 @@ use crate::source::{SourceFile, Span};
 use crate::syntax::print::{Format, PrintOptions, print_program, tokens_json, tokens_text};
 use crate::syntax::{self, ParseMode, ParseOptions, ast, lexer, prune};
 
+pub mod locations;
 pub mod regex;
 pub mod trace;
 

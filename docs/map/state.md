@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1403 source stacks for `blade run` — feature/1403-source-stacks on release/076 a5d65e367 (2026-12-11)
+
+Worktree okkama-work/p-0770-1403. Part 1 (runtime stacks) done: map beside the SPB, `exec` renders from it (decision
+in decisions.md). Tests: okkama-compiler `locations` (4 unit), okkama-cli `traces` (5; exec with the map equals
+`okkama run` byte for byte), blade `stacks` (3, real `blade run`: two project files, vm, off, edited sources, a map
+of another build, no map, a damaged map). Mutants red: no artifact digest check, no file digest check, `vm` ignored.
+Part 2 (a readable `CliFailure` with a suggestion in `cli/command`) not started.
+
 ## 0.7.6 — release/076 from main cc8e4c373 (v0.7.5), 2026-12-11
 
 Worktrees okkama-work/p-0760 (release/076, fix/1424-etxtbsy) and p-0760-1223 (feature/1223-abi-contract).

@@ -3344,3 +3344,15 @@ same rule (async, arity, scalars, arrays, maps, `?T` as `$variant_Maybe_N` of `s
 takes a short name for a handle of the export's own module. The difference is deliberate and pinned by
 `native_abi_types_match_by_one_contract_with_two_handle_rules`; which signatures load did not change, and changing
 it needs a design decision of its own.
+
+## Source stacks for built artifacts: a map beside the SPB (#1403, 2026-12-11)
+
+`okkama build` writes `OUTPUT.map` (`okkama_compiler::commands::locations`): the artifact's sha256, each source
+file's sha256 and name (project files relative to the build directory, std files relative to the std directory,
+others as found), and per function the instructions where the place changes (span, line, column). The SPB format
+is unchanged: old and stripped artifacts run as before. `okkama exec` (`okkama-cli/src/stack_map.rs`, through
+`sparrow_core::ExecutionOptions::render`) re-reads and digests the artifact only when it draws a stack, uses the map
+only for that digest, and shows a source line only for a file whose text has the built digest. Without a matching
+map the stack names the functions; `OKKAMA_TRACE=vm` keeps the Sparrow terms; `sparrow` (the VM tool) keeps them by
+default. The snippet rule is `okkama run`'s (the nearest frame of a root file), one renderer (`render_places`).
+

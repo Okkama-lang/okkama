@@ -22909,7 +22909,11 @@ file: `okkama run tally.ok --top 5 notes.txt`. To ship it, `okkama build
 tally.ok -o tally.spb` compiles it into a bytecode file that
 `okkama exec` runs without recompiling (Chapter 19 covers modules, packages
 and their versions). The program is the same either way. Its behaviour does
-not depend on how it was started.
+not depend on how it was started. Next to `tally.spb` the build writes
+`tally.spb.map`, the places of the program's code in its source files (named
+relative to the project, with no source text). With the map beside the file,
+`okkama exec` reports a failure with its source line and call stack, as
+`okkama run` does; without it, the stack names the functions only.
 
 ## 23.13 What the design costs
 

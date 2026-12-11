@@ -7,7 +7,7 @@
 //! Since #1125 it lives with the commands: the CLI and the playground (okkama-wasm, which has the module but no
 //! Sparrow) draw one stack. Nothing here reads the environment: the caller passes its current directory.
 use crate::diagnostics::display_width;
-use crate::{ir, source::SourceFile};
+use crate::{ir, source::{LineColumn, SourceFile, Span}};
 use okkama_runtime_core::failure::{Site, frame_name, stack_text_by};
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -15,6 +15,40 @@ use std::fmt::Write;
 /// Место отказа (строка исходника с подчёркиванием) и стек вызовов.
 /// Пустая строка — стек пуст. Paths inside `cwd` are shown relative to it.
 pub fn render_trace(module: &ir::Module, trace: &[Site], cwd: Option<&str>) -> String {
+    let name = |site: Site| {
+        module.functions.get(site.function as usize).map_or("?", |function| frame_name(&function.symbol)).to_string()
+    };
+    render_places_or(trace, &name, &|site| {
+        let (source, span) = place(module, site)?;
+        Some(Place {
+            file: display_path(source, cwd),
+            at: source.location(span.start),
+            root: module.in_root(ir::FuncId(site.function as usize)),
+            snippet: Some((source, span)),
+        })
+    }, &|site| format!("{} (pc {})", name(site), site.pc))
+}
+
+/// Where a frame is: the file as shown, the line and column, whether the file is the program's own (not an import),
+/// and the source with the span when its line can be shown (#1403: a map without the file still places the frame).
+pub(crate) struct Place<'a> {
+    pub file: String,
+    pub at: LineColumn,
+    pub root: bool,
+    pub snippet: Option<(&'a SourceFile, Span)>,
+}
+
+/// The place and the stack from any source of places (#1403): a frame without a place is shown by its name.
+pub(crate) fn render_places<'a>(trace: &[Site], name: &dyn Fn(Site) -> String, place: &dyn Fn(Site) -> Option<Place<'a>>) -> String {
+    render_places_or(trace, name, place, &name)
+}
+
+fn render_places_or<'a>(
+    trace: &[Site],
+    name: &dyn Fn(Site) -> String,
+    place: &dyn Fn(Site) -> Option<Place<'a>>,
+    unplaced: &dyn Fn(Site) -> String,
+) -> String {
     if trace.is_empty() {
         return String::new();
     }
@@ -27,17 +61,9 @@ pub fn render_trace(module: &ir::Module, trace: &[Site], cwd: Option<&str>) -> S
         .iter()
         .map(|site| {
             *by_site.entry(*site).or_insert_with(|| {
-                let func = ir::FuncId(site.function as usize);
-                let name = module
-                    .functions
-                    .get(func.0)
-                    .map_or("?", |function| frame_name(&function.symbol));
-                let text = match place(module, *site) {
-                    Some((source, span)) => {
-                        let at = source.location(span.start);
-                        format!("{name} ({}:{}:{})", display_path(source, cwd), at.line, at.column)
-                    }
-                    None => format!("{name} (pc {})", site.pc),
+                let text = match place(*site) {
+                    Some(place) => format!("{} ({}:{}:{})", name(*site), place.file, place.at.line, place.at.column),
+                    None => unplaced(*site),
                 };
                 *by_text.entry(text.clone()).or_insert_with(|| {
                     texts.push(text);
@@ -50,11 +76,12 @@ pub fn render_trace(module: &ir::Module, trace: &[Site], cwd: Option<&str>) -> S
     // отказ внутри std чаще всего вызван строкой программы.
     let shown = trace
         .iter()
-        .find(|site| module.in_root(ir::FuncId(site.function as usize)) && place(module, **site).is_some())
-        .or_else(|| trace.iter().find(|site| place(module, **site).is_some()));
+        .filter_map(|site| place(*site).filter(|place| place.snippet.is_some()))
+        .find(|place| place.root)
+        .or_else(|| trace.iter().filter_map(|site| place(*site)).find(|place| place.snippet.is_some()));
     let mut out = String::new();
-    if let Some((source, span)) = shown.and_then(|site| place(module, *site)) {
-        out.push_str(&snippet(source, span, cwd));
+    if let Some(Place { file, at, snippet: Some((source, span)), .. }) = shown {
+        out.push_str(&snippet(source, span, &file, at));
     }
     out.push_str(&stack_text_by("Stack trace (most recent call first):", &frames, |text| texts[*text].clone()));
     out
@@ -69,8 +96,7 @@ fn place(module: &ir::Module, site: Site) -> Option<(&SourceFile, crate::source:
 }
 
 /// ` --> файл:строка:колонка`, строка исходника и подчёркивание места.
-fn snippet(source: &SourceFile, span: crate::source::Span, cwd: Option<&str>) -> String {
-    let start = source.location(span.start);
+fn snippet(source: &SourceFile, span: Span, file: &str, start: LineColumn) -> String {
     let end = source.location(span.end);
     let text = source.line_text(start.line);
     let gutter = start.line.to_string();
@@ -88,7 +114,7 @@ fn snippet(source: &SourceFile, span: crate::source::Span, cwd: Option<&str>) ->
     let cells = |part: &[char]| part.iter().map(|&ch| display_width(ch)).sum::<usize>();
     let shown: String = chars.iter().map(|&ch| if ch.is_control() { ' ' } else { ch }).collect();
     let mut out = String::new();
-    let _ = writeln!(out, "{pad}--> {}:{}:{}", display_path(source, cwd), start.line, start.column);
+    let _ = writeln!(out, "{pad}--> {file}:{}:{}", start.line, start.column);
     let _ = writeln!(out, "{pad} |");
     let _ = writeln!(out, "{gutter} | {shown}");
     let _ = writeln!(out, "{pad} | {}{}", " ".repeat(cells(&chars[..first])), "^".repeat(cells(&chars[first..last]).max(1)));
