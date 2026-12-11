@@ -6,6 +6,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.6] — 2026-12-11
+
+Okkama 0.7.6 is a small maintenance release of the 0.7.x series. The SPB verifier and the extension binder now check a
+native's ABI signature by one rule (#1223), and the release gate no longer trips over a Blade test racing a freshly
+written executable (#1424). Programs, std and the ABI behave as in 0.7.5. The official CLI image can now be built and
+published for a release as soon as it is cut (#1237).
+
+### Added
+
+- The Image workflow's manual run takes `version`, a published release to build instead of the Dockerfile's pin: its
+  archive checksum is the release's own `.sha256` asset and its revision the commit its tag points to. With `publish`
+  on `main`, it pushes `ghcr.io/okkama-lang/okkama:<version>` once (#1237).
+
+### Changed
+
+- One check of a native's ABI signature serves both the SPB verifier (std natives) and the extension binder; the only
+  difference, how a signature may name a handle, is now spelled out (`HandleNames`) and pinned by a contract test.
+  Which signatures load does not change (#1223).
+
+### Fixed
+
+- Blade's toolchain-probe tests run every freshly written stand-in `okkama` through one retry for ETXTBSY, not only the
+  first probe, so a test thread forking at the wrong moment no longer fails the release gate (#1424).
+
 ## [0.7.5] — 2026-12-11
 
 Okkama 0.7.5 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224). Its theme
@@ -10650,7 +10674,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...HEAD
+[0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3

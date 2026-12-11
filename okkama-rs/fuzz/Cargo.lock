@@ -1116,7 +1116,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-compiler"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "okkama-devtrace",
  "okkama-runtime-core",
@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-devtrace"
-version = "0.7.5"
+version = "0.7.6"
 
 [[package]]
 name = "okkama-ext-abi"
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-native"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1176,18 +1176,18 @@ dependencies = [
 
 [[package]]
 name = "okkama-persistent"
-version = "0.7.5"
+version = "0.7.6"
 
 [[package]]
 name = "okkama-runtime-abi"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "okkama-ext-abi",
 ]
 
 [[package]]
 name = "okkama-runtime-core"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "brotli",
  "libc",
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-sparrow"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "okkama-runtime-abi",
 ]
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "sparrow-core"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "aliasable",
  "cranelift-codegen",

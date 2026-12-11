@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+
+## Release 0.7.6: the micro A/B passes; the image is published by version, not by pin (2026-12-11)
+
+- No cell past the band (17 reliable pairs in the noise, geomean +1.02%); the runtime's hot path did not change.
+- #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
+  exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
+  version the read-only builds check.
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
@@ -3334,3 +3341,13 @@ and ±5% shifts of cancel-async-cleanup and map-plus that move with unrelated ed
 placement, same runtime counters). The owner took option 1: these are the price of a correct #1320 and of codegen
 placement; #1320 and the HTTP/2 speedups stay; no further optimisation cycle for these numbers. Outlining generic op
 bodies (so one op's edit cannot move another) is the structural option if it returns.
+
+## One native signature contract, two handle-name rules (#1223, 2026-12-11)
+
+`okkama_sparrow::native_signature_matches` is the one check of a native against its ABI signature: the SPB verifier
+calls it for std natives, the runtime's extension binder for extension exports. Everything but handle names is the
+same rule (async, arity, scalars, arrays, maps, `?T` as `$variant_Maybe_N` of `some { value }` / `none {}`).
+`HandleNames::Full` (std, #1083) matches a handle by its full name only; `HandleNames::OwnModule` (extensions) also
+takes a short name for a handle of the export's own module. The difference is deliberate and pinned by
+`native_abi_types_match_by_one_contract_with_two_handle_rules`; which signatures load did not change, and changing
+it needs a design decision of its own.

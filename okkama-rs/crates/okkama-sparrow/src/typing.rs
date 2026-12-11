@@ -1097,44 +1097,88 @@ impl<'a> Typing<'a> {
         }
     }
 
-    /// Тип SPB совпадает с типом ABI provider (`native`).
-    fn abi(&self, ty: &Type, abi: &crate::abi::Type) -> bool {
-        use crate::abi::Type as A;
-        match (ty, abi) {
-            (Type::Int, A::Int)
-            | (Type::Float, A::Float)
-            | (Type::Rat, A::Rat)
-            | (Type::Bool, A::Bool)
-            | (Type::Byte, A::Byte)
-            | (Type::Char, A::Char)
-            | (Type::Str, A::Str)
-            | (Type::Any, A::Any) => true,
-            // #1083: handle ABI назван полностью, как SPB: `runtime.buffer::BufferState`.
-            (Type::Handle(h), A::Handle(name)) => self.program.handles.get(*h as usize).is_some_and(|h| h == name),
-            // #1083: `?T` — вариант `Maybe<T>` (`$variant_Maybe_N`): случаи `some` с одним полем `value` типа `T` и
-            // `none` без полей.
-            (Type::Variant(v), A::Maybe(inner)) => self.program.variants.get(v.0 as usize).is_some_and(|variant| {
-                let name = variant.name.rsplit("::").next().unwrap_or(&variant.name);
-                let case = |wanted: &str| variant.cases.iter().find(|(case, _)| case == wanted).map(|(_, object)| *object);
-                name.starts_with("$variant_Maybe_")
-                    && variant.cases.len() == 2
-                    && case("none").and_then(|o| self.program.objects.get(o.0 as usize)).is_some_and(|o| o.fields.is_empty())
-                    && case("some").and_then(|o| self.program.objects.get(o.0 as usize)).is_some_and(|o| {
-                        matches!(o.fields.as_slice(), [(field, ty)] if field == "value" && self.abi(self.resolve(*ty), inner))
-                    })
-            }),
-            (Type::Array(e), A::Array(item)) => self.abi(self.resolve(*e), item),
-            (Type::Map(k, v), A::Map(key, value)) => self.abi(self.resolve(*k), key) && self.abi(self.resolve(*v), value),
-            _ => false,
-        }
-    }
-
     fn ownable(&self, value: Register) -> Rule {
         let ty = self.ty(value);
         if matches!(ty, Type::Region | Type::Failure | Type::Builder(_) | Type::MapBuilder(..)) {
             return Err(format!("{} has no identities to own", self.name(ty)));
         }
         Ok(())
+    }
+}
+
+/// How a native's ABI signature names a handle (#1223). The two boundaries that check a native's signature
+/// against the program differ only here:
+///
+/// - the verifier types a built-in native (`crate::abi::Native`) whose tables name every handle in full, as SPB
+///   does (#1083): `runtime.buffer::BufferState`;
+/// - the runtime binds an extension export, whose signature may also name a handle of its own module short: `State`
+///   in `states@0::create/0` is `states::State` (the module's `/` read as `.`). A full name is taken as is.
+///
+/// Which signatures load is a contract; changing either rule needs a design decision of its own.
+#[derive(Clone, Copy, Debug)]
+pub enum HandleNames<'a> {
+    Full,
+    OwnModule { symbol: &'a str },
+}
+
+impl HandleNames<'_> {
+    fn matches(self, handle: &str, abi: &str) -> bool {
+        match self {
+            HandleNames::Full => handle == abi,
+            HandleNames::OwnModule { .. } if abi.contains("::") => handle == abi,
+            HandleNames::OwnModule { symbol } => {
+                let module = symbol.split('@').next().unwrap_or("").replace('/', ".");
+                handle.strip_prefix(module.as_str()).and_then(|rest| rest.strip_prefix("::")) == Some(abi)
+            }
+        }
+    }
+}
+
+/// Whether a native function of the program has the ABI signature: the same `async`, as many parameters, each
+/// parameter and the result of the ABI type (no result is `void`). Shared by the verifier and the extension binder;
+/// only `handles` differs between them.
+pub fn native_signature_matches(program: &Program, function: &Function, signature: &crate::abi::Signature, handles: HandleNames) -> bool {
+    function.is_async == signature.is_async
+        && function.params.len() == signature.params.len()
+        && function.params.iter().zip(&signature.params).all(|(p, abi)| {
+            function.registers.get(p.0 as usize).is_some_and(|ty| abi_type_matches(program, *ty, abi, handles))
+        })
+        && match function.result {
+            None => signature.result == crate::abi::Type::Void,
+            Some(result) => abi_type_matches(program, result, &signature.result, handles),
+        }
+}
+
+/// Whether a type of the program is the ABI type: the same scalar, a handle by `handles`, an array or a map of
+/// matching types, and `?T` as the variant `Maybe<T>` (`$variant_Maybe_N`, #1083) whose case `some` has the one
+/// field `value` of type `T` and whose case `none` has no fields.
+pub fn abi_type_matches(program: &Program, ty: TypeRef, abi: &crate::abi::Type, handles: HandleNames) -> bool {
+    use crate::abi::Type as A;
+    let matches = |ty: TypeRef, abi: &A| abi_type_matches(program, ty, abi, handles);
+    let Some(ty) = program.types.get(ty.0 as usize) else { return false };
+    match (ty, abi) {
+        (Type::Int, A::Int)
+        | (Type::Float, A::Float)
+        | (Type::Rat, A::Rat)
+        | (Type::Bool, A::Bool)
+        | (Type::Byte, A::Byte)
+        | (Type::Char, A::Char)
+        | (Type::Str, A::Str)
+        | (Type::Any, A::Any) => true,
+        (Type::Handle(h), A::Handle(name)) => program.handles.get(*h as usize).is_some_and(|h| handles.matches(h, name)),
+        (Type::Variant(v), A::Maybe(inner)) => program.variants.get(v.0 as usize).is_some_and(|variant| {
+            let name = variant.name.rsplit("::").next().unwrap_or(&variant.name);
+            let case = |wanted: &str| variant.cases.iter().find(|(case, _)| case == wanted).map(|(_, object)| *object);
+            name.starts_with("$variant_Maybe_")
+                && variant.cases.len() == 2
+                && case("none").and_then(|o| program.objects.get(o.0 as usize)).is_some_and(|o| o.fields.is_empty())
+                && case("some").and_then(|o| program.objects.get(o.0 as usize)).is_some_and(|o| {
+                    matches!(o.fields.as_slice(), [(field, ty)] if field == "value" && matches(*ty, inner))
+                })
+        }),
+        (Type::Array(e), A::Array(item)) => matches(*e, item),
+        (Type::Map(k, v), A::Map(key, value)) => matches(*k, key) && matches(*v, value),
+        _ => false,
     }
 }
 
@@ -1238,15 +1282,7 @@ pub(crate) fn tables(program: &Program) -> Result<(), String> {
         let Some(native) = function.native.as_deref().and_then(crate::abi::Native::resolve) else {
             continue;
         };
-        let typing = Typing::new(program, function);
-        let signature = native.signature();
-        let params = function.params.len() == signature.params.len()
-            && function.params.iter().zip(&signature.params).all(|(p, abi)| typing.abi(typing.ty(*p), abi));
-        let result = match function.result {
-            None => signature.result == crate::abi::Type::Void,
-            Some(result) => typing.abi(typing.resolve(result), &signature.result),
-        };
-        if !params || !result || function.is_async != signature.is_async {
+        if !native_signature_matches(program, function, native.signature(), HandleNames::Full) {
             return Err(format!("@{} does not match the signature of native {}", function.symbol, native.symbol()));
         }
     }
@@ -1305,5 +1341,137 @@ mod data_tests {
                 assert!(error.contains(&format!("float 0x{bits} in the data of global g0 is not finite")), "{data}: {error}");
             }
         }
+    }
+
+}
+
+#[cfg(test)]
+mod abi_tests {
+    use super::*;
+
+    /// #1223: the contract both boundaries keep for a native's ABI signature (the verifier's built-in natives and
+    /// the runtime's extension exports). Each row is a program type, an ABI type and whether it matches under
+    /// `HandleNames::Full` and under `HandleNames::OwnModule` of a `runtime/buffer` symbol. Only handles differ.
+    #[test]
+    fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
+        use crate::abi::{Signature, Type as A};
+        let program = crate::assemble_unverified(
+            r#"sparrow 19
+module "abi-1223" "1.0.0"
+type t0 int
+type t1 float
+type t2 rat
+type t3 bool
+type t4 byte
+type t5 char
+type t6 str
+type t7 any
+type t8 handle 0
+type t9 handle 1
+type t10 array t0
+type t11 map t6 t10
+type t12 variant variant0
+type t13 variant variant1
+type t14 variant variant2
+type t15 variant variant3
+type t16 variant variant4
+type t17 variant variant5
+type t18 array t8
+handle "runtime.buffer::State"
+handle "runtime.other::State"
+object obj0 "some" { field "value" t0 }
+object obj1 "none" {}
+object obj2 "some_named" { field "item" t0 }
+object obj3 "none_full" { field "value" t0 }
+object obj4 "some_two" { field "value" t0 field "more" t0 }
+variant variant0 "abi::$variant_Maybe_0" { case "some" obj0 case "none" obj1 }
+variant variant1 "abi::$variant_Option_0" { case "some" obj0 case "none" obj1 }
+variant variant2 "$variant_Maybe_1" { case "some" obj2 case "none" obj1 }
+variant variant3 "$variant_Maybe_2" { case "some" obj0 case "none" obj3 }
+variant variant4 "$variant_Maybe_3" { case "some" obj4 case "none" obj1 }
+variant variant5 "$variant_Maybe_4" { case "some" obj0 case "none" obj1 case "other" obj1 }
+"#,
+        )
+        .unwrap();
+        let array = |t: A| A::Array(Box::new(t));
+        let maybe = |t: A| A::Maybe(Box::new(t));
+        let own = HandleNames::OwnModule { symbol: "runtime/buffer@1::read/1" };
+        let rows: Vec<(u32, A, bool, bool)> = vec![
+            // Scalars match their own ABI type only.
+            (0, A::Int, true, true),
+            (1, A::Float, true, true),
+            (2, A::Rat, true, true),
+            (3, A::Bool, true, true),
+            (4, A::Byte, true, true),
+            (5, A::Char, true, true),
+            (6, A::Str, true, true),
+            (7, A::Any, true, true),
+            (0, A::Float, false, false),
+            (4, A::Int, false, false),
+            (7, A::Int, false, false),
+            (0, A::Void, false, false),
+            // Handles: a full name matches the handle of that name under both rules.
+            (8, A::Handle("runtime.buffer::State"), true, true),
+            (9, A::Handle("runtime.other::State"), true, true),
+            (8, A::Handle("runtime.other::State"), false, false),
+            // A short name: only an extension may use it, and only for a handle of its symbol's module.
+            (8, A::Handle("State"), false, true),
+            (9, A::Handle("State"), false, false),
+            (8, A::Handle("buffer::State"), false, false),
+            (8, A::Int, false, false),
+            // Arrays and maps match by their element types, handles inside them too.
+            (10, array(A::Int), true, true),
+            (10, array(A::Float), false, false),
+            (11, A::Map(Box::new(A::Str), Box::new(array(A::Int))), true, true),
+            (11, A::Map(Box::new(A::Str), Box::new(A::Int)), false, false),
+            (18, array(A::Handle("State")), false, true),
+            (18, array(A::Handle("runtime.buffer::State")), true, true),
+            // `?T` is the variant `$variant_Maybe_N` (module prefix aside) of `some { value: T }` and `none {}`.
+            (12, maybe(A::Int), true, true),
+            (12, maybe(A::Str), false, false),
+            (13, maybe(A::Int), false, false),
+            (14, maybe(A::Int), false, false),
+            (15, maybe(A::Int), false, false),
+            (16, maybe(A::Int), false, false),
+            (17, maybe(A::Int), false, false),
+            (12, A::Int, false, false),
+            (99, A::Int, false, false),
+        ];
+        for (ty, abi, full, extension) in &rows {
+            let ty = TypeRef(*ty);
+            assert_eq!(abi_type_matches(&program, ty, abi, HandleNames::Full), *full, "full: t{} {abi:?}", ty.0);
+            assert_eq!(abi_type_matches(&program, ty, abi, own), *extension, "own module: t{} {abi:?}", ty.0);
+        }
+
+        // The signature: `async` alike, as many parameters, each and the result matching, no result for `void`.
+        let function = |is_async: bool, params: &[u32], result: Option<u32>| Function {
+            symbol: "f".into(),
+            is_async,
+            native: None,
+            intrinsic: None,
+            registers: params.iter().map(|t| TypeRef(*t)).collect(),
+            params: (0..params.len() as u32).map(Register).collect(),
+            result: result.map(TypeRef),
+            code: Vec::new(),
+            handlers: Vec::new(),
+        };
+        let signature = |text: &'static str| Signature::try_parse(text).unwrap();
+        let both = |function: &Function, text: &'static str| {
+            (
+                native_signature_matches(&program, function, &signature(text), HandleNames::Full),
+                native_signature_matches(&program, function, &signature(text), own),
+            )
+        };
+        assert_eq!(both(&function(false, &[8, 0], Some(10)), "(runtime.buffer::State, int) -> @int"), (true, true));
+        assert_eq!(both(&function(false, &[8, 0], Some(10)), "(State, int) -> @int"), (false, true));
+        assert_eq!(both(&function(false, &[], None), "() -> void"), (true, true));
+        assert_eq!(both(&function(false, &[], Some(0)), "() -> void"), (false, false));
+        assert_eq!(both(&function(false, &[], None), "() -> int"), (false, false));
+        assert_eq!(both(&function(true, &[], Some(0)), "async () -> int"), (true, true));
+        assert_eq!(both(&function(true, &[], Some(0)), "() -> int"), (false, false));
+        assert_eq!(both(&function(false, &[], Some(0)), "async () -> int"), (false, false));
+        assert_eq!(both(&function(false, &[0], Some(0)), "() -> int"), (false, false));
+        assert_eq!(both(&function(false, &[0], Some(0)), "(int, int) -> int"), (false, false));
+        assert_eq!(both(&function(false, &[6], Some(12)), "(string) -> ?int"), (true, true));
     }
 }
