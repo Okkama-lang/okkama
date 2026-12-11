@@ -1607,6 +1607,49 @@ fn value_objects_are_map_keys() {
     assert_eq!(messages("main() is int { let a is %@int:int = [:]; 0; }"), ["Map key type @int is not a scalar key type"]);
 }
 
+/// A variant is a map key when every payload of every case is a key type (#289): scalars, payload-free enums,
+/// value objects and key variants, recursively, a variant holding itself included. An object may hold a key
+/// variant. The first payload that is not a key is named with its case and field.
+#[test]
+fn variants_are_map_keys_when_their_payloads_are() {
+    let declarations = "enum Suit = (hearts, spades); \
+        object Card { has rank is int; Card(:rank); } \
+        enum Reading = (empty, value(item is int), pair(a is string, b is char), suit(s is Suit), card(c is Card)); \
+        enum Expr = (num(n is int), add(l is Expr, r is Expr)); \
+        object Keyed { has reading is Reading; Keyed(:reading); } \
+        enum Holder = (none, some(v is @int)); \
+        enum Deep = (end, wrap(h is Holder)); \
+        enum Acting = (act(f is () is int)); \
+        object Held { has holder is Holder; Held(:holder); }";
+    assert!(messages(&format!("{declarations} main() is int {{ let a = [Reading.value(1): 1, Reading.empty: 2]; \
+        let b = [Expr.add(Expr.num(1), Expr.num(2)): 3]; let c is %Maybe<int>:int = [Maybe.some(1): 1]; \
+        let d is %Keyed:int = [:]; let e is %Maybe<Reading>:int = [:]; a.size() + b.size() + c.size() + d.size() + e.size(); }}")).is_empty());
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a = [Holder.none: 1]; let b is %Deep:int = [:]; \
+            let c is %Acting:int = [:]; let d is %Held:int = [:]; let e is %Maybe<@int>:int = [:]; 0; }}")),
+        [
+            "Map key type Holder cannot be a key: case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Deep cannot be a key: case \"wrap\" field \"h\" (Holder): case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Acting cannot be a key: case \"act\" field \"f\" (() is int): () is int is not a key type",
+            "Map key type Held cannot be a key: field \"holder\" (Holder): case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Maybe<@int> cannot be a key: case \"some\" field \"value\" (@int): @int is not a key type",
+        ]
+    );
+}
+
+/// A parameter standing in a key variant's type arguments is a key parameter (#289, #242): `%Maybe<T>:V`
+/// bounds `T` like `%T:V`.
+#[test]
+fn parameters_under_a_key_variant_are_key_parameters() {
+    let declarations = "object Index<T> { has entries is %Maybe<T>:int; Index() { let empty is %Maybe<T>:int = [:]; entries = empty; } } \
+        object Literal<T> { has item is T; Literal(item is T) { self.item = item; } count() is int { [Maybe.some(item): 1].size(); } }";
+    assert!(messages(&format!("{declarations} main() is int {{ let a is Index<string> = Index(); let b = Literal(item: 1); b.count(); }}")).is_empty());
+    let refused = messages(&format!("{declarations} main() is int {{ let a is Index<@int> = Index(); let b = Literal(item: [1]); 0; }}"));
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(refused[0].starts_with("Generic parameter \"T\" for object \"Index\" is a map key"), "{refused:?}");
+    assert!(refused[1].starts_with("Generic parameter \"T\" for object \"Literal\" is a map key"), "{refused:?}");
+}
+
 /// A generic parameter used as a map key takes only key types (#242): the
 /// specialization is rejected at compile time, also through a parameter
 /// passed on to another generic object and through a key used only in a body.

@@ -419,8 +419,13 @@ purpose, for the reasons in §16.1.
   are not supported`), and a `catch` pattern binds names and `_` only. A
   pattern of the wrong enum names the field: `Pattern Presence.some(x) cannot
   match payload "amount" of type Maybe<int>`.
-- **Variants are not map keys.** A payload-free enum is a key; a variant is
-  not: `Map key type Reading is not a scalar key type` (issue #289).
+- **A variant is a map key when its payloads are.** Every payload of every
+  case must itself be a key type: a scalar, a payload-free enum, a value
+  object or a key variant, recursively, so `[Reading.value(1): "one"]` and
+  `[Expr.add(Expr.num(1), Expr.num(2)): 3]` are maps (#289). Keys order by
+  case declaration, then by payloads. A payload that is an array, a map, a
+  role, `any` or an action keeps the variant out: `Map key type Holder cannot
+  be a key: case "some" field "v" (@int): @int is not a key type`.
 
 ## 16.10 What this design costs
 

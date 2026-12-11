@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.variant-keys",
+  "title": "Variants whose payloads are keys key a map",
+  "purpose": "Payload variants, recursive variants, Maybe and a variant holding a value object are keys; lookup is structural, keys() follows case declaration order then payloads, and a merge replaces an equal key.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "one\nmissing\nnone\npair\n4\nkey empty\nkey value 1\nkey value 2\nkey pair az\nuno\none\n3\n0\nfour\nnothing\ndot\nmissing\n"
+    }
+  },
+  "spec_refs": [
+    "https://github.com/Okkama-lang/okkama/issues/289"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#289 accepted 0.7.9 sketch (owner, 2026-12-12)",
+    "expected_basis": "#289: a variant is a key when every payload of every case is a key type, recursively; hash and equality by tag then payloads; keys() in case declaration order, then payloads."
+  },
+  "status": "mandatory"
+}

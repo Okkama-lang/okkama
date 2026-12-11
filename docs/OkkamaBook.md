@@ -3433,8 +3433,9 @@ add(left is Expr, right is Expr))`), and a payload pattern may itself be a
 variant pattern: `case Expr.add(Expr.num(a), right)`. The first case whose
 whole pattern matches runs, and a missing value is named
 (`Non-exhaustive match: missing Pair.both(Maybe.none, _)`). Literals,
-payload-free enum cases and guards inside a case pattern, and variants as
-map keys, are not supported yet.
+payload-free enum cases and guards inside a case pattern are not supported
+yet. A variant is a map key when every payload of every case is a key type
+(#289).
 
 ### 24.2 `Maybe` and `Presence`
 

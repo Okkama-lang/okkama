@@ -21,6 +21,12 @@ matching in Sparrow's `native_regex.rs`, the message in std `regex/pattern.ok` `
   same way (t-0790-base): `__TEXT,__const` +49,152, `__DATA_CONST,__const` +12,672, `__text` +5,888.
 - Open for the owner: `gc=`/`General_Category=`, long `Script_Extensions=`, bare script names (`\p{Greek}`),
   `Any`/`ASCII`/`Assigned`, `=Yes`/`=No` are refused as unknown (adding any later keeps old patterns valid).
+## #289 variants as map keys — feature/289-variant-keys on release/079 (2026-12-12)
+
+Analysis (`registry.rs` key_problem / variant_key_problem / mark_key_params), IR `is_map_key`, Sparrow `ops.rs` key
+building. Tests: analysis `variants_are_map_keys_when_their_payloads_are`, `parameters_under_a_key_variant_are_key_parameters`;
+OCS `L05.map.variant-keys`, `L05.map.variant-key-rejected` (22 L05.map/generic.key cases pass on JIT and interpreter).
+Docs: language.md maps, Bible 16 (EN/RU), road-ahead entry removed, Book 24.1.
 
 ## Release 0.7.8 — release/078 (2026-12-11)
 

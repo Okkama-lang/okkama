@@ -7,6 +7,7 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+<<<<<<< HEAD
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 
 - Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,
@@ -28,6 +29,18 @@ the session's memory; older rulings live in the commits and tickets named.
   never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
 - Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
   are unknown names now.
+=======
+## Variants with payloads are map keys (#289, owner sketch accepted 2026-12-12)
+
+- A variant is a key type when every payload of every case is a key type: scalar, payload-free enum, value object
+  (#212) or key variant, recursively; a variant holding itself qualifies (values are finite trees). Objects may hold
+  key-variant fields. Arrays, maps, roles, any, caps, actions and Futures are not.
+- Runtime: a variant value is its case's layout object (IR `Variant.cases`), so Sparrow keys it as `Key::Object(case
+  layout, payload keys)`: equality is tag then payloads, and order is case declaration order (layouts are numbered
+  in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
+- A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
+  `Registry::mark_key_params`.
+>>>>>>> feature/289-variant-keys
 
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
