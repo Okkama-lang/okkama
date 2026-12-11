@@ -1,5 +1,48 @@
 # State (update at the end of every task)
 
+## #1421 cancel-async-cleanup: the close's rare parts out of its loop — fix/1421-cancel-async-cleanup, on release/075 27ae6cda2 (2026-12-11)
+
+Worktree okkama-work/p-0750-1421, not pushed, not merged. Rule and reasons in decisions.md.
+- Layout or code: both. The runtime counters per iteration are equal on v0.7.4 and the candidate (no walk at all in the
+  cell); the instructions are not (callgrind on the release toolchains, exact): runtime code 8927 → 9214 per
+  iteration (+287, +2.7% of the iteration; the JIT's code 639 both). Natively (macOS, instructions retired)
+  10.58k → 10.83k. Time by link orders (the LTO object linked again with `--shuffle-sections` 1–8, five interleaved
+  samples per binary, three runs): mean of the minima 608 → 635 ns (+4.5%; per run +4.8%, +4.9%, +3.1%); the link
+  orders of one version differ by about 2% (sd), and one binary's minimum of five moves by 2–3% between sessions, so
+  the report's two seeds (+1.3%, +13.8%) could not tell.
+- Cause: `region_close_until` (failures.rs) grew from 22.1 to 33.5 KB of machine code with #1311, #1353, #1356,
+  #1357/#1359, #1362, #1364 (`finished_keep` and the #1356 pass inline in it, `private_regions` no longer inline) and
+  its loop gained per-close and per-Future steps: +215 instructions in the close, +30 `lend_runnable` (two calls
+  that return at once), +14 `pinned_by_another` (two calls for a header bit), +28 elsewhere. No added walk.
+- Fix (failures.rs, lent.rs; no rule changed): `lend_group_borrowers`, `rekeep_lent_child`, `finished_keep`,
+  `lend_runnable_now`, `pinned_by_another_holder` out of line; the tests of an ended Future and of an unpinned value
+  inline; `private_regions` inline again; the `arrived` drain only when something arrived. `region_close_until`
+  25.2 KB. Runtime code 8948 per iteration (+21 against v0.7.4); natively 10.60k.
+- Time with the fix against v0.7.4 in the same run (the candidate in brackets): eight link orders of the builds
+  with line tables +0.9% (the first form of the fix; +4.9%) and −0.6% (the committed one; +3.1%); eight link orders
+  of builds as `toolchain.sh` makes them (their seeds 1 and 2 are the report's layouts), ten samples each, 599 →
+  611 ns, +2.1% (628, +4.8%); linked without a shuffle, as a release is, 573 → 591 ns, +3.2%, medians +2.6% (606,
+  +5.8%). So about +1.5% is left of +4.7%. What is left is counted too: the same instructions, but 26 more branches
+  and 56 more loads per iteration than v0.7.4 (20 and 31 of them in `region_close_until`: the tests of the new
+  rules). On the report's own two seeds (`toolchain.sh` builds of the fix, okkama-work/tc-0750-1421-s{1,2}; twenty
+  samples, minima): seed 1 599 → 617 → 610 ns, seed 2 596 → 662 → 643 ns (v0.7.4's seed 2 is one of its fastest link
+  orders, 577 ns in the first run): two seeds cannot show the fix, eight can.
+- The ladder (tools/pgo/workloads 01–10, callgrind): the same instructions with and without the fix (no workload
+  closes a region on this path).
+- Other cells by instructions per iteration (callgrind; v0.7.4, candidate, fix): 22 lang cells and 8 std cells with
+  groups and channels, none moved by the fix beyond ±0.4% except `async-within` −1.0% (async-future-group +0.2%: the
+  early pass is a call now).
+- Tests: sparrow-core `packet_tests` 51, `channel_cycle_tests` 12, `async_destroy_tests` 23, `lent` 3; okkama-cli
+  `tweed_ownership` 220, `channel_pins` 15, `repl` 11; `cargo check -p sparrow-core` with and without default
+  features. Mutations: `lend_group_borrowers` returning at once →
+  `a_group_a_running_child_borrows_goes_with_the_child_in_every_form` red; `rekeep_lent_child` returning at once →
+  `a_finished_childs_result_holding_an_older_sibling_group_closes_once_with_it` red.
+- Not run here (the Wave): clippy, the whole suites, GC stress, the corpora.
+- Left in okkama-work: the worktree p-0750-1421 (this branch), tc-0750-1421-s{1,2} (the fix by `toolchain.sh`, for
+  the report's A/B), r-0750-1421 (the protocol's results of the cell on six toolchains, the timing data of the link
+  orders, and the scripts: `dbuild-nd.sh` keeps the LTO object and the link command, `relink-nd.sh` links it again
+  with another seed, `timing.py` interleaves the binaries). Everything else of this task is removed.
+
 ## Release 0.7.5 — rel075-final on release/075 5d9772a1d (2026-12-11)
 
 Board v0.7.5 complete (29 Done; #1396 moved to Hotfixes TBD by the owner). Version 0.7.5 (569b86b75: workspace and fuzz

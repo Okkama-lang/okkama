@@ -4,6 +4,31 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
+
+- Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
+  The runtime counters per iteration are equal (no walk at all); the instructions are not: +287 per iteration
+  (+2.7%, callgrind, exact; the JIT's code is the same 639), all in the close: `region_close_until` grew from 22 to
+  33.5 KB of machine code (`finished_keep` and the #1356 pass inline in it, `private_regions` no longer), and its
+  loop gained per-close and per-Future bookkeeping (`lend_runnable` called for every Future, the `arrived` drain,
+  #1311's re-keeping, `pinned_by_another` called by `region_add`).
+- Layout and code are told apart by link orders, not by two seeds: the LTO object linked again with
+  `--shuffle-sections` seeds 1–8 (seconds per binary). One link order moves this cell by about 2% (sd over eight),
+  so a pair of seeds can show +1% or +14% for a true +4.5%.
+- The fix changes no rule: what only a close with groups, lent children or kept Futures needs is in functions of its
+  own (`lend_group_borrowers`, `rekeep_lent_child`, `finished_keep`, `lend_runnable_now`,
+  `pinned_by_another_holder`, all `#[inline(never)]`, none `#[cold]`: a program with groups runs them at every
+  close), and the two one-word tests are inline. New code for a rare form of a close goes the same way: a function
+  of its own behind a test of the common case, and the cell's instruction count is the check.
+- Left as it is: +21 instructions against 0.7.4, with 26 more branches and 56 more loads per iteration (the tests
+  the new rules need in every close: is there a group, did a Future arrive, a channel's capability, a result's pin),
+  about +1.5% of the cell's time. Taking them out means a second loop for the plain close, the same rules written
+  twice: not done (one rule, one place; no-over-tuning).
+- For the release protocol: two seeds per version cannot place a 5% difference (here +1.3% and +13.8% for a true
+  +4.7%, and the fix shows as −1% and −3% on the same two). Eight link orders of one build cost seconds each
+  (okkama-work/r-0750-1421/tools), and a count of instructions (callgrind in Docker) says at once whether there is
+  code to look for.
+
 ## Release 0.7.5: the micro A/B passes; cancel-async-cleanup's 5–8% left to the owner (2026-12-11)
 
 - No cell past the band (16 reliable pairs in the noise, geomean −0.59%; 8 suspicious cells rechecked). The one steady

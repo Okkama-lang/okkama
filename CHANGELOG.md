@@ -105,6 +105,15 @@ VSIX (#1398, #1401). Release checks include a native cold-start A/B (#1405).
   146 → 39 awaits, 89 → 25 futures, 143 → 23 native calls. Std micro-benchmarks: −25% by geometric mean over the
   35 HTTP/2 cells and four buffer and body cells (frame bytes −86%, frame validation −91%, input run −45%, send data
   −19%), none slower beyond the noise. The copies of a DATA payload are as many as before.
+- Closing a scope costs nearly what it did in 0.7.4 again (#1421). The close of a region (`region_close_until`) had
+  grown by half with this release's ownership rules (#1311, #1353, #1356, #1357, #1362, #1364), and every close paid
+  for parts that only a close with groups, pins or kept Futures uses. The micro cell `cancel-async-cleanup` (a task
+  with an `async destroy`, cancelled and awaited) ran 287 more instructions per iteration (+2.7%; the same work by
+  every runtime counter) and took 4.7% longer by the mean over link orders (one link order alone moves the cell by
+  about 2%, hence +1.3% and +13.8% on the release report's two). Those parts are out of line now, and the tests "this
+  Future has ended" and "this value is not pinned" are inline: +21 instructions against 0.7.4 (+0.2%; 26 more
+  branches and 56 more loads per iteration stay, the tests the new rules need), and about +1.5% in time (−0.6% to
+  +3.2% over four comparisons, eight link orders in three of them). No rule changed.
 
 ### Fixed
 

@@ -82,11 +82,21 @@ impl Runtime {
     /// of `region` (`lend_survivor`). False when it has ended, or is cold and in no group: the close decides. #1356:
     /// the close also calls it for the Futures that came out of a drained packet, once its groups have closed and
     /// before its other Futures (`region_close_until`).
+    ///
+    /// #1421: the state's test is inline in the close's loop (the common Future there has ended, and paid a call for
+    /// this answer); the rest is `lend_runnable_now`.
+    #[inline]
     pub(super) fn lend_runnable(&mut self, object: Word, region: Word, closing: Closing) -> bool {
         let state = crate::tasks::get(object, crate::tasks::STATE);
         if !matches!(state, crate::tasks::COLD | crate::tasks::RUNNING) {
             return false;
         }
+        self.lend_runnable_now(object, region, state, closing)
+    }
+
+    /// `lend_runnable` for a Future in `state`, COLD or RUNNING.
+    #[inline(never)]
+    fn lend_runnable_now(&mut self, object: Word, region: Word, state: u64, closing: Closing) -> bool {
         if let Some(&home) = self.resources.identities.get(&object).and_then(|identity| identity.groups.first()) {
             // #1252: a child that can still run keeps what it borrows from other owners too (Bible §20.9).
             // #1311: what this close keeps is not handed to a keeper it owns (G1, `lend`).
@@ -283,6 +293,9 @@ impl Runtime {
     /// static resource is not taken (its scope's `resource.leave` closes it). True when it walked what the results
     /// borrow: values may have moved, and that walk dissolves a packet it meets (P4), one the close keeps too, so the
     /// close walks what it keeps again.
+    ///
+    /// Out of line (#1421): the close's own loop stays small; a close that keeps nothing never comes here.
+    #[inline(never)]
     pub(super) fn finished_keep(&mut self, region: Word, keep: &[Word], candidates: &[Word]) -> bool {
         let mut borrowed: Vec<(Word, Word)> = Vec::new();
         for &frame in candidates {

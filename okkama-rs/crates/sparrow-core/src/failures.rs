@@ -1565,6 +1565,8 @@ impl Runtime {
     }
 
     /// A Future's private regions (its cached outcome, its inputs) or a group's packet of registered Futures.
+    /// Inline in its one caller, the close's loop (#1421).
+    #[inline(always)]
     fn private_regions(&self, object: Word) -> [Option<Word>; 2] {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {
             let slot = |held| Some(self.held(object, held)).filter(|&region| region != UNBOUND);
@@ -2390,10 +2392,15 @@ impl Runtime {
 
     /// #1353: is `object` pinned by a holder other than `region` (a running child's lent pin, a channel's message
     /// pin)? A region's own pins (`claim_pins`) go when it closes and do not count.
+    /// The header's test is inline in `region_add` (#1421: nearly every value it adds is not pinned at all).
+    #[inline]
     fn pinned_by_another(&self, object: Word, region: Word) -> bool {
-        if self.heap.header_of(object) & heap::PINNED == 0 {
-            return false;
-        }
+        self.heap.header_of(object) & heap::PINNED != 0 && self.pinned_by_another_holder(object, region)
+    }
+
+    /// `pinned_by_another` for a pinned `object`: its holders.
+    #[inline(never)]
+    fn pinned_by_another_holder(&self, object: Word, region: Word) -> bool {
         let another = self.resources.pins.get(&object).is_some_and(|holders| holders.iter().any(|&holder| holder != region));
         if another {
             okkama_devtrace::count!("runtime", "region add owns a free value another holder pins (#1353)");
@@ -2799,6 +2806,55 @@ impl Runtime {
         value.settled = settled;
     }
 
+    /// #1356, #1360: the early pass of `region_close_until` for a close that has `groups`: each of its `futures` that
+    /// can still run and borrows a group of the close that is not discarding leaves now (`lend_runnable`). Out of line
+    /// (#1421): the close's loop is what every close runs, and most closes have no group.
+    #[inline(never)]
+    fn lend_group_borrowers(&mut self, region: Word, groups: &[Word], futures: &[Word], closing: lent::Closing) {
+        let borrowed: Vec<Word> = groups.iter().copied()
+            .filter(|group| !matches!(self.states.get(group), Some(crate::primitives::State::Group(g)) if g.discarding))
+            .collect();
+        if borrowed.is_empty() {
+            return;
+        }
+        for &child in futures {
+            if closing.kept.contains(&child)
+                || !matches!(crate::tasks::get(child, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING)
+                || self.held_by_discarding_group(child)
+            {
+                continue;
+            }
+            okkama_devtrace::count!("runtime", "walk from: a runnable Future of a close with groups (#1356)");
+            if self.resource_graph(&[child], Some(region)).iter().any(|object| borrowed.contains(object)) {
+                okkama_devtrace::count!("runtime", "a runnable Future takes a group it borrows with it (#1356, #1360)");
+                self.lend_runnable(child, region, closing);
+            }
+        }
+    }
+
+    /// #1311: `child`, lent to the group packet `owned` that is closing, is `region`'s now, and its pins must not hand
+    /// anything to that packet (nothing would close it again). Until the close's loop reaches the child, its keeper
+    /// is where the loop will send it: another group that lists it, the root if it still runs (§20.9: what it
+    /// borrows goes with it), else `region`, which closes it (a pin handing to the closing region is dropped).
+    /// Out of line (#1421), as `lend_group_borrowers`.
+    #[inline(never)]
+    fn rekeep_lent_child(&mut self, child: Word, owned: Word, region: Word) {
+        if let Some(&holder) = self.resources.lent_holders.get(&child)
+            && self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.keeper == owned)
+        {
+            let next = match self.resources.identities.get(&child).and_then(|identity| identity.groups.first()) {
+                Some(&packet) => packet,
+                None if !self.resources.root_closing
+                    && heap::kind(self.heap.header_of(child)) == heap::FRAME
+                    && crate::tasks::get(child, crate::tasks::STATE) == crate::tasks::RUNNING => self.root_region(),
+                None => region,
+            };
+            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
+                lent.keeper = next;
+            }
+        }
+    }
+
     /// Destroy the region's identities from the last; with `awaits`, stop at
     /// one whose destroy is async (#154), otherwise that one is a failure.
     pub(crate) fn region_close_until(
@@ -2909,23 +2965,9 @@ impl Runtime {
         // of this region: the group goes with it, in every declaration order, also when it was started directly in the
         // block or spawned. At the end of the program the end awaits such a group's async destroy (#1367). A discarding
         // group is not such (a member it lets go keeps its path, #1291, #1309), nor is a member a discarding group holds.
-        let borrowed: Vec<Word> = groups.iter().copied()
-            .filter(|group| !matches!(self.states.get(group), Some(crate::primitives::State::Group(g)) if g.discarding))
-            .collect();
-        if !borrowed.is_empty() {
-            for &child in &futures {
-                if kept.contains(&child)
-                    || !matches!(crate::tasks::get(child, crate::tasks::STATE), crate::tasks::COLD | crate::tasks::RUNNING)
-                    || self.held_by_discarding_group(child)
-                {
-                    continue;
-                }
-                okkama_devtrace::count!("runtime", "walk from: a runnable Future of a close with groups (#1356)");
-                if self.resource_graph(&[child], Some(region)).iter().any(|object| borrowed.contains(object)) {
-                    okkama_devtrace::count!("runtime", "a runnable Future takes a group it borrows with it (#1356, #1360)");
-                    self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
-                }
-            }
+        // Only a close with groups has such a Future (`lend_group_borrowers`, out of line: #1421).
+        if !groups.is_empty() {
+            self.lend_group_borrowers(region, &groups, &futures, lent::Closing { keep, kept: &kept });
         }
         let mut arrived: Vec<Word> = Vec::new();
         loop {
@@ -2933,9 +2975,12 @@ impl Runtime {
             // close takes a bound capability it borrows with it before the capability closes here). #1356: the Futures
             // that came out of a drained region and can still run leave at once, before the next group closes, with
             // what they reach of this region (a sibling group, a Future a packet kept for them).
-            for child in arrived.drain(..) {
-                if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
-                    self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+            // (No drain is set up when nothing arrived, the common turn of the loop: #1421.)
+            if !arrived.is_empty() {
+                for child in arrived.drain(..) {
+                    if !kept.contains(&child) && self.owner_of(child) == Some(Owner::Region(region)) {
+                        self.lend_runnable(child, region, lent::Closing { keep, kept: &kept });
+                    }
                 }
             }
             let object = match groups.pop() {
@@ -3068,28 +3113,13 @@ impl Runtime {
                             arrived.push(child);
                         }
                     }
-                    // A child this region took from another group's packet earlier in this loop, still listed here.
-                    if moved || self.owner_of(child) == Some(Owner::Region(region)) {
-                        // #1311: a child lent to this packet is this region's now, and its pins must not hand
-                        // anything to the packet that is closing (nothing would close that one again). Until the
-                        // loop reaches the child, its keeper is where the loop will send it: another group that
-                        // lists it, the root if it still runs (§20.9: what it borrows goes with it), else this
-                        // region, which closes it (a pin handing to the closing region is dropped).
-                        if group && !self.resources.lent_holders.is_empty()
-                            && let Some(&holder) = self.resources.lent_holders.get(&child)
-                            && self.resources.lent_keepers.get(&holder).is_some_and(|lent| lent.keeper == owned)
-                        {
-                            let next = match self.resources.identities.get(&child).and_then(|identity| identity.groups.first()) {
-                                Some(&packet) => packet,
-                                None if !self.resources.root_closing
-                                    && heap::kind(self.heap.header_of(child)) == heap::FRAME
-                                    && crate::tasks::get(child, crate::tasks::STATE) == crate::tasks::RUNNING => self.root_region(),
-                                None => region,
-                            };
-                            if let Some(lent) = self.resources.lent_keepers.get_mut(&holder) {
-                                lent.keeper = next;
-                            }
-                        }
+                    // #1311: a child lent to this group's packet that is this region's now (moved here, or taken from
+                    // another group's packet earlier in this loop and still listed here) gets its next keeper
+                    // (`rekeep_lent_child`).
+                    if group && !self.resources.lent_holders.is_empty()
+                        && (moved || self.owner_of(child) == Some(Owner::Region(region)))
+                    {
+                        self.rekeep_lent_child(child, owned, region);
                     }
                 }
                 self.region_clear(owned);
