@@ -6,6 +6,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- Language: `...` is a statement stub (#1402). An action whose body or branch is `...` still has its declaration
+  and its other paths checked. Every launch writes `unimplemented at "file.ok" line N` to stderr for each stub site
+  of the program it loads, before any user code runs, and `run -t` also covers test and fake bodies. Reaching a stub
+  is a panic: not catchable, the run reports the site and exits 1. A built artifact keeps the sites, so an unused
+  stub still warns. The SPB format moves to version 20. Editor highlighting in VS Code extension 0.13.0.
+- Language: a variant is a map key when every payload of every case is a key type, recursively:
+  `[Reading.value(1): "one"]`, `%Maybe<int>:V`. Keys compare by case and payloads and sort by case declaration
+  order, then payloads (#289).
+- std: Regex Dialect 1 has Unicode property classes `\p{…}` and `\P{…}`: General_Category (`\p{L}`, `\p{Lu}`,
+  `\p{Letter}`), Script and Script_Extensions (`\p{sc=Greek}`, `\p{scx=…}`), and Alphabetic, White_Space,
+  Uppercase, Lowercase and Emoji, also inside classes and as `\pL`. Names match loosely; an unknown one is a syntax
+  error at its offset. The data is Unicode 17.0.0, as for case folding; `ignore_case` does not widen a property
+  (#1220).
+
 ## [0.7.8] — 2026-12-11
 
 Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older
