@@ -1,0 +1,61 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Op = (add, sub, mul);
+enum Expr = (num(v is int), bin(op is Op, l is Expr, r is Expr), word(w is string), mark(c is char, on is bool));
+
+object Calc {
+    Calc();
+    eval(e is Expr) is int {
+        match e {
+            case Expr.bin(Op.add, Expr.num(0), r): self.eval(r);
+            case Expr.bin(Op.add, l, r): self.eval(l) + self.eval(r);
+            case Expr.bin(Op.sub, l, r): self.eval(l) - self.eval(r);
+            case Expr.bin(_, _, _): 0;
+            case Expr.num(-1): 100;
+            case Expr.num(0x10): 16;
+            case Expr.num(0b11): 3;
+            case Expr.num(n): n;
+            case Expr.word(_): 0;
+            case Expr.mark(_, _): 0;
+        }
+    }
+    kind(e is Expr) is string {
+        match e {
+            case Expr.word("let"): "keyword";
+            case Expr.word("var"): "keyword";
+            case Expr.word(_): "word";
+            case Expr.mark('x', true): "x-on";
+            case Expr.mark('x', false): "x-off";
+            case Expr.mark(_, _): "other";
+            case Expr.bin(Op.add, _, _): "add";
+            case Expr.bin(Op.sub, _, _): "sub";
+            case Expr.bin(Op.mul, _, _): "sub";
+            case Expr.num(_): "num";
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let c = Calc();
+    out.writeln(c.eval(Expr.bin(Op.add, Expr.num(0), Expr.num(5))).string());
+    out.writeln(c.eval(Expr.bin(Op.add, Expr.num(2), Expr.num(5))).string());
+    out.writeln(c.eval(Expr.bin(Op.sub, Expr.num(9), Expr.num(5))).string());
+    out.writeln(c.eval(Expr.num(-1)).string());
+    out.writeln(c.eval(Expr.num(16)).string());
+    out.writeln(c.eval(Expr.num(3)).string());
+    out.writeln(c.eval(Expr.num(500)).string());
+    out.writeln(c.kind(Expr.word("var")));
+    out.writeln(c.kind(Expr.word("letter")));
+    out.writeln(c.kind(Expr.mark('x', true)));
+    out.writeln(c.kind(Expr.mark('x', false)));
+    out.writeln(c.kind(Expr.mark('y', true)));
+    out.writeln(c.kind(Expr.bin(Op.add, Expr.num(1), Expr.num(1))));
+    out.writeln(c.kind(Expr.bin(Op.mul, Expr.num(1), Expr.num(1))));
+    let flag = c.eval(Expr.num(3)) > 2;
+    let picked = match flag { case true: 2; case false: 1; };
+    out.writeln(picked.string());
+    0;
+}

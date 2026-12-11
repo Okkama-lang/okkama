@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+const LIMIT = 3;
+
+main() is int {
+    let m = Maybe.some(3);
+    match m {
+        case Maybe.some(LIMIT): 1;
+        case Maybe.some(_): 2;
+        case Maybe.none: 0;
+    }
+}

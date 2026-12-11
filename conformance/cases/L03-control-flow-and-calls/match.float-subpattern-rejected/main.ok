@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+enum Reading = (celsius(t is float), none);
+
+main() is int {
+    let r = Reading.celsius(1.5);
+    match r {
+        case Reading.celsius(1.5): 1;
+        case Reading.celsius(_): 2;
+        case Reading.none: 0;
+    }
+}

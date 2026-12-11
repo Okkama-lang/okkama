@@ -431,13 +431,33 @@ fn nested_pattern_mistakes_are_rejected() {
             "Unreachable case: earlier cases already cover Maybe.some(Maybe.none)",
         ),
         (
-            "main() is int { match Maybe.some(Maybe.some(1)) { case Maybe.some(Maybe.some(1)) { 0; } else { 1; } } }",
-            "Literal patterns are not supported inside a variant pattern",
+            "main() is int { match Maybe.some(Maybe.some(1.5)) { case Maybe.some(Maybe.some(1.5)) { 0; } else { 1; } } }",
+            "Float patterns are not supported; compare in the case body",
         ),
     ] {
         let error = lower(source).unwrap_err();
         assert!(error.contains(diagnostic), "{source}: {error}");
     }
+}
+
+/// #1241: literal and payload-free enum subpatterns choose by the scalar
+/// `==`, one comparison chain per tested payload, with a default.
+#[test]
+fn literal_and_enum_subpatterns_run() {
+    check(
+        "enum Op = (add, sub, mul); enum E = (num(v is int), bin(op is Op, l is E, r is E), word(w is string), mark(c is char, on is bool)); \
+         object M { M(); \
+         f(e is E) is int { match e { case E.bin(Op.add, E.num(0), r) { self.f(r); } case E.bin(Op.add, l, r) { self.f(l) + self.f(r); } \
+         case E.bin(Op.sub, l, r) { self.f(l) - self.f(r); } case E.bin(_, _, _) { 50; } case E.num(-1) { 7; } case E.num(0x10) { 16; } \
+         case E.num(0b11) { 3; } case E.num(n) { n; } case E.word(\"let\") { 1; } case E.word(_) { 2; } \
+         case E.mark('x', true) { 4; } case E.mark('x', false) { 5; } case E.mark(_, _) { 6; } } } } \
+         main() is int { let m = M(); \
+         m.f(E.bin(Op.add, E.num(0), E.num(9))) * 0 + m.f(E.bin(Op.sub, E.num(16), E.num(3))) + m.f(E.num(-1)) + m.f(E.num(0x10)) \
+         + m.f(E.num(3)) + m.f(E.num(4)) + m.f(E.word(\"let\")) + m.f(E.word(\"var\")) + m.f(E.mark('x', true)) \
+         + m.f(E.mark('x', false)) + m.f(E.mark('y', true)) + m.f(E.bin(Op.mul, E.num(1), E.num(1))) + m.f(E.bin(Op.add, E.num(1), E.num(0))); }",
+        // 13 + 7 + 16 + 3 + 4 + 1 + 2 + 4 + 5 + 6 + 50 + 1
+        "112",
+    );
 }
 
 /// #288 review: an arm with several alternatives (the one flat shape whose

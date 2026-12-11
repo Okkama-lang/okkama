@@ -6,7 +6,7 @@
 
 use super::calls::ir_compare;
 use super::{Arm, BodyLowerer, Out, TryCtx, Typed};
-use crate::analysis::patterns::Decision;
+use crate::analysis::patterns::{Decision, Head};
 use crate::analysis::thir::{self, ArithOp, BinaryOp, BitOp, CompareKind, ExprKind, NumericKind, UnaryOp};
 use crate::ir::{
     self, CatchType, Constant, InstKind, IntBinaryOp, IntUnaryOp, IntValue, Target, TermKind,
@@ -717,10 +717,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             Decision::Switch { occurrence, branches, default } => (*occurrence, branches, default),
         };
         let mut read = Vec::new();
+        let tree: &'r thir::VariantTree = walk.tree;
+        let ty = &tree.tree.occurrences[occurrence].ty;
         if walk.tags[occurrence].is_none() {
             self.read_occurrence(occurrence, branches[0].span, walk, &mut read)?;
             let value = walk.values[occurrence].clone().expect("just read");
-            let tag = self.emit(InstKind::VariantTag(value.value), Type::Int, branches[0].span);
+            // A variant is tested by its tag, a scalar by itself (#1241).
+            let tag = match ty {
+                crate::analysis::ty::Ty::Variant(..) => self.emit(InstKind::VariantTag(value.value), Type::Int, branches[0].span),
+                _ => value,
+            };
             walk.tags[occurrence] = Some(tag);
         }
         let tag = walk.tags[occurrence].clone().expect("the tag of a tested occurrence");
@@ -730,9 +736,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.decision(&branch.then, walk)?;
                 break;
             }
-            let case = IntValue::parse(&branch.case.to_string())
-                .ok_or_else(|| LoweringError::internal(branch.span, "malformed integer constant"))?;
-            let value = self.constant(Constant::Int(case), branch.span);
+            let value = self.head_value(&branch.head, ty, branch.span)?;
             let equal = self.pattern_equal(&tag, value, branch.span)?;
             let taken = self.b.new_block();
             let next = self.b.new_block();
@@ -763,6 +767,29 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             walk.tags[0] = Some(tag);
         }
         Ok(())
+    }
+
+    /// The value a branch compares its occurrence with: a variant's case
+    /// number, a bool, an enum case or a literal (#1241).
+    fn head_value(&mut self, head: &Head, ty: &crate::analysis::ty::Ty, span: Span) -> Result<Typed> {
+        use crate::analysis::ty::Ty;
+        Ok(match (head, ty) {
+            (Head::Case(case), Ty::Variant(..)) => {
+                let case = IntValue::parse(&case.to_string())
+                    .ok_or_else(|| LoweringError::internal(span, "malformed integer constant"))?;
+                self.constant(Constant::Int(case), span)
+            }
+            (Head::Case(case), Ty::Bool) => self.constant(Constant::Bool(*case == 1), span),
+            (Head::Case(case), Ty::Enum(id)) => {
+                let id = self.ctx.enum_id(*id);
+                self.emit(InstKind::EnumCase { ty: id, case: *case }, Type::Enum(id), span)
+            }
+            (Head::Lit(constant), _) => {
+                let constant = self.ir_constant(constant, span)?;
+                self.constant(constant, span)
+            }
+            (Head::Case(_), _) => return Err(LoweringError::internal(span, "a case of a type without cases")),
+        })
     }
 
     /// Read payload `occurrence`, and first its parents not read on this

@@ -7,10 +7,15 @@
 //! semantic error (`Match is too complex to check; …`), never a crash, and
 //! lowering only follows the tree it is given.
 //!
-//! The algorithms see a pattern as a case with one pattern per payload field
-//! or a wildcard; what a column's type allows comes from a [`Signature`], so
-//! the unit tests below run them over a toy type system.
+//! The algorithms see a pattern as a case with one pattern per payload field,
+//! a literal, or a wildcard; what a column's type allows comes from a
+//! [`Signature`], so the unit tests below run them over a toy type system.
+//!
+//! #1241: a column whose type has no finite set of cases (int, string, char)
+//! takes literals; only a wildcard covers it, and its witness is `_`. A bool or
+//! a payload-free enum is a column of cases without fields.
 
+use crate::analysis::thir::Constant;
 use crate::source::Span;
 
 /// A pattern as the algorithms see it.
@@ -24,16 +29,28 @@ pub enum Pattern {
         fields: Vec<Pattern>,
         span: Span,
     },
+    /// A literal of a column without a finite set of cases: the one value
+    /// equal to it by the scalar `==` (#1241).
+    Lit { value: Constant, span: Span },
 }
 
 impl Pattern {
     /// Does the pattern test anything below its own case?
     pub fn nested(&self) -> bool {
         match self {
-            Pattern::Wild => false,
-            Pattern::Case { fields, .. } => fields.iter().any(|field| matches!(field, Pattern::Case { .. })),
+            Pattern::Wild | Pattern::Lit { .. } => false,
+            Pattern::Case { fields, .. } => fields.iter().any(|field| !matches!(field, Pattern::Wild)),
         }
     }
+}
+
+/// What a branch of a [`Decision::Switch`] tests for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Head {
+    /// A case of the column's type (a variant's tag, a bool, an enum case).
+    Case(usize),
+    /// A literal, compared with `==`.
+    Lit(Constant),
 }
 
 /// What the algorithms ask of a column's type.
@@ -128,11 +145,24 @@ fn specialize<'p>(rows: &[Row<'p>], case: usize, arity: usize) -> Vec<Row<'p>> {
             let mut out: Row<'p> = match row[0] {
                 Pattern::Wild => vec![&WILD; arity],
                 Pattern::Case { case: head, fields, .. } if *head == case => fields.iter().collect(),
-                Pattern::Case { .. } => return None,
+                Pattern::Case { .. } | Pattern::Lit { .. } => return None,
             };
             out.extend_from_slice(&row[1..]);
             Some(out)
         })
+        .collect()
+}
+
+/// The rows the literal `value` in the first column can still match, without
+/// that column.
+fn specialize_lit<'p>(rows: &[Row<'p>], value: &Constant) -> Vec<Row<'p>> {
+    rows.iter()
+        .filter(|row| match row[0] {
+            Pattern::Wild => true,
+            Pattern::Lit { value: seen, .. } => seen == value,
+            Pattern::Case { .. } => false,
+        })
+        .map(|row| row[1..].to_vec())
         .collect()
 }
 
@@ -168,6 +198,7 @@ fn useful<S: Signature>(
     };
     match q[0] {
         Pattern::Case { case, fields, .. } => column(*case, fields.iter().collect(), budget),
+        Pattern::Lit { value, .. } => useful(sig, &specialize_lit(rows, value), rest, &q[1..], budget),
         Pattern::Wild => {
             let heads = heads(rows);
             match sig.cases(ty) {
@@ -311,38 +342,54 @@ fn check_rows<S: Signature>(
     Ok(Report { redundant, missing, covered, exhaustive })
 }
 
-/// [`check`] of rows that test their case only: a row is redundant when an
-/// earlier clean row named its case (or was `_`).
+/// [`check`] of rows that test their case or literal only: a row is
+/// redundant when an earlier clean row named its case or literal (or was
+/// `_`).
 fn check_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], reported: &[bool], witnesses: bool) -> Report {
     let count = sig.cases(ty).unwrap_or(0);
     let mut clean = vec![false; count];
     let mut all = vec![false; count];
+    let mut literals = std::collections::HashSet::new();
     let (mut clean_wild, mut all_wild) = (false, false);
     let mut redundant = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let case = match row {
             Pattern::Case { case, .. } => Some(*case),
-            Pattern::Wild => None,
+            Pattern::Wild | Pattern::Lit { .. } => None,
+        };
+        let literal = match row {
+            Pattern::Lit { value, .. } => Some(value),
+            _ => None,
         };
         if !reported[index] {
-            if clean_wild || case.is_some_and(|case| clean[case]) || (case.is_none() && clean.iter().all(|seen| *seen)) {
+            let seen = match (case, literal) {
+                (Some(case), _) => clean[case],
+                (None, Some(value)) => literals.contains(value),
+                (None, None) => count > 0 && clean.iter().all(|seen| *seen),
+            };
+            if clean_wild || seen {
                 redundant.push(index);
             }
-            match case {
-                Some(case) => clean[case] = true,
-                None => clean_wild = true,
+            match (case, literal) {
+                (Some(case), _) => clean[case] = true,
+                (None, Some(value)) => {
+                    literals.insert(value);
+                }
+                (None, None) => clean_wild = true,
             }
         }
-        match case {
-            Some(case) => all[case] = true,
-            None => all_wild = true,
+        match (case, literal) {
+            (Some(case), _) => all[case] = true,
+            (None, Some(_)) => {}
+            (None, None) => all_wild = true,
         }
     }
     let covered = clean_wild || (count > 0 && clean.iter().all(|seen| *seen));
     let exhaustive = all_wild || (count > 0 && all.iter().all(|seen| *seen));
     let missing = if exhaustive || !witnesses {
         Vec::new()
-    } else if count == 0 {
+    } else if !all.iter().any(|seen| *seen) {
+        // No row names a case: the walk's witness is `_`.
         vec![Pattern::Wild]
     } else {
         (0..count)
@@ -380,10 +427,10 @@ pub enum Decision {
     Shared(usize),
 }
 
-/// One case of a [`Decision::Switch`].
+/// One case or literal of a [`Decision::Switch`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Branch {
-    pub case: usize,
+    pub head: Head,
     /// The pattern that first names this case here.
     pub span: Span,
     /// The first row naming this case here (its arm gives the branch's span).
@@ -448,7 +495,7 @@ enum Node {
     Fail,
     Switch {
         occurrence: usize,
-        branches: Vec<(usize, Span, usize, usize)>,
+        branches: Vec<(Head, Span, usize, usize)>,
         default: Option<usize>,
     },
 }
@@ -501,35 +548,42 @@ impl<S: Signature> Builder<'_, S> {
         let Some(&(occurrence, _)) = first.first() else {
             return Ok(Node::Leaf(*row));
         };
-        let mut heads: Vec<(usize, Span, usize)> = Vec::new();
+        let mut heads: Vec<(Head, Span, usize)> = Vec::new();
         for (tests, row) in &rows {
-            if let Some((_, Pattern::Case { case, span, .. })) = tests.iter().find(|(at, _)| *at == occurrence)
-                && !heads.iter().any(|(seen, _, _)| seen == case)
-            {
-                heads.push((*case, *span, *row));
+            let head = match tests.iter().find(|(at, _)| *at == occurrence) {
+                Some((_, Pattern::Case { case, span, .. })) => (Head::Case(*case), *span),
+                Some((_, Pattern::Lit { value, span })) => (Head::Lit(value.clone()), *span),
+                _ => continue,
+            };
+            if !heads.iter().any(|(seen, _, _)| *seen == head.0) {
+                heads.push((head.0, head.1, *row));
             }
         }
         let ty = self.occurrences[occurrence].ty.clone();
-        let complete = self.sig.cases(&ty).is_some_and(|count| heads.len() == count);
+        let cases = heads.iter().filter(|(head, _, _)| matches!(head, Head::Case(_))).count();
+        let complete = cases > 0 && self.sig.cases(&ty).is_some_and(|count| cases == count);
         let mut branches = Vec::new();
-        for (case, span, row) in heads {
-            let types = self.sig.fields(&ty, case);
+        for (head, span, row) in heads {
+            let types = match head {
+                Head::Case(case) => self.sig.fields(&ty, case),
+                Head::Lit(_) => Vec::new(),
+            };
             let mut taken = Vec::new();
             for (tests, row) in &rows {
                 match tests.iter().position(|(at, _)| *at == occurrence) {
                     None => taken.push((tests.clone(), *row)),
                     Some(at) => {
-                        let Pattern::Case { case: head, fields, .. } = tests[at].1 else {
-                            unreachable!("tests hold cases only")
-                        };
-                        if *head != case {
-                            continue;
-                        }
                         let mut next = tests[..at].to_vec();
-                        for (field, pattern) in fields.iter().enumerate() {
-                            if matches!(pattern, Pattern::Case { .. }) {
-                                next.push((self.occurrence(occurrence, case, field, types[field].clone()), pattern));
+                        match (&head, tests[at].1) {
+                            (Head::Case(case), Pattern::Case { case: seen, fields, .. }) if seen == case => {
+                                for (field, pattern) in fields.iter().enumerate() {
+                                    if !matches!(pattern, Pattern::Wild) {
+                                        next.push((self.occurrence(occurrence, *case, field, types[field].clone()), pattern));
+                                    }
+                                }
                             }
+                            (Head::Lit(value), Pattern::Lit { value: seen, .. }) if seen == value => {}
+                            _ => continue,
                         }
                         next.extend_from_slice(&tests[at + 1..]);
                         taken.push((next, *row));
@@ -537,7 +591,7 @@ impl<S: Signature> Builder<'_, S> {
                 }
             }
             let then = self.compile(taken)?;
-            branches.push((case, span, row, then));
+            branches.push((head, span, row, then));
         }
         let default = if complete {
             None
@@ -590,7 +644,12 @@ impl<S: Signature> Builder<'_, S> {
                 occurrence: *occurrence,
                 branches: branches
                     .iter()
-                    .map(|&(case, span, row, then)| Branch { case, span, row, then: self.decision(then, slots, false) })
+                    .map(|(head, span, row, then)| Branch {
+                        head: head.clone(),
+                        span: *span,
+                        row: *row,
+                        then: self.decision(*then, slots, false),
+                    })
                     .collect(),
                 default: default.map(|default| Box::new(self.decision(default, slots, false))),
             },
@@ -600,10 +659,11 @@ impl<S: Signature> Builder<'_, S> {
 
 /// The decision tree of a one-column match over `ty`; row `i` is `rows[i]`.
 ///
-/// A flat match gets its one switch directly, outside the budget: each case
-/// in order of first appearance goes to the first row naming it or `_`.
+/// A flat match of cases gets its one switch directly, outside the budget:
+/// each case in order of first appearance goes to the first row naming it or
+/// `_`.
 pub fn decide<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], budget: &mut Budget) -> Result<Tree<S::Ty>, TooComplex> {
-    if !rows.iter().any(Pattern::nested) {
+    if !rows.iter().any(|row| row.nested() || matches!(row, Pattern::Lit { .. })) {
         let occurrences = vec![Occurrence { parent: None, ty: ty.clone() }];
         return Ok(Tree { decision: decide_flat(sig, ty, rows), occurrences, shared: Vec::new() });
     }
@@ -624,7 +684,7 @@ fn decide_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern]) -> Decision 
         };
         if !named[*case] {
             named[*case] = true;
-            branches.push(Branch { case: *case, span: *span, row, then: Decision::Leaf(row) });
+            branches.push(Branch { head: Head::Case(*case), span: *span, row, then: Decision::Leaf(row) });
         }
     }
     let complete = named.iter().all(|seen| *seen);
@@ -647,7 +707,7 @@ fn decide_rows<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], budget: &mut
         .map(|(index, pattern)| {
             let tests = match pattern {
                 Pattern::Wild => Vec::new(),
-                Pattern::Case { .. } => vec![(0, pattern)],
+                Pattern::Case { .. } | Pattern::Lit { .. } => vec![(0, pattern)],
             };
             (tests, index)
         })
@@ -799,15 +859,43 @@ mod tests {
         assert_eq!(found, Report { redundant: vec![1], missing: vec![], covered: true, exhaustive: true });
     }
 
+    fn lit(n: usize) -> Pattern {
+        Pattern::Lit { value: int(n), span: Span::empty(0) }
+    }
+
+    /// #1241: an int column has no finite set of cases: only a wildcard
+    /// covers it and its witness is `_`; a repeated literal, or one after a
+    /// wildcard, is redundant, nested or flat.
+    #[test]
+    fn a_literal_column_is_covered_by_a_wildcard_only() {
+        let ty = opt(T::Int);
+        let found = report(&ty, &[some(lit(0)), some(lit(1)), none()]);
+        assert_eq!((found.missing, found.redundant), (vec![some(w())], vec![]), "another literal is another value");
+        assert!(report(&ty, &[some(lit(0)), some(w()), none()]).exhaustive);
+        assert_eq!(report(&ty, &[some(lit(0)), some(lit(0)), some(w()), none()]).redundant, vec![1]);
+        assert_eq!(report(&ty, &[some(w()), some(lit(1)), none()]).redundant, vec![1]);
+        let ty = pair(T::Int, opt(T::Int));
+        let found = report(&ty, &[both(lit(0), w()), both(w(), some(lit(1)))]).missing;
+        assert_eq!(found, vec![both(w(), none())], "the first gap the walk names");
+        // A flat column of literals (a scalar match).
+        let found = report(&T::Int, &[lit(0), lit(1), lit(0)]);
+        assert_eq!(found, Report { redundant: vec![2], missing: vec![w()], covered: false, exhaustive: false });
+        assert_eq!(report(&T::Int, &[lit(0), w(), lit(1)]).redundant, vec![2]);
+        // A flat column of cases, as a bool: both values cover it.
+        assert!(report(&T::Bool, &[yes(), no()]).exhaustive);
+        assert_eq!(report(&T::Bool, &[yes()]).missing, vec![no()]);
+    }
+
     // ----- decision trees -----
 
     /// A value of the toy types.
     #[derive(Clone, Debug)]
     struct V(usize, Vec<V>);
 
+    /// An `Int` is one of 0, 1 and 2; the literals in the tests name 0 and 1.
     fn values(ty: &T, depth: usize) -> Vec<V> {
         let Some(count) = Toy.cases(ty) else {
-            return vec![V(0, vec![])];
+            return (0..3).map(|n| V(n, vec![])).collect();
         };
         let mut out = Vec::new();
         for case in 0..count {
@@ -838,7 +926,12 @@ mod tests {
             Pattern::Case { case, fields, .. } => {
                 *case == value.0 && fields.iter().zip(&value.1).all(|(p, v)| matches(p, v))
             }
+            Pattern::Lit { value: literal, .. } => *literal == int(value.0),
         }
+    }
+
+    fn int(n: usize) -> Constant {
+        Constant::Int(n.to_string())
     }
 
     /// Runs the tree on `value`: the row it picks and the occurrences it
@@ -863,12 +956,16 @@ mod tests {
                         known[*occurrence] = Some(parent_value.1[field].clone());
                     }
                     let tag = known[*occurrence].as_ref().expect("read").0;
+                    let head = match &tree.occurrences[*occurrence].ty {
+                        T::Int => Head::Lit(int(tag)),
+                        _ => Head::Case(tag),
+                    };
                     let last = branches.len() - 1;
                     node = match branches.iter().enumerate().find(|(index, branch)| {
-                        branch.case == tag || (default.is_none() && *index == last)
+                        branch.head == head || (default.is_none() && *index == last)
                     }) {
                         Some((_, branch)) => {
-                            assert_eq!(branch.case, tag, "the untested last branch took another case");
+                            assert_eq!(branch.head, head, "the untested last branch took another case");
                             &branch.then
                         }
                         None => default.as_deref().expect("a default for unnamed cases"),
@@ -892,8 +989,8 @@ mod tests {
         let Decision::Switch { occurrence: 0, branches, default: None } = &tree.decision else {
             panic!("{tree:?}")
         };
-        let cases: Vec<_> = branches.iter().map(|branch| (branch.case, branch.row, branch.then.clone())).collect();
-        assert_eq!(cases, vec![(1, 0, Decision::Leaf(0)), (0, 1, Decision::Leaf(1))]);
+        let cases: Vec<_> = branches.iter().map(|branch| (branch.head.clone(), branch.row, branch.then.clone())).collect();
+        assert_eq!(cases, vec![(Head::Case(1), 0, Decision::Leaf(0)), (Head::Case(0), 1, Decision::Leaf(1))]);
         assert_eq!(tree.occurrences.len(), 1, "a flat tree reads no payload");
         // Not complete: the rest goes to the else.
         let tree = decide(&Toy, &opt(T::Int), &[some(w())], &mut Budget::new()).unwrap();
@@ -910,6 +1007,19 @@ mod tests {
         agrees(&T::List, &rows, 4);
         let ty = opt(opt(opt(T::Bool)));
         agrees(&ty, &[some(some(some(yes()))), some(none()), some(some(w())), w()], 4);
+    }
+
+    /// #1241: a literal column is a switch of comparisons with a default:
+    /// the tree picks the first matching row for every value.
+    #[test]
+    fn a_tree_compares_literals_and_keeps_a_default() {
+        let ty = pair(opt(T::Int), T::Int);
+        agrees(&ty, &[both(some(lit(0)), lit(1)), both(w(), lit(0)), both(none(), w()), both(some(lit(1)), w())], 2);
+        agrees(&ty, &[both(some(w()), lit(1)), both(some(lit(0)), w()), both(w(), w())], 2);
+        let tree = decide(&Toy, &T::Int, &[lit(0), lit(1)], &mut Budget::new()).unwrap();
+        let Decision::Switch { branches, default: Some(default), .. } = &tree.decision else { panic!("{tree:?}") };
+        assert_eq!(branches.iter().map(|branch| branch.head.clone()).collect::<Vec<_>>(), vec![Head::Lit(int(0)), Head::Lit(int(1))]);
+        assert_eq!(**default, Decision::Fail);
     }
 
     /// Rows testing two adjacent fields of a wide case: `w(none, none, _, …)`,

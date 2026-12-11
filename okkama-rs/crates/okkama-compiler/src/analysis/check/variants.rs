@@ -3,14 +3,16 @@ use super::generics::Inference;
 use super::stmt::strip_grouping;
 use super::{Block, Checker, Expr, ExprKind, Stmt, StmtKind};
 use crate::analysis::{
-    patterns::{self, Budget, Pattern, Signature},
+    patterns::{self, Budget, Head, Pattern, Signature},
     registry::{EnumInfo, Registry},
     thir::{Constant, Match, MatchArm, Pat, PatKind, VariantTree},
     ty::{EnumId, Ty},
 };
 use crate::{source::Span, syntax::ast};
 
-/// The registry's enums as the pattern algorithms see them (#288).
+/// The registry's enums as the pattern algorithms see them (#288): a
+/// variant's cases, a payload-free enum's cases and bool's `false`, `true`
+/// (#1241); any other type has no finite set of cases.
 struct Variants<'r, 'a> {
     reg: &'r Registry<'a>,
 }
@@ -20,7 +22,8 @@ impl Signature for Variants<'_, '_> {
 
     fn cases(&self, ty: &Ty) -> Option<usize> {
         match ty {
-            Ty::Variant(id, _) => Some(self.reg.enums[id.0].cases.len()),
+            Ty::Variant(id, _) | Ty::Enum(id) => Some(self.reg.enums[id.0].cases.len()),
+            Ty::Bool => Some(2),
             _ => None,
         }
     }
@@ -382,13 +385,12 @@ impl Checker<'_, '_> {
                 self.poison_pattern(pattern, bindings);
                 return pat(PatKind::Error);
             }
-            ast::ExprKind::Literal(_) => {
-                self.error(span, "Literal patterns are not supported inside a variant pattern");
-                return pat(PatKind::Error);
-            }
-            ast::ExprKind::Unary { operand, .. } if matches!(strip_grouping(operand).kind, ast::ExprKind::Literal(_)) => {
-                self.error(span, "Literal patterns are not supported inside a variant pattern");
-                return pat(PatKind::Error);
+            // #1241: an int (with a leading `-`), string, char or bool literal.
+            ast::ExprKind::Literal(_) => return self.literal_pattern(pattern, span, field, ty),
+            ast::ExprKind::Unary { op: ast::UnaryOp::Negate, operand, .. }
+                if matches!(operand.kind, ast::ExprKind::Literal(ast::Literal::Int(_) | ast::Literal::Float(_))) =>
+            {
+                return self.literal_pattern(pattern, span, field, ty);
             }
             ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
             ast::ExprKind::Get { .. } => (inner, &[][..]),
@@ -414,10 +416,18 @@ impl Checker<'_, '_> {
                     }
                     (*id, types.clone())
                 }
+                // A case of a payload-free enum (#1241), compared like a scalar `match` compares it.
                 (Ty::Enum(id), None) if self.enum_receiver(object) == Some(*id) => {
-                    // Representable, not in this release (#288, decision 4).
-                    self.error(span, "Payload-free enum patterns are not supported inside a variant pattern");
-                    break 'checked None;
+                    if matches!(inner.kind, ast::ExprKind::Call { .. }) {
+                        self.error(span, "Wrong number of variant pattern bindings");
+                        break 'checked None;
+                    }
+                    let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
+                        self.error(name.span, "Unknown enum variant");
+                        break 'checked None;
+                    };
+                    let value = Self::typed(ExprKind::EnumCase { ty: *id, case }, ty.clone(), span);
+                    break 'checked Some(pat(PatKind::Value(value)));
                 }
                 // Not a case of any enum (`q.string()`, `x.field`): no pattern.
                 (_, None) if self.enum_receiver(object).is_none() => {
@@ -452,6 +462,43 @@ impl Checker<'_, '_> {
             self.poison_bindings(args, bindings);
             pat(PatKind::Error)
         })
+    }
+
+    /// A literal for payload `field` of type `ty` (#1241): the payload equals
+    /// it by the scalar `==`. A float is refused: NaN and `-0.0` make its
+    /// equality a trap.
+    fn literal_pattern(&mut self, pattern: &ast::Expr, span: Span, field: &str, ty: &Ty) -> Pat {
+        let pat = |kind: PatKind| Pat { kind, ty: ty.clone(), span };
+        let float = |kind: &ast::ExprKind| matches!(kind, ast::ExprKind::Literal(ast::Literal::Float(_)));
+        let written_float = match &pattern.kind {
+            ast::ExprKind::Unary { operand, .. } => float(&operand.kind),
+            kind => float(kind),
+        };
+        if written_float || *ty == Ty::Float {
+            self.error(span, "Float patterns are not supported; compare in the case body");
+            return pat(PatKind::Error);
+        }
+        let value = self.value(pattern, Some(ty));
+        let found = Self::ty_of(&value);
+        if ty.is_error() || found.is_error() {
+            return pat(PatKind::Error);
+        }
+        match &value.kind {
+            ExprKind::Constant(Constant::Float(_)) => {
+                self.error(span, "Float patterns are not supported; compare in the case body");
+                pat(PatKind::Error)
+            }
+            ExprKind::Constant(_) if found.taken() == *ty => pat(PatKind::Value(value)),
+            _ => {
+                let message = format!(
+                    "Pattern {} cannot match payload \"{field}\" of type {}",
+                    self.pattern_text(pattern),
+                    self.type_name(ty)
+                );
+                self.error(span, message);
+                pat(PatKind::Error)
+            }
+        }
     }
 
     /// `let`s of the names inside a refused payload pattern, with an error type.
@@ -490,6 +537,21 @@ impl Checker<'_, '_> {
                 let resolved = self.resolve_type(ty);
                 self.type_name(&resolved)
             }
+            ast::ExprKind::Literal(literal) => match literal {
+                ast::Literal::Int(int) => {
+                    let prefix = match int.radix {
+                        crate::syntax::token::Radix::Binary => "0b",
+                        crate::syntax::token::Radix::Decimal => "",
+                        crate::syntax::token::Radix::Hexadecimal => "0x",
+                    };
+                    format!("{prefix}{}", int.digits)
+                }
+                ast::Literal::Float(float) => float.text(),
+                ast::Literal::String(text) => format!("{:?}", text.value),
+                ast::Literal::Char(ch) => format!("{ch:?}"),
+                ast::Literal::Bool(value) => value.to_string(),
+            },
+            ast::ExprKind::Unary { op: ast::UnaryOp::Negate, operand, .. } => format!("-{}", self.pattern_text(operand)),
             _ => "…".to_string(),
         }
     }
@@ -507,14 +569,28 @@ impl Checker<'_, '_> {
                 format!("{name}({})", fields.join(", "))
             }
             PatKind::Bind(local) => self.locals[local.0].name.clone(),
-            PatKind::Wild | PatKind::Value(_) | PatKind::Error => "_".to_string(),
+            PatKind::Value(value) => match Self::scalar_pattern(pat) {
+                Some(pattern) => self.pat_text(&pattern, &pat.ty),
+                None => match &value.kind {
+                    ExprKind::Local(local) => self.locals[local.0].name.clone(),
+                    _ => "_".to_string(),
+                },
+            },
+            PatKind::Wild | PatKind::Error => "_".to_string(),
         }
     }
 
     /// A pattern the algorithms built, for a message: `Pair.both(Maybe.none, _)`.
     fn pat_text(&self, pattern: &Pattern, ty: &Ty) -> String {
-        let (Pattern::Case { case, fields, .. }, Ty::Variant(id, _)) = (pattern, ty) else {
-            return "_".to_string();
+        let (case, fields, id) = match (pattern, ty) {
+            (Pattern::Lit { value, .. }, _) => return constant_text(value),
+            (Pattern::Case { case, .. }, Ty::Bool) => return (*case == 1).to_string(),
+            (Pattern::Case { case, .. }, Ty::Enum(id)) => {
+                let decl = &self.reg.enums[id.0];
+                return format!("{}.{}", decl.name, decl.cases[*case]);
+            }
+            (Pattern::Case { case, fields, .. }, Ty::Variant(id, _)) => (case, fields, id),
+            _ => return "_".to_string(),
         };
         let decl = &self.reg.enums[id.0];
         let name = format!("{}.{}", decl.name, decl.cases[*case]);
@@ -567,19 +643,8 @@ impl Checker<'_, '_> {
         });
         let nested = rows.iter().any(Pattern::nested);
         for &row in &report.redundant {
-            let case = match &rows[row] {
-                Pattern::Case { case, .. } => *case,
-                Pattern::Wild => unreachable!("a variant arm names a case"),
-            };
-            // An earlier pattern of the same case that tests nothing below it.
-            let duplicate = !rows[row].nested()
-                && rows[..row].iter().any(|earlier| matches!(earlier, Pattern::Case { case: seen, .. } if *seen == case) && !earlier.nested());
-            if duplicate {
-                self.error(pats[row].span, "Duplicate variant pattern");
-            } else {
-                let message = format!("Unreachable case: earlier cases already cover {}", self.typed_pat_text(pats[row]));
-                self.error(pats[row].span, message);
-            }
+            let message = self.redundant_message(&rows, row, pats[row]);
+            self.error(pats[row].span, message);
         }
         let exhaustive = report.exhaustive;
         // #286: an `else` after cases that cover every variant can never run.
@@ -615,8 +680,80 @@ impl Checker<'_, '_> {
                 fields: fields.iter().map(Self::pattern).collect(),
                 span: pat.span,
             },
-            PatKind::Wild | PatKind::Bind(_) | PatKind::Value(_) | PatKind::Error => Pattern::Wild,
+            PatKind::Value(_) => Self::scalar_pattern(pat).unwrap_or(Pattern::Wild),
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Error => Pattern::Wild,
         }
+    }
+
+    /// A value pattern of type `pat.ty` as the algorithms see it (#1241): a
+    /// bool or a case of the payload-free enum is a case, another constant
+    /// but a float a literal. `None` for any other value (a local, a call, a
+    /// float): it may equal any value.
+    fn scalar_pattern(pat: &Pat) -> Option<Pattern> {
+        let PatKind::Value(value) = &pat.kind else {
+            return None;
+        };
+        let span = pat.span;
+        match (&value.kind, &pat.ty) {
+            (ExprKind::EnumCase { ty, case }, Ty::Enum(id)) if ty == id => Some(Pattern::Case { case: *case, fields: Vec::new(), span }),
+            (ExprKind::Constant(Constant::Bool(value)), Ty::Bool) => {
+                Some(Pattern::Case { case: usize::from(*value), fields: Vec::new(), span })
+            }
+            (ExprKind::Constant(Constant::Float(_)), _) | (_, Ty::Bool | Ty::Enum(_)) => None,
+            (ExprKind::Constant(value), _) => Some(Pattern::Lit { value: value.clone(), span }),
+            _ => None,
+        }
+    }
+
+    /// Why row `row` is redundant: a repeat of the case or literal an earlier
+    /// row tests and nothing below it is a duplicate (#286), any other cover
+    /// makes it unreachable (#288). One wording for variant and scalar
+    /// matches (#1241).
+    fn redundant_message(&self, rows: &[Pattern], row: usize, pat: &Pat) -> String {
+        let head = |pattern: &Pattern| match pattern {
+            Pattern::Case { case, .. } if !pattern.nested() => Some(Head::Case(*case)),
+            Pattern::Lit { value, .. } => Some(Head::Lit(value.clone())),
+            _ => None,
+        };
+        let found = head(&rows[row]);
+        let duplicate = found.is_some() && rows[..row].iter().any(|earlier| head(earlier) == found);
+        match found {
+            Some(Head::Case(_)) if duplicate && !matches!(pat.ty, Ty::Bool) => "Duplicate variant pattern".to_string(),
+            Some(_) if duplicate => "Duplicate case pattern".to_string(),
+            _ => format!("Unreachable case: earlier cases already cover {}", self.typed_pat_text(pat)),
+        }
+    }
+
+    /// Redundancy and coverage of a scalar `match` by the variant checker
+    /// (#1241): its rows are flat, so the check takes no budget. A value
+    /// pattern the algorithms cannot see into covers nothing, like a row
+    /// already reported, and is never reported itself. Whether the patterns
+    /// cover every value.
+    pub(super) fn scalar_coverage(&mut self, ty: &Ty, arms: &[MatchArm]) -> bool {
+        let mut rows = Vec::new();
+        let mut opaque = Vec::new();
+        let mut pats = Vec::new();
+        for arm in arms {
+            for pat in &arm.pats {
+                let row = Self::scalar_pattern(pat);
+                opaque.push(row.is_none());
+                rows.push(row);
+                pats.push(pat);
+            }
+        }
+        // An opaque row is left out: it covers nothing and hides nothing.
+        let seen: Vec<usize> = (0..rows.len()).filter(|row| !opaque[*row]).collect();
+        let clean: Vec<Pattern> = seen.iter().map(|row| rows[*row].clone().expect("not opaque")).collect();
+        let sig = Variants { reg: self.reg };
+        let reported = vec![false; clean.len()];
+        let Ok(report) = patterns::check(&sig, ty, &clean, &reported, false, &mut Budget::new()) else {
+            unreachable!("a flat match is checked outside the budget")
+        };
+        for &row in &report.redundant {
+            let message = self.redundant_message(&clean, row, pats[seen[row]]);
+            self.error(pats[seen[row]].span, message);
+        }
+        report.covered
     }
 
     /// Does the pattern hold one already reported?
@@ -919,5 +1056,17 @@ impl Checker<'_, '_> {
             args[0].clone(),
             span,
         )
+    }
+}
+
+/// A constant as a pattern prints it: `0`, `-1`, `"let"`, `'x'`.
+fn constant_text(constant: &Constant) -> String {
+    match constant {
+        Constant::Int(text) => text.clone(),
+        Constant::Float(bits) => f64::from_bits(*bits).to_string(),
+        Constant::Str(text) => format!("{text:?}"),
+        Constant::Char(ch) => format!("{ch:?}"),
+        Constant::Bool(value) => value.to_string(),
+        Constant::Byte(value) => value.to_string(),
     }
 }
