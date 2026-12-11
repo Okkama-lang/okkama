@@ -7,6 +7,17 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
+
+- A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant
+  pattern (`Enum.case(…)` or `Enum.case` of a variant, error enums included) on a role-typed subject is rejected.
+  Wording, at the pattern: `Variant pattern Coded.coded(code) cannot take apart a value of role type Error; match on
+  a value of the enum type Coded`. The same text for a plain role and `Error`, at the top of a `match` (the scalar
+  path, which used to read the pattern as a value: `Undefined variable "code"`) and in a payload of role type
+  (which said `Pattern … cannot match payload "f" of type R`).
+- The refused pattern's names exist with the error type (no cascade), and a `match` used as a value reports nothing
+  more about coverage. A payload-free enum case or any other value against a role keeps `Cannot compare R and E`.
+
 ## Compiler findings of the #1400 review (#1433–#1437, 2026-12-12)
 
 - **Based literals** (owner 2026-12-07, #1400 A05; #1433): `0x`/`0b` literals are exact `int`s of any width, like

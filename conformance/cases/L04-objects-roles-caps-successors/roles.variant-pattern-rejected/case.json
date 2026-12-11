@@ -1,0 +1,56 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.roles.variant-pattern-rejected",
+  "title": "a variant pattern cannot take apart a role value",
+  "purpose": "The construct is invalid and must not complete.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.RESTRICTED-REFERENCE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 20
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1438 (role subjects of variant patterns)",
+    "expected_basis": "A role reference limits its holder to the role's actions and never becomes an implementation (language.md 3.5, Bible 14.3); a variant pattern takes apart a value of its enum type only (language.md 3.6). Stage check: patterns are checked before execution."
+  },
+  "status": "mandatory"
+}

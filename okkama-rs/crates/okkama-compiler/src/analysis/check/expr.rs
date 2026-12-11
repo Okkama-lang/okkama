@@ -55,7 +55,8 @@ impl Checker<'_, '_> {
     /// value, so a match whose cases all give a value lacks only the
     /// remainder branch, and the message names it (#955).
     fn uncovered_message(&self, matched: &Match, fallback: &str) -> Option<String> {
-        if matched.exhaustive || matched.else_block.is_some() {
+        // A case whose patterns were all refused (#1438) was reported already.
+        if matched.exhaustive || matched.else_block.is_some() || matched.arms.iter().any(|arm| arm.pats.is_empty()) {
             return None;
         }
         let subject = matched.subject.ty.as_ref()?.taken();
@@ -963,9 +964,19 @@ impl Checker<'_, '_> {
         }
         let mut cases = Vec::new();
         let mut arms: Vec<Expr> = Vec::new();
+        // A refused variant pattern (#1438) leaves the coverage unknown: no
+        // second error for a value the match may not have.
+        let mut refused = false;
         for case in &body.cases {
+            self.push_scope();
             let mut patterns = Vec::new();
+            let mut poisoned = Vec::new();
             for pattern in &case.patterns {
+                // #1438: a role is never taken apart by a variant pattern.
+                if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
+                    refused = true;
+                    continue;
+                }
                 let value = self.value(pattern, Some(&subject_ty));
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
@@ -978,14 +989,14 @@ impl Checker<'_, '_> {
                     kind: PatKind::Value(value),
                 });
             }
-            let guard = case.guard.as_ref().map(|condition| self.case_guard(condition, &[]));
+            let guard = case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned));
             let out = self.block(&case.body, want, expected);
             arms.push(out.clone());
-            cases.push(MatchArm {
-                pats: patterns,
-                guard,
-                body: self.block_of(out),
-            });
+            let mut body = self.block_of(out);
+            poisoned.append(&mut body.stmts);
+            body.stmts = poisoned;
+            cases.push(MatchArm { pats: patterns, guard, body });
+            self.pop_scope();
         }
         // #286, #1241: the variant checker finds the repeated and unreachable
         // patterns and whether the unguarded ones cover every value.
@@ -1003,7 +1014,7 @@ impl Checker<'_, '_> {
         let mut refs: Vec<&Expr> = arms.iter().collect();
         match &else_value {
             Some(value) => refs.push(value),
-            None if !exhaustive => refs.push(&absent),
+            None if !exhaustive && !refused => refs.push(&absent),
             None => {}
         }
         let (ty, diverges) = if subject.diverges {

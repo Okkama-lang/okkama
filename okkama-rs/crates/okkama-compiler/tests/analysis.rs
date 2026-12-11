@@ -2811,6 +2811,51 @@ fn case_guards_check_bool_conditions_over_the_bindings() {
     }
 }
 
+/// #1438: a value of a role type is never taken apart by a variant pattern,
+/// at the top of a `match` (scalar path) or in a payload; the error names the
+/// pattern, the role and the enum, at the pattern, with no undefined names
+/// and no second error about the match's value.
+#[test]
+fn a_variant_pattern_on_a_role_names_the_role() {
+    let program = |body: &str| {
+        format!(
+            "role Shape {{ area() is int; }} enum Sq = (sq(s is int), dot); enum Coded is Error = (coded(code is int), plain); \
+             enum Wrap = (w(inner is Error), s(shape is Shape)); \
+             object Q {{ Q(); f(e is Error, sh is Shape, wr is Wrap) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    let error = |pattern: &str, role: &str, enumeration: &str| {
+        format!(
+            "Variant pattern {pattern} cannot take apart a value of role type {role}; match on a value of the enum type {enumeration}"
+        )
+    };
+    for (body, expected) in [
+        ("match e { case Coded.coded(code) { code; } else { 0; } }", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("let n = match e { case Coded.coded(code) { code; } }; n;", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("match e { case Coded.plain { 1; } else { 0; } }", vec![error("Coded.plain", "Error", "Coded")]),
+        ("match sh { case Sq.sq(n) if n > 0 { n; } else { 0; } }", vec![error("Sq.sq(n)", "Shape", "Sq")]),
+        (
+            "match e { case Coded.coded(code), Coded.plain { 1; } else { 0; } }",
+            vec![error("Coded.coded(code)", "Error", "Coded"), error("Coded.plain", "Error", "Coded")],
+        ),
+        // Nested: a payload of a role type.
+        (
+            "match wr { case Wrap.w(Coded.coded(c)) { c; } case Wrap.s(Sq.sq(n)) { n; } else { 0; } }",
+            vec![error("Coded.coded(c)", "Error", "Coded"), error("Sq.sq(n)", "Shape", "Sq")],
+        ),
+        ("match e { case Coded.coded(Maybe.some(x)) { x; } else { 0; } }", vec![error("Coded.coded(Maybe.some(x))", "Error", "Coded")]),
+        // A role is still matched by value and bound whole.
+        ("match wr { case Wrap.w(inner) { 0; } case Wrap.s(shape) { shape.area(); } }", vec![]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    // At the pattern.
+    let text = format!("module app v1.0.0; {}", program("match sh { case Sq.sq(n) { n; } else { 0; } }"));
+    let found = errors(&text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].span.start as usize, text.find("Sq.sq(n)").unwrap());
+}
+
 /// #288: a match whose decision tree would grow past its budget is a semantic
 /// error naming the way out, not a hang or a crash. Each arm tests field `i`
 /// for `none` and field `i + 16` for `some`: no two paths share a subtree, so

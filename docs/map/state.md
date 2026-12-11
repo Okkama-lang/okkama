@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## #1438 variant pattern on a role — feature/1438-role-pattern on release/079 782f16e95 (2026-12-12)
+
+Worktree okkama-work/p-0790-patterns, target t-0790-patterns; card In Progress. `check/variants.rs`
+(`variant_pattern_enum`, `role_pattern_message`, `role_variant_pattern`, a role arm in `payload_pattern`),
+`check/expr.rs` (scalar `match`: the refusal before the pattern is read as a value, one scope per arm for the
+poisoned names, no absent-value join and no `uncovered_message` after a refusal). Wording in decisions.md.
+- Tests: okkama-compiler `--test analysis` 101 (new `a_variant_pattern_on_a_role_names_the_role`: Error and a plain
+  role, alternatives, a guard, nested in a payload, message at the pattern). OCS: new
+  `L04.roles.variant-pattern-rejected` (check/semantic at line 20); `L07.catch.error-role-hides-fields` unchanged
+  (line 12); L07.catch, L04.roles, L03.match, L05.variants 55/55 PASS on JIT and interpreter; `./ocs validate` OK.
+  Mutants red (4): role subject not detected, nested role not detected, cascade kept, names not poisoned.
+
 ## #1433–#1437 compiler findings — feature/1433-1437-findings on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-findings, target t-0790-findings; not pushed, not merged; CHANGELOG left to the merge.
