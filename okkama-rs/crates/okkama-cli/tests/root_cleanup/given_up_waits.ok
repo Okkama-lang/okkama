@@ -1,0 +1,125 @@
+module app v1.0.0;
+
+// #1391 (N1 of Fable's review of #1367): a plain destroy at the program's end starts a task that waits on a timer
+// (a day) or on I/O that never comes (a watch of a quiet directory); the end gives that task up. Then an older value's
+// async destroy stalls (`*stall*`), or completes after its own timer (`helper`: a task the destroy starts and awaits;
+// `flush`: a Future made before the end that the destroy starts and awaits). When is the stall reported, and does
+// the end still wait for the timers of its own work?
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "fs/path" take Path;
+import "fs/watch" take FileWatch;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+enum Refused is Error = (because(reason is string));
+
+object Waiter {
+    Waiter();
+
+    async sleeps() is int {
+        await SystemClock().wait(Duration(seconds: rat(86400, 1)));
+        Stdout().writeln("sleeper woke");
+        1;
+    }
+
+    async watches(directory is string) is int {
+        let watch = FileWatch(path: Path(directory));
+        await watch.event();
+        Stdout().writeln("watcher saw a change");
+        1;
+    }
+
+    async ticks(name is string) is int {
+        await SystemClock().wait(Duration(seconds: rat(1, 50)));
+        Stdout().writeln(name + " runs");
+        1;
+    }
+}
+
+object Quick {
+    has name is string;
+    has shape is string;
+
+    Quick(:name, :shape);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("closing " + name);
+        if shape == "watch_stall" {
+            let left = spawn Waiter().watches(Environment().text("WATCHED"));
+        }
+        else {
+            let left = spawn Waiter().sleeps();
+        }
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+    has pending is Future<int>;
+
+    Slow(name is string, shape is string) {
+        self.name = name;
+        self.shape = shape;
+        pending = Waiter().ticks("flush");
+    }
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        if shape == "helper" {
+            let helper = spawn Waiter().ticks("helper");
+            await helper;
+        }
+        if shape == "flush" {
+            await pending;
+        }
+        if shape == "stall" || shape == "watch_stall" || shape == "stall_main_fails" {
+            let never = Event();
+            await never.wait();
+        }
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, quick is Quick, never is Event) is int {
+        await never.wait();
+        slow.label().length() + quick.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(never is Event, shape is string) is void {
+        let slow = Slow("slow", shape);
+        let quick = Quick(name: "quick", shape: shape);
+        let child = spawn Reader().quiet(slow, quick, never);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let never = Event();
+    await Desk().lend(never, shape);
+    Stdout().writeln("main ends");
+    if shape == "stall_main_fails" {
+        throw Refused.because("main gives up");
+    }
+    0;
+}

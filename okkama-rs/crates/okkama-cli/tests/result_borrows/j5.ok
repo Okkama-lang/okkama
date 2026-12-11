@@ -1,0 +1,121 @@
+module app v1.0.0;
+
+// j5: a finished child whose result holds a group: its own (the keeper's owner), another one, and two groups whose
+// children's results hold each other's group. Result pins (#1346) against G3 (#1311).
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Holder {
+    has group is FutureGroup<Holder>;
+    has mark is Res;
+
+    Holder(group is FutureGroup<Holder>, mark is Res) {
+        self.group = group;
+        self.mark = mark;
+    }
+
+    destroy {
+        Stdout().writeln("holder ends " + mark.label());
+    }
+}
+
+object Maker {
+    Maker();
+
+    async hold(group is FutureGroup<Holder>, mark is Res) is Holder {
+        Holder(group, mark);
+    }
+
+    async slow_hold(
+        group is FutureGroup<Holder>,
+        mark is Res,
+        tick is Event,
+        done is Event
+    ) is Holder {
+        await tick.wait();
+        done.set();
+        Holder(group, mark);
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let tick = Event();
+    let done = Event();
+    let mark = Res("mark");
+    // the result holds the child's own group
+    if shape == "own_group" {
+        {
+            let group is FutureGroup<Holder> = FutureGroup();
+            {
+                let f = Maker().hold(group, mark);
+                group.start(f);
+                await f;
+            }
+            Stdout().writeln("inner ends");
+        }
+    }
+    // the same, the child finishes after the inner block closed
+    if shape == "own_group_late" {
+        {
+            let group is FutureGroup<Holder> = FutureGroup();
+            {
+                group.start(Maker().slow_hold(group, mark, tick, done));
+            }
+            Stdout().writeln("inner ends");
+            tick.set();
+            await done.wait();
+        }
+    }
+    // the result holds another group, whose owner closes first
+    if shape == "other_group" {
+        let outer is FutureGroup<Holder> = FutureGroup();
+        {
+            let inner is FutureGroup<Holder> = FutureGroup();
+            {
+                let f = Maker().hold(inner, mark);
+                outer.start(f);
+                await f;
+            }
+            Stdout().writeln("inner ends");
+        }
+        Stdout().writeln("block ends");
+    }
+    // two groups; each one's finished child holds the other group
+    if shape == "mutual_groups" {
+        {
+            let a is FutureGroup<Holder> = FutureGroup();
+            let b is FutureGroup<Holder> = FutureGroup();
+            {
+                let f = Maker().hold(b, mark);
+                a.start(f);
+                let g = Maker().hold(a, mark);
+                b.start(g);
+                await f;
+                await g;
+            }
+            Stdout().writeln("inner ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

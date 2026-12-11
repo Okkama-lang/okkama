@@ -20,6 +20,7 @@ benchmarks/results/partial-*.json
 # VS Code
 vscode-okkama/node_modules/
 vscode-okkama/*.vsix
+tools/vscode/node_modules/
 # Python и система
 __pycache__/
 *.pyc

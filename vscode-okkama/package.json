@@ -2,8 +2,14 @@
   "name": "okkama-vscode",
   "displayName": "Okkama",
   "description": "Okkama: syntax highlighting and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "local",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Okkama-lang/okkama.git",
+    "directory": "vscode-okkama"
+  },
   "engines": {
     "vscode": "^1.91.0"
   },
@@ -47,12 +53,12 @@
         "okkama.serverPath": {
           "type": "string",
           "default": "",
-          "description": "\u041f\u0443\u0442\u044c \u043a Rust-\u0441\u0431\u043e\u0440\u043a\u0435 okkama (\u043a\u043e\u043c\u0430\u043d\u0434\u0430 `okkama lsp`). \u041f\u0443\u0441\u0442\u043e \u2014 okkama-rs/target/release/okkama \u0432 \u0440\u0430\u0431\u043e\u0447\u0435\u0439 \u043e\u0431\u043b\u0430\u0441\u0442\u0438, \u0437\u0430\u0442\u0435\u043c okkama \u0438\u0437 PATH."
+          "description": "Path to the Okkama executable that provides the language server (okkama lsp). If unset, the extension checks workspace builds and standard installation locations before trying okkama on PATH."
         },
         "okkama.stdlibPath": {
           "type": "string",
           "default": "",
-          "description": "\u041a\u0430\u0442\u0430\u043b\u043e\u0433 std. \u041f\u0443\u0441\u0442\u043e \u2014 std/ \u0440\u0430\u0431\u043e\u0447\u0435\u0439 \u043e\u0431\u043b\u0430\u0441\u0442\u0438, \u0437\u0430\u0442\u0435\u043c OKKAMA_STDLIB_DIR \u0438\u043b\u0438 /usr/local/lib/okkama/std."
+          "description": "Path to the Okkama standard library. If unset, the extension uses the workspace std/ directory when present, otherwise the language server resolves it."
         },
         "okkama.importDirs": {
           "type": "array",
@@ -60,7 +66,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "\u0414\u043e\u043f\u043e\u043b\u043d\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u043a\u0430\u0442\u0430\u043b\u043e\u0433\u0438 \u0438\u043c\u043f\u043e\u0440\u0442\u0430 (\u043a\u0430\u043a OKKAMA_IMPORT_DIRS)."
+          "description": "Additional directories to search for Okkama imports."
         }
       }
     }
@@ -71,5 +77,10 @@
   ],
   "dependencies": {
     "vscode-languageclient": "^11.0.0"
+  },
+  "icon": "icon.png",
+  "devDependencies": {
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.3.2"
   }
 }

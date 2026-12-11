@@ -446,33 +446,52 @@ pub fn passes_after(pass: &str) -> Result<String, String> {
 /// findings come from the test pass only: without the tests, an import or `hidden` that only they need would
 /// look unused.
 pub fn inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
-    inspect_passes(source, loader, false)
+    inspect_passes(std::slice::from_ref(source), 0, loader, false)
+}
+
+/// [`inspect`] of file `checked` of a module that spans the files `sources` (§5.1), as `okkama check` takes them
+/// (`okkama lsp`, #1399): one declaration space, each file with its own imports. The module is in test mode when
+/// any of its files has tests, as `check` decides.
+pub fn inspect_module<L: ModuleLoader>(
+    sources: &[SourceFile],
+    checked: usize,
+    loader: &mut impl FnMut(bool) -> L,
+) -> Inspection {
+    inspect_passes(sources, checked, loader, false)
 }
 
 /// `okkama lint`'s diagnostics (#1337): [`inspect`], each pass also running the stages `okkama check` runs after
 /// the analysis (lowering, the literal Regex patterns) on its analysis, so lint reports what check reports
 /// without analysing the file again. The editor keeps [`inspect`].
 pub fn lint_inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
-    inspect_passes(source, loader, true)
+    inspect_passes(std::slice::from_ref(source), 0, loader, true)
 }
 
-fn inspect_passes<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L, checked: bool) -> Inspection {
-    let pass = |parsed, loader: &mut L, test_mode| {
-        if checked {
+fn inspect_passes<L: ModuleLoader>(
+    sources: &[SourceFile],
+    checked: usize,
+    loader: &mut impl FnMut(bool) -> L,
+    lint: bool,
+) -> Inspection {
+    let source = &sources[checked];
+    let pass = |parsed: Vec<Option<ast::Program>>, loader: &mut L, test_mode| {
+        if lint {
+            let parsed = parsed.into_iter().next().flatten();
             lowering::inspect_checked(source, parsed, loader, test_mode, &mut regex::literal_patterns)
         } else {
-            lowering::inspect_parsed(source, parsed, loader, test_mode)
+            lowering::inspect_module(sources, checked, parsed, loader, test_mode)
         }
     };
     // One full parse decides the mode and is the first pass's parse (#472): without test items it is also
-    // the production parse.
-    let full = syntax::parse(source, &ParseOptions::default()).ok();
-    let test_mode = full.as_ref().is_none_or(crate::ide::program_has_tests);
+    // the production parse. A file that does not parse is inspected in test mode, with the full grammar.
+    let full: Vec<Option<ast::Program>> =
+        sources.iter().map(|file| syntax::parse(file, &ParseOptions::default()).ok()).collect();
+    let test_mode = full.iter().any(|parsed| parsed.as_ref().is_none_or(crate::ide::program_has_tests));
     let mut inspection = pass(full, &mut loader(test_mode), test_mode);
     if !test_mode || !inspection.parsed {
         return inspection;
     }
-    let production = pass(None, &mut loader(false), false);
+    let production = pass(vec![None; sources.len()], &mut loader(false), false);
     for found in production.diagnostics {
         let error = found.severity == Severity::Error;
         if error && !inspection.diagnostics.contains(&found) {

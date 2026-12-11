@@ -6,6 +6,245 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.5] — 2026-12-11
+
+Okkama 0.7.5 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224). Its theme
+is async and HTTP reliability.
+
+**The end of the program.** It awaits an `async destroy` of what it keeps to the end, as an async scope does, instead
+of refusing it (#1367); it waits only for timers and I/O of its own work (#1391), at any await depth (#1394), and keeps
+the wakes of Futures that become its own (#1411). In the REPL, what a cell's end gave up never runs again (#1395).
+
+**Ownership of what tasks borrow.** A value, a Future or a group that a running task still reads is no longer destroyed
+under it, whatever the declaration order, the form of the block or the way the task was started (#1311, #1345,
+#1353, #1354, #1356, #1360); what a result borrows lives through the end of that result's `destroy` (#1346, #1357),
+and an unfinished Future keeps what its inputs borrow until its task finishes (#1359). A value whose task has finished
+is destroyed when the scope that received it closes (#1358).
+
+**Channels.** Unread messages that hold their own channel, or channels that hold only each other (also through a
+Future in a message, or once the last outside holder has gone), are destroyed once nothing can read them (#1312,
+#1347, #1362, #1363, #1364, #1365).
+
+**HTTP.** HTTP/2 costs much less per frame (#1305), and the shared HTTP client no longer keeps what a request that gave
+up used to connect (#1316).
+
+**Tooling.** The editor analyses a file with the other files of its module (#1399) and no longer warns about missing
+documentation while editing (#1382); the VS Code extension speaks English and ships with the release as a checked
+VSIX (#1398, #1401). Release checks include a native cold-start A/B (#1405).
+
+**Security and robustness.** `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, #1408); constant ranges, format widths,
+`repeat` and `characters()` keep to their bounds and the memory budget (#1234).
+
+### Added
+
+- **The VS Code extension ships with the release (#1398).** Each release (and nightly) carries one
+  platform-independent `okkama-vscode-<version>.vsix` with its `.sha256`, built once in `packages.yml` from the
+  release's commit (`.github/workflows/vscode.yml`, also run by the Wave): Node 24.11.0 and every npm package pinned by
+  lockfile, vsce 4.1.1 in `tools/vscode`, install scripts off. Before publication the job runs the editor tests
+  (grammar checks and TextMate tokenization), checks the package (`tools/vscode/check-vsix.py`: identity
+  `local.okkama-vscode`, version, the grammar, client and licence bytes, exactly the locked production packages each
+  with its licence text, no tests), requires a higher extension version whenever the extension changed since the
+  previous release tag, and writes and verifies the checksum; the publish job verifies every asset's checksum again.
+  The release notes open with a VS Code section: download, install or update (**Extensions: Install from VSIX…** or
+  `code --install-extension … --force`), that the VSIX does not include Okkama, the Okkama version it was tested
+  with, and how `okkama.serverPath` selects the packaged server. The package smoke test drives each packaged CLI's
+  `okkama lsp` as the extension does (`tools/vscode/lsp-smoke.py`: the installation's own std, the release's version,
+  diagnostics without `missing-docs`, hover, symbols, formatting). `make vscode` builds through the same script. The
+  installers do not install the extension or change VS Code settings. Extension 0.12.0: it states its licence
+  (GPL-3.0-only) and carries `LICENSE` and the bundled language-client libraries' licence texts; the README covers
+  release installs, which Okkama runs the server and the diagnostics the editor shows.
+
+### Changed
+
+- The VS Code extension speaks English: its settings, the message shown when the language server fails to start,
+  and its README and changelog. Version 0.11.1; the language server, the syntax rules and the dependencies are
+  unchanged (#1401).
+- Release checks: before a tag, a native cold-start A/B against the previous release is required
+  (`bench/startup/run.py`: an empty program and a short CLI that parses its options, reads a JSON config and prints
+  one line; default JIT and interpreter measured apart, fresh processes, outputs checked). Shared CI timings do not
+  replace it (#1405, related to #1404).
+- The end of the program awaits an `async destroy` of what it keeps to the end (a detached task's result, a value lent
+  to a task that outlived its lender), as an async scope does: shielded from cancellation, on a failing end too, with
+  the tasks and I/O the destroy starts running meanwhile. Before, the end closed what it kept synchronously and refused
+  such a destroy ("an object with an async destroy was released in a synchronous scope", exit 1). The run's own
+  failure stays first and keeps the exit status; a failing destroy follows it as a secondary failure, after `main`'s
+  and the let-go failures. A destroy that can never complete (or a task it started that cannot settle) is reported as
+  "the end of the program cannot complete: no task can make progress", after the run's own failure if there is one;
+  there is no timeout. By then the program's tasks have ended (the end cancels them first, §20.13): a destroy that
+  awaits one gets its outcome (`Cancelled`), and one that waits for something only such a task could bring cannot
+  complete. An unfinished cleanup is an error (owner, 2026-12-06). A Future such a destroy awaits completes for it
+  even when a task the end gave up started it first and its timer or I/O came while only that task awaited it
+  (#1411).
+
+  **Compatibility.** A program whose `async destroy` at the end was refused, or was silently lost (a value carried to
+  the end only by a running task), now runs it. Where that destroy needs a task the end has already cancelled (it
+  awaits the task, or waits for something only the task would bring), it cannot finish, and the run ends with that
+  cleanup failure: exit 1 when there was no failure before; otherwise the earlier failure stays the report and keeps
+  its exit status, and the cleanup failure follows it once as a secondary failure. The order in which the end cancels
+  tasks is unchanged (#1367).
+- A Future that finished with a result and is then given to a child that outlives its starter no longer keeps alive,
+  for that child, what only its arguments borrowed: such a value is destroyed when its own scope ends, not when the
+  child's group closes or the program ends (#1314).
+- HTTP/2: a body whose length its source knows (a body in memory, for one) ends its stream with its last DATA frame
+  instead of an empty DATA frame after it, on the client and on the server (#1305).
+- The editor (`okkama lsp`) no longer shows the `missing-docs` warning on each undocumented public declaration while
+  it is being written (#1382). Analysis errors and the other lint rules, `unresolved-doc-link` among them, still
+  show, and so does a completed std wave's `missing-docs` error; `okkama lint`, `okkama man`, doctests and the std
+  documentation gates are unchanged.
+
+### Performance
+
+- HTTP/2 costs much less per frame (#1305). The reader takes frames from a 64 KiB buffer instead of two or three
+  reads of the transport per frame (the server's per-read timers only when it waits for the peer); the writer sends
+  every queued group in one write (a WINDOW_UPDATE pair, the frames of a group); a DATA grant carries up to four
+  frames; frames other than HEADERS are handled without an async step. Sparrow's byte buffers copy whole slices
+  instead of byte by byte (also io/buffer). Between an Okkama client and server over loopback (h2c, one process,
+  Linux in Docker, medians of three interleaved runs): a 4 MiB PUT 35–41 → 10.6–11.1 ms, a 4 MiB GET 34.5–35.6 →
+  10.8–11.0 ms, a 3-byte PUT 473–500 → 358–377 µs; HTTP/1.1 unchanged (4 MiB PUT 2.4–3.1 ms). With curl as the client
+  the server takes 21–23 → 10 ms per 4 MiB PUT and 7.4–8.1 → 4.0–4.1 ms per 4 MiB GET. Per DATA frame (both sides):
+  146 → 39 awaits, 89 → 25 futures, 143 → 23 native calls. Std micro-benchmarks: −25% by geometric mean over the
+  35 HTTP/2 cells and four buffer and body cells (frame bytes −86%, frame validation −91%, input run −45%, send data
+  −19%), none slower beyond the noise. The copies of a DATA payload are as many as before.
+- Closing a scope costs nearly what it did in 0.7.4 again (#1421). The close of a region (`region_close_until`) had
+  grown by half with this release's ownership rules (#1311, #1353, #1356, #1357, #1362, #1364), and every close paid
+  for parts that only a close with groups, pins or kept Futures uses. The micro cell `cancel-async-cleanup` (a task
+  with an `async destroy`, cancelled and awaited) ran 287 more instructions per iteration (+2.7%; the same work by
+  every runtime counter) and took 4.7% longer by the mean over link orders (one link order alone moves the cell by
+  about 2%, hence +1.3% and +13.8% on the release report's two). Those parts are out of line now, and the tests "this
+  Future has ended" and "this value is not pinned" are inline: +21 instructions against 0.7.4 (+0.2%; 26 more
+  branches and 56 more loads per iteration stay, the tests the new rules need), and about +1.5% in time (−0.6% to
+  +3.2% over four comparisons, eight link orders in three of them). No rule changed.
+
+### Fixed
+
+- The editor (`okkama lsp`) analyses an open file with the other files of its module, as `okkama check` takes them
+  (#1399). A file shown alone no longer reports a sibling's declarations as unknown, and hover, go to definition and
+  completion reach them. In a blade project the module is the files `[build] entry` lists; a file the project does
+  not list is analysed alone. Outside a project, a file of the same directory joins when it declares the same module
+  (name and version) and a module-level name the module's files use that no other such file declares; a file with a
+  second `main()` does not join, so a directory of separate programs stays apart, and nothing is taken from other
+  directories. The sibling's unsaved text is used when it is open, its file otherwise; a sibling's error is shown in
+  that file, not copied onto the open one, and imports stay with their file. A client that can watch files is asked
+  to report changed `.ok` files and `blade.toml`, and the open files are checked again. No directory of more than 64
+  `.ok` files, and no file over 1 MiB, is read for siblings.
+- VS Code highlighting: `test.case(name) { … }` (a named sub-case, #809) is highlighted as a test action, not as a
+  `match` case keyword (#1398, extension 0.12.0).
+- An `async destroy` at the end of the program that awaits a chain of nested async calls deeper than 61 (a recursion,
+  say) completes as it would in `main`. Before, such a chain was not counted as the end's work: the run reported "the
+  end of the program cannot complete" and exited 1. An await cycle is still reported as before (#1394).
+- The report that the end of the program cannot complete no longer waits for the timers and I/O of tasks the end has
+  given up and will never resume (a task that a plain `destroy` at the end starts, for one). Before, an `async
+  destroy` stuck at the end was reported only after such a task's timer fired (3.5 s instead of at once in the
+  review's probe), and never when that task waited for I/O that did not come: the run hung. The timers and I/O of the
+  end's own work are still awaited; there is no timeout, and what the end cancels and when is unchanged (#1391).
+- An object that owns a `FutureGroup` is destroyed again when a Future that reaches it runs in that group: its own
+  action started from outside, an action given the object or a related object, a returned group whose child was given
+  it, two objects that start each other's actions, nested groups, and a group a running child of its own borrows when
+  the group's owner closes first. Before, the scope's close carried the object into its own group, and neither had its
+  `destroy` run, not even when the program ended. The destroy now runs when the object's owner closes, as for an object
+  bound where it is used that starts its own action: with the owner when the child has finished or the group was
+  waited, after the program's end while the child still runs (Bible 20.9). Programs that ran their destroys before
+  see no change (#1311).
+- An unread channel message that holds a capability of its own channel (a fresh or a borrowed endpoint, or the channel
+  itself) is destroyed with the channel's last capability outside the message, as an unread message without one is.
+  Before, neither the message nor what it held was ever destroyed (#1312).
+- Unread messages of channels that hold only each other's capabilities (two channels, or a ring of more) are destroyed
+  with the last of those channels' capabilities held outside the messages, as one channel's unread message is: each
+  message once, where the same program reading the messages in that scope destroys them. A capability held outside,
+  such as a receiving end the caller keeps, keeps the messages until it closes, and so does another holder of one of
+  the capabilities inside them (an unread message of a channel outside, a running child). Before, neither the
+  messages nor what they held were ever destroyed (#1347).
+- A result that a running child still reads through a pin is kept whole when the caller drops it instead of binding
+  it: before, its parts were destroyed at the caller's scope end, under the child, and its own `destroy` ran after
+  theirs (#1345).
+- A value a running child still reads is no longer destroyed under it when the caller drops it and calls an action on
+  it (or on a part of it) in the same block, a Future the child awaits included. The value belongs to the caller's
+  scope (Bible 11.5): it is destroyed once, when that scope closes if nothing holds it for the child any more (a child
+  that has finished holds it only through a result that borrows it, #1358), otherwise when what keeps it for the child
+  closes. Before, the first action called on it took it over as a fresh argument and destroyed it on return. The same rule moves a destroy later for a value that
+  an unread channel message or a result a group keeps also borrows, when it is passed to a new child as an argument:
+  the child borrows it instead of owning it, and it is destroyed once, when the child's group closes, not at the end of
+  the child's body (#1353).
+- A result kept by a group or by the program no longer reads, in its `destroy`, a value it borrows from another owner
+  that closed first: the value now lives until the result's destroy (an async one included) has ended, whether the
+  child finished before or after its starter's scope closed, and for a finished Future given to a child. Before, the
+  value was destroyed with its owner and the result's destroy read it afterwards (#1346).
+- The HTTP/2 and mixed clients no longer keep, until they close, what a request that gave up used to connect. When
+  the request that asked for a new connection timed out or was cancelled while others still waited for that connection,
+  a few small values of its connection state (three on HTTP/2, two on a mixed client) stayed until the client was
+  closed or left its scope, more with every such request (0.7.3 Known limitations). A connection's opening now makes
+  its own. The request still leaves by its own deadline, the others still get their answers over that connection, and
+  no request is sent again (#1316).
+- A Future given to a child that outlives its starter before that Future finished (not run yet, or still running)
+  now keeps what its result borrows as a finished one does: the value lives through the end of the result's `destroy`.
+  The same holds for a Future that a finished group child was given, which its group takes along. Before, the value
+  was destroyed with its owner and the result's destroy read it afterwards (#1354).
+- A finished Future returned by the action that owns a value its result borrows (`let pool = Pool("local"); let f =
+  Client(pool).open(); await f; f;`) now takes that value with it: the value lives through the end of the result's
+  `destroy`, an `async destroy` included, and is destroyed after the result, whether the caller binds the Future, takes
+  its result, drops it or passes it on, and whether the value reached the result through the Future's receiver or its
+  argument. A value the action returns beside the Future stays the caller's. Before, the value was destroyed with the
+  action, and the result read it afterwards, in its `destroy` and even before. One working program changes: when a
+  child of the caller's group read the value and finished before the caller's scope closed, the value is now destroyed
+  with that scope, after the result, as when the action returns the result itself, instead of when the group closes
+  (#1357).
+- An unread message holding a channel capability that a holder outside the channel also kept (an unread message of
+  another channel, a value taken out of one, a child the capability was lent to) is now destroyed once that holder
+  goes without anybody having read the channel: with the closing region that held it, or, for a child that ended
+  without reading it, when the child's group closes. Before, nothing checked the channel again, and its messages
+  (with what they held, a pair of channels holding each other included) were never destroyed (#1364).
+- Unread messages of channels that hold each other's capabilities only through a Future inside a message (in its
+  inputs, or in those of a Future it holds: `Note(Res("note"), Worker().holds(notes.sending()))`) are now destroyed
+  as when the messages hold the capabilities themselves: with the last capability outside them, for one channel
+  and for several. Such a Future is one that does not run and that nobody else holds: only the reader of the message
+  can await it. A Future that already runs can read the channel, which stays open. Before, these messages were
+  never destroyed (#1363).
+- In the REPL, a task that a cell's end gave up (a task a plain `destroy` started while that end awaited an `async
+  destroy`) no longer runs on in a later cell, after the cell's values were destroyed, and a later cell no longer
+  waits for its timer before it reports that it cannot complete. A task a cell spawns otherwise still runs on in the
+  next cell, as before (#1395).
+- A constant range whose endpoints are at the edges of `int` (`const W = [-9223372036854775807 - 1 ..=
+  9223372036854775807]`) is reported as a range of more than 1048576 elements; before, the compiler crashed (also on
+  0.7.4). Under a memory budget, `runtime/format::sprintf_values` measures a pattern's widths and precisions before it
+  builds the text (`%500000000d` reached 1.5 GB under `--max-memory 64M`), `characters()` measures its array before it
+  builds it, and `repeat`, `characters()` and a byte array a builder finishes are written in place, with no host copy
+  of the whole result; a large precision pads its zeros at once (1.6 million digits took 23 s) (#1234).
+- An unfinished Future returned by an action whose fresh receiver holds a value of that action (`let pool =
+  Pool("local"); Client(pool).count()`) now keeps the value until its task finishes: the body reads it, and it is
+  destroyed, once, when the body is done with it, or with the Future when the caller drops it unawaited. Before, the
+  value was destroyed with the action, before the body read it (also on 0.7.4). With the value as an argument
+  (`Opener().count(pool)`) it stays with the caller's scope, as before (#1359).
+- A group that a running task borrows goes with that task when the block that made the group closes, in every
+  declaration order (made before or after the task's own group, or in an inner block), when the task was started
+  directly in the block, and when it was spawned: the group lives until the task finishes and is never closed under
+  it. Carried to the end of the program, the end awaits its `async destroy` (Bible 20.13); one that waits for a task
+  the end has cancelled first cannot complete and is reported (exit 1), as #1367 describes. Before, the group closed
+  with the block while the task still ran, and the task read it afterwards (#1356, #1360, also on 0.7.4).
+- A Future given to a running child goes with the child when the child's group closes under it, to the program's
+  end or to another group of the child, so it runs once and its result's `destroy` runs, after the child and before
+  what the result borrows, an `async destroy` included (#1367).
+  Before, the Future closed with the block: it could still run after its close, and its result's `destroy` never ran
+  or read a value already destroyed (part of #1356).
+- A bound channel end that a child outliving its block borrows (`let rx = ch.receiving(); group.start(read(rx))`, or
+  `spawn`) is no longer destroyed before the child takes it. The block's close now hands its Futures over before it
+  closes its channel capabilities, so the child takes the end with it, as it takes a fresh one, and an unread message
+  is destroyed after the child has read it (a group child) or at the program's end (a spawned task), an `async
+  destroy` of a part included (#1367). A message that a group child leaves unread is destroyed when that child's group
+  closes, later than on 0.7.4, where it went with the block (or with the action that started the child). Before, the
+  end closed with the block and the message was destroyed under the child, which then read it (#1362).
+
+### Security
+
+- `serde_json` 1.0.157 in both lockfiles (`okkama-rs`, `okkama-rs/fuzz`), the first release patched for
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650; with it `serde` 1.0.230, and the yanked `ecdsa` 0.17.0,
+  `elliptic-curve` 0.14.1 and `p521` 0.14.0 move to 0.17.1, 0.14.3 and 0.14.1. No advisory is suppressed; the
+  third-party notices follow (#1408).
+
+### Known limitations
+
+- Unread messages of a ring of more than 256 channels that hold each other's capabilities are never destroyed
+  (#1347).
+
 ## [0.7.4] — 2026-12-05
 
 Okkama 0.7.4 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224).
@@ -538,16 +777,6 @@ not reported again for another task that rethrew the same failure).
 
 ### Known limitations
 
-- A `FutureGroup` and what owns it can be left without a destroy. When a Future that reaches the group's owner (one of
-  the owner's own actions, or an action given the owner or a related object) is started in that group from outside the
-  owner, and the owner is then returned or kept past the scope that started it, the scope's close carries the owner into
-  the group, which the owner itself owns, so nothing closes either. The same holds for a returned `FutureGroup` whose
-  child was given the group, and for two objects that start each other's actions. Their `destroy` does not run, not even
-  when the program ends, and neither does that of anything the group holds for its other children; no object is
-  destroyed twice, and a failure of the child is still reported (#1311; an unread channel message that holds its own
-  channel's capability likewise, #1312). Long-standing; the fix changes when some values are destroyed and awaits a
-  decision. To avoid it, start the Future from an action of the object itself (`op.launch()` whose body calls
-  `group.start(self.run())`), which keeps the object with its caller.
 - In the HTTP/2 and mixed clients, when several requests wait for one connection that is still opening and the first of
   them gives up (its timeout or a cancellation), a few small values of that opening (2 to 3 per such event) stay until
   the client is closed or leaves its scope; nothing is kept past that (#1316).
@@ -10421,7 +10650,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/Okkama-lang/okkama/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/Okkama-lang/okkama/compare/v0.7.1...v0.7.2

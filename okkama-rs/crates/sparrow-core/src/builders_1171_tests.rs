@@ -214,3 +214,22 @@ fn builder_growth_is_what_reserve_allocates() {
     }
     assert_eq!(heap.builder_growth(second, usize::MAX), u64::MAX, "a length past a usize");
 }
+
+/// #1234: a builder of bytes finishes as a byte array written straight from its buffer (no host staging vector): a
+/// small one and a large one (past the size classes), each byte as pushed.
+#[test]
+fn a_packed_finish_writes_the_bytes_from_the_buffer() {
+    let mut heap = stressed();
+    for count in [5usize, 100_000] {
+        let builder = heap.allocate_builder(Repr::Raw, 0);
+        for n in 0..count {
+            heap.builder_push(builder, (n % 251) as Word);
+        }
+        let array = heap.builder_finish(builder, true);
+        assert!(heap.is_bytes(array), "{count}");
+        let bytes = heap.bytes(array);
+        assert_eq!(bytes.len(), count);
+        assert!(bytes.iter().enumerate().all(|(n, &b)| b == (n % 251) as u8), "{count}");
+        assert_eq!(heap.builder_length(builder), 0);
+    }
+}

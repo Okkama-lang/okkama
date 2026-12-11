@@ -5,6 +5,9 @@
 #     tools/gate/gate.sh --quick    # без тестов Rust и clippy
 #     make gate                     # в контейнере (tools/gate/docker.sh)
 #
+# Дополнительно перед тегом обязателен нативный A/B холодного старта:
+# bench/startup/README.md. Тайминги общего CI не заменяют этот прогон.
+#
 # Шаги:
 #   1. release-сборка okkama и sparrow с fat LTO (провал — ворота
 #      останавливаются), тесты Rust всего workspace (профиль gate —

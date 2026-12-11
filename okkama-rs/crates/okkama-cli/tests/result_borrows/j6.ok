@@ -1,0 +1,179 @@
+module app v1.0.0;
+
+// j6: result pins at the end of the program and with failures: main fails, the child fails, the group is cancelled.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Oops is Error = (no);
+
+object Pool {
+    has name is string;
+
+    Pool(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Session {
+    has pool is Pool;
+
+    Session(pool is Pool) {
+        self.pool = pool;
+    }
+
+    destroy {
+        Stdout().writeln("session returns to " + pool.label());
+    }
+}
+
+// its destroy fails after reading the pool
+object Sour {
+    has pool is Pool;
+
+    Sour(pool is Pool) {
+        self.pool = pool;
+    }
+
+    destroy {
+        Stdout().writeln("sour returns to " + pool.label());
+        throw Oops.no;
+    }
+}
+
+object Client {
+    has pool is Pool;
+
+    Client(pool is Pool) {
+        self.pool = pool;
+    }
+
+    async open() is Session {
+        Session(pool);
+    }
+
+    async refuse() is Session {
+        throw Oops.no;
+        Session(pool);
+    }
+
+    async sour() is Sour {
+        Sour(pool);
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let group is FutureGroup<Session> = FutureGroup();
+    let sours is FutureGroup<Sour> = FutureGroup();
+    // main fails after the block that owns the pool closed
+    if shape == "main_fails" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.open();
+                group.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+        throw Oops.no;
+    }
+    // the block that owns the pool fails
+    if shape == "block_fails" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.open();
+                group.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+            throw Oops.no;
+        }
+    }
+    // the child fails: no result, nothing pinned
+    if shape == "child_fails" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.refuse();
+                group.start(f);
+                let v = try {
+                    await f;
+                    1;
+                }
+                catch e is Oops {
+                    0;
+                };
+            }
+            Stdout().writeln("block ends");
+        }
+        let outcome = try {
+            await group.wait();
+            "waited";
+        }
+        catch e is Oops {
+            "caught";
+        };
+        Stdout().writeln(outcome);
+    }
+    // the group is cancelled after the child finished
+    if shape == "cancelled" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.open();
+                group.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+        group.cancel();
+    }
+    // the result's destroy fails after reading the pool
+    if shape == "sour_destroy" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.sour();
+                sours.start(f);
+                await f;
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    // two children share the pool
+    if shape == "two_children" {
+        {
+            let pool = Pool("outer");
+            {
+                let client = Client(pool);
+                let f = client.open();
+                let g = client.open();
+                group.start(f);
+                group.start(g);
+                await f;
+                await g;
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("main ends");
+    0;
+}

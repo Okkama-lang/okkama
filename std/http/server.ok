@@ -54,7 +54,9 @@ import "net/tcp" take TcpListener, TcpConnection, TcpListening, TcpConnecting;
 import "net/tls" take TlsServerPolicy, TlsServerHandshake, TlsConnection, TlsIdentity, TlsFailure,
     TlsPhase;
 import "crypto/x509/trust" take PemTrustStore;
-import "net/endpoint" take IpEndpoint;
+import "net/endpoint" take IpEndpoint, HostEndpoint, HostName;
+import "net/dns" take Resolving;
+import "collections/sequence" take Sequencing;
 import "net/failure" take NetworkClosed;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
@@ -68,10 +70,10 @@ import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing, SystemClock;
 import "time/duration" take Duration;
 import "http/body" take TextBody, EmptyBody, BodyOpening, UnknownBodyLength;
-import "http/client" take HttpClient;
+import "http/client" take HttpClient, HttpTimeout;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/ip" take IpAddress;
-import "http/client_policy" take HttpLimits;
+import "http/client_policy" take HttpLimits, ClientTimeouts;
 import "collections/set" take Set, OrderedSet;
 import "collections/list" take List, EmptyList;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
@@ -2113,4 +2115,138 @@ hidden object HttpRawExchange {
         }
         answer.value();
     }
+}
+
+// Answers once its gate opens, so a client's opening waits for the gate.
+hidden object HttpGatedResolution does Resolving {
+    has gate is Event;
+
+    HttpGatedResolution(gate is Event) {
+        self.gate = gate;
+    }
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        await gate.wait();
+        let found is @IpEndpoint = [
+            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)
+        ];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+}
+
+// Two requests of a client with one connection wait for one opening, and the
+// first leaves before the opening can end: by its connection timeout, or
+// cancelled. How the first ended and whether it left by its own deadline,
+// then what the second and a third request got.
+hidden object HttpLeavingOpener {
+    has base is string;
+    has protocols is Set<HttpVersion>;
+
+    HttpLeavingOpener(base is string, protocols is Set<HttpVersion>) {
+        self.base = base;
+        self.protocols = protocols;
+    }
+
+    async text(cancelled is bool) is string {
+        let gate = Event();
+        let limit = if cancelled {
+            Duration(seconds: 10.rat());
+        }
+        else {
+            Duration(seconds: 3.rat());
+        };
+        let client = HttpClient(
+            resolver: HttpGatedResolution(gate),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            connections: 1,
+            timeouts: ClientTimeouts(
+                connection: limit,
+                headers: Duration(seconds: 10.rat()),
+                body_idle: Duration(seconds: 10.rat())
+            )
+        );
+        defer client.close();
+        let clock = SystemClock();
+        let get is async (string) is ClientResponse = client.get;
+        let started = clock.monotonic_instant();
+        let first = spawn get(base + "/first");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+        }
+        else {
+            await clock.wait(Duration(seconds: rat(5, 2)));
+        }
+        let second_started = clock.monotonic_instant();
+        let second = spawn get(base + "/second");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+            first.cancel();
+        }
+        let left = try {
+            await first;
+            "answered";
+        }
+        catch e is HttpTimeout {
+            "timed out";
+        }
+        catch e is Cancelled {
+            "cancelled";
+        };
+        let gone = clock.monotonic_instant();
+        // By its own deadline (not before it on a timeout) and not by the
+        // opening: the gate opens only now, so a first that waited for the
+        // opening could leave only once the second gave up, at the second's
+        // deadline, with the second done. How long leaving takes past the
+        // deadline is the machine's, not the contract's.
+        let timely = !second.done()
+            && gone < second_started.plus(limit)
+            && (cancelled || gone >= started.plus(limit));
+        gate.set();
+        let answered = await (await second).text();
+        let again = await (await client.get(base + "/third")).text();
+        left + " " + (if timely {
+            "in time";
+        }
+        else {
+            "late";
+        }) + "; " + answered + "; " + again;
+    }
+}
+
+async test "a request waiting for the connection another opens is answered after that one leaves (#1316)" {
+    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let multiplexed = HttpServer(
+        listener: await TcpListening(port: 0).listener(),
+        handling: EchoApplication(),
+        policy: ServerPolicy(
+            protocols: two,
+            limits: HttpLimits(),
+            timeouts: ServerTimeouts(),
+            connections: 8,
+            ranges: 16
+        )
+    ).started();
+    let h2 = HttpLeavingOpener(
+        base: "http://localhost:" + multiplexed::Local::port.string(),
+        protocols: two
+    );
+    test.is(await h2.text(false), "timed out in time; GET /second ; GET /third ");
+    test.is(await h2.text(true), "cancelled in time; GET /second ; GET /third ");
+    await multiplexed.drain(limit: Duration(seconds: 5.rat()));
+    let plain = HttpServer(
+        listener: await TcpListening(port: 0).listener(),
+        handling: EchoApplication()
+    ).started();
+    let mixed = HttpLeavingOpener(
+        base: "http://localhost:" + plain::Local::port.string(),
+        protocols: OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2])
+    );
+    test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");
+    test.is(await mixed.text(true), "cancelled in time; GET /second ; GET /third ");
+    await plain.drain(limit: Duration(seconds: 5.rat()));
 }

@@ -3470,7 +3470,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.HTTP2_READING",
-      "title": "std http/internal/http2_reading public contract (EndOfHttp2Frames, Http2FrameReading)",
+      "title": "std http/internal/http2_reading public contract (EndOfHttp2Frames, Http2BufferedFrames, Http2BufferedInput, Http2FrameReading)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/http2_reading.ok"

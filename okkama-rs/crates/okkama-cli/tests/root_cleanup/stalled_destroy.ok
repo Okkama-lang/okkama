@@ -1,0 +1,109 @@
+module app v1.0.0;
+
+// #1367 f2: an async destroy at the root that stalls (reported), then a later destroy of the root wakes it: does
+// the stalled destroy run on, after values it reads were destroyed?
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Pool {
+    has name is string;
+
+    Pool(:name);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+// The oldest: an async destroy that only waits a little (the scheduler runs meanwhile).
+object Tail {
+    Tail();
+
+    label() is string {
+        "tail";
+    }
+
+    async destroy {
+        Stdout().writeln("closing tail");
+        await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        Stdout().writeln("off: tail");
+    }
+}
+
+// Sets the event the waiter's destroy waits for, in a sync destroy.
+object Setter {
+    has bell is Event;
+
+    Setter(:bell);
+
+    label() is string {
+        "setter";
+    }
+
+    destroy {
+        Stdout().writeln("setter rings");
+        bell.set();
+    }
+}
+
+object Waiter {
+    has pool is Pool;
+    has bell is Event;
+
+    Waiter(:pool, :bell);
+
+    label() is string {
+        "waiter";
+    }
+
+    async destroy {
+        Stdout().writeln("closing waiter");
+        await bell.wait();
+        Stdout().writeln("waiter returns to " + pool.label());
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(
+        tail is Tail,
+        pool is Pool,
+        setter is Setter,
+        waiter is Waiter,
+        gate is Event
+    ) is int {
+        await gate.wait();
+        tail.label().length() + pool.label().length() + setter.label().length() +
+            waiter.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, bell is Event) is void {
+        let tail = Tail();
+        let pool = Pool(name: "outer");
+        let setter = Setter(bell: bell);
+        let waiter = Waiter(pool: pool, bell: bell);
+        let child = spawn Reader().quiet(tail, pool, setter, waiter, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let gate = Event();
+    let bell = Event();
+    await Desk().lend(gate, bell);
+    Stdout().writeln("main ends");
+    0;
+}

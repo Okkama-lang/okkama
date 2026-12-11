@@ -1,0 +1,118 @@
+module app v1.0.0;
+
+import "async/channel" take Channel, Sending, Receiving;
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Res {
+    has name is string;
+
+    Res(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("destroyed " + name);
+    }
+}
+
+object Ping {
+    has mark is Res;
+    has back is Sending<Pong>;
+
+    Ping(mark is Res, back is Sending<Pong>) {
+        self.mark = mark;
+        self.back = back;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// Holds the pings channel itself.
+object Pong {
+    has mark is Res;
+    has chan is Channel<Ping>;
+
+    Pong(mark is Res, chan is Channel<Ping>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+// A channel that holds itself in its unread message.
+object Msg {
+    has mark is Res;
+    has chan is Channel<Msg>;
+
+    Msg(mark is Res, chan is Channel<Msg>) {
+        self.mark = mark;
+        self.chan = chan;
+    }
+
+    label() is string {
+        mark.label();
+    }
+}
+
+object Reader {
+    Reader();
+
+    async read_chan(from is Channel<Ping>, gate is Event) is int {
+        await gate.wait();
+        let ping = await from.receiving().item();
+        Stdout().writeln("task read " + ping.label());
+        1;
+    }
+
+    async read_msg(from is Channel<Msg>, gate is Event) is int {
+        await gate.wait();
+        let msg = await from.receiving().item();
+        Stdout().writeln("task read " + msg.label());
+        1;
+    }
+}
+
+// The capability an unread message borrows is also lent to a child that outlives the block: the message's pin is
+// the first, the child's the second.
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    {
+        if shape == "pair_lent" {
+            let pings is Channel<Ping> = Channel(capacity: 1);
+            let pongs is Channel<Pong> = Channel(capacity: 1);
+            await pings.sending().send(Ping(Res("ping"), pongs.sending()));
+            await pongs.sending().send(Pong(Res("pong"), pings));
+            {
+                group.start(Reader().read_chan(pings, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+        if shape == "own_lent" {
+            let msgs is Channel<Msg> = Channel(capacity: 1);
+            await msgs.sending().send(Msg(Res("msg"), msgs));
+            {
+                group.start(Reader().read_msg(msgs, gate));
+            }
+            Stdout().writeln("block ends");
+        }
+    }
+    Stdout().writeln("block closed");
+    gate.set();
+    await group.wait();
+    Stdout().writeln("main ends");
+    0;
+}

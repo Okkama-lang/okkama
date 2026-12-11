@@ -112,9 +112,28 @@ pub struct Channel {
     /// #587 (OIR-2 §7.3): the region owning the fresh messages accepted and not yet delivered (UNBOUND: none
     /// yet). A genuine owner: it closes with the channel's last capability, not when the collector frees it.
     pub packet: Word,
-    /// Live capabilities (the channel and its endpoints) with an ownership identity; the last one to die closes
-    /// `packet`.
+    /// Live capabilities (the channel and its endpoints) with an ownership identity outside `packet`; the last one
+    /// to die closes `packet`. #1312: a capability an unread message holds in the packet does not count
+    /// (`Runtime::capability_moved` adjusts it as one enters or leaves); it dies only with the packet, when this is
+    /// already 0.
     pub holders: usize,
+    /// #1347: of `holders`, the capabilities another channel's packet owns (an unread message there holds them). When
+    /// all of `holders` are such, the channel may be one of a set whose unread messages only hold each other's
+    /// capabilities (`Runtime::closed_channels`).
+    pub in_packets: usize,
+    /// #1363: of `holders`, the capabilities hidden in a Future that a channel's live packet owns (in its inputs or its
+    /// cache, as `Worker().holds(pongs.sending())` in an unread message): a hint, kept as such a Future enters or
+    /// leaves a packet. `closed_channels` finds them itself; this only tells it a channel may be closed with them.
+    pub hidden: usize,
+}
+
+impl Channel {
+    /// #1347, #1363: every capability counted in `holders` may sit in packets (another channel's, or hidden in a Future
+    /// there): the channel may be one of a set whose unread messages hold only each other, which `closed_channels`
+    /// decides by walking them.
+    pub fn may_be_inside(&self) -> bool {
+        self.holders <= self.in_packets + self.hidden
+    }
 }
 
 /// Persistent configuration and one active request. Endpoints are ordinary

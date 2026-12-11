@@ -5,10 +5,6 @@ module http/internal/http2_frame v1.0.0;
 //
 // Internal to the http modules; programs do not import it.
 
-import "encoding/binary" take IntegerBytes, Binary, Signedness;
-import "encoding/utf" take ByteOrder;
-import "http/internal/wire_bytes" take HttpWireBytes;
-
 // Internal wire values; these do not publish a session or stable public frame API.
 enum Http2FaultScope = (connection, stream);
 
@@ -108,19 +104,17 @@ object Http2FrameHeader {
 
     // The 9 bytes.
     bytes() is @byte {
-        let size = IntegerBytes(
-            value: length,
-            size: 3,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
-        let id = IntegerBytes(
-            value: stream,
-            size: 4,
-            signedness: Signedness.unsigned,
-            order: ByteOrder.big
-        ).bytes();
-        [size[0], size[1], size[2], kind, flags, id[0], id[1], id[2], id[3]];
+        [
+            ((length >> 16) & 255).byte(),
+            ((length >> 8) & 255).byte(),
+            (length & 255).byte(),
+            kind,
+            flags,
+            ((stream >> 24) & 255).byte(),
+            ((stream >> 16) & 255).byte(),
+            ((stream >> 8) & 255).byte(),
+            (stream & 255).byte()
+        ];
     }
 }
 
@@ -157,14 +151,13 @@ object ParsedHttp2FrameHeader {
                 0,
                 "exact frame header required"
             );
-        let length = Binary(bytes: origin.slice(0, 3), order: ByteOrder.big).int(
-            Signedness.unsigned
-        );
+        let length = (origin[0].int() << 16) | (origin[1].int() << 8) | origin[2].int();
         confirm length <= maximum
             else throw Http2Fault.detailed(Http2FaultScope.connection, 6, 0, "receive frame limit");
-        let stream = Binary(bytes: origin.slice(5, 9), order: ByteOrder.big).int(
-            Signedness.unsigned
-        ) & 2147483647;
+        let stream = ((origin[5].int() & 127) << 24) |
+            (origin[6].int() << 16) |
+            (origin[7].int() << 8) |
+            origin[8].int();
         Http2FrameHeader(kind: origin[3], flags: origin[4], stream: stream, length: length);
     }
 }
@@ -199,7 +192,10 @@ object Http2Frame {
 
     // The frame's bytes.
     bytes() is @byte {
-        HttpWireBytes(chunks: [header.bytes(), payload], maximum: 9 + payload.size()).bytes();
+        if payload.size() == 0 {
+            return header.bytes();
+        }
+        header.bytes() + payload;
     }
 }
 
@@ -316,8 +312,8 @@ object Http2FrameRules {
         let data = origin.payload();
         let length = data.size();
         if kind == 8 {
-            let increment = Binary(bytes: data, order: ByteOrder.big).int(Signedness.unsigned) &
-                2147483647;
+            let increment = ((data[0].int() & 127) << 24) | (data[1].int() << 16) |
+                (data[2].int() << 8) | data[3].int();
             let scope = if stream == 0 {
                 Http2FaultScope.connection;
             }

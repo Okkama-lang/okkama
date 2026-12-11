@@ -2074,14 +2074,15 @@ fn lsp_shows_an_accessor_note_as_information() {
 }
 
 /// #1017: checking a file that imports an open one does not replace the open
-/// file's own diagnostics (its `missing-docs` warnings) with what the
+/// file's own diagnostics (its `unresolved-doc-link` warning; #1382: no
+/// longer `missing-docs`, which the editor leaves out) with what the
 /// importer's check sees of it, whichever of them is checked last.
 #[test]
 fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     let dir = std::env::temp_dir().join(format!("okkama-lsp-importer-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
-    let library = "module a_lib;\nobject Thing {\n    Thing() {}\n    bad() is int { missing; }\n}\n";
+    let library = "module a_lib;\n// See [Nowhere].\nobject Thing {\n    Thing() {}\n    bad() is int { missing; }\n}\n";
     let importer = "module z_app;\nimport \"a_lib\" take Thing;\nmain() is int { 0; }\n";
     std::fs::write(dir.join("a_lib.ok"), library).unwrap();
     std::fs::write(dir.join("z_app.ok"), importer).unwrap();
@@ -2100,7 +2101,8 @@ fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     let own = opened.first().expect("the library's own diagnostics").clone();
     assert_eq!(own["version"], 1, "{own}");
     let count = own["diagnostics"].as_array().unwrap().len();
-    assert!(own["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "missing-docs"), "{own}");
+    assert!(own["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "unresolved-doc-link"), "{own}");
+    assert!(own["diagnostics"].as_array().unwrap().iter().all(|d| d["code"] != "missing-docs"), "{own}");
     // A change of the library checks it, then (sorted later) its importer.
     client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": library_uri, "version": 2}, "contentChanges": [{"text": library.replace("missing;", "missing; ")}]}));
     let changed = published(&client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": importer_uri}})));
@@ -2111,6 +2113,95 @@ fn lsp_an_importer_does_not_replace_an_open_file_diagnostics() {
     client.request("shutdown", serde_json::Value::Null);
     client.notify("exit", serde_json::Value::Null);
     drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1382: `okkama lsp` (its default invocation, over stdio) leaves out the
+/// `missing-docs` warnings of undocumented public actions, an enum and its
+/// cases, on open and after each edit, in the checked file and in an opened
+/// import. Errors (type, syntax, an import's) and the other lint rules
+/// (`unresolved-doc-link`, `unused-let`) still publish, and `okkama lint`
+/// still reports `missing-docs` for the same file.
+#[test]
+fn lsp_leaves_out_missing_docs_and_publishes_the_rest() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-missing-docs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let library = "module shapes;\n// See [Nowhere].\nobject Shape {\n    Shape() {}\n    area() is int { 0; }\n}\nenum Kind = (round, square);\n";
+    let app = "module app;\nimport \"shapes\" take Shape;\n\n// See [Missing].\nobject Box {\n    Box() {}\n    size() is int {\n        let spare = 1;\n        0;\n    }\n}\nenum Stage = (created, done);\nmain() is int { Shape().area(); }\n";
+    std::fs::write(dir.join("shapes.ok"), library).unwrap();
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    let library_uri = format!("file://{}", dir.join("shapes.ok").display());
+    let app_uri = format!("file://{}", dir.join("app.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    // The last diagnostics published for `uri`: (line, code, severity, message).
+    let last = |seen: &[serde_json::Value], uri: &str| -> Vec<(u64, String, u64, String)> {
+        let params = seen.iter().rev()
+            .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri)
+            .unwrap_or_else(|| panic!("diagnostics of {uri}: {seen:?}"));
+        params["params"]["diagnostics"].as_array().unwrap().iter().map(|d| (
+            d["range"]["start"]["line"].as_u64().unwrap(),
+            d["code"].as_str().unwrap_or("").to_string(),
+            d["severity"].as_u64().unwrap(),
+            d["message"].as_str().unwrap().to_string(),
+        )).collect()
+    };
+    let codes = |found: &[(u64, String, u64, String)]| -> Vec<(u64, String)> {
+        let mut codes: Vec<_> = found.iter().filter(|d| !d.1.is_empty()).map(|d| (d.0, d.1.clone())).collect();
+        codes.sort();
+        codes
+    };
+    let symbols = |client: &mut DocLsp, uri: &str| client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let change = |client: &mut DocLsp, uri: &str, version: i32, text: &str| client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}));
+
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": app_uri, "version": 1, "text": app}}));
+    let opened = last(&symbols(&mut client, &app_uri), &app_uri);
+    // LSP lines are 0-based: the doc link on 4, `spare` on 8.
+    assert_eq!(codes(&opened), [(3, "unresolved-doc-link".to_string()), (7, "unused-let".to_string())], "{opened:?}");
+    assert!(opened.iter().all(|d| d.2 != 1), "{opened:?}");
+
+    // A type error after an edit publishes; `missing-docs` still does not.
+    let typed = app.replace("main() is int { Shape().area(); }", "main() is int { let wrong is int = \"bad\"; wrong + Shape().area(); }");
+    change(&mut client, &app_uri, 2, &typed);
+    let found = last(&symbols(&mut client, &app_uri), &app_uri);
+    assert!(found.iter().any(|d| d.0 == 12 && d.1.is_empty() && d.2 == 1), "{found:?}");
+    assert!(found.iter().all(|d| d.1 != "missing-docs"), "{found:?}");
+    // A syntax error publishes.
+    change(&mut client, &app_uri, 3, &app.replace("let spare = 1;", "let = 1;"));
+    let found = last(&symbols(&mut client, &app_uri), &app_uri);
+    assert!(found.iter().any(|d| d.0 == 7 && d.2 == 1), "{found:?}");
+    // Back to the documented-less text: the same set as on open.
+    change(&mut client, &app_uri, 4, app);
+    assert_eq!(last(&symbols(&mut client, &app_uri), &app_uri), opened);
+
+    // An opened import publishes its own lint, without `missing-docs`.
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": library_uri, "version": 1, "text": library}}));
+    let seen = symbols(&mut client, &library_uri);
+    assert_eq!(codes(&last(&seen, &library_uri)), [(1, "unresolved-doc-link".to_string())], "{seen:?}");
+    // Its error publishes on it and, copied, on the importer's import.
+    change(&mut client, &library_uri, 2, &library.replace("area() is int { 0; }", "area() is int { \"text\"; }"));
+    let seen = symbols(&mut client, &library_uri);
+    let own = last(&seen, &library_uri);
+    assert!(own.iter().any(|d| d.0 == 4 && d.2 == 1), "{own:?}");
+    assert!(own.iter().all(|d| d.1 != "missing-docs"), "{own:?}");
+    // The edit checks the library, then its open importer, in one batch.
+    let importer = last(&seen, &app_uri);
+    assert!(importer.iter().any(|d| d.0 == 1 && d.2 == 1 && d.3.contains("shapes.ok:5:")), "{importer:?}");
+    assert!(importer.iter().all(|d| d.1 != "missing-docs"), "{importer:?}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+
+    // The standalone linter still reports them: the constructor and action, the enum and its cases.
+    for (file, names) in [("app.ok", ["Box.Box", "Box.size", "Stage", "Stage.created", "Stage.done"]), ("shapes.ok", ["Shape.Shape", "Shape.area", "Kind", "Kind.round", "Kind.square"])] {
+        let lint = okkama().args(["lint", dir.join(file).to_str().unwrap()]).env("OKKAMA_STDLIB_DIR", std_dir()).output().unwrap();
+        let text = stdout(&lint);
+        assert_eq!(text.matches("warning[missing-docs]").count(), names.len(), "{file}: {text}");
+        for name in names {
+            assert!(text.contains(&format!("warning[missing-docs]: public declaration `{name}` has no documentation")), "{file}: {name}: {text}");
+        }
+        assert!(text.contains("warning[unresolved-doc-link]"), "{file}: {text}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3077,6 +3168,238 @@ async main() is int {
     let total = (await Attempts(h1).both()) + (await Attempts(h2).both()) + (await Attempts(mixed).both());
     Stdout().writeln("main ends");
     total - 12;
+}
+"#;
+
+/// #1316: two requests of a shared client (h2c, mixed; one connection) wait for one opening, and the first leaves
+/// before the opening can end, by its connection timeout or cancelled. The first leaves by its own deadline, never by
+/// the opening's end (it is gone while the second still waits, before the second's deadline; how long leaving takes on
+/// a slow machine is not bounded: a debug JIT compiles that path on its first run), the second and a third get their
+/// answers over the connection the first asked for, and the opening owns what it connects with:
+/// nothing of the request that left is kept for the client's group (before: three values per case on h2c, two on
+/// mixed, until the client closed). HTTP/1.1 is the control.
+#[test]
+fn a_shared_clients_opening_keeps_nothing_of_a_request_that_left() {
+    let program = TempFile::new("shared-opening.ok", HTTP_SHARED_OPENING.as_bytes());
+    let out = std::env::temp_dir().join(format!("okkama-dev-{}-shared-opening", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = okkama().args(["run", program.path()]).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out)
+        .output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let summary = std::fs::read_to_string(out.join("summary.txt")).unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    let expected: String = ["h2", "mixed", "h1"].iter().map(|name| format!(
+        "resolver destroyed\n{name} timeout: a timed out in time, b hello, c hello\n\
+         resolver destroyed\n{name} cancel: a cancelled in time, b hello, c hello\n")).collect();
+    assert_eq!(stdout(&output), expected + "main ends\n");
+    let counter = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
+        .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    assert_eq!(counter("discarding group: values kept until it closes"), 0, "{summary}");
+    assert_eq!(counter("root entries at shutdown"), 0, "{summary}");
+    let never_closed: u64 = summary.lines().map(str::trim_start)
+        .filter(|line| line.starts_with("identity reclaimed while owned:")
+            || line.starts_with("identity left owned at shutdown:"))
+        .filter_map(|line| line.split_whitespace().last().and_then(|n| n.parse::<u64>().ok())).sum();
+    assert_eq!(never_closed, 0, "{summary}");
+}
+
+/// The program of `a_shared_clients_opening_keeps_nothing_of_a_request_that_left` (#1316).
+const HTTP_SHARED_OPENING: &str = r#"module app v1.0.0;
+
+import "http/server" take HttpServer;
+import "http/server_policy" take ServerPolicy, ServerTimeouts;
+import "http/client_policy" take HttpLimits, ClientTimeouts;
+import "http/handler" take Handling, HandlingResult, ResponseHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/message" take Request, Response;
+import "http/status" take Status;
+import "http/body" take TextBody;
+import "http/client" take HttpClient, HttpTimeout;
+import "http/exchange" take ClientResponse;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/version" take HttpVersion;
+import "collections/set" take Set, OrderedSet;
+import "collections/sequence" take Sequencing;
+import "net/tcp" take TcpListening;
+import "net/dns" take Resolving;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
+import "net/ip" take IpAddress;
+import "async/event" take Event;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stdout" take Stdout;
+
+object Hello does Handling {
+    Hello();
+
+    async handling(request is Request, context is HttpRequestContext) is HandlingResult {
+        ResponseHandling(Response(status: Status.ok, content: TextBody(text: "hello")));
+    }
+}
+
+// Answers once its gate opens, so a connection's opening waits for the gate.
+object GatedResolver does Resolving {
+    has gate is Event;
+
+    GatedResolver(gate is Event) {
+        self.gate = gate;
+    }
+
+    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+        await gate.wait();
+        let found is @IpEndpoint = [
+            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)
+        ];
+        found;
+    }
+
+    async name(origin is IpAddress) is HostName {
+        HostName("localhost");
+    }
+
+    destroy {
+        Stdout().writeln("resolver destroyed");
+    }
+}
+
+// How the first request ended.
+object Left {
+    has getting is Future<ClientResponse>;
+
+    Left(getting is Future<ClientResponse>) {
+        self.getting = getting;
+    }
+
+    async text() is string {
+        try {
+            await getting;
+            "answered";
+        }
+        catch e is HttpTimeout {
+            "timed out";
+        }
+        catch e is Cancelled {
+            "cancelled";
+        }
+        catch e is Error {
+            "failed";
+        };
+    }
+}
+
+// Two requests wait for one opening (one connection); the first leaves, by its
+// connection timeout or cancelled, before the opening can end.
+object Case {
+    has base is string;
+    has protocols is Set<HttpVersion>;
+
+    Case(base is string, protocols is Set<HttpVersion>) {
+        self.base = base;
+        self.protocols = protocols;
+    }
+
+    async run(cancelled is bool) is string {
+        let gate = Event();
+        let limit = if cancelled {
+            Duration(seconds: 10.rat());
+        }
+        else {
+            Duration(seconds: 4.rat());
+        };
+        let client = HttpClient(
+            resolver: GatedResolver(gate),
+            endpoints: LoopbackEndpoints(),
+            protocols: protocols,
+            connections: 1,
+            timeouts: ClientTimeouts(
+                connection: limit,
+                headers: Duration(seconds: 10.rat()),
+                body_idle: Duration(seconds: 10.rat())
+            )
+        );
+        let clock = SystemClock();
+        let get is async (string) is ClientResponse = client.get;
+        let started = clock.monotonic_instant();
+        let a = spawn get(base + "/a");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+        }
+        else {
+            await clock.wait(Duration(seconds: rat(7, 2)));
+        }
+        let b_started = clock.monotonic_instant();
+        let b = spawn get(base + "/b");
+        if cancelled {
+            await clock.wait(Duration(seconds: rat(2, 10)));
+            a.cancel();
+        }
+        let first = await Left(a).text();
+        let left = clock.monotonic_instant();
+        // By its own deadline, not before it on a timeout, and not by the
+        // opening: the gate holds the opening until a has left, so a request
+        // that waited for it could leave only once b gave up, at b's deadline,
+        // with b done. No bound on the time a's leaving takes past its
+        // deadline: a machine's speed is not the contract (a slow debug JIT
+        // compiles the leaving path on its first run, #1316).
+        let timely = !b.done()
+            && left < b_started.plus(limit)
+            && (cancelled || left >= started.plus(limit));
+        gate.set();
+        let second = await (await b).text();
+        let third = await (await client.get(base + "/c")).text();
+        client.close();
+        "a " + first + (if timely {
+            " in time";
+        }
+        else {
+            " late";
+        }) + ", b " + second + ", c " + third;
+    }
+}
+
+object Served {
+    has protocols is Set<HttpVersion>;
+
+    Served(protocols is Set<HttpVersion>) {
+        self.protocols = protocols;
+    }
+
+    async run(name is string) is void {
+        let listener = await TcpListening(port: 0).listener();
+        let base = "http://localhost:" + listener::Local::port.string();
+        let server_protocols is Set<HttpVersion> = if protocols.size() == 1 {
+            protocols;
+        }
+        else {
+            OrderedSet([HttpVersion.http_1_1]);
+        };
+        let policy = ServerPolicy(
+            protocols: server_protocols,
+            limits: HttpLimits(),
+            timeouts: ServerTimeouts(),
+            connections: 64,
+            ranges: 16
+        );
+        let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
+        Stdout().writeln(
+            name + " timeout: " + (await Case(base: base, protocols: protocols).run(false))
+        );
+        Stdout().writeln(
+            name + " cancel: " + (await Case(base: base, protocols: protocols).run(true))
+        );
+        await serving.drain(limit: Duration(seconds: 2.rat()));
+    }
+}
+
+async main() is int {
+    let h1 is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1]);
+    let h2 is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    let mixed is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
+    await Served(h2).run("h2");
+    await Served(mixed).run("mixed");
+    await Served(h1).run("h1");
+    Stdout().writeln("main ends");
+    0;
 }
 "#;
 

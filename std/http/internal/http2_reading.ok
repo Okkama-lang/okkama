@@ -4,10 +4,11 @@ module http/internal/http2_reading v1.0.0;
 //
 // Internal to the http modules; programs do not import it.
 
-import "http/internal/http2_frame" take ParsedHttp2FrameHeader, Http2Frame, Http2FrameRules,
-    Http2HeaderRules, Http2Fault, Http2FaultScope;
+import "http/internal/http2_frame" take ParsedHttp2FrameHeader, Http2Frame, Http2FrameHeader,
+    Http2FrameRules, Http2HeaderRules, Http2Fault, Http2FaultScope;
 
-import "io/stream" take AsyncReading;
+import "io/stream" take AsyncReading, InvalidReadLimit;
+import "async/atomic" take Atomic;
 import "async/scope" take FutureGroup;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
@@ -60,25 +61,8 @@ hidden object Http2FrameInput {
     }
 
     async reading() is Http2Frame {
-        let header = ByteBuffer();
-        loop {
-            let remaining = 9 - header.content().size();
-            if remaining == 0 {
-                last;
-            }
-            let chunk = await self.chunk(remaining);
-            confirm chunk.size() <= remaining
-                else throw InvalidReading.because("HTTP2 header source exceeded request");
-            if chunk.size() == 0 {
-                if header.content().size() == 0 {
-                    throw EndOfHttp2Frames.reached;
-                }
-                throw Http2Fault.detailed(Http2FaultScope.connection, 1, 0, "partial frame header");
-            }
-            header.writing().write(chunk);
-        }
-        let parsed = ParsedHttp2FrameHeader(origin: header.content().bytes(), maximum: maximum)
-            .header();
+        let header = await self.exactly(9, true);
+        let parsed = ParsedHttp2FrameHeader(origin: header, maximum: maximum).header();
         try {
             Http2HeaderRules(parsed).check();
         }
@@ -89,19 +73,55 @@ hidden object Http2FrameInput {
                 throw;
             }
         }
-        let payload = ByteBuffer();
+        let payload is @byte = if parsed.length() == 0 {
+            [];
+        }
+        else {
+            await self.exactly(parsed.length(), false);
+        };
+        let frame = Http2Frame(header: parsed, payload: payload);
+        Http2FrameRules(frame).check();
+        frame;
+    }
+
+    // size bytes: the header's 9 or a payload's. A first read that brings them
+    // all is the result as it is; only a split one is joined (#1305).
+    hidden async exactly(size is int, header is bool) is @byte {
+        let first = await self.part(size, header, true);
+        if first.size() == size {
+            return first;
+        }
+        let joined = ByteBuffer(first);
         loop {
-            let remaining = parsed.length() - payload.content().size();
+            let remaining = size - joined.content().size();
             if remaining == 0 {
                 last;
             }
-            let requested = if remaining > 65536 {
-                65536;
+            let chunk = await self.part(remaining, header, false);
+            joined.writing().write(chunk);
+        }
+        joined.content().bytes();
+    }
+
+    hidden async part(remaining is int, header is bool, first is bool) is @byte {
+        let requested = if remaining > 65536 {
+            65536;
+        }
+        else {
+            remaining;
+        };
+        let chunk = await self.chunk(requested);
+        if header {
+            confirm chunk.size() <= requested
+                else throw InvalidReading.because("HTTP2 header source exceeded request");
+            if chunk.size() == 0 {
+                if first {
+                    throw EndOfHttp2Frames.reached;
+                }
+                throw Http2Fault.detailed(Http2FaultScope.connection, 1, 0, "partial frame header");
             }
-            else {
-                remaining;
-            };
-            let chunk = await self.chunk(requested);
+        }
+        else {
             confirm chunk.size() <= requested
                 else throw InvalidReading.because("HTTP2 payload source exceeded request");
             confirm chunk.size() > 0
@@ -111,11 +131,112 @@ hidden object Http2FrameInput {
                     0,
                     "partial frame payload"
                 );
-            payload.writing().write(chunk);
         }
-        let frame = Http2Frame(header: parsed, payload: payload.content().bytes());
+        chunk;
+    }
+}
+
+// Frames already read from the transport (#1305).
+role Http2BufferedFrames {
+    // The next frame when all its bytes are held, payloads up to maximum
+    // bytes, [] when they are not; Http2Fault for a frame that breaks the
+    // rules, as reading it would.
+    frame(maximum is int) is @Http2Frame;
+}
+
+// A transport read through a buffer (#1305): one read takes what the
+// transport has, up to 65536 bytes, and later reads are cut from it, so a
+// connection's frames do not each cost reads of the transport.
+object Http2BufferedInput does AsyncReading, Http2BufferedFrames {
+    has origin is AsyncReading;
+    has held is Atomic<@byte>;
+    has offset is Atomic<int>;
+
+    // Reads origin.
+    Http2BufferedInput(origin is AsyncReading) {
+        self.origin = origin;
+        let empty is @byte = [];
+        held = Atomic(empty);
+        offset = Atomic(0);
+    }
+
+    // How many bytes were read from the transport and not yet taken.
+    available() is int {
+        held.value().size() - offset.value();
+    }
+
+    // At most limit of the bytes held, taken without reading; [] when none
+    // are held.
+    take(limit is int) is @byte {
+        let bytes = held.value();
+        let start = offset.value();
+        let left = bytes.size() - start;
+        let size = if limit < left {
+            limit;
+        }
+        else {
+            left;
+        };
+        if size == left {
+            let empty is @byte = [];
+            held.replace(empty);
+            offset.replace(0);
+            if start == 0 {
+                return bytes;
+            }
+            return bytes.slice(start, bytes.size());
+        }
+        offset.replace(start + size);
+        bytes.slice(start, start + size);
+    }
+
+    // The next frame when all its bytes are held, payloads up to maximum
+    // bytes, [] when they are not; Http2Fault for a frame that breaks the
+    // rules, as reading it would.
+    frame(maximum is int) is @Http2Frame {
+        let empty is @Http2Frame = [];
+        let left = self.available();
+        if left < 9 {
+            return empty;
+        }
+        let bytes = held.value();
+        let start = offset.value();
+        let length = (bytes[start].int() << 16) | (bytes[start + 1].int() << 8) |
+            bytes[start + 2].int();
+        // A frame over the limit is left to the reader, which refuses it.
+        if length > maximum || left < 9 + length {
+            return empty;
+        }
+        let header = ParsedHttp2FrameHeader(origin: self.take(9), maximum: maximum).header();
+        let payload is @byte = if length == 0 {
+            [];
+        }
+        else {
+            self.take(length);
+        };
+        let frame = Http2Frame(header: header, payload: payload);
         Http2FrameRules(frame).check();
-        frame;
+        [frame];
+    }
+
+    // At most limit bytes once they come; [] at the end.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        if self.available() > 0 {
+            return self.take(limit);
+        }
+        if limit >= 65536 {
+            let direct = origin.bytes(limit);
+            return await direct;
+        }
+        let pending = origin.bytes(65536);
+        let chunk = await pending;
+        if chunk.size() <= limit {
+            return chunk;
+        }
+        held.replace(chunk);
+        offset.replace(0);
+        self.take(limit);
     }
 }
 
@@ -136,3 +257,130 @@ hidden object Http2FrameSettlement {
 
 // The input ended between frames.
 enum EndOfHttp2Frames is Error = (reached);
+
+// Counts the reads of a transport given as chunks, one chunk per read at most.
+hidden object Http2ReadingTestInput does AsyncReading {
+    has chunks is Atomic<@@byte>;
+    has reads is Atomic<int>;
+
+    Http2ReadingTestInput(chunks is @@byte) {
+        self.chunks = Atomic(chunks);
+        reads = Atomic(0);
+    }
+
+    async bytes(limit is int) is @byte {
+        reads.replace(reads.value() + 1);
+        let left = chunks.value();
+        if left.size() == 0 {
+            let empty is @byte = [];
+            return empty;
+        }
+        let first = left[0];
+        if first.size() <= limit {
+            chunks.replace(left.slice(1, left.size()));
+            return first;
+        }
+        chunks.replace([first.slice(limit, first.size())] + left.slice(1, left.size()));
+        first.slice(0, limit);
+    }
+
+    reads() is int {
+        reads.value();
+    }
+}
+
+hidden object Http2ReadingTestFrames {
+    Http2ReadingTestFrames();
+
+    // A PING carrying value in its last byte.
+    ping(value is int) is @byte {
+        Http2Frame(
+            header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
+            payload: [
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                0.byte(),
+                value.byte()
+            ]
+        )
+            .bytes();
+    }
+}
+
+async test "a buffered input takes the frames one read brought without reading again (#1305)" {
+    let frames = Http2ReadingTestFrames();
+    let third = frames.ping(3);
+    let input = Http2ReadingTestInput(
+        [frames.ping(1) + frames.ping(2) + third.slice(0, 5), third.slice(5, third.size())]
+    );
+    let buffered = Http2BufferedInput(input);
+    let empty is @Http2Frame = [];
+    // Nothing is held before the first read.
+    test.is(buffered.frame(16384), empty);
+    test.is(input.reads(), 0);
+    let first = await Http2FrameReading(buffered).frame();
+    test.is(first.payload()[7].int(), 1);
+    test.is(input.reads(), 1);
+    // The second frame came with the first read; the third only in part.
+    let second = buffered.frame(16384);
+    test.is(second.size(), 1);
+    test.is(second[0].payload()[7].int(), 2);
+    test.is(buffered.frame(16384), empty);
+    test.is(buffered.available(), 5);
+    test.is(input.reads(), 1);
+    // The reader joins the part held with the rest that comes.
+    let closing = await Http2FrameReading(buffered).frame();
+    test.is(closing.payload()[7].int(), 3);
+    test.is(input.reads(), 2);
+    test.is(buffered.available(), 0);
+}
+
+async test "a buffered frame that breaks the rules is refused as a read refuses it (#1305)" {
+    let frames = Http2ReadingTestFrames();
+    // PRIORITY of 4 bytes is a stream fault: the frame is taken and the next
+    // one stays in place.
+    let priority = Http2Frame(
+        header: Http2FrameHeader(2.byte(), 0.byte(), 1, 4),
+        payload: [0.byte(), 0.byte(), 0.byte(), 0.byte()]
+    )
+        .bytes();
+    let input = Http2ReadingTestInput([frames.ping(9) + priority + frames.ping(4)]);
+    let buffered = Http2BufferedInput(input);
+    await Http2FrameReading(buffered).frame();
+    let scope = try {
+        buffered.frame(16384);
+        "none";
+    }
+    catch Http2Fault.detailed(scope, code, stream, _) {
+        test.is(code, 6);
+        test.is(stream, 1);
+        if scope == Http2FaultScope.stream {
+            "stream";
+        }
+        else {
+            "connection";
+        }
+    };
+    test.is(scope, "stream");
+    test.is(buffered.frame(16384)[0].payload()[7].int(), 4);
+    // A frame over the limit is left to the reader, which refuses it.
+    let large = Http2FrameHeader(0.byte(), 0.byte(), 1, 16385).bytes() + (0..16385).map() -> i {
+        0.byte();
+    };
+    let oversized = Http2BufferedInput(Http2ReadingTestInput([frames.ping(1) + large]));
+    await Http2FrameReading(oversized).frame();
+    let empty is @Http2Frame = [];
+    test.is(oversized.frame(16384), empty);
+    let reason = try {
+        await Http2FrameReading(oversized).frame();
+        "read";
+    }
+    catch Http2Fault.detailed(_, _, _, reason) {
+        reason;
+    };
+    test.is(reason, "receive frame limit");
+}

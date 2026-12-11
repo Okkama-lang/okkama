@@ -1,0 +1,215 @@
+module app v1.0.0;
+
+// k15 (design for #1357): the finished Future that took what its result borrows, in the life cycles around it: given
+// to a child, returned beside the borrowed value, with a failing or an async destroy, a failed Future, a value a
+// running child still reads, a pool with parts, a maker whose close resumes after an async destroy of its own.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+enum Oops is Error = (no);
+
+object Part {
+    has name is string;
+    Part(name is string) { self.name = name; }
+    destroy { Stdout().writeln("part closed: " + name); }
+}
+
+object Pool {
+    has name is string;
+    has left is Part;
+    has right is Part;
+    Pool(name is string) { self.name = name; left = Part(name + " left"); right = Part(name + " right"); }
+    label() is string { name; }
+    destroy { Stdout().writeln("pool closed: " + name); }
+}
+
+object Session {
+    has pool is Pool;
+    Session(pool is Pool) { self.pool = pool; }
+    label() is string { "session of " + pool.label(); }
+    destroy { Stdout().writeln("session returns to " + pool.label()); }
+}
+
+object Sour {
+    has pool is Pool;
+    Sour(pool is Pool) { self.pool = pool; }
+    label() is string { "sour of " + pool.label(); }
+    destroy { Stdout().writeln("sour returns to " + pool.label()); throw Oops.no; }
+}
+
+object Slow {
+    has pool is Pool;
+    has gate is Event;
+    Slow(pool is Pool, gate is Event) { self.pool = pool; self.gate = gate; }
+    label() is string { "slow of " + pool.label(); }
+    async destroy { Stdout().writeln("slow returning"); await gate.wait(); Stdout().writeln("slow returns to " + pool.label()); }
+}
+
+object Lamp {
+    Lamp();
+    async destroy { Stdout().writeln("lamp off"); }
+}
+
+object Client {
+    has pool is Pool;
+    Client(pool is Pool) { self.pool = pool; }
+    async open() is Session { Session(pool); }
+    async sour() is Sour { Sour(pool); }
+    async slow(gate is Event) is Slow { Slow(pool, gate); }
+    async refuse() is Session { throw Oops.no; Session(pool); }
+    async later(gate is Event) is int { await gate.wait(); Stdout().writeln("child reads " + pool.label()); 1; }
+}
+
+object Opener {
+    Opener();
+    async open(pool is Pool) is Session { Session(pool); }
+}
+
+object Pair {
+    has made is Future<Session>;
+    has pool is Pool;
+    Pair(made is Future<Session>, pool is Pool) { self.made = made; self.pool = pool; }
+    made() is Future<Session> { made; }
+    pool() is Pool { pool; }
+}
+
+object Reader {
+    Reader();
+    async read(made is Future<Session>, gate is Event) is int {
+        await gate.wait();
+        let session = await made;
+        Stdout().writeln("reads " + session.label());
+        1;
+    }
+}
+
+object Maker {
+    Maker();
+    async session() is Future<Session> { let pool = Pool("local"); let f = Client(pool).open(); await f; f; }
+    async sour() is Future<Sour> { let pool = Pool("local"); let f = Client(pool).sour(); await f; f; }
+    async slow(gate is Event) is Future<Slow> { let pool = Pool("local"); let f = Client(pool).slow(gate); await f; f; }
+    async refused() is Future<Session> {
+        let pool = Pool("local");
+        let f = Client(pool).refuse();
+        let seen = try { await f; "got"; } catch e is Oops { "refused"; };
+        Stdout().writeln(seen);
+        f;
+    }
+    async argument() is Future<Session> { let pool = Pool("local"); let f = Opener().open(pool); await f; f; }
+    // the pool goes back beside the Future: the caller's scope owns it
+    async pair() is Pair { let pool = Pool("local"); let f = Client(pool).open(); await f; Pair(f, pool); }
+    // a running child of the caller's group still reads the pool when the maker returns
+    async read_by_child(group is FutureGroup<int>, gate is Event) is Future<Session> {
+        let pool = Pool("local");
+        { group.start(Client(pool).later(gate)); }
+        let f = Client(pool).open();
+        await f;
+        Stdout().writeln("maker ends");
+        f;
+    }
+    async direct_read_by_child(group is FutureGroup<int>, gate is Event) is Session {
+        let pool = Pool("local");
+        { group.start(Client(pool).later(gate)); }
+        Stdout().writeln("maker ends");
+        Session(pool);
+    }
+    // the pool reached through the Future's direct argument, a child reading it
+    async argument_read_by_child(group is FutureGroup<int>, gate is Event) is Future<Session> {
+        let pool = Pool("local");
+        { group.start(Client(pool).later(gate)); }
+        let f = Opener().open(pool);
+        await f;
+        Stdout().writeln("maker ends");
+        f;
+    }
+    // the maker's close destroys a lamp of its own (an async destroy), then resumes
+    async lit() is Future<Session> { let pool = Pool("local"); let lamp = Lamp(); let f = Client(pool).open(); await f; f; }
+    async direct_lit() is Session { let pool = Pool("local"); let lamp = Lamp(); Session(pool); }
+    // the session directly (twin)
+    async direct() is Session { let pool = Pool("local"); Session(pool); }
+    async direct_sour() is Sour { let pool = Pool("local"); Sour(pool); }
+    async direct_slow(gate is Event) is Slow { let pool = Pool("local"); Slow(pool, gate); }
+}
+
+object Splitter {
+    Splitter();
+    // receives the pair, lets the Future go with its scope and returns the pool alone
+    async split() is Pool {
+        let pair = await Maker().pair();
+        let s = await pair.made();
+        Stdout().writeln("got " + s.label());
+        pair.pool();
+    }
+}
+
+object Consumer {
+    Consumer();
+    async consume(made is Future<Session>) is int { let s = await made; Stdout().writeln("consumer got " + s.label()); 1; }
+}
+
+object Opening {
+    Opening();
+    async set(gate is Event) is int { gate.set(); 1; }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let group is FutureGroup<int> = FutureGroup();
+    if shape == "bound" { { let f = await Maker().session(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "twin_bound" { { let s = await Maker().direct(); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    // given to a child of an outer group that reads it after the block
+    if shape == "lent_to_child" {
+        { let f = await Maker().session(); { group.start(Reader().read(f, gate)); } Stdout().writeln("block ends"); }
+        gate.set();
+        await group.wait();
+    }
+    // the pair: Future and pool beside it
+    if shape == "pair" { { let pair = await Maker().pair(); let s = await pair.made(); Stdout().writeln("got " + s.label() + ", pool " + pair.pool().label()); Stdout().writeln("block ends"); } }
+    // a failing destroy of the result
+    if shape == "sour" { { let f = await Maker().sour(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "twin_sour" { { let s = await Maker().direct_sour(); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    // an async destroy of the result, suspended
+    if shape == "slow" { { let f = await Maker().slow(gate); let s = await f; Stdout().writeln("got " + s.label()); let opening = spawn Opening().set(gate); Stdout().writeln("block ends"); } }
+    if shape == "twin_slow" { { let s = await Maker().direct_slow(gate); Stdout().writeln("got " + s.label()); let opening = spawn Opening().set(gate); Stdout().writeln("block ends"); } }
+    // the Future failed: nothing borrowed
+    if shape == "refused" { { let f = await Maker().refused(); let seen = try { await f; "got"; } catch e is Oops { "refused again"; }; Stdout().writeln(seen); Stdout().writeln("block ends"); } }
+    // main fails with the Future bound
+    if shape == "main_fails" { { let f = await Maker().session(); let s = await f; Stdout().writeln("got " + s.label()); throw Oops.no; } }
+    // a running child still reads the pool
+    if shape == "read_by_child" {
+        { let f = await Maker().read_by_child(group, gate); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); }
+        gate.set();
+        await group.wait();
+    }
+    if shape == "read_by_child_waited" {
+        { let f = await Maker().read_by_child(group, gate); let s = await f; Stdout().writeln("got " + s.label()); gate.set(); await group.wait(); Stdout().writeln("block ends"); }
+    }
+    if shape == "pair_split" { { let pool = await Splitter().split(); Stdout().writeln("pool still " + pool.label()); Stdout().writeln("block ends"); } }
+    // the returned Future passed straight to an action: fresh, the action adopts it
+    if shape == "passed" { { let n = await Consumer().consume(await Maker().session()); Stdout().writeln("consumer returned"); Stdout().writeln("block ends"); } }
+    if shape == "passed_argument" { { let n = await Consumer().consume(await Maker().argument()); Stdout().writeln("consumer returned"); Stdout().writeln("block ends"); } }
+    if shape == "twin_read_by_child" {
+        { let s = await Maker().direct_read_by_child(group, gate); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); }
+        gate.set();
+        await group.wait();
+    }
+    if shape == "twin_read_by_child_waited" {
+        { let s = await Maker().direct_read_by_child(group, gate); Stdout().writeln("got " + s.label()); gate.set(); await group.wait(); Stdout().writeln("block ends"); }
+    }
+    if shape == "argument_read_by_child" {
+        { let f = await Maker().argument_read_by_child(group, gate); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); }
+        gate.set();
+        await group.wait();
+    }
+    if shape == "argument_read_by_child_waited" {
+        { let f = await Maker().argument_read_by_child(group, gate); let s = await f; Stdout().writeln("got " + s.label()); gate.set(); await group.wait(); Stdout().writeln("block ends"); }
+    }
+    if shape == "lit" { { let f = await Maker().lit(); let s = await f; Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    if shape == "twin_lit" { { let s = await Maker().direct_lit(); Stdout().writeln("got " + s.label()); Stdout().writeln("block ends"); } }
+    Stdout().writeln("main ends");
+    0;
+}

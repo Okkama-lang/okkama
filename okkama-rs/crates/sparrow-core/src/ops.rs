@@ -1536,6 +1536,11 @@ fn result_bytes(runtime: &Runtime, instruction: &I, value: &dyn Fn(&okkama_sparr
         I::StrReplaceFirst { text: source, replacement, .. } => {
             Some(text(source).len() as u64 + text(replacement).len() as u64)
         }
+        // #1234: a word per character (up to eight times the text's bytes), and the text's copy meanwhile.
+        I::StrFn { op: StrFn::Characters, args, .. } => {
+            let source = text(&args[0]);
+            Some(8 * (source.chars().count() as u64 + 1) + source.len() as u64)
+        }
         // #1233: a range's elements and big integers, before any is built. A range past the length limit or with
         // its start past its end is not measured: the instruction fails without allocating. Below the heap watch's
         // probing step a range is not measured either: probing is a system call (mimalloc's process info), and the
@@ -2584,14 +2589,29 @@ pub(crate) fn str_fn(runtime: &mut Runtime, op: StrFn, args: Vec<Word>) -> Outco
             };
             Ok(runtime.text_new(&result))
         }
+        // #1234: written in place, the result's only copy (a host String first made the transient twice its size).
         StrFn::Repeat => {
             let count = runtime.int_value(args[1]);
-            let repeated = strings::repeat(runtime.heap.text(args[0]), &count)?;
-            Ok(runtime.text_new(&repeated))
+            let part = runtime.heap.text(args[0]).to_owned();
+            let times = strings::repeat_times(part.len(), &count)?;
+            if part.is_empty() || times == 0 {
+                return Ok(runtime.text_new(""));
+            }
+            Ok(runtime.heap.allocate_text_filled(part.len() * times, part.is_ascii(), |to| {
+                for chunk in to.chunks_exact_mut(part.len()) {
+                    chunk.copy_from_slice(part.as_bytes());
+                }
+            }))
         }
+        // #1234: the codes go straight into the array (a host vector first doubled the transient); measured first.
         StrFn::Characters => {
-            let codes: Vec<Word> = text.chars().map(|c| u64::from(u32::from(c))).collect();
-            Ok(runtime.heap.allocate_array(Repr::Raw, &codes))
+            let text = text.to_owned();
+            let count = text.chars().count();
+            Ok(runtime.heap.allocate_array_filled(Repr::Raw, count, |codes| {
+                for (code, c) in codes.iter_mut().zip(text.chars()) {
+                    *code = u64::from(u32::from(c));
+                }
+            }))
         }
     }
 }

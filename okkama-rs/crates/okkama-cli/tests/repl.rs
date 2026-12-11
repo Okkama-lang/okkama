@@ -218,3 +218,64 @@ fn constants_hidden_declarations_and_continued_operators() {
     assert_eq!(out, "42 (int)\n13 (int)\n", "{err}");
     assert_eq!(err, "okkama: test declarations belong to test mode (`okkama run -t`); the REPL runs none\n");
 }
+
+/// #1395: a cell's end awaits an async destroy and gives up a task a plain destroy started meanwhile (Bible 20.13): that
+/// task is never resumed, in a later cell either (before, the next cell's scheduler woke it on its timer, after the
+/// cell's values were closed). A task a cell spawns without such an end still runs on in the next cell, as before.
+#[test]
+fn a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell() {
+    const IMPORTS: [&str; 4] = [
+        "import \"io/stdout\" take Stdout;",
+        "import \"async/event\" take Event;",
+        "import \"time/clock\" take SystemClock;",
+        "import \"time/duration\" take Duration;",
+    ];
+    const WAITER: &str = "object Waiter { Waiter(); async sleeps() is int { \
+        await SystemClock().wait(Duration(seconds: rat(1, 20))); Stdout().writeln(\"sleeper woke\"); 1; } }";
+    let mut lines: Vec<&str> = IMPORTS.to_vec();
+    lines.extend([
+        "let e = Event()",
+        "let d = SystemClock()",
+        "let z = Duration(seconds: rat(1, 5))",
+        WAITER,
+        "object Quick { has name is string; Quick(:name); label() is string { name; } \
+         destroy { Stdout().writeln(\"closing \" + name); let left = spawn Waiter().sleeps(); } }",
+        "object Slow { has name is string; Slow(:name); label() is string { name; } async destroy { \
+         Stdout().writeln(\"closing \" + name); await SystemClock().wait(Duration(seconds: rat(1, 1000))); \
+         Stdout().writeln(\"off: \" + name); } }",
+        "object Reader { Reader(); async quiet(slow is Slow, quick is Quick, never is Event) is int { \
+         await never.wait(); slow.label().length() + quick.label().length(); } }",
+        "object Desk { Desk(); async lend(never is Event) is void { let slow = Slow(name: \"slow\"); \
+         let quick = Quick(name: \"quick\"); let child = spawn Reader().quiet(slow, quick, never); \
+         Stdout().writeln(\"lend ends\"); } }",
+        "await Desk().lend(e)",
+        "Stdout().writeln(\"cell 1 done\")",
+        "await d.wait(z)",
+        "Stdout().writeln(\"cell 2 done\")",
+    ]);
+    let (out, err) = repl(&lines);
+    assert_eq!(out, "lend ends\nclosing quick\nclosing slow\noff: slow\ncell 1 done\ncell 2 done\n", "{err}");
+    // Nor is it waited for: the given-up task sleeps 10 s, and a later cell that can never progress reports its stall at
+    // once (before, it waited for that timer, then woke the task).
+    let long = lines.iter().map(|line| line.replace("rat(1, 20)", "rat(10, 1)")).collect::<Vec<_>>();
+    let mut lines: Vec<&str> = long.iter().map(String::as_str).filter(|line| !line.starts_with("await d.wait")).collect();
+    let at = lines.iter().position(|line| line.starts_with("Stdout().writeln(\"cell 2")).unwrap();
+    lines.insert(at, "await e.wait()");
+    let started = std::time::Instant::now();
+    let (out, err) = repl(&lines);
+    assert_eq!(out, "lend ends\nclosing quick\nclosing slow\noff: slow\ncell 1 done\ncell 2 done\n", "{err}");
+    assert!(err.contains("async main cannot complete: no task can make progress"), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(6), "waited for a given-up task's timer: {:?}", started.elapsed());
+    let mut lines: Vec<&str> = IMPORTS.to_vec();
+    lines.extend([
+        "let d = SystemClock()",
+        "let z = Duration(seconds: rat(1, 5))",
+        WAITER,
+        "let t = spawn Waiter().sleeps()",
+        "Stdout().writeln(\"cell 1 done\")",
+        "await d.wait(z)",
+        "Stdout().writeln(\"cell 2 done\")",
+    ]);
+    let (out, err) = repl(&lines);
+    assert_eq!(out, "cell 1 done\nsleeper woke\ncell 2 done\n", "{err}");
+}

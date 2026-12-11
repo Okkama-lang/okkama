@@ -474,6 +474,8 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                 receivers: Default::default(),
                 packet: UNBOUND,
                 holders: 0,
+                in_packets: 0,
+                hidden: 0,
             };
             let channel = Rc::new(RefCell::new(channel));
             runtime.state_new(object, State::Channel(channel.clone()));

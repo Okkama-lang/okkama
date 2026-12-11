@@ -1,0 +1,146 @@
+module app v1.0.0;
+
+// #1367 f3: several values the program's end keeps (lent to a spawned child that outlives its lender): order, once,
+// a child the destroy leaves that borrows an older value of the root, failures and stalls next to other destroys.
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+enum Refused is Error = (because(reason is string));
+
+enum Broken is Error = (cleanup(name is string));
+
+object Pool {
+    has name is string;
+
+    Pool(:name);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("pool closed: " + name);
+    }
+}
+
+object Helper {
+    Helper();
+
+    async reads(pool is Pool, name is string) is int {
+        try {
+            await SystemClock().wait(Duration(seconds: rat(1, 200)));
+            Stdout().writeln("helper " + name + " reads " + pool.label());
+        }
+        catch e is Cancelled {
+            Stdout().writeln("helper " + name + " cancelled, reads " + pool.label());
+        }
+        1;
+    }
+
+    async stuck(inner is Slow, never is Event) is int {
+        try {
+            await never.wait();
+        }
+        catch e is Cancelled {
+            Stdout().writeln("helper stuck with " + inner.label());
+            await never.wait();
+        }
+        1;
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+    has pool is Pool;
+
+    Slow(:name, :shape, :pool);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name + " of " + pool.label());
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        if shape == "leaves_child" {
+            let child = spawn Helper().reads(pool, name);
+        }
+        if shape == "leaves_group_child" {
+            let group is FutureGroup<int> = FutureGroup();
+            group.start(Helper().reads(pool, name));
+        }
+        if shape == "stuck_rounds" && name == "c" {
+            let never = Event();
+            let inner = Slow(name: "inner", shape: "none", pool: pool);
+            let left = spawn Helper().stuck(inner, never);
+        }
+        if shape == "stall_first" && name == "c" {
+            let never = Event();
+            await never.wait();
+        }
+        Stdout().writeln("off: " + name);
+        if shape == "fail_first" && name == "c" {
+            throw Broken.cleanup(name);
+        }
+        if shape == "fail_all" {
+            throw Broken.cleanup(name);
+        }
+    }
+}
+
+object Plain {
+    has name is string;
+    has shape is string;
+
+    Plain(:name, :shape);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        Stdout().writeln("off: " + name);
+        if shape == "fail_all" {
+            throw Broken.cleanup(name);
+        }
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(a is Slow, b is Plain, c is Slow, gate is Event) is int {
+        await gate.wait();
+        a.label().length() + b.label().length() + c.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(gate is Event, shape is string) is void {
+        let pool = Pool(name: "outer");
+        let a = Slow(name: "a", shape: shape, pool: pool);
+        let b = Plain(name: "b", shape: shape);
+        let c = Slow(name: "c", shape: shape, pool: pool);
+        let child = spawn Reader().quiet(a, b, c, gate);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    await Desk().lend(gate, shape);
+    Stdout().writeln("main ends");
+    if shape == "fail_all" {
+        throw Refused.because("main gives up");
+    }
+    0;
+}

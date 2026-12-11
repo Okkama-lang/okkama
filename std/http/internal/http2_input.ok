@@ -7,7 +7,7 @@ module http/internal/http2_input v1.0.0;
 
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2Fault, Http2FaultScope,
     Http2FaultView;
-import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames;
+import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames, Http2BufferedFrames;
 import "http/internal/http2_headers" take Http2HeaderBlock, Http2HeaderBlockReading;
 import "http/internal/hpack" take HpackDecoder, HpackBudget;
 import "http/internal/http2_settings" take Http2PeerSettings;
@@ -76,6 +76,7 @@ object Http2ConnectionInput {
     has acknowledged, started is Event;
     has goaway is Atomic<Http2GoAwayProgress>;
     has budget is HpackBudget;
+    has buffered is @Http2BufferedFrames;
 
     // Reads origin on a client, reporting to receiver and queuing controls,
     // with both sides' settings.
@@ -99,6 +100,7 @@ object Http2ConnectionInput {
         from_server = true;
         barriers = [];
         boundaries = [];
+        buffered = [];
     }
 
     // The same with an HPACK budget.
@@ -123,6 +125,7 @@ object Http2ConnectionInput {
         from_server = true;
         barriers = [];
         boundaries = [];
+        buffered = [];
     }
 
     // Explicit receiving direction; old overloads remain client-side.
@@ -148,6 +151,7 @@ object Http2ConnectionInput {
         self.from_server = from_server;
         barriers = [];
         boundaries = [];
+        buffered = [];
     }
 
     // The same, waiting for barrier first.
@@ -174,6 +178,7 @@ object Http2ConnectionInput {
         self.from_server = from_server;
         barriers = [barrier];
         boundaries = [];
+        buffered = [];
     }
 
     // The same, telling boundary after each frame.
@@ -201,6 +206,64 @@ object Http2ConnectionInput {
         self.from_server = from_server;
         barriers = [barrier];
         boundaries = [boundary];
+        buffered = [];
+    }
+
+    // The same with an HPACK budget, taking frames frames holds whole
+    // without a read (#1305).
+    Http2ConnectionInput(
+        origin is AsyncReading,
+        receiver is Http2ReceivingEvents,
+        controls is Http2ControlQueuing,
+        local is Http2Settings,
+        peer is Http2PeerSettings,
+        budget is HpackBudget,
+        frames is Http2BufferedFrames
+    ) {
+        self.origin = origin;
+        self.receiver = receiver;
+        self.controls = controls;
+        self.local = local;
+        self.peer = Atomic(peer);
+        decoder = Atomic(HpackDecoder());
+        acknowledged = Event();
+        started = Event();
+        goaway = Atomic(Http2GoAwayProgress());
+        self.budget = budget;
+        from_server = true;
+        barriers = [];
+        boundaries = [];
+        buffered = [frames];
+    }
+
+    // The same as the one telling boundary after each frame, taking frames
+    // frames holds whole without a read (#1305).
+    Http2ConnectionInput(
+        origin is AsyncReading,
+        receiver is Http2ReceivingEvents,
+        controls is Http2ControlQueuing,
+        local is Http2Settings,
+        peer is Http2PeerSettings,
+        budget is HpackBudget,
+        from_server is bool,
+        barrier is Http2ReceivingBarrier,
+        boundary is Http2ReadBoundary,
+        frames is Http2BufferedFrames
+    ) {
+        self.origin = origin;
+        self.receiver = receiver;
+        self.controls = controls;
+        self.local = local;
+        self.peer = Atomic(peer);
+        decoder = Atomic(HpackDecoder());
+        acknowledged = Event();
+        started = Event();
+        goaway = Atomic(Http2GoAwayProgress());
+        self.budget = budget;
+        self.from_server = from_server;
+        barriers = [barrier];
+        boundaries = [boundary];
+        buffered = [frames];
     }
 
     // Reads until the input ends; true when it ended cleanly, Http2Fault on a
@@ -215,10 +278,20 @@ object Http2ConnectionInput {
     hidden async read_loop() is bool {
         loop {
             let eof = Event();
-            let pending = Http2FrameReading(origin: origin, maximum: local::Settings::frame_size)
-                .frame();
             let available is @Http2Frame = try {
-                [await pending];
+                // A frame whose bytes are all held is taken without a read
+                // (#1305); otherwise it is read as it comes.
+                let ready = self.ready();
+                if ready.size() == 1 {
+                    ready;
+                }
+                else {
+                    let pending = Http2FrameReading(
+                        origin: origin,
+                        maximum: local::Settings::frame_size
+                    ).frame();
+                    [await pending];
+                }
             }
             catch failure is EndOfHttp2Frames {
                 eof.set();
@@ -243,9 +316,17 @@ object Http2ConnectionInput {
                 }
                 next;
             }
-            let dispatched = self.dispatch(available[0]);
+            let frame = available[0];
             try {
-                await dispatched;
+                // Only a header block waits (for its CONTINUATIONs and the
+                // session); every other frame is handled at once (#1305).
+                if frame.header().kind().int() == 1 {
+                    let dispatched = self.dispatch(frame);
+                    await dispatched;
+                }
+                else {
+                    self.handle(frame);
+                }
             }
             catch failure is Http2Fault {
                 if Http2FaultView(failure).scope() == Http2FaultScope.connection {
@@ -257,6 +338,15 @@ object Http2ConnectionInput {
                 boundary.dispatched();
             }
         }
+    }
+
+    // The next frame if its bytes are already held.
+    hidden ready() is @Http2Frame {
+        for buffered -> source {
+            return source.frame(local::Settings::frame_size);
+        }
+        let empty is @Http2Frame = [];
+        empty;
     }
 
     hidden stream_fault(failure is Http2Fault) is void {
@@ -289,29 +379,36 @@ object Http2ConnectionInput {
             }
             return true;
         }
+        self.handle(frame);
+        true;
+    }
+
+    // Handles a frame other than HEADERS.
+    hidden handle(frame is Http2Frame) is void {
+        let kind = frame.header().kind().int();
         if kind == 0 {
             receiver.data(Http2DataPayload(frame));
-            return true;
+            return;
         }
         if kind == 3 {
             receiver.reset(Http2Reset(frame));
-            return true;
+            return;
         }
         if kind == 8 {
             receiver.window(Http2WindowIncrement(frame));
-            return true;
+            return;
         }
         if kind == 6 {
             for Http2PingReply(frame).frames() -> reply {
                 controls.frame(reply);
             }
-            return true;
+            return;
         }
         if kind == 7 {
             let progress = Http2GoAway(frame);
             goaway.replace(goaway.value().received(progress));
             receiver.goaway(progress);
-            return true;
+            return;
         }
         if kind == 4 {
             if (frame.header().flags().int() & 1) != 0 {
@@ -325,7 +422,7 @@ object Http2ConnectionInput {
                 decoder.replace(decoder.value().allowed(local::Settings::header_table));
                 receiver.local_settings(local);
                 acknowledged.set();
-                return true;
+                return;
             }
             let payload = frame.payload();
             for (0..(payload.size() / 6).int()) -> row {
@@ -345,7 +442,7 @@ object Http2ConnectionInput {
             controls.frame(
                 Http2Frame(header: Http2FrameHeader(4.byte(), 1.byte(), 0, 0), payload: [])
             );
-            return true;
+            return;
         }
         if kind == 9 {
             throw Http2Fault.detailed(
@@ -357,6 +454,5 @@ object Http2ConnectionInput {
         }
         // Valid deprecated PRIORITY and unknown extension frames are ignored.
         // PUSH_PROMISE was already rejected by the structural frame reader.
-        true;
     }
 }

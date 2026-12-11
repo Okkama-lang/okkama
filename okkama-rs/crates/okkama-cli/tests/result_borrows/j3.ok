@@ -1,0 +1,114 @@
+module app v1.0.0;
+
+// j3: a finished Future lent to a child; its result borrows a value of an outer block. The child ends, then the
+// block closes, and the keeper (the group, the root) closes last with the Future and its result.
+
+import "async/scope" take FutureGroup;
+import "async/event" take Event;
+import "os/environment" take Environment;
+import "io/stdout" take Stdout;
+
+object Lamp {
+    has name is string;
+
+    Lamp(name is string) {
+        self.name = name;
+    }
+
+    label() is string {
+        name;
+    }
+
+    async shade() is Shade {
+        Shade(self);
+    }
+
+    destroy {
+        Stdout().writeln("off: " + name);
+    }
+}
+
+object Shade {
+    has lamp is Lamp;
+
+    Shade(lamp is Lamp) {
+        self.lamp = lamp;
+    }
+
+    label() is string {
+        "shade of " + lamp.label();
+    }
+
+    destroy {
+        Stdout().writeln("shade ends: " + lamp.label());
+    }
+}
+
+object ShadeReader {
+    ShadeReader();
+
+    async later(pending is Future<Shade>, gate is Event, done is Event) is int {
+        await gate.wait();
+        let got = await pending;
+        Stdout().writeln("reads " + got.label());
+        done.set();
+        1;
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend_shade(ints is FutureGroup<int>, lamp is Lamp, gate is Event, done is Event) is void {
+        let f = lamp.shade();
+        await f;
+        ints.start(ShadeReader().later(f, gate, done));
+        Stdout().writeln("lend ends");
+    }
+
+    async lend_shade_spawned(lamp is Lamp, gate is Event, done is Event) is void {
+        let f = lamp.shade();
+        await f;
+        let t = spawn ShadeReader().later(f, gate, done);
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let gate = Event();
+    let done = Event();
+    let ints is FutureGroup<int> = FutureGroup();
+    // the child ends before the block that owns the lamp closes
+    if shape == "lent_outer_group" {
+        {
+            let lamp = Lamp("outer");
+            await Desk().lend_shade(ints, lamp, gate, done);
+            gate.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    if shape == "lent_outer_root" {
+        {
+            let lamp = Lamp("outer");
+            await Desk().lend_shade_spawned(lamp, gate, done);
+            gate.set();
+            await done.wait();
+            Stdout().writeln("block ends");
+        }
+    }
+    // control: the child still runs when the block closes (the pin hands the lamp to the keeper)
+    if shape == "lent_outer_group_running" {
+        {
+            let lamp = Lamp("outer");
+            await Desk().lend_shade(ints, lamp, gate, done);
+            Stdout().writeln("block ends");
+        }
+        gate.set();
+        await done.wait();
+    }
+    await ints.wait();
+    Stdout().writeln("main ends");
+    0;
+}

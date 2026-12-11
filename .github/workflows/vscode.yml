@@ -1,0 +1,119 @@
+# The VS Code extension as a release asset (#1398): one platform-independent VSIX built from the calling run's
+# commit, with Node and every npm package pinned (setup-node's exact version, the lockfiles of vscode-okkama and
+# tools/vscode, install scripts off). Runs the editor tests, checks the package (tools/vscode/check-vsix.py: identity
+# local.okkama-vscode, version, grammar and client bytes, bundled packages and their licences) and that its version
+# permits an upgrade from the previous release's, writes and verifies its SHA-256, and fills the release-notes
+# section (tools/vscode/release-notes.md). packages.yml publishes the artifact `okkama-vscode` with the release and
+# uses `release-notes`; the Wave runs it on candidates.
+name: VS Code extension
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build (default the calling run's)
+        type: string
+        default: ""
+  workflow_dispatch:
+
+jobs:
+  vsix:
+    name: VS Code extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.0
+      # The release's version, as packages.yml names its packages: X.Y.Z on a tag (which must match Cargo.toml),
+      # X.Y.Z-nightly.DATE.SHA otherwise.
+      - name: Version
+        id: version
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          base="$(sed -n 's/^version = "\(.*\)"/\1/p' okkama-rs/Cargo.toml | head -1)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && -z "$INPUT_REF" ]]; then
+            if [[ "${GITHUB_REF_NAME#v}" != "$base" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match version $base in okkama-rs/Cargo.toml"
+              exit 1
+            fi
+            echo "version=$base" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$base-nightly.$(date -u +%Y%m%d).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "extension=$(node -p 'require("./vscode-okkama/package.json").version')" >> "$GITHUB_OUTPUT"
+      # The latest release tag not after this version (the tag being built excluded): an installed copy of its
+      # extension must be upgradable, so a changed extension needs a higher version.
+      - name: Previous release
+        id: previous
+        env:
+          BASE: ${{ steps.version.outputs.base }}
+        run: |
+          previous="$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's#.*refs/tags/##' |
+            python3 -c '
+          import os, re, sys
+          base = tuple(map(int, os.environ["BASE"].split(".")))
+          current = os.environ.get("GITHUB_REF_NAME") if os.environ.get("GITHUB_REF_TYPE") == "tag" else None
+          tags = [t.strip() for t in sys.stdin if re.fullmatch(r"v\d+\.\d+\.\d+", t.strip())]
+          tags = [t for t in tags if t != current and tuple(map(int, t[1:].split("."))) <= base]
+          print(max(tags, key=lambda t: tuple(map(int, t[1:].split("."))), default=""))')"
+          if [[ -z "$previous" ]]; then echo "No earlier release tag"; exit 0; fi
+          git fetch --quiet --depth=1 origin "refs/tags/$previous:refs/tags/$previous"
+          if ! git show "$previous:vscode-okkama/package.json" > "$RUNNER_TEMP/previous-package.json" 2>/dev/null; then
+            echo "$previous has no vscode-okkama/package.json"; exit 0
+          fi
+          if git diff --quiet "$previous" HEAD -- vscode-okkama; then changed=no; else changed=yes; fi
+          echo "$previous: extension $(node -p "require('$RUNNER_TEMP/previous-package.json').version"), changed since: $changed"
+          echo "tag=$previous" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Checker tests
+        run: python3 tools/vscode/test_check_vsix.py
+      # The editor tests: the grammar checks (t/grammar.t says `use v5.42`; the runner's Perl is older, so the
+      # official Perl image runs them) and TextMate tokenization (the pinned devDependencies).
+      - name: Editor tests
+        working-directory: vscode-okkama
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+          docker run --rm -v "$PWD:/extension:ro" -w /extension perl:5.42-slim perl t/grammar.t
+          npm run test:tokens
+      - name: Build and check
+        run: tools/vscode/build-vsix.sh "dist/okkama-vscode-${{ steps.version.outputs.version }}.vsix"
+      - name: Upgrade from ${{ steps.previous.outputs.tag || 'the previous release' }}
+        if: steps.previous.outputs.tag
+        run: >
+          python3 tools/vscode/check-vsix.py "dist/okkama-vscode-${{ steps.version.outputs.version }}.vsix"
+          --previous-package "$RUNNER_TEMP/previous-package.json"
+          --previous-changed ${{ steps.previous.outputs.changed }}
+      # The same format as tools/package.sh's checksums, verified at once and again before publication.
+      - name: Checksum
+        working-directory: dist
+        run: |
+          vsix="okkama-vscode-${{ steps.version.outputs.version }}.vsix"
+          [[ "$(ls)" == "$vsix" ]] || { echo "::error::expected only $vsix in dist: $(ls)"; exit 1; }
+          shasum -a 256 "$vsix" > "$vsix.sha256"
+          shasum -a 256 -c "$vsix.sha256"
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          EXTENSION: ${{ steps.version.outputs.extension }}
+        run: |
+          mkdir -p notes
+          sed -e "s|@VERSION@|$VERSION|g" -e "s|@EXTENSION@|$EXTENSION|g" -e "s|@REPOSITORY@|$GITHUB_REPOSITORY|g" \
+            -e "s|@TAG@|v$VERSION|g" tools/vscode/release-notes.md > notes/release-notes.md
+          ! grep -n '@[A-Z]*@' notes/release-notes.md
+          cat notes/release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: okkama-vscode
+          path: dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-notes
+          path: notes/release-notes.md
+          if-no-files-found: error
