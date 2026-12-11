@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 8.3: -, *, / and % require numeric operands. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L02.int.string-minus-int.control"
 }

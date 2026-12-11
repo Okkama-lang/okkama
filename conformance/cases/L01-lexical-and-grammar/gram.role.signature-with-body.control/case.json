@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.role.signature-with-body.control",
+  "title": "positive control of L01.gram.role.signature-with-body",
+  "purpose": "The fixture of L01.gram.role.signature-with-body with its one offending expression repaired (`count() is int;` for `count() is int { 1; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ROLE-DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.role.signature-with-body",
+    "expected_basis": "The program of L01.gram.role.signature-with-body with `count() is int;` in place of `count() is int { 1; }`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

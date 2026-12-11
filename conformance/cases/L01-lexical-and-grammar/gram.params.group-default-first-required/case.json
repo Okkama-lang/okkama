@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.params.group-default-first-required",
+  "title": "the first name of a defaulted group stays required",
+  "purpose": "MECH-09 row 3: f() leaves x unbound.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ACTION-DECL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 12
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2 and 13.2: only the last name of the group takes the default, so a call without x matches no signature."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.params.group-default-first-required.control"
+}

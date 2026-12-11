@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "compare" take Comparing;
+import "collections/iteration" take Cursor;
+
+main() is int {
+    let out = Stdout();
+    let xs = [30, 10, 20];
+    out.writeln(xs.item(1).string(), " ", xs.first().string(), " ", xs.last().string());
+    out.writeln(xs.slice(1, 3).map() -> v { v.string(); }.join(","), " ", xs.ordering().map() -> v { v.string(); }.join(","), " ", xs.map() -> v { v.string(); }.join(","));
+    let c is Cursor<int> = xs.cursor();
+    out.writeln(c.available().string(), " ", c.item().string(), " ", c.successor().item().string());
+    0;
+}

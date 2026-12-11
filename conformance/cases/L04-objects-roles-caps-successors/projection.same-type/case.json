@@ -49,5 +49,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "Action directives and projection prefixes are removed; construct the object and call its method normally."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.projection.same-type.control"
 }

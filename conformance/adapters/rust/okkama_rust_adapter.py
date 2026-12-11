@@ -224,6 +224,7 @@ def engine_mode():
 
 
 DIAGNOSTIC_RE = re.compile(r"^(?P<file>.+?):(?P<line>[0-9]+):(?P<column>[0-9]+): ")
+FILE_DIAGNOSTIC_RE = re.compile(r"^(?P<file>[^:]+?): [a-z]+ error")
 
 
 def add_location(resp_path):
@@ -240,10 +241,16 @@ def add_location(resp_path):
     failure = doc.get("failure")
     if doc.get("outcome") != "rejected" or not isinstance(failure, dict) or "location" in failure:
         return
-    m = DIAGNOSTIC_RE.match(failure.get("message") or "")
-    if not m:
-        return
-    failure["location"] = {"file": m.group("file"), "line": int(m.group("line"))}
+    message = failure.get("message") or ""
+    m = DIAGNOSTIC_RE.match(message)
+    if m:
+        failure["location"] = {"file": m.group("file"), "line": int(m.group("line"))}
+    else:
+        # A diagnostic about the whole file (no line), e.g. a module without main: line 0.
+        m = FILE_DIAGNOSTIC_RE.match(message)
+        if not m:
+            return
+        failure["location"] = {"file": m.group("file"), "line": 0}
     with open(resp_path, "w") as fh:
         json.dump(doc, fh, indent=2, sort_keys=True)
 

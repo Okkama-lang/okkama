@@ -44,5 +44,6 @@
     "origin": "authored for OCS with issue #232",
     "expected_basis": "a variadic parameter has its own type; `first, rest is ...int` is rejected."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.params.grouped-variadic-rejected.control"
 }

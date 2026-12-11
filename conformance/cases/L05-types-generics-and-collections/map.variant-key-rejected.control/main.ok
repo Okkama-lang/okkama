@@ -1,0 +1,8 @@
+module ocs/variant_key_rejected v1.0.0;
+
+enum Holder = (some(v is int), none);
+
+main() is int {
+    let m = [Holder.none: 1];
+    0;
+}

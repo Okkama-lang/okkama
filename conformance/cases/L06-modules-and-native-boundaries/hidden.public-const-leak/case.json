@@ -28,7 +28,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "lib/vault.ok",
+        "line": 6
+      }
     }
   },
   "spec_refs": [

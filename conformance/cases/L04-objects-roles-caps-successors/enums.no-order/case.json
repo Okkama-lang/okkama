@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.no-order",
+  "title": "enum cases have no < order",
+  "purpose": "MECH-13 h: an enum has equality and no ordering operators.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.6 and 4: enum values compare with == and != only; < is a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L04.enums.no-order.control"
+}

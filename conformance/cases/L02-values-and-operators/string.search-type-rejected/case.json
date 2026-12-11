@@ -48,5 +48,6 @@
     "origin": "authored for #210, #211, #231",
     "expected_basis": "spec 6.6: contains(part is string)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L02.string.search-type-rejected.control"
 }

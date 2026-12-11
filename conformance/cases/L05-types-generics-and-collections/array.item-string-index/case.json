@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.item-string-index",
+  "title": "item takes an int position",
+  "purpose": "A string position is refused before execution.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.4: item(i) takes an int; Bible 4.9: argument types are checked before execution."
+  },
+  "status": "mandatory",
+  "control_of": "L05.array.item-string-index.control"
+}

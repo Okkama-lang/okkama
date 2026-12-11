@@ -44,5 +44,6 @@
     "origin": "authored for OCS with issue #45; exponents became float literals in #57",
     "expected_basis": "FLOAT allows an exponent; a literal must denote a finite binary64 value (spec 4.2)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.float.exponent-out-of-range.control"
 }

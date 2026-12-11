@@ -44,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "grammar constructor_decl: `:` needs a field name."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.constructor.empty-shorthand-param.control"
 }

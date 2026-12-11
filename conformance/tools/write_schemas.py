@@ -40,7 +40,7 @@ def stage_spec(stages, line=False):
         "justification": {"type": "string"}}
     if line:
         props["line"] = {"type": "object", "required": ["file", "line"], "additionalProperties": False,
-                         "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}}
+                         "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}}
     return {"type": "object", "required": ["stages", "categories"], "additionalProperties": False, "properties": props}
 
 
@@ -106,7 +106,7 @@ response = {"$schema": D, "$id": "ocs-adapter-response/2", "title": "Adapter res
                                "category": {"enum": list(model.CATEGORIES) + ["unclassified", "internal"]},
                                "error_type": {"type": "string"}, "message": {"type": "string"}, "raw": {"type": "string"},
                                "location": {"type": "object", "required": ["file", "line"], "properties": {
-                                   "file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}}}},
+                                   "file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}}}},
                            "adapter": {"type": "object"}, "elapsed_ms": {"type": "integer"}}}
 config = {"$schema": D, "$id": "ocs-adapter-config/2", "title": "Adapter configuration", "type": "object",
           "required": ["schema", "protocol", "name", "command"],

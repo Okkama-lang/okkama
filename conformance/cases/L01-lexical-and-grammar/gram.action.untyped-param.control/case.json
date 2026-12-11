@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.action.untyped-param.control",
+  "title": "positive control of L01.gram.action.untyped-param",
+  "purpose": "The fixture of L01.gram.action.untyped-param with its one offending expression repaired (`add(a is int) is int` for `add(a) is int`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ACTION-DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/agents/language.md#3.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.action.untyped-param",
+    "expected_basis": "The program of L01.gram.action.untyped-param with `add(a is int) is int` in place of `add(a) is int`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

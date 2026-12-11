@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.iterable.structural-not-enough.control",
+  "title": "positive control of L05.iterable.structural-not-enough",
+  "purpose": "The fixture of L05.iterable.structural-not-enough with its one offending expression repaired (`for [Fake(n: 1).item()] -> v {` for `for Fake(n: 1) -> v {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ITERABLE",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.NOMINAL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.6",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.8",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.4",
+    "std/collections/iteration.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.iterable.structural-not-enough",
+    "expected_basis": "The program of L05.iterable.structural-not-enough with `for [Fake(n: 1).item()] -> v {` in place of `for Fake(n: 1) -> v {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

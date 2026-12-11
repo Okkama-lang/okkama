@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Unit = (zeta, alpha);
+
+main() is int {
+    let out = Stdout();
+    let earlier = Unit.zeta == Unit.alpha;
+    out.writeln(earlier.string());
+    0;
+}

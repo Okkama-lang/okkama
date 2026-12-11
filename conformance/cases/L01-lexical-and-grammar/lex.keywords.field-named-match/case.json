@@ -43,5 +43,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 4.1: reserved keywords cannot name fields."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.keywords.field-named-match.control"
 }

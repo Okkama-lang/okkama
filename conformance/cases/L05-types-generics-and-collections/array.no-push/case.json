@@ -53,5 +53,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "LLM context 8: arrays are immutable; there is no push/append/set builtin. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.no-push.control"
 }

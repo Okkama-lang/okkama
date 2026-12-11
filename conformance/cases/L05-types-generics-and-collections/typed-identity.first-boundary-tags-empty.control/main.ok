@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let ints is @int = [];
+    let words is @int = ints;
+    out.writeln("unreachable");
+    0;
+}

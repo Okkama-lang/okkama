@@ -52,5 +52,6 @@
     "origin": "authored for optional module versions",
     "expected_basis": "spec 5.1: a version in one file and none in another is a semantic error."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L00.src.multifile-version-mismatch.control"
 }

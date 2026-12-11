@@ -62,5 +62,6 @@
   "status": "mandatory",
   "defects": [
     "DEF-011"
-  ]
+  ],
+  "control_of": "L02.ordering.int-float-rejected.control"
 }

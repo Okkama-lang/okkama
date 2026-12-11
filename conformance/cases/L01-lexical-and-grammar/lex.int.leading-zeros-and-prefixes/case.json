@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.int.leading-zeros-and-prefixes",
+  "title": "leading zeros are decimal; 0X and 0B prefixes",
+  "purpose": "MECH-13 k.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.INT-LITERALS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "10 255 3 7\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.1 (#968): no octal semantics, so 010 is 10 and 007 is 7; 0XFF and 0B11 are accepted."
+  },
+  "status": "mandatory"
+}

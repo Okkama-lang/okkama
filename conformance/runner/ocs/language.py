@@ -147,6 +147,33 @@ class Scope(object):
         no_control = sorted(c.id for c in neg if not c.get("control_of"))
         return no_line, no_control
 
+    def builtin_gaps(self, registry):
+        """Rows of the builtin registry that no evidence case of their contracts calls (MECH-12)."""
+        from .builtins import calls
+        if not registry:
+            return []
+        texts = {}
+        out = []
+        for row in registry.get("rows", []):
+            function = "function" in row["receivers"]
+            found = False
+            for cid in row["contracts"]:
+                for cs in self.evidence.get(cid, {}).values():
+                    for case in cs:
+                        if case.id not in texts:
+                            texts[case.id] = "\n".join(open(os.path.join(case.dir, f), encoding="utf-8",
+                                                             errors="replace").read() for f in case_ok_files(case))
+                        if calls(texts[case.id], row["name"], function):
+                            found = True
+                            break
+                    if found:
+                        break
+                if found:
+                    break
+            if not found:
+                out.append(row["name"])
+        return out
+
     def open_status(self):
         return sorted("%s (%s)" % (cid, c.get("status")) for cid, c in self.contracts.items()
                       if c.get("status") in ("unresolved", "deferred"))
@@ -187,7 +214,7 @@ def aspect_verdict(cases, records):
     return worst(per_case.values()), per_case
 
 
-def build_report(scope, engines, suite_tree, suite_git):
+def build_report(scope, engines, suite_tree, suite_git, registry=None):
     """The language report as a JSON-serialisable document."""
     names = sorted(engines)
     rows = []
@@ -234,6 +261,7 @@ def build_report(scope, engines, suite_tree, suite_git):
         "negatives_without_line": no_line,
         "negatives_without_control": no_control,
         "open_contracts": scope.open_status(),
+        "builtins_without_a_calling_case": scope.builtin_gaps(registry),
         "totals": totals,
         "contracts": rows,
     }
@@ -256,6 +284,8 @@ def render_report_md(doc):
     out.append("- Language negatives: %d; without `rejection.line`: %d; without `control_of`: %d" % (
         doc["negatives"], len(doc["negatives_without_line"]), len(doc["negatives_without_control"])))
     out.append("- Cross-surface cases (not counted as language evidence): %d" % len(doc["cross_surface_cases"]))
+    if doc.get("builtins_without_a_calling_case"):
+        out.append("- Builtin actions no language case calls: %s" % ", ".join(doc["builtins_without_a_calling_case"]))
     if doc["open_contracts"]:
         out.append("- Unresolved or deferred language contracts: %s" % ", ".join(doc["open_contracts"]))
     out.append("")
@@ -307,7 +337,7 @@ def render_report_md(doc):
     return "\n".join(out) + "\n"
 
 
-def gate_reasons(scope, engines, current_tree, contract_errors):
+def gate_reasons(scope, engines, current_tree, contract_errors, registry=None):
     """Every reason the language gate is not passed; an empty list is a pass."""
     reasons = []
     runs = [r for e in engines.values() for r in e["runs"]]
@@ -331,6 +361,10 @@ def gate_reasons(scope, engines, current_tree, contract_errors):
     if gaps:
         reasons.append("missing mapping: %d required aspects of language contracts have no evidence case (%s%s)" % (
             len(gaps), ", ".join(gaps[:5]), ", ..." if len(gaps) > 5 else ""))
+    unbuilt = scope.builtin_gaps(registry)
+    if unbuilt:
+        reasons.append("builtin registry: %d builtin actions have no language case that calls them (%s%s)" % (
+            len(unbuilt), ", ".join(unbuilt[:8]), ", ..." if len(unbuilt) > 8 else ""))
     required = scope.required_cases()
     for e in scope.engines:
         if e not in engines:

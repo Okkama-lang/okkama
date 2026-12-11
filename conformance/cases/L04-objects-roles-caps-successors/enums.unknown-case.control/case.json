@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.unknown-case.control",
+  "title": "positive control of L04.enums.unknown-case",
+  "purpose": "The fixture of L04.enums.unknown-case with its one offending expression repaired (`Color.red` for `Color.purple`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.enums.unknown-case",
+    "expected_basis": "The program of L04.enums.unknown-case with `Color.red` in place of `Color.purple`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

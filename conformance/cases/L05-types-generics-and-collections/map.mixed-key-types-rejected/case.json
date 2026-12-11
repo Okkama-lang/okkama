@@ -55,5 +55,6 @@
   "status": "mandatory",
   "defects": [
     "DEF-012"
-  ]
+  ],
+  "control_of": "L05.map.mixed-key-types-rejected.control"
 }

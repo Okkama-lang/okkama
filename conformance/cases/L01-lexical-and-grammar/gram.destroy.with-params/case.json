@@ -43,5 +43,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "grammar: destroy_block = \"destroy\" block (no parameter list)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.destroy.with-params.control"
 }

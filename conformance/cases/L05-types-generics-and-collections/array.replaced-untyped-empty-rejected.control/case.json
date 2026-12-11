@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.replaced-untyped-empty-rejected.control",
+  "title": "positive control of L05.array.replaced-untyped-empty-rejected",
+  "purpose": "The fixture of L05.array.replaced-untyped-empty-rejected with its one offending expression repaired (`[1].replaced` for `[].replaced`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-REPLACED",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.array.replaced-untyped-empty-rejected",
+    "expected_basis": "The program of L05.array.replaced-untyped-empty-rejected with `[1].replaced` in place of `[].replaced`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

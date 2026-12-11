@@ -44,5 +44,6 @@
     "origin": "authored for OCS with issue #45",
     "expected_basis": "grammar INT production: `_` separates single digits; `1__0` is one malformed literal, not 1 followed by an identifier. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.int.double-underscore.control"
 }

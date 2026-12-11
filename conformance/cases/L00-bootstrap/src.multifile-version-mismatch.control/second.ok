@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+object Helper {
+    Helper();
+    code() is int { 3; }
+}

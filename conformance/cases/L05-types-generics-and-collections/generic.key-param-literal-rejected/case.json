@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0; generic map keys checked by #242",
     "expected_basis": "[item: 1] uses T as a key; Single(item: [1, 2]) infers T = @int, which is not a key type. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.generic.key-param-literal-rejected.control"
 }

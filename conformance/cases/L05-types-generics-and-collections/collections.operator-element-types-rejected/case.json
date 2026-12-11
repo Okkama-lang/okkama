@@ -53,5 +53,6 @@
     "origin": "authored for issue #145 (collection operators)",
     "expected_basis": "Issue #145: operands of + and - must be collections of exactly the same type (@int + @@int is an error). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.collections.operator-element-types-rejected.control"
 }

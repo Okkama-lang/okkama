@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+test "basic" {
+    test.ok(true);
+}
+
+main() is int {
+    0;
+}

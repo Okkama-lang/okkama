@@ -63,5 +63,6 @@
   "status": "mandatory",
   "defects": [
     "DEF-011"
-  ]
+  ],
+  "control_of": "L05.array.byte-index-rejected.control"
 }

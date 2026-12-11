@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0; generic map keys checked by #242",
     "expected_basis": "Wrap<U> holds Index<U>, so U is a key parameter too and @string is rejected. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.generic.key-param-forwarded-rejected.control"
 }

@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.one-remainder",
+  "title": "case _ is a remainder",
+  "purpose": "MECH-13 f: one remainder takes the rest.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.MATCH",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "one\nrest\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#match"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 5: `case _` or `else { \u2026 }` takes the rest; 2 falls to it."
+  },
+  "status": "mandatory"
+}

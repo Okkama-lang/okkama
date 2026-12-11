@@ -1,0 +1,39 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.import.unquoted-path.control",
+  "title": "positive control of L01.gram.import.unquoted-path",
+  "purpose": "The fixture of L01.gram.import.unquoted-path with its one offending expression repaired (`import \"lib/shapes\";` for `import lib/shapes;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.IMPORT-FORMS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/shapes.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.import.unquoted-path",
+    "expected_basis": "The program of L01.gram.import.unquoted-path with `import \"lib/shapes\";` in place of `import lib/shapes;`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

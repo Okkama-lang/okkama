@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.int.string-minus-int.control",
+  "title": "positive control of L02.int.string-minus-int",
+  "purpose": "The fixture of L02.int.string-minus-int with its one offending expression repaired (`2 - 1` for `\"a\" - 1`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.INT-ARITH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.int.string-minus-int",
+    "expected_basis": "The program of L02.int.string-minus-int with `2 - 1` in place of `\"a\" - 1`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

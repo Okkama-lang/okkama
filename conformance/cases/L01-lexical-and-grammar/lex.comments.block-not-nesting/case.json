@@ -44,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "LLM context 5: block comments are non-nesting, so the first `*/` ends the comment and `still outer */` is not valid code."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.comments.block-not-nesting.control"
 }

@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let xs is @int = [1, 2];
+    let none_left = xs.slice(0, 0);
+    let words is @int = none_left;
+    out.writeln("unreachable");
+    0;
+}

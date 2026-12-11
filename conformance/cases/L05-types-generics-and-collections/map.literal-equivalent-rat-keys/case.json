@@ -49,5 +49,6 @@
     "origin": "authored for #954 (owner decision, 2026-11-22)",
     "expected_basis": "#954: a map literal names each key once; keys the compiler can compute and that are one map key are a compile-time error."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.map.literal-equivalent-rat-keys.control"
 }

@@ -44,5 +44,6 @@
     "origin": "#315",
     "expected_basis": "Owner decision on #315: heterogeneous concrete elements without an expected any element type are a compile-time error; any is never inferred."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.literal.heterogeneous-map-rejected.control"
 }

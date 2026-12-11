@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "there is no while; use loop."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.for.sourceless.control"
 }

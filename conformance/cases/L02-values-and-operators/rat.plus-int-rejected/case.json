@@ -55,5 +55,6 @@
   "status": "mandatory",
   "defects": [
     "DEF-011"
-  ]
+  ],
+  "control_of": "L02.rat.plus-int-rejected.control"
 }

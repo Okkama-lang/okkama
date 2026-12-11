@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.no-order.control",
+  "title": "positive control of L04.enums.no-order",
+  "purpose": "The fixture of L04.enums.no-order with its one offending expression repaired (`Unit.zeta == Unit.alpha` for `Unit.zeta < Unit.alpha`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.enums.no-order",
+    "expected_basis": "The program of L04.enums.no-order with `Unit.zeta == Unit.alpha` in place of `Unit.zeta < Unit.alpha`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

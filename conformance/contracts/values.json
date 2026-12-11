@@ -627,6 +627,42 @@
         "D-045"
       ],
       "family": "Values and operators"
+    },
+    {
+      "id": "VAL.NUMBER-ACTIONS",
+      "title": "Numeric builtin actions: abs, sign, pow, sqrt, min, max and clamp on int and float (abs, sign and pow on rat) and the float actions floor, ceil, round (half away from zero), trunc, exp, ln, log2, log10, sin, cos, tan, atan2 (the angle of the point (self, other)), finite and nan; a float result must be finite and an int pow takes a non-negative exponent, or the action fails",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+        "docs/agents/language.md#4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: each action takes and gives values of its receiver's category; mixing categories in min, max and clamp is its invalid case and the casts are VAL.CAST-METHODS"
+      },
+      "family": "Values and operators"
+    },
+    {
+      "id": "VAL.ORDER-ACTION",
+      "title": "order(same) on int, byte, rat, float, char and string gives the Order of std compare (less, equal or greater); the argument has the receiver's exact type",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.2",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: the three results are the whole range and each is a normal outcome",
+        "invalid": "required",
+        "interaction": "n/a: Order is std compare's enum; sorting through Comparing is COLL.ARRAY-ACCESS (ordering)"
+      },
+      "family": "Values and operators"
     }
   ]
 }

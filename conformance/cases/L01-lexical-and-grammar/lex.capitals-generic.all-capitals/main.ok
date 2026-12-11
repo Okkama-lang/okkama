@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum SLOT<T> = (empty, held(value is T));
+
+main() is int {
+    let out = Stdout();
+    let s = SLOT<int>.empty;
+    out.writeln((s == SLOT<int>.empty).string());
+    0;
+}

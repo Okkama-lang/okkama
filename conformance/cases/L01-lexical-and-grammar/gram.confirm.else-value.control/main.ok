@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    confirm true else panic "five";
+    0;
+}

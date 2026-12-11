@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    loop { last 1; }
+    0;
+}

@@ -43,5 +43,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "grammar enum_decl / spec 15: the declaration needs `=`. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.enum.missing-equals.control"
 }

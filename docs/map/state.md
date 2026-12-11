@@ -131,7 +131,16 @@ Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-d
   were repaired (L03.variadic.missing-prefix, .named-call, .tail-type; L04.hidden-actions.external-call);
   5 unearned invalid credits removed (MECH-04); MECH-05 role-typed negative and an X.ALIAS-NOMINAL
   same-shape pair added.
-- Language scope now: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
+- Slices 6 and 4 (2026-12-12, after release/079 brought #1402, #289, #1220, #1433-#1437): builtin registry
+  `contracts/builtins.json` (80 names, all called by a language case); VAL.NUMBER-ACTIONS, VAL.ORDER-ACTION,
+  COLL.ARRAY-ACCESS, LEX.ENDL; MECH-13 a, f, g, h, i, k, l, r; MECH-09 pairs; IMPL-01 literal rows;
+  language.md section 5 (nested patterns) and section 9 (native item, group default, panic operand,
+  postfix fallback, try needs a catch). Positive controls for every GRAM, LEX, SRC, CTRL.STUB, VAL, COLL,
+  TYPE (B04/B09/B10), GEN.KEY-PARAMS and ENUM negative: 218 left without control_of (OBJ, CALL, CTRL, MOD,
+  ERR, SUCC, ROLE, CAP, ASYNC, X, ENTRY: slices 5, 7, 9). 13 missing mappings. Both engines pass all 1217
+  language cases. Not done in slice 4: the Bible appendix A rows of MECH-09 (param_group, "the 0.6.2
+  parser"), which need build.py; the second MECH-08 sentence waits for #1241 (slice 7).
+- Language scope after slice 3: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
   cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
   PASSED by design until slices 4-9 fill these.
 - Remaining: slices 4-10 of the review (grammar/source, modules/constants/entry, values/builtins,

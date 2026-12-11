@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 4.3 extends uppercase spellings only to let/for/catch; grammar arrow_bindings = IDENT (lowercase)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.binding-names.functional-lowercase.control"
 }

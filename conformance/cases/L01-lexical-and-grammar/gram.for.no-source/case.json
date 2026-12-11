@@ -43,5 +43,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.9 / grammar: for needs a source."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.for.in-keyword.control"
 }

@@ -753,6 +753,11 @@ class LocationJudging(unittest.TestCase):
         self.assertEqual(self.judge_with({"file": "/w/main.ok", "line": 4})[0], "PASS")
         self.assertEqual(self.judge_with({"file": "main.ok", "line": 4})[0], "PASS")
 
+    def test_file_level_diagnostic(self):
+        # A diagnostic about the whole file (a module without main) names the file and line 0.
+        self.assertEqual(self.judge_with({"file": "/w/main.ok", "line": 0}, line=0)[0], "PASS")
+        self.assertEqual(self.judge_with({"file": "/w/main.ok", "line": 3}, line=0)[0], "FAIL")
+
     def test_other_line_fails(self):
         st, why = self.judge_with({"file": "/w/main.ok", "line": 3})
         self.assertEqual(st, "FAIL")

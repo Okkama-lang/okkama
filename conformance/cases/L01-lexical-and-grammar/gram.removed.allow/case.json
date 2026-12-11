@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 16: the former `allow` declaration is removed and rejected by the parser; no compatibility switch."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.removed.allow.control"
 }

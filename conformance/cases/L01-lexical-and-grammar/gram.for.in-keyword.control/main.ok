@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    for [1, 2] -> x { 1; }
+    0;
+}
