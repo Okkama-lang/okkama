@@ -240,7 +240,7 @@ pub const SHOWN_DEPTH: usize = 8;
 /// qualification is dropped (`time.duration::Duration`, `app.Point`), the kind around a type argument is
 /// unwrapped (`object(…)`, `variant(…)`, `role(…)`, `enum(…)`), `array<T>` is `@T`, and a variant's internal
 /// name (`$variant_Shape_0`) is its enum's (`Shape`). Type arguments stay:
-/// `app::Box<object(time/duration::Duration)>` is `Box<Duration>`, as Tomato's `Box<Duration>`.
+/// `app::Box<object(time/duration::Duration)>` is `Box<Duration>`, as Sparrow's `Box<Duration>`.
 pub fn display_name(raw: &str) -> String {
     const KINDS: [&str; 4] = ["object", "variant", "role", "enum"];
     let mut out = String::new();

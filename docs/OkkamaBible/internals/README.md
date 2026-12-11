@@ -6,10 +6,10 @@ Each file is named after the chapter it came from (`NN-<chapter>.en.md` / `.ru.m
 
 ## Names (owner, 2026-11-20)
 
-The virtual machine is **Sparrow**. **Tomato** is the name of its current version and **Tweed** the next one
-(0.6.0), as Tahoe names a version of macOS. Champ (OIR-2, SPB 17), the static-ownership attempt of the 0.6.0
+The virtual machine is **Sparrow**; **Tweed** is the name of its current version (since 0.6.0), as Tahoe names
+a version of macOS. Champ (OIR-2, SPB 17), the static-ownership attempt of the 0.6.0
 rebuild, was retired and removed on 2026-11-20 (#911): passages here that mention Champ or OIR-2 describe a
-pipeline that no longer exists. Tweed is built on Tomato's pipeline: cleanup regions from the lowering, resource
+pipeline that no longer exists. Tweed is built on the pipeline of Sparrow 0.5: cleanup regions from the lowering, resource
 identities in the runtime (now inside the object, #528), a static pass for resources that never leave their
 scope (#909), container summaries, and one linearity check in debug builds (#910). The repository's
 `docs/map/ownership.md` is the current description.

@@ -1,7 +1,7 @@
 # Heavy runs of 0.6.0 (Tweed) on GitHub's runners instead of the owner's
 # machine (LLM-GUIDE §1.1): the crate suites of a wave branch, conformance and
 # more corpora (t/, micro programs, examples, the Bible's examples, the
-# agents' reference) on the Tomato pipeline. Run it by pushing a branch named
+# agents' reference) on Sparrow. Run it by pushing a branch named
 # wave/<name> at the commit to test (both suites), or, once this file is on
 # the default branch, by dispatch:
 #   gh workflow run wave.yml -f ref=<branch> -f suites=tests|conformance|both

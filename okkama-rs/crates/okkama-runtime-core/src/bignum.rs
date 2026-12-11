@@ -15,7 +15,7 @@ pub struct Big(BigInt);
 
 impl Big {
     /// A `num-bigint` value as it is, for an engine that keeps its big
-    /// integers that way (Tomato, #326).
+    /// integers that way (Sparrow, #326).
     pub fn from_bigint(value: BigInt) -> Self {
         Self(value)
     }

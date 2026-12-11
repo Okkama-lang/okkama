@@ -11,9 +11,9 @@ Each `--okkama` is a Linux build of the CLI. A Docker build of a worktree:
 
 Run it on a quiet machine, never in CI.
 
-## 2026-11-20: Tomato (fa45220ba) and Tweed after #905/#906 (902eb0ef7), CPython 3.13
+## 2026-11-20: Sparrow 0.5 (fa45220ba) and Tweed after #905/#906 (902eb0ef7), CPython 3.13
 
-| program | tomato | tweed | CPython |
+| program | sparrow-0.5 | tweed | CPython |
 |---|---:|---:|---:|
 | ownership.ok (ms) | 100.5 | 23.0 | 28.2 |
 | plain twin (ms) | 4.8 | 4.8 | — |
@@ -29,11 +29,11 @@ a plain object (micro destroy). That cost is region enter, adopt and leave on ev
 
 ## 2026-11-20: after #909 2a, #528 (+16) and #909 2b (af676df2e), with Go 1.23.4
 
-Same container (1 CPU, 2 GB, no network). Tomato and the first Tweed are the builds of the table above, rerun;
-the machine ran a little slower this time (Tomato 116 ms, CPython 29.8 ms), so compare within the table. Go is
+Same container (1 CPU, 2 GB, no network). Sparrow 0.5 and the first Tweed are the builds of the table above, rerun;
+the machine ran a little slower this time (Sparrow 0.5 116 ms, CPython 29.8 ms), so compare within the table. Go is
 built statically by `run.py` in `golang:1.23.4-bookworm`; a destroy is `defer Close()`.
 
-| program | tomato | tweed | tweed-2b | CPython | Go |
+| program | sparrow-0.5 | tweed | tweed-2b | CPython | Go |
 |---|---:|---:|---:|---:|---:|
 | ownership.ok (ms) | 116.3 | 26.2 | 24.4 | 29.8 | 5.0 |
 | plain twin (ms) | 5.2 | 5.3 | 5.2 | — | — |
@@ -51,7 +51,7 @@ the ownership tax itself, 19 ms, mostly 604 000 `region_add` calls that find not
 
 Same container and builds as above, rerun; `tweed-final` is release/0.6.0 at 9f3740325.
 
-| program | tomato | tweed-2b | tweed-final | CPython | Go |
+| program | sparrow-0.5 | tweed-2b | tweed-final | CPython | Go |
 |---|---:|---:|---:|---:|---:|
 | ownership.ok (ms) | 107.2 | 22.0 | 7.8 | 27.5 | 5.1 |
 | plain twin (ms) | 4.7 | 5.2 | 5.2 | — | — |

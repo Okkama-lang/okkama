@@ -255,7 +255,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей
 - `okkama-native/src/secure.rs` 31 — Криптостойкие случайные байты от генератора платформы (#195).
 - `okkama-native/src/x509.rs` 326 — Подписи сертификатов X.509: проверка `signatureValue` над `tbsCertificate`
-- `okkama-persistent/examples/fatkey.rs` 70 — Lookups with a key shaped like Tomato's map key (#252): a 40-byte enum
+- `okkama-persistent/examples/fatkey.rs` 70 — Lookups with a key shaped like Sparrow's map key (#252): a 40-byte enum
 - `okkama-persistent/examples/mbench.rs` 97 — Native cost of the persistent map against the standard B-tree (#252).
 - `okkama-persistent/examples/pbench.rs` 185 — Native cost of the candidate array representations (#246, phase 1).
 - `okkama-persistent/examples/sbench.rs` 142 — Chains of string concatenation (#255): today's flat copy, a shared byte

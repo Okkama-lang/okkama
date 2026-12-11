@@ -37,7 +37,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340 with structured await (#147): the cleanup runs when main suspends at await; the settlement is observed after it."
   },
   "status": "mandatory"

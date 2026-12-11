@@ -2,7 +2,7 @@
 # The Sparrow Assembly Book
 
 Sparrow is the bytecode of Okkama: `okkama build` writes it,
-the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tomato) verifies it
+the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it as machine code. This book teaches its text form, Sparrow assembly
 (`.spa`), well enough to read what the compiler produces and to write programs
 by hand. It describes SPB version 19, the format of Okkama 0.6.7.

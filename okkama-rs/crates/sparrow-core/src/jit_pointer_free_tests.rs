@@ -57,7 +57,7 @@ fn sync_definitions_calls_captures_and_failure_match_without_analysis() {
     }).unwrap();
 }
 
-// Asserts Tomato destroy order; champ-abi compiles resource identities out (`created` is a no-op).
+// Asserts Sparrow destroy order; champ-abi compiles resource identities out (`created` is a no-op).
 #[test]
 fn async_suspension_results_and_cleanup_match_in_both_root_modes() {
     crate::on_vm_thread(|| {
@@ -97,7 +97,7 @@ fn async_suspension_results_and_cleanup_match_in_both_root_modes() {
     }).unwrap();
 }
 
-// Asserts Tomato destroy order; champ-abi compiles resource identities out (`created` is a no-op).
+// Asserts Sparrow destroy order; champ-abi compiles resource identities out (`created` is a no-op).
 #[test]
 fn sync_and_async_unwind_cleanup_preserve_failure_and_destroy_log() {
     crate::on_vm_thread(|| {

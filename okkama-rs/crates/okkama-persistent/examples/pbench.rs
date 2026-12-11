@@ -2,7 +2,7 @@
 //!
 //!     cargo run --release -p okkama-persistent --example pbench -- [OUT.json]
 //!
-//! Elements are `u64`, one word, as in Tomato. `flat` is today's
+//! Elements are `u64`, one word, as in Sparrow. `flat` is today's
 //! representation: an `Rc<[u64]>` that every new version copies whole;
 //! `trie` is the 32-way trie with a tail (the shared append-only `frontier`
 //! buffer was measured here once and removed with its unsound `fold`, #1015). Each measurement is the median of 7 runs; a counting allocator

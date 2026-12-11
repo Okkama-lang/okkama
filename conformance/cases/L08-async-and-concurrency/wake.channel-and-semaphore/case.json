@@ -36,7 +36,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340: send to a waiting receiver and Permit.close() wake the other task; it runs after main suspends, in wake order."
   },
   "status": "mandatory"

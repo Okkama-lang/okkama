@@ -46,7 +46,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #342; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #342; Sparrow is the reference behaviour",
     "expected_basis": "#342: while a timer is pending the scheduler waits for it; after it fires, main's wait on an unset event can make no progress and the run fails at runtime."
   },
   "status": "mandatory"

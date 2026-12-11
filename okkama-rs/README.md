@@ -81,7 +81,7 @@ cargo run --offline -p okkama-cli -- exec out.spb
 
 Sparrow — регистровая VM: OIR компилируется в SPB 9, файл несёт программу
 с импортированной std и исполняется без исходников и Java. `sparrow-core`
-(версия Tomato) содержит значения, кучу, GC, планировщик, JIT и workers.
+(версия Tweed) содержит значения, кучу, GC, планировщик, JIT и workers.
 `okkama-runtime-core` сохраняет native-провайдеры и их значения, host context,
 stdout, scheduler bridge, точную арифметику и вычисление констант компилятора.
 Результат main в 0..255 становится кодом выхода; неперехваченный отказ —

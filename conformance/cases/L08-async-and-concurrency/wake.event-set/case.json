@@ -36,7 +36,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340: waking a task does not run it inside the waking call; main writes both markers before the waiter resumes."
   },
   "status": "mandatory"

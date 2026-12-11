@@ -2154,18 +2154,18 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
 - **2026-11-20. One engine, no selector.** `okkama run` has no `--engine`, and `OKKAMA_ENGINE` and
   `OCS_RUST_ENGINE` are ignored (a4b8ad285). Only `bench/micro/run.py` still passes the flag, and only to old
   toolchains that know it.
-- **2026-11-20. Tweed is built on Tomato's pipeline**, keeping every Tomato optimization (persistent
-  collections, reduce/map fast paths, JIT). Only the ownership tracking is replaced, in phases (#903). Tomato's
+- **2026-11-20. Tweed is built on Sparrow 0.5's pipeline**, keeping every Sparrow 0.5 optimization (persistent
+  collections, reduce/map fast paths, JIT). Only the ownership tracking is replaced, in phases (#903). Sparrow 0.5's
   async bugs are fixed on the way: #587, #797, #817, #845, #846. The board was cleaned the same day:
   - 95 Champ/OIR-2 tickets were closed as not planned;
   - the 0.6.0 milestone was renamed to "Tweed";
-  - 30 Tomato tickets were kept: the OH-* ownership roadmap #523 and the JIT, GC and startup items.
-- **2026-11-20. The next engine is named Tweed** (Sparrow's next version, after Tomato; "Champ" is retired:
+  - 30 Sparrow 0.5 tickets were kept: the OH-* ownership roadmap #523 and the JIT, GC and startup items.
+- **2026-11-20. The next engine is named Tweed** (Sparrow's next version, after Sparrow 0.5; "Champ" is retired:
   the static-ownership attempt). Tweed is the next release's engine. Its ownership has one implementation:
   lowering holds the rules, one elaboration pass (static where proven locally, otherwise dynamic), a runtime
   owner tree with O(1) transfers, and one checker in debug and CI only. **Target:** the ownership overhead
-  should be at least on par with Python, which it is 4–5× slower than today. "10× Tomato" is not the goal.
-  Phase 0 is measurement (Tomato's ownership tax, the share that can be static, a prototype of the owner tree).
+  should be at least on par with Python, which it is 4–5× slower than today. "10× Sparrow 0.5" is not the goal.
+  Phase 0 is measurement (Sparrow 0.5's ownership tax, the share that can be static, a prototype of the owner tree).
 - **2026-11-20. Ownership gets one implementation.** Five layers re-derive the same rule. The owner wants to
   throw that out and adopt a proven model after a survey of Swift, Rust, Koka/Lean, Nim, Mojo, Python, Lua and
   Go, even if that means a rewrite. **Decided** the same day: Tweed (above). Don't extend the old own and don't
@@ -2192,9 +2192,9 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   the limits first (#887).
 - **2026-11-16. Claude writes the code.** Fable is the architect and reviewer for async, and since 2026-11-20
   is consulted only for a new model rule, in one compact message.
-- **2026-11-15. Champ is Tomato minus runtime ownership.** Every Tomato optimization is mandatory in Champ
+- **2026-11-15. Champ is Sparrow 0.5 minus runtime ownership.** Every Sparrow 0.5 optimization is mandatory in Champ
   (#826). Performance is measured only once Champ is production-ready.
-- **The parity reference is Tomato built from the same tree** (#794), never an installed or released binary.
+- **The parity reference is Sparrow 0.5 built from the same tree** (#794), never an installed or released binary.
 - **The JVM backend was removed** (#585), and the IR engine before it (#584).
 - **2026-11-21. Inlining lives in the JIT, not in OIR** (#541, `docs/inliner-541.md`). Only field accessors are
   inlined; an inlined entry still polls the budget. Inlining a callee that can fail waits for an inline-frame

@@ -149,7 +149,7 @@ async main() is int {
     lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap()).unwrap()
 }
 
-/// The catch binds a `Cancelled` value whose text is Tomato's (#744; it was an unbound word and `e.text()`
+/// The catch binds a `Cancelled` value whose text is Sparrow's (#744; it was an unbound word and `e.text()`
 /// crashed): every catch of the Error role brings the system `Cancelled` object into the program.
 #[test]
 fn a_cancellation_caught_as_error_binds_cancelled_without_naming_it() {

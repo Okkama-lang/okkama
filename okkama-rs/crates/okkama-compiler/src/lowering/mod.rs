@@ -1095,7 +1095,7 @@ impl Passes {
     }
 }
 
-/// Development instrumentation of Tomato's pipeline (OKKAMA_DEV=lower[:function][,dump]): the module's size and
+/// Development instrumentation of Sparrow's pipeline (OKKAMA_DEV=lower[:function][,dump]): the module's size and
 /// its region operations by kind after a stage, and each function's text.
 fn dev_ir(stage: &'static str, module: &ir::Module) {
     static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("lower");

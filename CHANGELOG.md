@@ -39,6 +39,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Changed
 
+- Tweed is the only name of Sparrow's current version (#1426): the code, the benchmarks, the docs, the Bible's
+  figures and the conformance cases no longer name the version before it, and history says "Sparrow 0.5". The micro
+  runner's `--engines tomato` alias is gone (`sparrow` is the engine).
+
 - Request logs (`WebApplication(logger:)`, `AccessLog`) are written from the server's report, not predicted from
   what the handler returned (#1281): a handler its deadline cancelled is 503, a response whose body broke keeps its
   status with `end: "cut"`, and an exchange with nothing written is `-` with `end: "dropped"` (or `"reset"` over

@@ -3722,13 +3722,13 @@ The parked branch feature/847-schedule (worktree sch) is obsolete: remove it.
 
 ## Tweed (decided 2026-11-20): phase 0 measurements
 
-Setup: Tomato v0.5.8 (Linux toolchain `okkama-work/micro-tc/v0.5.8`, `--engine sparrow`, which that old CLI still
+Setup: Sparrow 0.5 v0.5.8 (Linux toolchain `okkama-work/micro-tc/v0.5.8`, `--engine sparrow`, which that old CLI still
 takes: its default was IR) and CPython 3.13 in the same `okkama-dev` container, 1 CPU. Micro-v2 protocol, oracles checked.
 Scripts: scratchpad `tweed0/` (session 36c16e3b).
 
-- **Micro, ns/iteration, Tomato / Python.**
+- **Micro, ns/iteration, Sparrow 0.5 / Python.**
 
-  | Bench | Tomato | Python |
+  | Bench | Sparrow 0.5 | Python |
   |---|---|---|
   | baseline | 4.2 | 22.8 |
   | constructor | 8.3 | 102 |
@@ -3737,8 +3737,8 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | destroy-observed | 84 | 184 |
   | defer | 11.7 | 97 |
 
-  Tomato is faster everywhere. A resource still costs about 87 ns over a plain object, 11× the object itself.
-- **11-ownership: Tomato 84 ms, Python 30 ms (2.8× slower).** The same program without `Vault.destroy` takes
+  Sparrow 0.5 is faster everywhere. A resource still costs about 87 ns over a plain object, 11× the object itself.
+- **11-ownership: Sparrow 0.5 84 ms, Python 30 ms (2.8× slower).** The same program without `Vault.destroy` takes
   4.6 ms. **The ownership tax is about 95% of the run.**
 - **Why.** devtrace counters, per run of 11-ownership:
 
@@ -3750,7 +3750,7 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | graph walks | 2.9k |
   | walk steps | 2.9M |
 
-  Only about 400 objects have a destroy. Tomato decides "managed" **per type**: every `Record` has a
+  Only about 400 objects have a destroy. Sparrow 0.5 decides "managed" **per type**: every `Record` has a
   `Ledger`-role field, and `Vault` is one implementation of that role. The decision should be **per
   instance**: 99.9% of the records hold a plain `Account`.
 - **Tweed runtime, phase 1.**
@@ -3763,7 +3763,7 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
 
 ## Board (2026-11-20, after the cleanup)
 
-- **Milestone 21: "0.6.0 — Tweed".** 30 Tomato tickets are open, and the Tweed epic is **#903**.
+- **Milestone 21: "0.6.0 — Tweed".** 30 Sparrow 0.5 tickets are open, and the Tweed epic is **#903**.
 - **#903's sub-issues:**
 
   | Ticket | Item | State |
@@ -3776,20 +3776,20 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | #909 | phase 2 elaboration pass | open |
   | #910 | debug-only checker | open |
   | #911 | retire Champ | open |
-  | #912 | devtrace for Tomato's pipeline | open |
+  | #912 | devtrace for Sparrow 0.5's pipeline | open |
   | #913 | naming | open |
 
-  Also linked: #523 (the OH-* roadmap), and the Tomato async fixes #587, #769, #797, #817, #845 and #846.
+  Also linked: #523 (the OH-* roadmap), and the Sparrow 0.5 async fixes #587, #769, #797, #817, #845 and #846.
 - **Closed as not planned:** 95 Champ/OIR-2 tickets, among them the corpora buckets #895–#902.
 
 ## Next
 
 1. #911 is done: step 1 (CI) in wave/80, step 2 (code) in wave/81.
-2. #908 is done: in the container 11-ownership takes 100.5 ms on Tomato, 23.0 ms on Tweed and 28.2 ms on CPython.
+2. #908 is done: in the container 11-ownership takes 100.5 ms on Sparrow 0.5, 23.0 ms on Tweed and 28.2 ms on CPython.
    Command and table: bench/ownership/README.md.
 3. #909, phase 2: elide region tracking of values that do not escape (a reduce accumulator's versions), plus
    the remaining region-add calls.
-4. #914: a temporary child in a group reads a lent resource after its destroy (Tomato bug).
+4. #914: a temporary child in a group reads a lent resource after its destroy (Sparrow 0.5 bug).
 5. #909 step 2a merged (044ce1979 = release/0.6.0): the IDENTITY header bit; small closes sort on the stack.
 6. #528 (OH-04), in-object identity: **+16 chosen by the owner (2026-11-20)**, the packed variant removed.
    Numbers: okkama-docs/runtime/identity-layout-528.md (merged: 0e29d87d0).
