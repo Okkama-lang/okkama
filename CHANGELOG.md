@@ -22,6 +22,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   error at its offset. The data is Unicode 17.0.0, as for case folding; `ignore_case` does not widen a property
   (#1220).
 
+### Changed
+
+- Language: `0x` and `0b` literals are exact integers of any width, like decimal ones: `0x8000_0000_0000_0000` is
+  `9223372036854775808` instead of a lexical error. Bitwise operations keep their 64-bit window (#1433).
+- Language: named arguments are evaluated in the order they are written, then the omitted defaults in declaration
+  order, as the reference promised; they were evaluated in parameter order (#1434).
+- Language: `okkama run` on a module without `main` is a semantic error before anything runs, not a runtime
+  failure (#1436).
+
+### Fixed
+
+- Language: a public `const` whose type reaches a hidden type is an error: `Public constant "N" exposes hidden type
+  "T"`; `hidden const` stays allowed (#1435).
+- Language: array and map difference in a module constant (`const REST = [1, 2] - [2];`) is computed instead of
+  failing with `expected array value` (#1437).
+
 ## [0.7.8] — 2026-12-11
 
 Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older
