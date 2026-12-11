@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- Blade's toolchain-probe tests run every freshly written stand-in `okkama` through one retry for ETXTBSY, not only the
+  first probe, so a test thread forking at the wrong moment no longer fails the release gate (#1424).
+
 ## [0.7.5] — 2026-12-11
 
 Okkama 0.7.5 continues the 0.7.x development series (the first stable release is planned for 0.8.0, #1224). Its theme
