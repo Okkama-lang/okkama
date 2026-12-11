@@ -43,11 +43,13 @@ checks the existing image's labels against the pin, smokes it and reports its di
 pushes the version tag alone, then pulls the pushed digest and smokes that. The digest is in the run's summary.
 
 ```sh
-gh workflow run image.yml --ref main -f publish=true
+gh workflow run image.yml --ref main -f version=0.7.6 -f publish=true
 ```
 
-A new release is published by pinning its version, checksum and revision in the Dockerfile through a pull request,
-then running the job. A published tag is never moved.
+`version` names the published release to build; empty, the Dockerfile's pin is used. For a named version the
+archive's checksum is the release's own `.sha256` asset and the revision is the commit its tag points to, so a release
+is published right after it is cut, without a pull request to pin it first. The pin stays the version the read-only
+builds check. A published tag is never moved.
 
 ## Why not Alpine (yet)
 
