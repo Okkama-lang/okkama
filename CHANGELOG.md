@@ -6,6 +6,50 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- Language: `...` is a statement stub (#1402). An action whose body or branch is `...` still has its declaration
+  and its other paths checked. Every launch writes `unimplemented at "file.ok" line N` to stderr for each stub site
+  of the program it loads, before any user code runs, and `run -t` also covers test and fake bodies. Reaching a stub
+  is a panic: not catchable, the run reports the site and exits 1. A built artifact keeps the sites, so an unused
+  stub still warns. The SPB format moves to version 20. Editor highlighting in VS Code extension 0.13.0.
+- Language: a variant pattern takes literals and plain enum cases as subpatterns: `case Expr.add(Expr.num(0), x)`,
+  `case Expr.bin(Op.add, l, r)`, `case Token.word("let")`, negative and based ints, chars and bools. A float or a
+  constant's name stays refused. Scalar `match` uses the same exhaustiveness checker, so a bool `match` with `true`
+  and `false` needs no `else` (#1241).
+- Language: case guards, `case P if cond`, in variant and scalar matches. A false guard goes on to the next case; a
+  guarded case never counts for exhaustiveness; the bindings are borrowed during the guard; a guard cannot `await`,
+  and a `catch` takes none. `case _ if cond` is a guarded remainder, so a scalar guard reads the subject:
+  `case _ if n < 0` (#1242).
+- Language: a variant is a map key when every payload of every case is a key type, recursively:
+  `[Reading.value(1): "one"]`, `%Maybe<int>:V`. Keys compare by case and payloads and sort by case declaration
+  order, then payloads (#289).
+- std: Regex Dialect 1 has Unicode property classes `\p{…}` and `\P{…}`: General_Category (`\p{L}`, `\p{Lu}`,
+  `\p{Letter}`), Script and Script_Extensions (`\p{sc=Greek}`, `\p{scx=…}`), and Alphabetic, White_Space,
+  Uppercase, Lowercase and Emoji, also inside classes and as `\pL`. Names match loosely; an unknown one is a syntax
+  error at its offset. The data is Unicode 17.0.0, as for case folding; `ignore_case` does not widen a property
+  (#1220).
+
+### Changed
+
+- Language: `0x` and `0b` literals are exact integers of any width, like decimal ones: `0x8000_0000_0000_0000` is
+  `9223372036854775808` instead of a lexical error. Bitwise operations keep their 64-bit window (#1433).
+- Language: named arguments are evaluated in the order they are written, then the omitted defaults in declaration
+  order, as the reference promised; they were evaluated in parameter order (#1434).
+- Language: `okkama run` on a module without `main` is a semantic error before anything runs, not a runtime
+  failure (#1436).
+
+### Fixed
+
+- Language: a variant pattern on a value of a role type is refused with a message that names the role and the
+  variant (`Variant pattern Coded.coded(code) cannot take apart a value of role type Error; …`) instead of
+  `Undefined variable` (#1438).
+
+- Language: a public `const` whose type reaches a hidden type is an error: `Public constant "N" exposes hidden type
+  "T"`; `hidden const` stays allowed (#1435).
+- Language: array and map difference in a module constant (`const REST = [1, 2] - [2];`) is computed instead of
+  failing with `expected array value` (#1437).
+
 ## [0.7.8] — 2026-12-11
 
 Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older

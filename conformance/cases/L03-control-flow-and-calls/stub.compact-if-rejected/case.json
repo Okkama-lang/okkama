@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.compact-if-rejected",
+  "title": "`...` is not a compact `if` branch",
+  "purpose": "The implementation rejects the program before execution.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs and the rulings of 2026-12-12",
+    "expected_basis": "Owner 2026-12-12: a compact `if` branch is an expression, so `...` there is rejected as a syntax error before execution."
+  },
+  "status": "mandatory",
+  "control_of": "L03.stub.compact-if-rejected.control"
+}

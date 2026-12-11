@@ -263,6 +263,24 @@ pub fn lower<L: ModuleLoader>(
     }
 }
 
+/// A program about to run needs its entry point (#1436, owner 2026-12-12): a root module without `main` is a
+/// semantic error before anything executes, not a run failure. `okkama check` and test runs do not ask for it,
+/// so an importable module stays valid. A `main` of the wrong shape is already the analysis' error.
+pub fn require_entry(module: &ir::Module, root: &SourceFile) -> Result<(), Report> {
+    if module.entry.is_some() {
+        return Ok(());
+    }
+    let message = "Program requires main() declaration";
+    Err(Report::listed(vec![Finding {
+        file: root.name().to_string(),
+        span: None,
+        severity: Severity::Error,
+        kind: "semantic error".to_string(),
+        message: message.to_string(),
+        text: format!("{}: semantic error: {message}\n", root.name()),
+    }]))
+}
+
 /// `okkama build`: the program's SPB (`artifact_name` names the main file) and the warnings of its root.
 pub fn build<L: ModuleLoader>(
     sources: &[SourceFile],
@@ -544,6 +562,22 @@ mod tests {
         let report = checked("module app v1.0.0;\ntest \"t\" { test.is(1, 1); }\nmain() is int { let n = 2; for 0..n -> index { index; } }\n");
         assert_eq!(report.findings.len(), 1, "{}", report.text);
         assert!(report.text.starts_with("app.ok:3:28: warning: "), "{}", report.text);
+    }
+
+    /// #1436: a run needs `main`; the refusal is a semantic error of the root file, without a place. `check`
+    /// accepts the same module.
+    #[test]
+    fn a_run_requires_the_entry_point() {
+        let source = |text: &str| SourceFile::new("app.ok", text).unwrap();
+        let lowered = |source: &SourceFile| lower(std::slice::from_ref(source), false, &mut |_| NoImports).unwrap().0;
+        let library = source("module app v1.0.0;\nobject Marker { Marker(); }\n");
+        assert!(!checked("module app v1.0.0;\nobject Marker { Marker(); }\n").failed());
+        let refused = require_entry(&lowered(&library), &library).unwrap_err();
+        assert!(refused.failed());
+        assert_eq!(refused.text, "app.ok: semantic error: Program requires main() declaration\n");
+        assert_eq!(refused.findings[0].kind, "semantic error");
+        let program = source("module app v1.0.0;\nmain() is int { 0; }\n");
+        assert!(require_entry(&lowered(&program), &program).is_ok());
     }
 
     #[test]

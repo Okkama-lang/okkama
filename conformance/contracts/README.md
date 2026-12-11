@@ -11,23 +11,34 @@
 
 ## Authorities
 
-Expectations are justified by, in order of precedence for a given subject:
+Owner ruling DEC-01 of #1400 (2026-12-12). Expectations of the language are justified by, in this order:
 
-1. The language specification `docs/okkama-spec-11072026.md` (last updated
-   18.10.2026) and, for syntax, `docs/okkama-grammar-1.0.ebnf` / `.md`.
-2. For library behaviour, the active `std/` module source and its documented
-   header contract (the task names `std/` as the active library; historical
-   `stdlib_DEPRECATED/`, research snapshots and obsolete examples never define
-   behaviour).
-3. Feature documents that record a later, explicit decision (e.g.
-   `docs/allow-removal.md`, `docs/async-guide.md`, improvement results), cited
-   per case.
-4. Narrative documents (`docs/OkkamaBook*.md`, `docs/okkama-llm-context-1.0.md`)
-   only where they agree with the above.
+1. The owner's rulings: issue texts, `docs/map/decisions.md` and this directory's discrepancy ledger.
+2. `docs/agents/language.md`, whose every example `docs/agents/check.py` compiles and runs.
+3. The Bible's appendices A (grammar) and B (builtins), `docs/OkkamaBible/chapters/en/a-grammar.md` and
+   `b-builtins.md`.
+4. The Bible's chapters, `docs/OkkamaBible/chapters/en/*.md`.
 
-The interpreter is evidence, not an oracle. Where these sources disagree the
-ledger records the decision; where no source decides, the contract is
-`unresolved` and blocks the release gate.
+`docs/OkkamaBook.md` is narrative only. For library behaviour the active `std/` module source and its
+documented header contract decide. The implementation is evidence, not an oracle. Where these sources
+disagree the ledger records the decision; where no source decides, the contract is `unresolved` and blocks
+the release gate. A reference of a `scope: language` contract is `#NNNN` (an issue) or a path of one of the
+documents above with an anchor: the heading's section number (`docs/agents/language.md#3.4`,
+`.../16-enums.md#16.3`, `.../a-grammar.md#A.2`) or its slug (`.../16-enums.md#exhaustiveness`).
+
+## Scopes
+
+| Scope | Meaning |
+|---|---|
+| `language` | a rule of the language; an obligation of the language gate (`profiles/language-core.json`) |
+| `tooling` | the CLI and its runners (`-t`, reports, exit codes of tools) |
+| `native-abi` | native declarations and their providers |
+| `stdlib` | a standard-library module (generated into `stdlib.json`) |
+| `application` | an L13 application scenario |
+| `cross-surface` | an integration of the language with std, databases or files whose oracle is not the language |
+
+A contract whose scope differs from its inventory's gives a `scope_rationale` (the out-of-scope set of the
+#1400 review: OUT-01 to OUT-10).
 
 ## Contract statuses and aspects
 

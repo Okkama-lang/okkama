@@ -1407,6 +1407,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
     }
 
+    /// A THIR constant as an IR one.
+    fn ir_constant(&self, constant: &thir::Constant, span: Span) -> Result<Constant> {
+        Ok(match constant {
+            thir::Constant::Int(text) => {
+                Constant::Int(IntValue::parse(text).ok_or_else(|| LoweringError::internal(span, "malformed integer constant"))?)
+            }
+            thir::Constant::Float(bits) => Constant::Float(*bits),
+            thir::Constant::Str(text) => Constant::Str(text.clone()),
+            thir::Constant::Char(ch) => Constant::Char(*ch),
+            thir::Constant::Bool(value) => Constant::Bool(*value),
+            thir::Constant::Byte(value) => Constant::Byte(*value),
+        })
+    }
+
     fn constant(&mut self, constant: Constant, span: Span) -> Typed {
         let ty = constant.ty();
         self.emit(InstKind::Const(constant), ty, span)
@@ -2373,21 +2387,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let span = expr.span;
         match &expr.kind {
             ExprKind::Constant(constant) => {
-                let constant = match constant {
-                    thir::Constant::Int(text) => {
-                        Constant::Int(IntValue::parse(text).ok_or_else(|| {
-                            LoweringError::internal(
-                                span,
-                                "malformed integer constant",
-                            )
-                        })?)
-                    }
-                    thir::Constant::Float(bits) => Constant::Float(*bits),
-                    thir::Constant::Str(text) => Constant::Str(text.clone()),
-                    thir::Constant::Char(ch) => Constant::Char(*ch),
-                    thir::Constant::Bool(value) => Constant::Bool(*value),
-                    thir::Constant::Byte(value) => Constant::Byte(*value),
-                };
+                let constant = self.ir_constant(constant, span)?;
                 Ok(Out::Value(self.constant(constant, span)))
             }
             ExprKind::Global(constant) => {
@@ -2526,7 +2526,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::Try(body) => self.try_body(body, want, span),
             ExprKind::Block(block) => self.block(block, want),
             ExprKind::Panic(message) => self.panic(message, span),
-            ExprKind::Call { callee, args } => self.call(callee, args, expr, span),
+            ExprKind::Call { callee, args, order } => self.call(callee, args, order.as_deref(), expr, span),
             ExprKind::Array(parts) => self.array_literal(parts, expr, span),
             ExprKind::Map(entries) => self.map_literal(entries, expr, span),
             ExprKind::Index {
@@ -2863,6 +2863,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         receiver, method, ..
                     },
                 args,
+                order,
             } => {
                 let ExprKind::Call {
                     callee:
@@ -2873,6 +2874,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             given,
                         },
                     args: ctor_args,
+                    order: ctor_order,
                 } = &receiver.kind
                 else {
                     return Err(unsupported(span, "spawn of this receiver"));
@@ -2884,10 +2886,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if info.successor {
                     return Err(unsupported(span, "spawn of successor actions"));
                 }
-                let Some(mut values) = self.arguments(ctor_args, span)? else {
+                let Some(mut values) = self.arguments_in(ctor_args, ctor_order.as_deref(), span)? else {
                     return Ok(Out::Diverged);
                 };
-                let Some(rest) = self.arguments(args, span)? else {
+                let Some(rest) = self.arguments_in(args, order.as_deref(), span)? else {
                     return Ok(Out::Diverged);
                 };
                 values.extend(rest);
@@ -3511,6 +3513,9 @@ fn assigned_in_expr(expr: &thir::Expr, locals: &mut Vec<LocalId>, fields: &mut V
         ExprKind::Match(body) => {
             assigned_in_expr(&body.subject, locals, fields);
             for arm in &body.arms {
+                if let Some(guard) = &arm.guard {
+                    assigned_in_block(guard, locals, fields);
+                }
                 assigned_in_block(&arm.body, locals, fields);
             }
             if let Some(block) = &body.else_block {

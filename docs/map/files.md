@@ -2,73 +2,73 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 38 files, 24949 lines
+## front — 38 files, 25512 lines
 
-- `okkama-compiler/src/analysis/flow.rs` 1117 — Проверки потока по THIR (после типизации).
+- `okkama-compiler/src/analysis/flow.rs` 1128 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 110 — Семантический анализ: всё, что можно проверить до исполнения.
 - `okkama-compiler/src/analysis/once.rs` 119 — `once let` (#491): a kept value must not depend on effects. A value that
-- `okkama-compiler/src/analysis/patterns.rs` 822 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
-- `okkama-compiler/src/analysis/registry.rs` 3363 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
-- `okkama-compiler/src/analysis/thir.rs` 1001 — THIR — типизированное дерево тел после семантического анализа.
+- `okkama-compiler/src/analysis/patterns.rs` 1034 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
+- `okkama-compiler/src/analysis/registry.rs` 3428 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
+- `okkama-compiler/src/analysis/thir.rs` 1027 — THIR — типизированное дерево тел после семантического анализа.
 - `okkama-compiler/src/analysis/ty.rs` 273 — Семантические типы Okkama.
-- `okkama-compiler/src/analysis/check/builtin.rs` 984 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
-- `okkama-compiler/src/analysis/check/call.rs` 2078 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
-- `okkama-compiler/src/analysis/check/collections.rs` 661 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
+- `okkama-compiler/src/analysis/check/builtin.rs` 985 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
+- `okkama-compiler/src/analysis/check/call.rs` 2098 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
+- `okkama-compiler/src/analysis/check/collections.rs` 662 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 - `okkama-compiler/src/analysis/check/comparable.rs` 292 — Compositional static equality and finite declaration summaries (#1349).
-- `okkama-compiler/src/analysis/check/consts.rs` 335 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
-- `okkama-compiler/src/analysis/check/expr.rs` 1964 — Выражения: литералы, имена, операторы, условные и составные формы.
-- `okkama-compiler/src/analysis/check/frame.rs` 262 — Local non-escaping Cell actions (#957). One lexical walk per body, with
+- `okkama-compiler/src/analysis/check/consts.rs` 364 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
+- `okkama-compiler/src/analysis/check/expr.rs` 1932 — Выражения: литералы, имена, операторы, условные и составные формы.
+- `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
 - `okkama-compiler/src/analysis/check/generics.rs` 401 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
 - `okkama-compiler/src/analysis/check/mod.rs` 1043 — Проверка тел: имена, типы, вызовы, управление потоком.
-- `okkama-compiler/src/analysis/check/stmt.rs` 763 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
-- `okkama-compiler/src/analysis/check/variants.rs` 877 — Nominal variant construction, pattern bindings, and optional fallback.
-- `okkama-compiler/src/syntax/format.rs` 1765 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
-- `okkama-compiler/src/syntax/limits.rs` 297 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
+- `okkama-compiler/src/analysis/check/stmt.rs` 773 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
+- `okkama-compiler/src/analysis/check/variants.rs` 1070 — Nominal variant construction, pattern bindings, and optional fallback.
+- `okkama-compiler/src/syntax/format.rs` 1775 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
+- `okkama-compiler/src/syntax/limits.rs` 301 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
 - `okkama-compiler/src/syntax/mod.rs` 64 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 241 — Production pruning: removing test-only declarations from a parsed tree.
-- `okkama-compiler/src/syntax/token.rs` 434 — Tokens produced by the lexer.
+- `okkama-compiler/src/syntax/token.rs` 437 — Tokens produced by the lexer.
 - `okkama-compiler/src/syntax/ast/expr.rs` 327 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 286 — The typed abstract syntax tree.
-- `okkama-compiler/src/syntax/ast/stmt.rs` 108 — Statements and blocks.
+- `okkama-compiler/src/syntax/ast/stmt.rs` 110 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
-- `okkama-compiler/src/syntax/lexer/mod.rs` 688 — The Okkama lexer.
+- `okkama-compiler/src/syntax/lexer/mod.rs` 679 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 872 — Module items and object/role members.
 - `okkama-compiler/src/syntax/parser/expr.rs` 1046 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 550 — The Okkama parser.
-- `okkama-compiler/src/syntax/parser/stmt.rs` 539 — Blocks and statements.
+- `okkama-compiler/src/syntax/parser/stmt.rs` 549 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
-- `okkama-compiler/src/syntax/print/build.rs` 566 — Conversion of the typed AST into the printer [`Node`] description.
+- `okkama-compiler/src/syntax/print/build.rs` 570 — Conversion of the typed AST into the printer [`Node`] description.
 - `okkama-compiler/src/syntax/print/json.rs` 189 — The `json` format: deterministic, pretty-printed JSON.
 - `okkama-compiler/src/syntax/print/mod.rs` 92 — AST and token printers.
 - `okkama-compiler/src/syntax/print/tokens.rs` 85 — Token dumps (`okkama tokens`).
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 
-## lower — 15 files, 12919 lines
+## lower — 15 files, 13088 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
-- `okkama-compiler/src/lowering/ctx.rs` 1600 — Контекст lowering из THIR: специализации, функции, объявления OIR.
+- `okkama-compiler/src/lowering/ctx.rs` 1601 — Контекст lowering из THIR: специализации, функции, объявления OIR.
 - `okkama-compiler/src/lowering/futures.rs` 204 — Conservative unique-cache proofs, independent of optional OIR passes (#581).
 - `okkama-compiler/src/lowering/intrinsics.rs` 455 — Intrinsics std `async/*` (OIR-1 §14.2): действия и конструкторы объектов,
-- `okkama-compiler/src/lowering/mod.rs` 1140 — Lowering: проверенная программа (THIR анализа, `lower_analyzed`) → модуль OIR-2.
-- `okkama-compiler/src/lowering/modules.rs` 294 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
+- `okkama-compiler/src/lowering/mod.rs` 1144 — Lowering: проверенная программа (THIR анализа, `lower_analyzed`) → модуль OIR-2.
+- `okkama-compiler/src/lowering/modules.rs` 300 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
 - `okkama-compiler/src/lowering/natives.rs` 97 — A native declaration against the runtime's native table (#1098): a
-- `okkama-compiler/src/lowering/std_paths.rs` 518 — Пути `std.…`: объявление стандартной библиотеки без импорта, как `std::`
+- `okkama-compiler/src/lowering/std_paths.rs` 522 — Пути `std.…`: объявление стандартной библиотеки без импорта, как `std::`
 - `okkama-compiler/src/lowering/body/adapters.rs` 788 — Адаптеры встроенных значений к стандартным ролям (§9.9, §12): массив как
 - `okkama-compiler/src/lowering/body/builtins.rs` 199 — Builtins built from existing instructions (#210, #211, #231): searches and
-- `okkama-compiler/src/lowering/body/calls.rs` 888 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,
+- `okkama-compiler/src/lowering/body/calls.rs` 903 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,
 - `okkama-compiler/src/lowering/body/collections.rs` 1808 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
-- `okkama-compiler/src/lowering/body/matching.rs` 1018 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
-- `okkama-compiler/src/lowering/body/mod.rs` 3179 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
+- `okkama-compiler/src/lowering/body/matching.rs` 1154 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
+- `okkama-compiler/src/lowering/body/mod.rs` 3182 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
 - `okkama-compiler/src/lowering/body/scopes.rs` 473 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
 
-## ir — 14 files, 8284 lines
+## ir — 14 files, 8286 lines
 
 - `okkama-compiler/src/ir/cfg.rs` 527 — Граф управления функции: преемники, доминаторы, места определений.
 - `okkama-compiler/src/ir/fold.rs` 82 — Constant folding with exact arithmetic (H-36).
 - `okkama-compiler/src/ir/hoist.rs` 57 — Константы циклов — перед циклом.
 - `okkama-compiler/src/ir/inline.rs` 344 — #1112 (stage 1): direct calls of small leaf callees that cannot fail are replaced by the callee's body, so tha
 - `okkama-compiler/src/ir/linearity.rs` 423 — The ownership linearity check (#910): in every function after the IR passes, each cleanup region and each
-- `okkama-compiler/src/ir/mod.rs` 1471 — OIR-2 — промежуточное представление программы (стадии конвейера: `docs/map/pipeline.md`).
+- `okkama-compiler/src/ir/mod.rs` 1473 — OIR-2 — промежуточное представление программы (стадии конвейера: `docs/map/pipeline.md`).
 - `okkama-compiler/src/ir/ownership.rs` 948 — Read-only ownership census after the OIR passes (#553).
 - `okkama-compiler/src/ir/param_adopts.rs` 304 — Closed-world parameter borrowing; runtime regions remain authoritative (#555).
 - `okkama-compiler/src/ir/print.rs` 923 — Канонический текст OIR-2 (форма — §18 спецификации OIR-1).
@@ -78,20 +78,20 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/ir/statics.rs` 435 — Static resources (#909 step 2b): a resource created, used and ending in one scope of one function is destroyed
 - `okkama-compiler/src/ir/verify.rs` 2014 — Верификатор OIR-2 (основа — §17 спецификации OIR-1).
 
-## codegen — 4 files, 1423 lines
+## codegen — 4 files, 1428 lines
 
 - `okkama-compiler/src/codegen/mod.rs` 106 — Выбор backend и генерация выходного артефакта из IR.
 - `okkama-compiler/src/codegen/sparrow/check.rs` 302 — Независимая проверка распределения регистров (H-10): `registers` красит
-- `okkama-compiler/src/codegen/sparrow/mod.rs` 736 — Проверенный IR → программа Sparrow (SPB).
+- `okkama-compiler/src/codegen/sparrow/mod.rs` 741 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 23 files, 7887 lines
+## compiler — 23 files, 7925 lines
 
-- `okkama-compiler/src/commands.rs` 488 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
+- `okkama-compiler/src/commands.rs` 515 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
 - `okkama-compiler/src/lib.rs` 21 — Okkama compiler library: source text to verified Sparrow bytecode (SPB).
 - `okkama-compiler/src/commands/locations.rs` 287 — The places of a built program's instructions, kept beside its SPB (#1403).
-- `okkama-compiler/src/commands/regex.rs` 188 — `okkama check` validates the Regex patterns it can know before the run (#1221): a string literal passed
+- `okkama-compiler/src/commands/regex.rs` 190 — `okkama check` validates the Regex patterns it can know before the run (#1221): a string literal passed
 - `okkama-compiler/src/commands/trace.rs` 97 — Место и стек вызовов неперехваченного отказа — для диагностики запуска.
 - `okkama-compiler/src/diagnostics/mod.rs` 213 — Structured diagnostics.
 - `okkama-compiler/src/doc/coverage.rs` 41 — Public declaration coverage and the incremental std gate (#514).
@@ -101,8 +101,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/doc/publish.rs` 222 — Publishing from the canonical public doc model (#515): man(7), standalone
 - `okkama-compiler/src/doc/render.rs` 674 — Reference pages from the documentation model (#512): terminal text and
 - `okkama-compiler/src/ide/complete.rs` 964 — Дополнение и подсказка сигнатуры.
-- `okkama-compiler/src/ide/index.rs` 1165 — Индекс корневого файла: обход THIR (локальные, поля, вызовы,
-- `okkama-compiler/src/ide/lint.rs` 976 — Линтер (`okkama lint`, предупреждения в редакторе): корректный код, который,
+- `okkama-compiler/src/ide/index.rs` 1168 — Индекс корневого файла: обход THIR (локальные, поля, вызовы,
+- `okkama-compiler/src/ide/lint.rs` 982 — Линтер (`okkama lint`, предупреждения в редакторе): корректный код, который,
 - `okkama-compiler/src/ide/mod.rs` 280 — Сведения о программе для редактора (сервер языка, `okkama lsp`).
 - `okkama-compiler/src/ide/module_files.rs` 212 — The other files of an open file's module, for the editor (#1399).
 - `okkama-compiler/src/ide/outline.rs` 288 — Структура файла по синтаксическому дереву (без анализа).
@@ -111,12 +111,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/jit/mod.rs` 0 — Just-in-time compilation is not part of the compiler.
 - `okkama-compiler/src/source/mod.rs` 219 — Source text, byte spans and human-facing positions.
 
-## spb — 9 files, 5570 lines
+## spb — 9 files, 5596 lines
 
-- `okkama-sparrow/src/asm.rs` 839 — Текстовая форма Sparrow (ассемблер): [`disassemble`] печатает программу,
-- `okkama-sparrow/src/codec.rs` 654 — SPB (версия формата — [`VERSION`]): магия `SPRW`, версия u16 big-endian, затем таблицы и функции.
+- `okkama-sparrow/src/asm.rs` 848 — Текстовая форма Sparrow (ассемблер): [`disassemble`] печатает программу,
+- `okkama-sparrow/src/codec.rs` 665 — SPB (версия формата — [`VERSION`]): магия `SPRW`, версия u16 big-endian, затем таблицы и функции.
 - `okkama-sparrow/src/layout.rs` 30 — Word representations shared by the code generator and the runtime: how a word of a static type is traced
-- `okkama-sparrow/src/lib.rs` 514 — Программа Sparrow — регистровый байткод Okkama (SPB, [`VERSION`]), независимый от
+- `okkama-sparrow/src/lib.rs` 520 — Программа Sparrow — регистровый байткод Okkama (SPB, [`VERSION`]), независимый от
 - `okkama-sparrow/src/liveness.rs` 523 — Registers live before each instruction of a function.
 - `okkama-sparrow/src/operand.rs` 518 — Операнды инструкций: двоичная и текстовая форма и обход для проверки.
 - `okkama-sparrow/src/session.rs` 300 — #588 phase B: the program of a REPL session, append-only.
@@ -130,7 +130,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1330 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 80 files, 43276 lines
+## sparrow — 80 files, 43355 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -145,7 +145,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/intrinsics.rs` 1176 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 327 — External waits: native I/O requests (Rust futures of the providers) and
 - `sparrow-core/src/jit.rs` 3911 — Whole-function compilation to machine code (Cranelift), lazily on first call.
-- `sparrow-core/src/lib.rs` 880 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
+- `sparrow-core/src/lib.rs` 893 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
 - `sparrow-core/src/natives.rs` 353 — The natives the core serves itself, and the dispatch to the host's
 - `sparrow-core/src/ops.rs` 2190 — Exact semantics of value instructions, where machine code has no inline
@@ -193,7 +193,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/native_origin.rs` 230 — Synchronous natives that no core provider implements yet, run by the
 - `sparrow-core/src/host/native_postgres.rs` 162 — `runtime/postgres`: the DataRow messages of one result portion, in the
 - `sparrow-core/src/host/native_process.rs` 773 — Process ABI is a thin typed owner around Tokio children and OS pipes.
-- `sparrow-core/src/host/native_regex.rs` 1299 — Regex policy bridge: pinned Unicode, leftmost-longest matching and scalar
+- `sparrow-core/src/host/native_regex.rs` 1365 — Regex policy bridge: pinned Unicode, leftmost-longest matching and scalar
 - `sparrow-core/src/host/native_root.rs` 441 — Descriptor-relative rooted access. No child operation reconstructs an ambient
 - `sparrow-core/src/host/native_secret.rs` 87 — Explicitly closed native secrets, also wiped when their arena entry is swept.
 - `sparrow-core/src/host/native_sqlite.rs` 2800 — `runtime/database` SQLite provider on rusqlite with bundled SQLite. Each
@@ -218,7 +218,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/env_switch.rs` 121 — The environment-switch policy, one implementation for every crate (#1095): booleans (#1067), byte counts
 - `okkama-devtrace/src/lib.rs` 330 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 13 files, 5651 lines
+## cli — 13 files, 5650 lines
 
 - `okkama-cli/src/agents.rs` 219 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
@@ -226,15 +226,15 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/ext.rs` 20 — Editable declarations from a validated native extension descriptor.
 - `okkama-cli/src/import_paths.rs` 173 — Подсказки путей зависимостей в `import "pkg/…"` (spec §5.2.2): `pkg/`,
 - `okkama-cli/src/lsp.rs` 985 — `okkama lsp` — сервер языка (Language Server Protocol, stdio).
-- `okkama-cli/src/main.rs` 1619 — `okkama` — command-line front end for the Okkama compiler library.
+- `okkama-cli/src/main.rs` 1624 — `okkama` — command-line front end for the Okkama compiler library.
 - `okkama-cli/src/man.rs` 535 — `okkama man` (#512): reference pages from the doc comments of modules, read
-- `okkama-cli/src/ocs.rs` 604 — Native endpoint протокола `ocs-adapter/2` (`conformance/adapters/PROTOCOL.md`).
+- `okkama-cli/src/ocs.rs` 598 — Native endpoint протокола `ocs-adapter/2` (`conformance/adapters/PROTOCOL.md`).
 - `okkama-cli/src/repl.rs` 554 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/stack_map.rs` 48 — The source places of a built artifact's stack (#1403): `okkama build` writes `OUTPUT.map` beside the SPB, and
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 89 files, 29049 lines
+## other — 90 files, 30342 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 375 — Core library for the Blade command-line tool.
@@ -273,22 +273,22 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-abi/src/catalogue.rs` 267 — Companion catalogue of the native table (#569 C7; OIR-2 §11, P2.4 §4.7).
 - `okkama-runtime-abi/src/lib.rs` 268 — Native ABI metadata only: no compiler, VM, runtime values, or host I/O.
 - `okkama-runtime-abi/src/table.rs` 599
-- `okkama-runtime-core/src/bignum.rs` 96 — Целые произвольной точности поверх `num-bigint` (двоичные разряды,
+- `okkama-runtime-core/src/bignum.rs` 105 — Целые произвольной точности поверх `num-bigint` (двоичные разряды,
 - `okkama-runtime-core/src/budget.rs` 65 — Allocation accounting and memory scope shared with Sparrow.
 - `okkama-runtime-core/src/data.rs` 90 — Таблицы рантайма (`okkama-runtime-core/data/*.dat`): gzip
-- `okkama-runtime-core/src/failure.rs` 302 — Engine-independent failure records carried on exceptional control-flow edges. A record's kind and
+- `okkama-runtime-core/src/failure.rs` 310 — Engine-independent failure records carried on exceptional control-flow edges. A record's kind and
 - `okkama-runtime-core/src/float.rs` 394 — `float` (OIR-1 §16.2): конечное binary64. Неконечный результат и делитель 0 —
 - `okkama-runtime-core/src/heap.rs` 1613 — Values used by the Sparrow native bridge and its providers.
 - `okkama-runtime-core/src/host.rs` 298 — Состояние хоста для providers: текущий каталог
 - `okkama-runtime-core/src/integer.rs` 225 — Exact integer arithmetic shared by Sparrow, natives and compiler constants.
-- `okkama-runtime-core/src/lib.rs` 138 — Shared runtime values; no source syntax, IR, or execution-engine dependency.
+- `okkama-runtime-core/src/lib.rs` 141 — Shared runtime values; no source syntax, IR, or execution-engine dependency.
 - `okkama-runtime-core/src/lines.rs` 89 — The longest common subsequence of two lists of lines (Algorithm::Diff `LCSidx`): `runtime/diff` and
 - `okkama-runtime-core/src/log.rs` 490 — Process-wide, best-effort stderr logging (#1180).
 - `okkama-runtime-core/src/native.rs` 235 — Native providers Sparrow does not implement itself. The only entry is
 - `okkama-runtime-core/src/ops.rs` 510 — Операции над значениями для констант компилятора и native-провайдеров:
 - `okkama-runtime-core/src/range.rs` 29 — Immutable range bounds; iteration counters and inclusive ends are exact.
 - `okkama-runtime-core/src/rat.rs` 375 — Точное рациональное `rat` (OIR-1 §16.2): несократимая дробь с
-- `okkama-runtime-core/src/regex_dialect.rs` 565 — Okkama Regex Dialect 1, the front half of compiling a pattern (#1221): the pattern-length limit, the parser an
+- `okkama-runtime-core/src/regex_dialect.rs` 653 — Okkama Regex Dialect 1, the front half of compiling a pattern (#1221): the pattern-length limit, the parser an
 - `okkama-runtime-core/src/scalar.rs` 53 — Exact scalar conversions shared by compiler constants, natives and Sparrow.
 - `okkama-runtime-core/src/sched.rs` 345 — Promise delivery for Sparrow's native bridge.
 - `okkama-runtime-core/src/stdout.rs` 289 — Standard output of the process, buffered (#132). Every `Stdout` value, the
@@ -321,6 +321,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/native/x509.rs` 2138 — `runtime/x509`: строгий DER-конверт и снимок
 - `okkama-runtime-core/src/native/compression/brotli_codec.rs` 107 — Brotli (RFC 7932) on the `brotli` crate, pure Rust (#184). The decoder is
 - `okkama-runtime-core/src/native/compression/zstd_codec.rs` 118 — zstd (RFC 8878) on the reference C library (#184). A compressor writes one
+- `okkama-runtime-core/src/regex_dialect/unicode.rs` 1185 — Unicode 17.0.0 property tables of Okkama Regex Dialect 1 (#1220): General_Category, Script,
 - `okkama-wasm/build.rs` 31 — Bundles the repository's std (#1078): every `std/**/*.ok`, embedded read-only, so imports resolve without a
 - `okkama-wasm/src/lib.rs` 907 — The Okkama compiler for the playground (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir`, the Sparrow
 - `sparrow-cli/src/main.rs` 270 — `sparrow`: the Sparrow runtime on the core (`sparrow-core`): loading with a

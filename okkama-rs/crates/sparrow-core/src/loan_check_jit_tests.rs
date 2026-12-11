@@ -50,7 +50,7 @@ fn loan_check_on_the_jit_through_nested_entries() {
 }
 
 /// Two objects whose destroy concatenates text (`rt_concat`, a helper), closed by leaving their region.
-const DESTROYS: &str = r#"sparrow 19
+const DESTROYS: &str = r#"sparrow 20
 module "loans" "1.0.0"
 type t0 int
 type t1 str

@@ -277,6 +277,12 @@ pub fn frame_name(symbol: &str) -> &str {
     }
 }
 
+/// The text of a `...` stub site (#1402): the warning a launch prints for each site before user code runs, and
+/// the panic message of a site that runs. `file` is the file as the compiler names it, `line` is one-based.
+pub fn unimplemented_message(file: &str, line: u32) -> String {
+    format!("unimplemented at \"{file}\" line {line}")
+}
+
 /// Текст стека вызовов из строк кадров (от места отказа к корню): подряд
 /// идущие одинаковые строки (рекурсия) схлопываются, а слишком длинный стек
 /// показывается началом и концом.
@@ -348,6 +354,12 @@ pub fn thrown_errors(failure: &Rc<Failure>) -> Vec<crate::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unimplemented_site_is_named_by_file_and_line() {
+        assert_eq!(unimplemented_message("file.ok", 42), "unimplemented at \"file.ok\" line 42");
+        assert_eq!(unimplemented_message("lib/shop.ok", 7), "unimplemented at \"lib/shop.ok\" line 7");
+    }
 
     #[test]
     fn frame_names_drop_overload_numbers_but_keep_lambdas() {

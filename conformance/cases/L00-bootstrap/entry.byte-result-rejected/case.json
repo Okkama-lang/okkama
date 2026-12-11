@@ -21,26 +21,27 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
         "check"
       ],
       "categories": [
-        "syntax",
         "semantic"
       ],
-      "justification": "spec 3 requires rejection before executing the entry body without fixing parse vs static stage; the grammar lists the entry restriction among context-sensitive (post-parse) rules."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#3",
-    "docs/okkama-grammar-1.0.md#context-sensitive-restrictions"
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3: `byte` is explicitly listed among rejected entry result declarations."
+    "expected_basis": "spec 3: `byte` is explicitly listed among rejected entry result declarations. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

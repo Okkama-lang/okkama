@@ -27,11 +27,15 @@
       "categories": [
         "semantic"
       ],
-      "justification": "The compiler computes the value and reports its failure."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1.2"
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
   ],
   "budget": {
     "timeout_s": 30

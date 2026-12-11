@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.variant-key-rejected",
+  "title": "A variant with a non-key payload is not a map key",
+  "purpose": "A case payload that is an array keeps the variant out of map keys, even for a payload-free case used as the key.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#289 accepted 0.7.9 sketch (owner, 2026-12-12)",
+    "expected_basis": "#289: arrays, maps, roles, any, caps, actions and Futures are not key payloads; eligibility is per type, not per case."
+  },
+  "status": "mandatory",
+  "control_of": "L05.map.variant-key-rejected.control"
+}

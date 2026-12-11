@@ -18,20 +18,23 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage."
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
     }
   },
   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.6",
     "std/collections/iteration.ok"
   ],
   "budget": {
@@ -39,7 +42,8 @@
   },
   "provenance": {
     "origin": "authored for #465 from the cited contract text",
-    "expected_basis": "#465: Batching is nominal, like Iterating: a matching batch() action is not enough."
+    "expected_basis": "#465: Batching is nominal, like Iterating: a matching batch() action is not enough. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.batching.nominal-only.control"
 }

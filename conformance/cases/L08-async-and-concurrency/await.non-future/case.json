@@ -23,31 +23,33 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.1"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 18: the operand of await must be a Future<T> or an async void completion; awaiting a non-future is a static error."
+    "expected_basis": "spec 18: the operand of await must be a Future<T> or an async void completion; awaiting a non-future is a static error. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

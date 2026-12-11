@@ -23,33 +23,34 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "A declaration-level rule: the grammar lists it as a context-sensitive restriction checked after parsing, and an implementation may also detect it at registration/runtime. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 18
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#12"
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.1",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.2"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 12: parameter types and shape must match exactly."
+    "expected_basis": "spec 12: parameter types and shape must match exactly. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.order.mixed-category",
+  "title": "order takes a value of the receiver's own type",
+  "purpose": "1.order(2.0) mixes categories and is refused.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.ORDER-ACTION",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 20
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1: order(same); mixing categories is a compile-time error everywhere."
+  },
+  "status": "mandatory",
+  "control_of": "L02.order.mixed-category.control"
+}

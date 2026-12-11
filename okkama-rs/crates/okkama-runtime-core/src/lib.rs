@@ -71,6 +71,12 @@ impl IntValue {
         bignum::Big::parse(digits).map(Self::from_big)
     }
 
+    /// The exact value of unsigned digits in base 2, 10 or 16, of any width:
+    /// an `0x`/`0b` literal's digits (#1433).
+    pub fn from_radix_digits(digits: &str, radix: u32) -> Option<Self> {
+        bignum::Big::parse_radix(digits, radix).map(Self::from_big)
+    }
+
     pub fn from_u128(value: u128) -> Self {
         match i64::try_from(value) {
             Ok(value) => Self(Repr::Small(value)),

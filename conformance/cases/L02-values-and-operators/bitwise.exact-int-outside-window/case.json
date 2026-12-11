@@ -1,0 +1,58 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.bitwise.exact-int-outside-window",
+  "title": "exact int arithmetic meets the 64-bit window of the bit operations",
+  "purpose": "MECH-13 l: the shifts work in a two's-complement window, arithmetic is exact, and an exact int outside the window fails a bit operation at run time.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.BITWISE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.SHIFTS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ]
+    },
+    "stdout": {
+      "text": "-9223372036854775808 9223372036854775807 9223372036854775808\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 4 (int: exact, bit operations use a 64-bit two's-complement window): 1 << 63 is -2^63, -1 >>> 1 is 2^63 - 1, MAX + 1 is exact; (MAX + 1) & 1 has an operand outside the window, a value-dependent failure at run time after the earlier output."
+  },
+  "status": "mandatory"
+}

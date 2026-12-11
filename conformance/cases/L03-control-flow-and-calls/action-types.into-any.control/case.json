@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.action-types.into-any.control",
+  "title": "positive control of L03.action-types.into-any",
+  "purpose": "The fixture of L03.action-types.into-any with its one offending expression repaired (`let hidden =` for `let hidden is any =`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.ACTION-TYPES",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.3",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.action-types.into-any",
+    "expected_basis": "The program of L03.action-types.into-any with `let hidden =` in place of `let hidden is any =`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

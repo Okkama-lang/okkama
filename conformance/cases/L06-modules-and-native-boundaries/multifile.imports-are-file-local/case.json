@@ -27,31 +27,33 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The rule is stated without a detection stage; static analysis, import loading or execution may report it. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#multi-file-modules"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.1: each file retains its own import scope; main.ok did not import Square."
+    "expected_basis": "spec 5.1: each file retains its own import scope; main.ok did not import Square. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

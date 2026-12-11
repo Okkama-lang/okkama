@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.unpack.array-literal-spread.control",
+  "title": "positive control of L01.gram.unpack.array-literal-spread",
+  "purpose": "The fixture of L01.gram.unpack.array-literal-spread with its one offending expression repaired (`[0] + xs` for `[0, xs...]`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.UNPACK",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4",
+    "docs/agents/language.md#3.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.unpack.array-literal-spread",
+    "expected_basis": "The program of L01.gram.unpack.array-literal-spread with `[0] + xs` in place of `[0, xs...]`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,70 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Shape = (num(v is int), pair(a is Maybe<int>, b is int), text(s is string), none, zero);
+enum Oops is Error = (bad(code is int));
+
+object Probe {
+    has out is Stdout;
+    Probe() { out = Stdout(); }
+    check(label is string, value is bool) is bool {
+        out.writeln("check " + label);
+        value;
+    }
+    boom(code is int) is bool {
+        out.writeln("throw " + code.string());
+        throw Oops.bad(code);
+    }
+    name(s is Shape) is string {
+        match s {
+            case Shape.num(n) if n < 0: "neg";
+            case Shape.num(n) if self.check("big " + n.string(), n > 1000): "big";
+            case Shape.num(n): "small " + n.string();
+            case Shape.pair(Maybe.some(a), b) if self.check("pair " + b.string(), a == b): "same";
+            case Shape.pair(_, b) if b < -1 && self.boom(b): "never";
+            case Shape.pair(_, _): "pair";
+            case Shape.text(t) if self.check("text " + t, t.length() > 3): "long " + t;
+            case Shape.text(t): "short " + t + " " + t.length().string();
+            case Shape.none, Shape.zero if self.check("any", true): "none-or-zero";
+            case Shape.none: "none";
+            case Shape.zero: "zero";
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe();
+    out.writeln(p.name(Shape.num(5000)));
+    out.writeln(p.name(Shape.num(7)));
+    out.writeln(p.name(Shape.num(-7)));
+    out.writeln(p.name(Shape.pair(Maybe.some(4), 3)));
+    out.writeln(p.name(Shape.pair(Maybe.some(4), 4)));
+    out.writeln(p.name(Shape.text("long text")));
+    out.writeln(p.name(Shape.text("ab")));
+    out.writeln(p.name(Shape.none));
+    out.writeln(p.name(Shape.zero));
+    let flag = false;
+    let z = match Shape.zero {
+        case Shape.none, Shape.zero if flag: "flagged";
+        case Shape.zero: "zero";
+        case _: "rest";
+    };
+    out.writeln(z);
+    let n = 7;
+    let word = match n {
+        case 1, 7 if p.check("scalar " + n.string(), n > 5): "seven";
+        case 7: "plain";
+        else { "other"; }
+    };
+    out.writeln(word);
+    let three = match 3 { case 3 if flag: "three"; case 4: "four"; else { "other"; } };
+    out.writeln(three);
+    try {
+        out.writeln(p.name(Shape.pair(Maybe.none, -2)));
+    } catch Oops.bad(code) {
+        out.writeln("caught " + code.string());
+    }
+    0;
+}

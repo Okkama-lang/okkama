@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.access-actions",
+  "title": "item, first, last, slice, ordering and cursor",
+  "purpose": "MECH-12: the positional array builtins.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "10 30 20\n10,20 10,20,30 30,10,20\ntrue 30 10\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.4: item(i), first(), last() and slice(start, end) by position; ordering() sorts ascending through Comparing and leaves the receiver as it was; cursor() starts at the first item and its successor is the next."
+  },
+  "status": "mandatory"
+}

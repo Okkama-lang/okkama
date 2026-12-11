@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.cast.array-string-source.control",
+  "title": "positive control of L02.cast.array-string-source",
+  "purpose": "The fixture of L02.cast.array-string-source with its one offending expression repaired (`@int(1)` for `@int(\"1\")`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.ARRAY-CASTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.cast.array-string-source",
+    "expected_basis": "The program of L02.cast.array-string-source with `@int(1)` in place of `@int(\"1\")`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

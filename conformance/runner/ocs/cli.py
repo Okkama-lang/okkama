@@ -1,4 +1,4 @@
-"""Command line interface: validate, list, run, coverage, gate, diff, mutate."""
+"""Command line interface: validate, list, run, coverage, gate, report, diff, mutate."""
 
 import argparse
 import concurrent.futures
@@ -14,6 +14,9 @@ import tempfile
 import time
 
 from . import coverage as cov
+from . import builtins as bi
+from . import language as lang
+from . import refs as refs_mod
 from .discovery import discover
 from .execute import Adapter, run_case, tree_hashes, sha256_file
 from .judge import STATUSES
@@ -128,11 +131,43 @@ def cmd_validate(args):
                     errors.append("ledger %s cites unknown contract %s" % (e["id"], k))
     else:
         errors.append("contracts/discrepancy-ledger.json is missing")
+    ref_errors, stale_outside = reference_problems(contracts, rep.cases)
+    errors.extend(ref_errors)
+    registry = bi.load_registry(SUITE_ROOT)
+    if registry is not None:
+        errors.extend(bi.registry_problems(registry, contracts, bi.table_names(SUITE_ROOT, registry)))
+    by_id = {c.id: c for c in rep.cases}
+    for case in rep.cases:
+        twin = case.get("control_of")
+        if twin is None:
+            continue
+        other = by_id.get(twin)
+        if other is None:
+            errors.append("%s: control_of names unknown case %s" % (case.id, twin))
+        elif other["expect"]["outcome"] != "success":
+            errors.append("%s: control_of %s is not a passing case" % (case.id, twin))
+        elif not set(case.contract_ids()) & set(other.contract_ids()):
+            errors.append("%s: control_of %s shares no contract with it" % (case.id, twin))
     print("cases: %d (%d mandatory)" % (len(rep.cases), sum(1 for c in rep.cases if c.mandatory)))
     print("contracts: %d" % len(contracts))
     print("profiles: %s" % ", ".join(sorted(profiles)))
     print("coverage gaps: %d, uncovered mandatory contracts: %d, unresolved contracts: %d" % (
         len(problems["gaps"]), len(problems["uncovered_contracts"]), len(problems["unresolved"])))
+    lang_profiles = [p for p in profiles.values() if p.data["kind"] == "language-gate"]
+    for p in lang_profiles:
+        scope = lang.Scope(p, contracts, rep.cases, default_stdlib_root())
+        no_line, no_control = scope.oracle_obligations()
+        print("language scope (%s): %d contracts, %d required aspects, %d missing mappings, %d evidence cases, "
+              "%d cross-surface cases; negatives %d (%d without rejection.line, %d without control_of)" % (
+                  p.name, len(scope.contracts), sum(1 for c in scope.contracts.values() for a in c["aspects"].values()
+                                                    if a == "required"),
+                  len(scope.gaps()), len(scope.required_cases()), len(scope.cross_surface), len(scope.negatives()),
+                  len(no_line), len(no_control)))
+        if registry is not None:
+            print("builtin registry: %d rows, %d without a calling language case" % (
+                len(registry.get("rows", [])), len(scope.builtin_gaps(registry))))
+    if stale_outside:
+        print("stale references outside the language scope (reported, not gated): %d" % len(stale_outside))
     if errors:
         print("VALIDATION FAILED (%d problems):" % len(errors))
         for e in errors:
@@ -140,6 +175,29 @@ def cmd_validate(args):
         return 1
     print("validation OK")
     return 0
+
+
+def language_contract_ids(contracts):
+    return {cid for cid, c in contracts.items() if c.get("scope") == "language"}
+
+
+def reference_problems(contracts, cases):
+    """Reference errors of the language scope, and stale path references outside it (#1400, MECH-01)."""
+    errors, stale = [], []
+    language = language_contract_ids(contracts)
+    for cid, c in sorted(contracts.items()):
+        if cid in language:
+            errors.extend("contract %s: %s" % (cid, p)
+                          for p in refs_mod.check_language_contract_refs(c.get("spec_refs", []), SUITE_ROOT))
+        else:
+            stale.extend("contract %s: %s" % (cid, r) for r in refs_mod.stale_refs(c.get("spec_refs", []), SUITE_ROOT))
+    for case in cases:
+        if set(case.contract_ids()) & language:
+            errors.extend("case %s: %s" % (case.id, p)
+                          for p in refs_mod.check_language_case_refs(case["spec_refs"], SUITE_ROOT))
+        else:
+            stale.extend("case %s: %s" % (case.id, r) for r in refs_mod.stale_refs(case["spec_refs"], SUITE_ROOT))
+    return errors, stale
 
 
 def select_cases(rep, profile, args):
@@ -173,6 +231,11 @@ def cmd_run(args):
     if profile.data["kind"] == "release-gate":
         members = [profiles[m] for m in profile.data["members"]]
         selected_all = [c for c in rep.cases if any(m.selects(c) for m in members)]
+    elif profile.data["kind"] == "language-gate":
+        contracts, _ = cov.load_contracts(SUITE_ROOT)
+        stdlib = os.path.abspath(args.stdlib_root) if args.stdlib_root else default_stdlib_root()
+        required = lang.Scope(profile, contracts, rep.cases, stdlib).required_cases()
+        selected_all = [c for c in rep.cases if c.id in required]
     else:
         selected_all = [c for c in rep.cases if profile.selects(c)]
     filtered = select_cases(rep, None, args)
@@ -207,6 +270,7 @@ def cmd_run(args):
         "profile": profile.name,
         "profile_sha256": sha256_file(profile.path),
         "profile_members": profile.data.get("members", []),
+        "engine": info.get("engine") or adapter.name,
         "adapter": {"name": adapter.name, "config": os.path.relpath(adapter.path, SUITE_ROOT)
                     if adapter.path.startswith(SUITE_ROOT) else adapter.path,
                     "config_sha256": sha256_file(adapter.path), "overrides": overrides, "info": info},
@@ -330,6 +394,87 @@ def render_summary_md(s):
     return "\n".join(lines)
 
 
+def load_runs(dirs):
+    """[(summary, {id: record})] for each result directory."""
+    out = []
+    for d in dirs:
+        summary = load_json(os.path.join(d, "summary.json"))
+        records = {}
+        with open(os.path.join(d, "results.jsonl")) as fh:
+            for line in fh:
+                rec = json.loads(line)
+                records[rec["id"]] = rec
+        out.append((summary, records))
+    return out
+
+
+def language_profile(profiles, name):
+    if name:
+        p = profiles[name]
+        if p.data["kind"] != "language-gate":
+            raise SystemExit("profile %s is not a language gate" % name)
+        return p
+    found = [p for p in profiles.values() if p.data["kind"] == "language-gate"]
+    if len(found) != 1:
+        raise SystemExit("name the language gate profile with --profile")
+    return found[0]
+
+
+def cmd_report(args):
+    """The language-only report: source -> rule -> aspect -> cases -> verdict per engine (#1400)."""
+    rep = discover(SUITE_ROOT)
+    profiles = load_profiles(SUITE_ROOT)
+    profile = language_profile(profiles, args.profile)
+    contracts, _ = cov.load_contracts(SUITE_ROOT)
+    stdlib = os.path.abspath(args.stdlib_root) if args.stdlib_root else default_stdlib_root()
+    scope = lang.Scope(profile, contracts, rep.cases, stdlib)
+    engines = lang.group_runs(load_runs(args.results or []))
+    doc = lang.build_report(scope, engines, suite_tree_hash(), git_info(SUITE_ROOT), bi.load_registry(SUITE_ROOT))
+    out = os.path.abspath(args.out or os.path.join(SUITE_ROOT, "reports", "language"))
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "language-report.json"), "w") as fh:
+        json.dump(doc, fh, indent=1, sort_keys=True)
+    with open(os.path.join(out, "language-report.md"), "w") as fh:
+        fh.write(lang.render_report_md(doc))
+    print("language contracts: %d; required aspects: %d; missing mappings: %d; cross-surface cases: %d" % (
+        doc["contracts_in_scope"], doc["required_aspects"], len(doc["missing_mappings"]),
+        len(doc["cross_surface_cases"])))
+    for e in doc["engines_reported"]:
+        print("engine %s: %s" % (e, ", ".join("%d %s" % (n, v) for v, n in doc["totals"][e].items() if n)))
+    print("written: %s" % out)
+    return 0
+
+
+def cmd_language_gate(args, profiles):
+    rep = discover(SUITE_ROOT)
+    profile = profiles[args.profile]
+    contracts, cerrs = cov.load_contracts(SUITE_ROOT)
+    ref_errors, _ = reference_problems(contracts, rep.cases)
+    lang_errors = cerrs + ref_errors
+    stdlib = os.path.abspath(args.stdlib_root) if args.stdlib_root else default_stdlib_root()
+    scope = lang.Scope(profile, contracts, rep.cases, stdlib)
+    loaded = load_runs(args.results)
+    engines = lang.group_runs(loaded)
+    current = suite_tree_hash()
+    registry = bi.load_registry(SUITE_ROOT)
+    if registry is not None:
+        lang_errors = lang_errors + bi.registry_problems(registry, contracts, bi.table_names(SUITE_ROOT, registry))
+    reasons = lang.gate_reasons(scope, engines, current, lang_errors + rep.errors, registry)
+    doc = {"schema": "ocs-gate/2", "gate": profile.name, "kind": "language-gate",
+           "verdict": "PASSED" if not reasons else "NOT PASSED", "reasons": reasons,
+           "claim": {"suite_version": release_meta()["suite_version"], "suite_tree_sha256": current,
+                     "language_contract": release_meta()["language_contract"], "scope": "language",
+                     "engines": {e: [lang.run_revision(r) for r in v["runs"]] for e, v in sorted(engines.items())},
+                     "contracts": len(scope.contracts), "required_cases": len(scope.required_cases())}}
+    if args.out:
+        with open(args.out, "w") as fh:
+            json.dump(doc, fh, indent=2, sort_keys=True)
+    print("Language gate %s: %s" % (profile.name, doc["verdict"]))
+    for r in reasons:
+        print("  - " + r)
+    return 0 if not reasons else 1
+
+
 def load_results(dirs):
     merged = {}
     runs = []
@@ -413,6 +558,8 @@ def cmd_gate(args):
     rep = discover(SUITE_ROOT)
     profiles = load_profiles(SUITE_ROOT)
     gate = profiles[args.profile]
+    if gate.data["kind"] == "language-gate":
+        return cmd_language_gate(args, profiles)
     contracts, cerrs = cov.load_contracts(SUITE_ROOT)
     results, runs = load_results(args.results)
     reasons = []
@@ -595,10 +742,17 @@ def main(argv=None):
     p = sub.add_parser("coverage", help="compute contract coverage")
     p.add_argument("--results", action="append")
     p.add_argument("--out")
-    p = sub.add_parser("gate", help="evaluate a release gate or milestone profile")
+    p = sub.add_parser("gate", help="evaluate a release gate, the language gate or a milestone profile")
     p.add_argument("--profile", default="full-release")
-    p.add_argument("--results", action="append", required=True)
+    p.add_argument("--results", action="append", required=True,
+                   help="a run directory (repeat it: the language gate takes one run per engine)")
+    p.add_argument("--stdlib-root")
     p.add_argument("--out")
+    p = sub.add_parser("report", help="the language-only report: rule -> aspect -> cases -> verdict per engine")
+    p.add_argument("--profile", help="the language gate profile (default: the only one)")
+    p.add_argument("--results", action="append", help="a run directory, one per engine (repeatable)")
+    p.add_argument("--stdlib-root")
+    p.add_argument("--out", help="directory for language-report.json and language-report.md")
     p = sub.add_parser("diff", help="differential comparison of two runs")
     p.add_argument("--left", required=True)
     p.add_argument("--right", required=True)
@@ -613,4 +767,4 @@ def main(argv=None):
         ap.print_help()
         return 2
     return {"validate": cmd_validate, "list": cmd_list, "run": cmd_run, "coverage": cmd_coverage,
-            "gate": cmd_gate, "diff": cmd_diff, "mutate": cmd_mutate}[args.cmd](args)
+            "gate": cmd_gate, "report": cmd_report, "diff": cmd_diff, "mutate": cmd_mutate}[args.cmd](args)

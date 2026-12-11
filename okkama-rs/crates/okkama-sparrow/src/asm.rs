@@ -311,6 +311,11 @@ pub fn disassemble(program: &Program) -> String {
         }
         out.push_str("}\n");
     }
+    for site in &program.unimplemented {
+        out.push_str("unimplemented ");
+        quote(&mut out, &site.file);
+        out.push_str(&format!(" {}\n", site.line));
+    }
     out
 }
 
@@ -823,6 +828,10 @@ impl Parser<'_> {
                     }
                     self.punct("}")?;
                     program.tests = Some(tests);
+                }
+                "unimplemented" => {
+                    let file = self.string()?;
+                    program.unimplemented.push(crate::Unimplemented { file, line: self.u32()? });
                 }
                 other => {
                     self.at -= 1;

@@ -316,17 +316,11 @@ fn handle(request: &Json) -> Reply {
     if mode == "check" {
         return Reply::new(&mode, "accepted", "check");
     }
-    // Исполняемой программе нужна точка входа (текст Perl-интерпретатора).
-    if module.entry.is_none() && !testing {
-        return Reply::rejected(
-            &mode,
-            "check",
-            "semantic",
-            format!(
-                "{}: semantic error: Program requires main() declaration\n",
-                source.name()
-            ),
-        );
+    // Исполняемой программе нужна точка входа: отказ до исполнения (#1436).
+    if !testing
+        && let Err(report) = okkama_compiler::commands::require_entry(&module, source)
+    {
+        return Reply::rejected(&mode, "check", "semantic", report.text);
     }
     run(&mode, &module, request)
 }

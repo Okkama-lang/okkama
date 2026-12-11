@@ -127,17 +127,34 @@ fn match_statements() {
     );
 }
 
-/// #288: a case guard is not part of the language; the parser says so at
-/// `if` instead of expecting the case's block.
+/// #1242: `case P [, P…] if cond` before a block or `: value;` is a guarded
+/// case; the guard covers every pattern of the case. A `catch` takes none.
 #[test]
-fn a_case_guard_is_refused_by_name() {
-    for body in ["match m { case Maybe.some(x) if x > 0 { x; } else { 0; } }", "match n { case 1, 2 if true: 1; }"] {
-        let (message, found, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
-        assert_eq!(
-            (message.as_str(), found.as_str()),
-            ("Case guards are not supported; test the binding inside the case.", "if"),
-            "{body}"
-        );
+fn a_case_guard_follows_the_patterns() {
+    for (body, expected) in [
+        (
+            "match m { case Maybe.some(x) if x > 0 { x; } else { 0; } }",
+            "(MatchStatement subject=m cases=[(MatchCase patterns=[(call (. Maybe some) x)] guard=(> x 0) body={x})] else={0})",
+        ),
+        (
+            "match n { case _ if n < 0: 1; case _: 0; }",
+            "(MatchStatement subject=n cases=[(MatchCase patterns=[_] guard=(< n 0) body={1})] else={0})",
+        ),
+        (
+            "match n { case 1, 2 if f(n): 1; }",
+            "(MatchStatement subject=n cases=[(MatchCase patterns=[1 2] guard=(call f n) body={1})] else=_)",
+        ),
+    ] {
+        assert_eq!(body_sexpr(body), expected, "{body}");
+    }
+    for (body, expected) in [
+        ("match n { case 1 if { 1; } }", "Expect expression."),
+        ("match n { case 1 if : 1; }", "Expect expression."),
+        ("try { f(); } catch E.bad(x) if x > 0 { 0; }", "Catch patterns take no guard; test the error inside the catch."),
+        ("try { f(); } catch e is Error if true { 0; }", "Catch patterns take no guard; test the error inside the catch."),
+    ] {
+        let (message, _, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
+        assert_eq!(message, expected, "{body}");
     }
 }
 
@@ -479,4 +496,39 @@ fn single_multiple_and_nested_for_bindings_still_parse() {
         body_sexpr("for table -> key, value { key; }"),
         "(ForStatement source=table bindings=[(ForBinding name=key) (ForBinding name=value)] body={key})"
     );
+}
+
+#[test]
+fn an_ellipsis_statement_is_a_stub() {
+    // #1402: `...` stands alone. Its `;` follows the expression statement's rule: optional before the block's `}`,
+    // required before another statement.
+    assert_eq!(body_sexpr("..."), "(UnimplementedStatement)");
+    assert_eq!(body_sexpr("...;"), "(UnimplementedStatement)");
+    assert_eq!(
+        body_sexpr("if ready { ... } else { ...; } ...; 1;"),
+        "(IfStatement condition=ready then={(UnimplementedStatement)} else={(UnimplementedStatement)}); \
+         (UnimplementedStatement); 1"
+    );
+    // Ranges and variadic unpacking parse as before.
+    assert_eq!(
+        body_sexpr("let r = 0..3; let s = 0..=3; take(xs...);"),
+        "(LetStatement name=r type=_ value=(.. 0 3)); (LetStatement name=s type=_ value=(..= 0 3)); \
+         (call take (... xs))"
+    );
+    // It is not a value or an argument placeholder.
+    for (body, expected) in [
+        ("... 1;", "Expect \";\" after \"...\"."),
+        ("...\nlet y = 1;", "Expect \";\" after \"...\"."),
+        ("let x = ...;", "Expect expression."),
+        ("book(...);", "Expect expression."),
+        ("return ...;", "Expect expression."),
+        ("throw ...;", "Expect expression."),
+        ("defer ...;", "Expect expression."),
+        ("let y = if ready: ... else: 1;", "Expect expression."),
+        ("let y = if ready: 1 else: ...;", "Expect expression."),
+        ("match code { case 1: ...; case _: 2; }", "Expect expression."),
+        ("let z = match code { case 1: ...; case _: 2; };", "Expect expression."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
 }

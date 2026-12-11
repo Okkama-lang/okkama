@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.placement",
+  "title": "`...` stands wherever a statement does",
+  "purpose": "Observe the startup warnings of stubs in every kind of body.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/places.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "4\n"
+    },
+    "stderr": {
+      "text": "unimplemented at \"lib/places.ok\" line 8\nunimplemented at \"lib/places.ok\" line 14\nunimplemented at \"lib/places.ok\" line 18\nunimplemented at \"lib/places.ok\" line 23\nunimplemented at \"lib/places.ok\" line 36\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs and the rulings of 2026-12-12",
+    "expected_basis": "Owner 2026-12-12: `...` is legal in a constructor (a branch and a whole body), a successor action, an anonymous action and destroy; every site warns once, lines ascending; none runs (Ticket(4) takes the written branch; no Stall is made)."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,10 @@
+module lib/rates v1.0.0;
+
+role Rates {
+    rate() is int;
+    fake {
+        rate() is int {
+            ...
+        }
+    }
+}

@@ -1,6 +1,19 @@
 module app v1.0.0;
 
+import "io/stdout" take Stdout;
+
 main() is int {
-    let x = 0x8000_0000_0000_0000;
+    let out = Stdout();
+    out.writeln(0x7FFF_FFFF_FFFF_FFFF.string());
+    out.writeln(0x8000_0000_0000_0000.string());
+    out.writeln((0x8000_0000_0000_0000 == 9223372036854775808).string());
+    out.writeln((-0x8000_0000_0000_0000).string());
+    out.writeln((-0x8000_0000_0000_0001).string());
+    out.writeln(0X1_0000_0000_0000_0000_0000_0000_0000_0000.string());
+    out.writeln(0x200000000000000000000000000000000.string());
+    out.writeln(0xffff_FFFF_ffff_FFFF_ffff_FFFF_ffff_FFFF_f.string());
+    out.writeln(0b100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000.string());
+    out.writeln(0B1_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_0.string());
+    out.writeln((0x1_0000_0000_0000_0000 - 0b1).string());
     0;
 }

@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.int.exact-beyond-int64",
+  "title": "int arithmetic is exact beyond signed 64-bit",
+  "purpose": "int is an exact integer: results beyond signed 64-bit do not wrap (R01).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.INT-OVERFLOW",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "9223372036854775808\n-9223372036854775809\n18446744073709551614\n9223372036854775808\n9223372036854775808\n0\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.2",
+    "contracts/DISCREPANCY-LEDGER.md#D-016"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS 0.1.0 from the cited contract text",
+    "expected_basis": "language owner decision R01 (OIR-1 \u00a723, 20.10.2026), superseding D-016 of 19.10.2026: int is an exact bigint, so +, -, * and unary minus never wrap; MIN % -1 is 0."
+  },
+  "status": "mandatory",
+  "notes": "Formerly L02.int.overflow-wraps: the id asserted the opposite of the claim, so it was retired (SPECIFICATION 3; #1400, MECH-06). D-016 (wrap as in Go) was superseded by R01.",
+  "defects": [
+    "DEF-005"
+  ]
+}

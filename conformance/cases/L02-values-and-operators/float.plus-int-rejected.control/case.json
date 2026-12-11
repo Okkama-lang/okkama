@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.float.plus-int-rejected.control",
+  "title": "positive control of L02.float.plus-int-rejected",
+  "purpose": "The fixture of L02.float.plus-int-rejected with its one offending expression repaired (`1.5 + 1.0` for `1.5 + 1`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.FLOAT",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.float.plus-int-rejected",
+    "expected_basis": "The program of L02.float.plus-int-rejected with `1.5 + 1.0` in place of `1.5 + 1`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

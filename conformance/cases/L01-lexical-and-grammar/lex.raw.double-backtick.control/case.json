@@ -1,0 +1,42 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.raw.double-backtick.control",
+  "title": "positive control of L01.lex.raw.double-backtick",
+  "purpose": "The fixture of L01.lex.raw.double-backtick with its one offending expression repaired (````x```` for ```x```): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.RAW-STRINGS",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "LEX.INVALID-CHARACTERS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.lex.raw.double-backtick",
+    "expected_basis": "The program of L01.lex.raw.double-backtick with ````x```` in place of ```x```; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

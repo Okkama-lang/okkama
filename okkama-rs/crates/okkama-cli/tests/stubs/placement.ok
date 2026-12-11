@@ -1,0 +1,55 @@
+module placement;
+
+import "io/stdout" take Stdout;
+
+role Pricing {
+    price() is int;
+    fake {
+        price() is int {
+            ...
+        }
+    }
+}
+
+object Item {
+    has cents is int;
+
+    Item(cents is int) {
+        if cents < 0 {
+            ...
+        }
+        self.cents = cents;
+    }
+
+    Item(name is string) {
+        ...
+    }
+
+    destroy {
+        ...;
+    }
+
+    priced(more is int) is ^Item {
+        ...
+    }
+
+    test "inside an object" {
+        ...
+    }
+}
+
+test "module test" {
+    let p is Pricing = Pricing.fake();
+    p.price();
+}
+
+main() is int {
+    let f = (n is int) is int {
+        ...
+    };
+    if false {
+        ...
+    }
+    Stdout().writeln("main");
+    0;
+}

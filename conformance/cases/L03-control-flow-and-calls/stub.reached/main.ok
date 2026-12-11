@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/shop" take Shop;
+
+main() is int {
+    let out = Stdout();
+    defer out.writeln("deferred");
+    out.writeln(Shop().price(true).string());
+    out.writeln(Shop().price(false).string());
+    out.writeln("unreachable");
+    0;
+}

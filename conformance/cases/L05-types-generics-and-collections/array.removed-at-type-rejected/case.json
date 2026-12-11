@@ -30,11 +30,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.6"
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
   ],
   "budget": {
     "timeout_s": 30
@@ -43,5 +48,6 @@
     "origin": "authored for #251",
     "expected_basis": "spec 6.6 and #251: removed_at(index is int)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.removed-at-type-rejected.control"
 }

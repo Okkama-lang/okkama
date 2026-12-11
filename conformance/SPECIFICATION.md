@@ -2,9 +2,12 @@
 
 This document is normative for the suite itself: how cases are written, how an
 implementation is driven, how observations are judged and what a conformance
-claim means. It does not define the Okkama language; the language contract is
-`docs/okkama-spec-11072026.md` together with the authorities recorded in
-`contracts/` and `contracts/DISCREPANCY-LEDGER.md`.
+claim means. It does not define the Okkama language. The language contract is,
+in this order (owner ruling DEC-01 of #1400, 2026-12-12): the owner's rulings
+(issue texts, `docs/map/decisions.md`, `contracts/DISCREPANCY-LEDGER.md`), then
+`docs/agents/language.md`, then the Bible's appendices A and B, then the Bible's
+chapters (`docs/OkkamaBible/chapters/en`). `docs/OkkamaBook.md` is narrative
+only; an implementation is evidence, never an oracle.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
@@ -49,6 +52,17 @@ A claim MUST name: suite version and tree hash; language contract document and
 date; standard-library root and tree hash; the gate profile and its members;
 platform/environment; implementation name, revision and configuration
 (`ocs gate --out` writes exactly these fields).
+
+The **language gate** (`profiles/language-core.json`, #1400) is a separate claim
+about the language alone. It passes only when, for every engine the profile
+names, a run of the same suite tree and the same implementation revision has
+PASS for every mandatory case that is evidence for a `scope: language` contract;
+every required aspect of those contracts has evidence; no such contract is
+unresolved or deferred; their references resolve; and every language negative
+names its diagnostic line and its positive control (§5). A case that imports a
+standard module outside the profile's `std_allow_list`, or needs an environment
+outside its `environment_within`, is cross-surface: it is not evidence for a
+language rule. `ocs report` writes the per-rule, per-engine verdicts.
 
 A **milestone** (`bootstrap`, `frontend`) or a single **release-member**
 profile can pass on its own; its report says "not a release claim" and MUST
@@ -109,7 +123,17 @@ validator the runner executes. Required keys: `schema`, `id`, `title`,
 `purpose`, `level`, `contracts` (contract id + aspects), `mode`, `sources`,
 `entry`, `expect`, `spec_refs`, `budget.timeout_s`, `provenance.origin`,
 `provenance.expected_basis`, `status`. Optional: `support`, `args`, `stdin`,
-`env`, `requires`, `harness`, `notes`, `defects`.
+`env`, `requires`, `harness`, `notes`, `defects`, `control_of`.
+
+* `expect.rejection.line` (`{file, line}`) names the source file and one-based
+  line of the first diagnostic of a rejection at one stage (line 0: a
+  diagnostic about the whole file, such as a module without `main`). The adapter reports
+  it as `failure.location`; a missing or different location fails the case. It
+  proves that a negative reaches the intended check; there is no column, because
+  columns move with formatting.
+* `control_of` names the passing case that differs from this negative in the one
+  offending expression (its positive control). It must exist, succeed and share
+  a contract with the negative.
 
 * `sources` lists the module files passed to the implementation (several
   files of one module form a multi-file module); `support` lists imported or
@@ -244,7 +268,15 @@ resources they create. A fixture that fails to start BLOCKS the case.
 
 `contracts/*.json` (schema `ocs-contracts/2`) inventory contracts with status
 `mandatory`, `unresolved`, `deferred` or `informative` and a requirement for
-each aspect (`required` or `n/a: <justification>`). Standard-library contracts
+each aspect (`required` or `n/a: <justification>`). Every inventory and every
+contract has a `scope`: `language`, `tooling`, `native-abi`, `stdlib`,
+`application` or `cross-surface`; a contract whose scope differs from its
+inventory's gives a `scope_rationale`. An N/A names a reason specific to its
+rule: the generic sentences of the first inventory are refused. A `language`
+contract cites authorities only (§ opening), each Markdown one with an anchor
+(a heading's section number or slug); a case mapped to it cites references
+that resolve. `ocs validate` fails on a stale path or anchor in the language
+scope and counts the stale ones elsewhere. Standard-library contracts
 are generated per module from a scan of `std/` (`tools/inventory_std.py`);
 importing a module never counts as coverage. `ocs coverage` writes
 `coverage/matrix.json` (contract → cases → observed results) and

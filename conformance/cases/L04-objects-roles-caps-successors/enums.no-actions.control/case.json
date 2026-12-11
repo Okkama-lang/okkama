@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.no-actions.control",
+  "title": "positive control of L04.enums.no-actions",
+  "purpose": "The fixture of L04.enums.no-actions with its one offending expression repaired (`\"zeta\"` for `Unit.zeta.string()`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.enums.no-actions",
+    "expected_basis": "The program of L04.enums.no-actions with `\"zeta\"` in place of `Unit.zeta.string()`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -114,6 +114,11 @@ fn everything() -> Program {
     destroy.registers[0] = TypeRef(7);
     program.functions.extend([text, native, intrinsic, destroy]);
     program.tests = Some(vec![("works".into(), FuncRef(0))]);
+    // #1402: stub sites, a quote in a name included.
+    program.unimplemented = vec![
+        okkama_sparrow::Unimplemented { file: "app.ok".into(), line: 12 },
+        okkama_sparrow::Unimplemented { file: "lib/\"odd\".ok".into(), line: 1 },
+    ];
     program
 }
 
@@ -148,7 +153,10 @@ fn decoding_rejects_malformed_files() {
     assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 8"));
     // #1061: a file of the 0.6.0–0.6.4 format is refused by its version, not by an opcode.
     old[5] = 16;
-    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 19; rebuild the program)"));
+    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 20; rebuild the program)"));
+    // #1402: a file of the 0.6.7–0.7.8 format, without the stub sites, is refused by its version too.
+    old[5] = 19;
+    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 19"));
     for cut in [6, bytes.len() / 2, bytes.len() - 1] {
         assert!(decode(&bytes[..cut]).is_err(), "truncated at {cut}");
     }
@@ -162,11 +170,11 @@ fn decoding_verifies_the_program() {
     let mut program = sample();
     program.functions[0].code[0] = I::Const { dst: d(0), value: int("10") };
     let mut bytes = encode(&program).unwrap();
-    // Последний байт программы — маркер тестов (0); перед ним — entry `f0`
+    // Последний байт программы — число мест `...` (0, #1402), перед ним — маркер тестов (0), перед ним — entry `f0`
     // (тег 1, индекс 0). Ссылка на отсутствующую функцию ловится проверкой.
     let len = bytes.len();
-    assert_eq!(&bytes[len - 3..], &[1, 0, 0]);
-    bytes[len - 2] = 9;
+    assert_eq!(&bytes[len - 4..], &[1, 0, 0, 0]);
+    bytes[len - 3] = 9;
     assert!(decode(&bytes).unwrap_err().to_string().contains("invalid program"));
 }
 

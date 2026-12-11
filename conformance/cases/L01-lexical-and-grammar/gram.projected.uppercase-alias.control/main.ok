@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+object Number {
+    has origin is int;
+    Number(:origin);
+    
+    doubled() is int { origin * 2; }
+}
+
+main() is int {
+    0;
+}

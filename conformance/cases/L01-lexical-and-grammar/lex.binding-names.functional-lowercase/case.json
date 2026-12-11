@@ -31,12 +31,19 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#4.3",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2"
   ],
   "budget": {
     "timeout_s": 30
@@ -45,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 4.3 extends uppercase spellings only to let/for/catch; grammar arrow_bindings = IDENT (lowercase)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.binding-names.functional-lowercase.control"
 }

@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+object Desk {
+    Desk();
+
+    book(seat is int) is void {
+        ...
+    }
+}
+
+main() is int {
+    Desk().book(1);
+    0;
+}

@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.destroy.second-block",
+  "title": "an object declares at most one destroy",
+  "purpose": "MECH-13 g.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.DESTROY-BLOCK",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.1 and Bible A.2: one destroy block per object; a second is a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.destroy.second-block.control"
+}

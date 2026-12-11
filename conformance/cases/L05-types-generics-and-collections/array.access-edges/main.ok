@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let xs = [30, 10, 20];
+    out.writeln(xs.slice(1, 1).size().string(), " ", xs.slice(0, 3).map() -> v { v.string(); }.join(","), " ", xs.item(xs.size() - 1).string());
+    out.writeln([5].first().string(), " ", [5].last().string());
+    0;
+}

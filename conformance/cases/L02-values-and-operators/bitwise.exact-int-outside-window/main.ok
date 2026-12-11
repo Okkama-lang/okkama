@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln((1 << 63).string(), " ", (-1 >>> 1).string(), " ", (9223372036854775807 + 1).string());
+    let wide = 9223372036854775807 + 1;
+    out.writeln((wide & 1).string());
+    0;
+}

@@ -20,7 +20,7 @@ pub const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 /// который файл исполнить не может, отказывает ему по версии (#1061). 17 — SPB Champ
 /// (снят в #911) и пропущена; 18 — `resource.settle`, `resource.settle_unwind` (161, 162);
 /// 19 — `builder.sized` (163, #1171), `str.concat_n` (164, #1177).
-pub const VERSION: u16 = 19;
+pub const VERSION: u16 = 20;
 const MAGIC: &[u8; 4] = b"SPRW";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -479,6 +479,11 @@ pub fn encode(program: &Program) -> Result<Vec<u8>, CodecError> {
             }
         }
     }
+    writer.number(program.unimplemented.len() as u64);
+    for site in &program.unimplemented {
+        writer.text(&site.file);
+        writer.number(u64::from(site.line));
+    }
     if writer.bytes.len() > MAX_FILE_BYTES {
         return Err(CodecError {
             offset: None,
@@ -620,6 +625,11 @@ pub fn decode(bytes: &[u8]) -> Result<Program, CodecError> {
         }
         other => return Err(reader.error(format!("invalid tests tag {other}"))),
     };
+    let count = reader.count_of::<crate::Unimplemented>()?;
+    let mut unimplemented = Vec::with_capacity(count);
+    for _ in 0..count {
+        unimplemented.push(crate::Unimplemented { file: reader.text()?, line: reader.u32()? });
+    }
     if reader.at != bytes.len() {
         return Err(reader.error("trailing bytes after program"));
     }
@@ -637,6 +647,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, CodecError> {
         functions,
         entry,
         tests,
+        unimplemented,
     };
     program.verify().map_err(|error| CodecError {
         offset: None,
@@ -675,7 +686,7 @@ mod tests {
     /// record the new pair here.
     #[test]
     fn the_instruction_set_is_pinned_to_the_version() {
-        assert_eq!((VERSION, instruction_set_fingerprint()), (19, 12981115679014131677), "the instruction set changed: bump VERSION");
+        assert_eq!((VERSION, instruction_set_fingerprint()), (20, 12981115679014131677), "the instruction set changed: bump VERSION");
     }
 
     fn reader(bytes: &[u8]) -> Reader<'_> {

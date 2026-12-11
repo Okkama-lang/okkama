@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L00.src.declaration-before-module.control",
+  "title": "positive control of L00.src.declaration-before-module",
+  "purpose": "The fixture of L00.src.declaration-before-module with its one offending expression repaired (`module app v1.0.0;\n\nobject Marker {\n    Marker();\n}` for `object Marker {\n    Marker();\n}\n\nmodule app v1.0.0;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L00",
+  "contracts": [
+    {
+      "contract": "SRC.MODULE-DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L00.src.declaration-before-module",
+    "expected_basis": "The program of L00.src.declaration-before-module with `module app v1.0.0;\n\nobject Marker {\n    Marker();\n}` in place of `object Marker {\n    Marker();\n}\n\nmodule app v1.0.0;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

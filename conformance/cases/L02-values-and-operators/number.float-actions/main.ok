@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(2.7.floor().string(), " ", 2.2.ceil().string(), " ", 2.5.round().string(), " ", (-2.7).trunc().string());
+    out.writeln(0.0.exp().string(), " ", 1.0.ln().string(), " ", 8.0.log2().string(), " ", 1000.0.log10().string());
+    out.writeln(0.0.sin().string(), " ", 0.0.cos().string(), " ", 0.0.tan().string(), " ", 5.0.atan2(0.0).string());
+    out.writeln(2.25.sqrt().string(), " ", (-1.5).abs().string(), " ", (-1.5).sign().string(), " ", 2.0.pow(3.0).string());
+    out.writeln(2.0.min(3.0).string(), " ", 2.0.max(3.0).string(), " ", 9.5.clamp(0.0, 1.0).string());
+    out.writeln(1.5.finite().string(), " ", 1.5.nan().string());
+    0;
+}

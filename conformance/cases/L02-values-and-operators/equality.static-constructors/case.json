@@ -32,8 +32,8 @@
     }
   },
   "spec_refs": [
-    "https://github.com/Okkama-lang/okkama/issues/1348",
-    "https://github.com/Okkama-lang/okkama/issues/1349"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
   ],
   "budget": {
     "timeout_s": 30

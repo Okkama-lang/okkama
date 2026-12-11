@@ -1,0 +1,41 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.contextual.removed-word-action.control",
+  "title": "positive control of L01.lex.contextual.removed-word-action",
+  "purpose": "The fixture of L01.lex.contextual.removed-word-action with its one offending expression repaired (`nothing() is int` for `null() is int`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.CONTEXTUAL-NAMES",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "LEX.REMOVED-WORDS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.lex.contextual.removed-word-action",
+    "expected_basis": "The program of L01.lex.contextual.removed-word-action with `nothing() is int` in place of `null() is int`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

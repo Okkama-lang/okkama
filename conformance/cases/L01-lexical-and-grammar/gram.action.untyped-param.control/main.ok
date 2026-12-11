@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Calc {
+    Calc();
+    add(a is int) is int { a; }
+}
+
+main() is int {
+    0;
+}

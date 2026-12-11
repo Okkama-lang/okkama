@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+object Marker { Marker(); }
+
+main() is int {
+    0;
+}

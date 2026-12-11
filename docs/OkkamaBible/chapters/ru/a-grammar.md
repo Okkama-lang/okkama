@@ -87,7 +87,7 @@ next object panic return role self spawn take test throw true try
 ```text
 INT       = DIGITS                                       (* decimal, unbounded *)
           | ( "0x" | "0X" ) HEX { HEX | "_" }            (* "_" only between digits *)
-          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* based literals at most 2^63 - 1 *)
+          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* exact, unbounded, like decimal *)
 DIGITS    = digit { digit | "_" } ;                      (* "_" only between two digits *)
 FLOAT     = DIGITS "." DIGITS [ EXPONENT ]
           | DIGITS EXPONENT ;                            (* 1e5, 1.5E-3, 2e+10; no ".5", no "1." *)
@@ -267,11 +267,11 @@ block     = "{" { statement } "}" ;
 statement = let_stmt | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
-          | defer_stmt | confirm_stmt | block | expr_stmt ;
+          | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
 ```
 
-Последняя инструкция блока может опустить `;`, если это инструкция-выражение
-или компактный `if`. Инструкции `if`, `match`, `loop` и `try` принимают одну
+Последняя инструкция блока может опустить `;`, если это инструкция-выражение,
+компактный `if` или заглушка `...`. Инструкции `if`, `match`, `loop` и `try` принимают одну
 необязательную `;`.
 
 ```text
@@ -332,6 +332,7 @@ return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
 throw_stmt   = "throw" [ expression ] [ "if" expression ] ";" ;   (* bare: rethrow *)
 defer_stmt   = "defer" expression ";" ;                           (* an expression, not a block *)
 confirm_stmt = "confirm" expression [ "else" ( "throw" expression | "panic" expression ) ] ";" ;
+stub_stmt    = "..." ";" ;                                        (* code not written yet, §10.4 *)
 expr_stmt    = expression [ "if" expression ] ";" ;
 ```
 
@@ -340,6 +341,7 @@ expr_stmt    = expression [ "if" expression ] ";" ;
 - В условии `confirm` `else` у индекса принадлежит `confirm`; в
   `(xs[i] else 0)` это запасное значение.
 - `panic;` — синтаксическая ошибка: пишите `throw;`.
+- `...` — только инструкция: `let x = ...;` и `f(...)` — синтаксические ошибки.
 
 ```text
 try_stmt     = "try" block catch_clause { catch_clause } ;

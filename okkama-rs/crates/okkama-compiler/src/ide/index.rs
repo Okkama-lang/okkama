@@ -743,6 +743,10 @@ impl<'r, 'a> Builder<'r, 'a> {
                     for pattern in arm.values() {
                         self.expr(pattern, body, object);
                     }
+                    // The guard's binding `let`s repeat the body's: only its condition.
+                    if let Some(condition) = arm.condition() {
+                        self.expr(condition, body, object);
+                    }
                     self.block(&arm.body, body, object);
                 }
                 if let Some(block) = &found.else_block {
@@ -764,7 +768,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     self.block(&catch.body, body, object);
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 self.callee(callee, expr.span, body, object);
                 self.exprs(args, body, object);
             }

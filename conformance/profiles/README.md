@@ -13,5 +13,11 @@ status (`schema/profile.schema.json`).
 | `controlled-services` | release member | cases needing loopback networking, TLS or SQLite |
 | `full-release` | release gate | union of the four members, plus coverage and unresolved-contract checks |
 | `informative` | informative | unresolved and informative cases; never counted |
+| `language-core` | language gate | every mandatory case that is evidence for a `scope: language` contract, on each engine it names (#1400) |
 
 `ocs validate` fails if any mandatory case is selected by no release member.
+
+A language gate selects by contract scope, not by level: `levels` only bounds it. It names the engines it
+requires (`engines`, the labels adapters report in `--info`), the standard modules a language case may import
+(`std_allow_list`, owner ruling DEC-09) and the environments it offers (`environment_within`). A case outside
+those is cross-surface: it stays in the release gate but is not evidence for a language rule.

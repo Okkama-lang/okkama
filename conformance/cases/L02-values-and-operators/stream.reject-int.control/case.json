@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.stream.reject-int.control",
+  "title": "positive control of L02.stream.reject-int",
+  "purpose": "The fixture of L02.stream.reject-int with its one offending expression repaired (`out <- 42.string();` for `out <- 42;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.STREAM-WRITE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.stream.reject-int",
+    "expected_basis": "The program of L02.stream.reject-int with `out <- 42.string();` in place of `out <- 42;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

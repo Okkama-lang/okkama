@@ -31,9 +31,9 @@
     }
   },
   "spec_refs": [
-    "conformance/harness/okkama/conformance/check.ok",
-    "docs/okkama-spec-11072026.md#11.9",
-    "docs/okkama-spec-11072026.md#9.12"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.7",
+    "conformance/harness/okkama/conformance/check.ok"
   ],
   "budget": {
     "timeout_s": 30

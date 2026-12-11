@@ -36,6 +36,177 @@ the session's memory; older rulings live in the commits and tickets named.
 - Module const evaluation uses the same expression checker; its existing inability to store
   variant values is retained. No constant expressiveness is added for the otherwise
   inexpressible module-constant constructor row.
+## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
+
+- A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant
+  pattern (`Enum.case(…)` or `Enum.case` of a variant, error enums included) on a role-typed subject is rejected.
+  Wording, at the pattern: `Variant pattern Coded.coded(code) cannot take apart a value of role type Error; match on
+  a value of the enum type Coded`. The same text for a plain role and `Error`, at the top of a `match` (the scalar
+  path, which used to read the pattern as a value: `Undefined variable "code"`) and in a payload of role type
+  (which said `Pattern … cannot match payload "f" of type R`).
+- The refused pattern's names exist with the error type (no cascade), and a `match` used as a value reports nothing
+  more about coverage. A payload-free enum case or any other value against a role keeps `Cannot compare R and E`.
+
+## Compiler findings of the #1400 review (#1433–#1437, 2026-12-12)
+
+- **Based literals** (owner 2026-12-07, #1400 A05; #1433): `0x`/`0b` literals are exact `int`s of any width, like
+  decimal; only bitwise operations keep the signed 64-bit window (a run failure outside it).
+- **Argument order** (owner 2026-12-12, DEC-03 option a; #1434): explicit arguments run in the order written, then
+  the left-out defaults in declaration order, for action calls (object, role, native) and constructors, shorthand
+  ones included; a shorthand constructor's omitted field defaults run inside the constructor, after its arguments.
+  Settled: THIR keeps arguments in parameter order and carries the evaluation order beside them (`Call.order`),
+  so every consumer that matches on `Call` keeps working; no temporaries are introduced.
+- **Public constants** (#1435): a public `const` is a public position; its type, inferred or declared, may not
+  reach a hidden type, also inside collections. `hidden const` may.
+- **Missing entry point** (owner 2026-12-12, DEC-07 option a; #1436): `okkama run` of a module without `main` is a
+  semantic error before execution (`FILE: semantic error: Program requires main() declaration`, no position);
+  `check` accepts the module and `run -t` runs its tests. Settled: one function, `commands::require_entry`, for the
+  CLI and the OCS path; `build`/`exec`/`sparrow`/playground are not changed by this ruling.
+- **Constant collections** (#1437): array and map differences in constants compute as at run time.
+
+## Literal subpatterns and case guards (#1241, #1242; owner's contract 2026-12-12, details settled by me)
+
+- Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md): inside a variant pattern, int literals
+  (decimal, hex, binary, leading `-`), string, char, `true`/`false`, payload-free enum cases; floats refused (`Float
+  patterns are not supported; compare in the case body`); a constant's name binds and keeps #1244's error. An int,
+  string or char column is covered by `_` or a name only (witness `_`), bool by `true` and `false`, an enum by its
+  cases. Scalar `match` uses the same checker; only acceptance change: a bool `match` with `true` and `false` is
+  exhaustive. Guards `case P [, P…] if cond` (block or compact), one guard for all patterns, `bool`, bindings
+  borrowed, patterns first then the guard, false continues; a guarded row never covers but can be unreachable; it may
+  call and throw; no await (`Guards cannot await; await before the match`); no guards in `catch`; scalar guards.
+- Settled, 2026-12-12: literals are `thir::Pat::Value` of a `Constant` whose type equals the payload's exactly; an
+  int literal in a float payload gets the float message; an int literal in a byte payload is refused like a scalar
+  byte `match` refuses it (`Cannot compare byte and int` there, `Pattern 7 cannot match payload` here). `Op.add(x)`
+  is `Wrong number of variant pattern bindings`.
+- Settled: one redundancy wording for both matches: a flat repeat of an earlier unguarded row's case or literal is
+  `Duplicate variant pattern` (an enum or variant case) or `Duplicate case pattern` (a literal or bool), any other
+  cover `Unreachable case: earlier cases already cover P`. A scalar pattern the checker cannot see into (a local, a
+  call, a cast, a float) is checked as a guarded `_` and never reported, so nothing the base accepted is refused.
+- Settled: a guard is THIR `MatchArm.guard`, a block of the arm's binding `let`s (payload reads, borrows) and the
+  condition; the arm body re-reads them. The decision tree gets `Decision::Guard { row, fail }`; a guarded match
+  enters its shared arms and subtrees through `join`, because a guard may rebind a successor local (an `if`
+  expression in the guard); unguarded matches keep their bytecode (1732 programs identical). The witness of a column
+  no unguarded row names is `_` in the flat path too (the walk's answer).
+- Settled messages: `Guard must be bool, got T` (the `expect` wording), `Catch patterns take no guard; test the
+  error inside the catch.` (parse error at `if`).
+- Owner, 2026-12-12 (the two open questions): `case _ if cond` is allowed in variant and scalar matches as a
+  guarded remainder: it never covers and is an error (`Unreachable case: earlier cases already cover _`) only when
+  earlier unguarded rows cover every value; it may stand before other cases. Names in a scalar `match` keep their
+  meaning (a value compared by `==`, no binding), so a scalar guard reads the subject: `case _ if n < 0`.
+- Settled: only `_` alone takes a guard (`case _, 1 if c` stays `Undefined variable "_"`); unguarded `case _` is
+  still the `else`. THIR `PatKind::Wild` at the top: a guarded wildcard row in the tree, and the scalar lowering
+  tests no pattern for it, only the guard.
+
+## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
+
+- Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,
+  `Script=`/`sc=`, `scx=`, Alphabetic, White_Space, Uppercase, Lowercase, Emoji, `\pL`; negation `\P` only
+  (`\p{^…}` a syntax error); loose names (case, `_`, `-`, spaces); an unknown name a syntax error at its offset
+  quoting it; inside classes; Unicode 17.0.0 from our own generated tables, not regex-syntax's; ignore_case leaves the
+  set as it is, ascii cuts it to ASCII; every valid pattern keeps its meaning.
+- Settled, 2026-12-12: names resolve when the pattern is parsed, in `okkama_runtime_core::regex_dialect`, so `okkama
+  check` sees an unknown name. Tables: UCD files committed with SHA-256 in tools/data/ucd-17.0.0 (no fetch at
+  generation), generator `tools/generate-unicode-properties.py`; General_Category and Script as runs (start + value),
+  Script_Extensions as the ScriptExtensions.txt ranges over Script, binary properties as ranges. All UCD aliases of the
+  supported values count (`Grek`, `Qaac`, `punct`, `Combining_Mark`, `space`, `WSpace`…).
+- Settled: the quoted name is the text between the braces as written (`unknown Unicode property "sc=Foo"`), the
+  offset its first scalar; `CompileFailure::UnknownProperty(offset, length)` replaces #1197's `Unsupported`; prepare's
+  map reports it as status 1, kind 0 with `length`. An empty or unclosed name, `^`, or `\p` before anything but an
+  ASCII letter is plain `invalid regex expression` at that scalar. `\pLu` is `\pL` then `u`.
+- Settled: loose matching folds ASCII only (no Unicode case, no `is` prefix); `_`, `-` and U+0020 drop anywhere, also
+  around `=`; inside braces verbose mode keeps spaces and `#` as part of the name. A property in a class is like `\d`:
+  never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
+- Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
+  are unknown names now.
+## Variants with payloads are map keys (#289, owner sketch accepted 2026-12-12)
+
+- A variant is a key type when every payload of every case is a key type: scalar, payload-free enum, value object
+  (#212) or key variant, recursively; a variant holding itself qualifies (values are finite trees). Objects may hold
+  key-variant fields. Arrays, maps, roles, any, caps, actions and Futures are not.
+- Runtime: a variant value is its case's layout object (IR `Variant.cases`), so Sparrow keys it as `Key::Object(case
+  layout, payload keys)`: equality is tag then payloads, and order is case declaration order (layouts are numbered
+  in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
+- A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
+  `Registry::mark_key_params`.
+## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
+
+1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
+2. `run`, `exec` and `sparrow` warn of the sites of the production code they load; `run -t` also of those in test
+   and fake bodies (an imported module's fakes too; its own tests are not loaded, so they do not warn).
+3. The file is spelled as diagnostics spell it; warnings follow module load order, lines ascending in a file.
+4. `...` stands wherever a statement does (constructor, destroy, successor and anonymous actions, main, tests,
+   fakes); where an expression is required (`let x = ...;`, `f(...)`, `defer ...;`, a compact `if` branch, a
+   compact `case p: …;`) it is a parse-stage syntax error.
+
+## `...` stubs: how the sites are named, kept and warned of (#1402, 2026-12-12)
+
+Choices the owner's specification left open, settled in the implementation:
+- **The text is made in one place** (`okkama_runtime_core::failure::unimplemented_message`): the checker writes it
+  into the panic, Sparrow into each warning. A site is named as diagnostics name its file (the root as the user
+  gave it, an import relative to the current directory when under it, otherwise as found); a built `.spb` keeps
+  the name it was built with.
+- **One warning per site, not per line or message**: two stubs on one line warn twice, in column order. Order:
+  modules as loaded (imports first, the root's files last), then source order (ruled by the owner, see above);
+  conformance cases assert it exactly.
+- **The sites are a table of the artifact, SPB 20**, not code: an imported action nothing calls is never lowered,
+  and its site must still warn. A new table is an incompatible format change, so the version grows (the #1061
+  rule) and every assembly header moves with it; an optional trailing section was rejected because a 0.7.8
+  runtime would refuse such a file only by "trailing bytes".
+- **Who warns**: every launch that runs the program's code (`okkama run`, `okkama exec`, `sparrow`, `okkama run -t`
+  once per run, the playground, the conformance adapter), through the runtime's stderr writer, before any code.
+  Not `okkama check`, `lint` or the LSP (no lint rule, per the specification), and not a worker process (the
+  launch that started it already warned).
+- **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
+  expression an unpack. Variadic parameters and ranges are unchanged.
+## The 0.8.0 language gate: scopes, anchors, report, gate and oracles (#1400 slices 1-3; owner 2026-12-12)
+
+- Owner, 2026-12-12: Fable's recommendations on DEC-01 to DEC-11 are accepted (okkama-docs
+  `docs/design/1400-fable-review.md`). DEC-01: owner rulings (issue texts, this file, the OCS ledger), then
+  `docs/agents/language.md`, then Bible appendices A and B, then the Bible chapters; the Book is narrative
+  only; the compiler is evidence, never an oracle. `conformance/release.json` names language.md and the Bible
+  of the release tree. DEC-09: a language case may import only io/stdout, operators, compare,
+  collections/iteration, cell, async/atomic and async/event; anything else makes it cross-surface.
+- Every OCS inventory and contract has a `scope` (language, tooling, native-abi, stdlib, application,
+  cross-surface); a contract whose scope differs from its inventory's gives a `scope_rationale`. The language
+  gate counts only `scope: language`. OUT set: TEST.RUNNER tooling; NATIVE.* native-abi; X.EXACT-TRANSPORT,
+  X.CONCURRENT-WRITERS cross-surface; X.MALFORMED-BOUNDARY, LEX.DECIMAL-LITERALS, VAL.DECIMAL-SPELLING stdlib.
+- A language contract cites only authorities, each Markdown one with an anchor: the heading's section number
+  (`docs/agents/language.md#3.4`, `.../a-grammar.md#A.2`) or its GitHub slug (`.../16-enums.md#exhaustiveness`);
+  `#NNNN` cites an issue. A case mapped to a language contract inherits its contracts' anchors. `ocs validate`
+  fails on a dead path or anchor in the language scope and on the two blanket N/A sentences; elsewhere stale
+  references are counted, not gated.
+- Evidence is per engine: the gate profile `profiles/language-core.json` names `sparrow-jit` and
+  `sparrow-interpreter`; the adapter reports the engine in `--info` (SPARROW_CORE_INTERPRET by the env_switch
+  rule), the run summary records it, and the gate requires one run per engine of one suite tree and one
+  implementation revision. Verdicts: missing-mapping, not-run, skipped, unsupported, failing, passing.
+- Stage tightening (MECH-03) settles each stage by running `okkama check`/`run` and the OCS endpoint; the
+  reference decides (Bible 4.9: types before execution, value-dependent failures at run time). The one
+  exception is `L00.entry.missing-main-fails`: DEC-07 makes it a rejection, `okkama run` still reports a
+  RuntimeError (#1436), so it keeps both stages until #1436 lands.
+- MECH-16: `expect.rejection.line` (file and one-based line, no column) and `control_of` (the passing twin).
+  The gate requires both for every language negative; the lines are recorded only after reading each
+  diagnostic against its source line, and a negative whose first diagnostic is an unrelated error is repaired,
+  never relined.
+- MECH-06/07/10: `L02.int.overflow-wraps` is retired for `L02.int.exact-beyond-int64` (D-016 superseded by
+  R01); CTRL.MATCH-EXHAUSTIVENESS is mandatory and D-024 closed; the projection contracts fold into
+  GRAM.REMOVED-SYNTAX (D-001), with the hollow positive and four duplicate `#projected` cases retired.
+- Owner, 2026-12-12 (after slices 1-3): `control_of` is required for every language negative, so the gate stays
+  closed until every twin exists; L07.catch.error-role-hides-fields keeps check/semantic at its line (a role is
+  not taken apart into an implementation's variant, grid C09; the message is #1438 and is not asserted); the 97
+  stale references outside the language scope are fixed in slice 10.
+- A positive control is the negative's fixture with the one offending expression repaired, as a sibling case
+  `<negative id>.control` in the negative's mode (check for a run-mode negative rejected before execution),
+  mapped `normal` to the negative's language contracts. Fixtures that differ only in the offending line share
+  one control. A control that is not accepted means the negative hides a second error: the fixture is repaired,
+  never the control loosened. Where check mode cannot contrast (a module without main), the control runs.
+- `rejection.line` 0 is a diagnostic about the whole file (a module without main names no line).
+- The builtin registry `contracts/builtins.json` is written from Bible appendix B; the compiler's `NAMES` table
+  is checked against it, so a builtin cannot be added without a row and a language contract.
+- Contracts whose accepted rule the implementation does not meet yet keep their old cases with a note naming
+  the ticket (LEX.BASED-LITERALS #1433; OBJ.EQUALITY, VAL.COMPOSITE-EQUALITY, COLL.ARRAY-SEARCH-SHAPE
+  #1349-#1352); the cases change with those tickets (slices 4 and 8), never to bless current behaviour.
+
+
 
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 

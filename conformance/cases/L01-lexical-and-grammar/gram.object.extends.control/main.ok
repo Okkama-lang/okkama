@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+object Base {
+    Base();
+}
+
+object Child {
+    Child();
+}
+
+main() is int {
+    0;
+}

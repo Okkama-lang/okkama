@@ -1,230 +1,233 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Grammar",
-  "description": "Grammar productions (docs/okkama-grammar-1.0.ebnf) plus productions the specification adds.",
+  "description": "Grammar productions (Bible appendix A and docs/agents/language.md 9; the parser is evidence, not the oracle).",
+  "scope": "language",
   "contracts": [
     {
       "id": "GRAM.IMPORT-FORMS",
       "title": "import \"path\" with optional `as name` and `take a, b`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#5.2",
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the forms (bare, as, take, as with take) are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; what each form binds is MOD.NAMESPACE, MOD.ALIAS and MOD.TAKE"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.OBJECT-DECL",
       "title": "object declarations with optional generic parameters and does clause",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.1"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; generic parameters and does lists are checked by GEN.* and ROLE.CONFORMANCE"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.HAS-DECL",
       "title": "has declarations with name lists, optional type and default",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.2"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; field typing and defaults are OBJ.FIELDS"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.CONSTRUCTOR-DECL",
       "title": "Full constructors, field shorthand with or without body, and zero-field shorthand `Name();`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.3"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+        "docs/agents/language.md#3.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; constructor selection and binding are OBJ.CONSTRUCTORS and OBJ.SHORTHAND"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.ACTION-DECL",
       "title": "Action declarations: async mark, typed parameters, mandatory result specification (type, ^Type or void)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.6"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+        "docs/agents/language.md#3.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; overloads and variadics are CALL.OVERLOADS and CALL.VARIADIC"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.HIDDEN-ACTION",
       "title": "`hidden` before an action marks that action hidden; nothing else in an object takes `hidden`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.7"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+        "docs/OkkamaBible/chapters/en/12-objects.md#12.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: `hidden` stands before an action or it is refused; there is no other position in an object body",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; access to hidden actions is OBJ.HIDDEN-ACTIONS"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.DESTROY-BLOCK",
       "title": "`destroy { ... }` lifecycle block in object bodies",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.5"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the block takes no parameters and no result; a second block is an invalid case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; when destroy runs is LIFE.DESTROY"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.ROLE-DECL",
       "title": "Role declarations with signatures, an optional fake block and tests",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#12"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a role's parts (signatures, a fake, tests) are present or absent, each a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; conformance is ROLE.CONFORMANCE"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.ENUM-DECL",
       "title": "`enum Name = (a, b);`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#15"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: an enum lists one or more cases; the empty list is an invalid case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; payloads and error enums are TYPE.VARIANTS and ERR.ENUM"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.TEST-BLOCK",
       "title": "test and async test blocks at module, object and role scope; production parsing skips their bodies",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#14"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#tests-and-natives",
+        "docs/agents/language.md#3.12"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a test block stands at module, object or role scope, each a normal case",
         "invalid": "required",
         "interaction": "required"
       },
       "family": "Grammar"
     },
     {
-      "id": "GRAM.PROJECTED-DIRECTIVE",
-      "title": "Constructor projections and action directives are removed; use ordinary method calls",
-      "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.3"
-      ],
-      "status": "mandatory",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-        "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-      },
-      "discrepancies": [
-        "D-001"
-      ],
-      "family": "Grammar"
-    },
-    {
       "id": "GRAM.TYPE-REFS",
       "title": "Type references: scalars, @T, %K:V, applied generics, qualified names, action types, async action types, cap types",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#6.1"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the meaning of each type form is TYPE.* and GEN.*"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.LET",
       "title": "let requires an initializer and an optional `is Type`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.2"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: `let` has two forms, with and without `is Type`, both normal",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; rebinding and once let are SUCC.LOCAL-REBIND and OBJ.ONCE-LET"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.CONFIRM",
       "title": "confirm with optional `else throw expr` or `else panic expr`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.4"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+        "contracts/DISCREPANCY-LEDGER.md#D-002"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the three forms are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the semantics are ERR.CONFIRM"
       },
       "discrepancies": [
         "D-002"
@@ -234,15 +237,19 @@
     {
       "id": "GRAM.THROW-PANIC",
       "title": "`throw expr;`, bare `throw;` and `panic expr`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "contracts/DISCREPANCY-LEDGER.md#D-003"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the three forms are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the semantics are ERR.THROW, ERR.RETHROW and ERR.PANIC"
       },
       "discrepancies": [
         "D-003"
@@ -252,122 +259,131 @@
     {
       "id": "GRAM.TRY-CATCH",
       "title": "try needs at least one typed catch; no finally or catch-all",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: one catch is the least a try takes and is the normal case; none is an invalid case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; catch semantics are ERR.CATCH and ERR.CATCH-PATTERNS"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.IF",
       "title": "if / else if / else statements and complete if expressions",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.7",
-        "docs/okkama-spec-11072026.md#8.11"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the forms (if, else if, else, compact) are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the semantics are CTRL.IF"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.MATCH",
       "title": "match with case lists and optional else",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.8"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the semantics are CTRL.MATCH and TYPE.COMPACT-CHOICE"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.FOR",
       "title": "for requires a source and `-> binding`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.9"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; iteration is CTRL.FOR"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.LOOP-CONTROL",
       "title": "loop blocks, next/last with optional values and postfix conditions",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.10",
-        "docs/okkama-spec-11072026.md#8.13"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: next and last with and without a value or a condition are discrete forms, each a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; targets and evaluation are CTRL.NEXT-LAST"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.RETURN",
       "title": "`return expr;` and bare `return;`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.6"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the bare and the valued form are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; the transfer is CTRL.RETURN"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.POSTFIX-IF",
       "title": "postfix `if` on expression statements and loop control",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a postfix if governs one statement; there is no count or range",
         "invalid": "n/a: no rejected form is specified beyond ordinary condition typing (VAL.BOOL-STRICT)",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; its order of evaluation is CTRL.NEXT-LAST"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.PRECEDENCE",
       "title": "Operator precedence and associativity as specified by the grammar",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-llm-context-1.0.md#6"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -381,46 +397,51 @@
     {
       "id": "GRAM.CALL-ARGS",
       "title": "Call arguments: positional or named, trailing comma allowed",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#8.10"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; binding and order of arguments are CALL.ARGUMENTS and VAL.EVAL-ORDER"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.ANON-ACTION",
       "title": "Anonymous action syntax: typed parameters, mandatory result, no trailing comma or variadics",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#8.10.2"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/agents/language.md#3.9"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the forms (with and without parameters, async) are discrete and each is a normal case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; capture is CALL.ANON-ACTIONS"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.FUNCTIONAL-SUFFIX",
-      "title": "`.map()/.filter()/.reduce(init) -> bindings { }` and grouping in for sources",
+      "title": "`.map()`, `.filter()`, `.reduce(init)`, `.any()`, `.all()` and `.find()` followed by `-> bindings { }`, and grouping in for sources",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#6.8"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: each suffix is one discrete form and each is a normal case",
         "invalid": "required",
         "interaction": "required"
       },
@@ -429,66 +450,71 @@
     {
       "id": "GRAM.COLLECTION-LITERALS",
       "title": "Array and map literals in brackets, `[:]` empty map, trailing commas",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#8.7",
-        "docs/okkama-spec-11072026.md#8.8"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; element typing is COLL.LITERAL-IDENTITY"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.INDEX-FALLBACK",
       "title": "Indexing with optional `else fallback`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#8.9"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a fallback is present or absent, both normal",
         "invalid": "n/a: indexing failures are runtime contracts (COLL.ARRAY / COLL.MAP)",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.UNPACK",
       "title": "Postfix `...` unpack",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#11.8.1"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: `...` follows one expression; there is no count or range",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; forwarding is CALL.VARIADIC"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.REMOVED-SYNTAX",
-      "title": "Removed syntax is rejected: allow, while, finally, `&` projection, `Type:(...)`, brace maps, arrow lambdas, optionals, `**`, inheritance keywords",
+      "title": "Removed syntax is rejected: allow, while, finally, `&` projections and the `#projected` action directive, `Type:(...)`, brace maps, arrow lambdas, optionals, `**`, inheritance keywords",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#16",
-        "docs/okkama-llm-context-1.0.md#2",
-        "docs/allow-removal.md"
+        "docs/agents/language.md#1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+        "contracts/DISCREPANCY-LEDGER.md#D-021"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: each removed spelling is refused outright; its accepted replacement is the case that controls it",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: whether a removed spelling is refused does not depend on any other feature"
       },
       "discrepancies": [
         "D-021"
@@ -498,47 +524,54 @@
     {
       "id": "GRAM.INCOMPLETE-INPUT",
       "title": "Incomplete constructs, missing terminators and trailing garbage are syntax errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: input ends inside a construct or it does not; the rule names no range",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the parser stops at the first incomplete construct before any other rule applies"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.TRAILING-COMMA",
       "title": "Trailing commas are accepted where the grammar lists `trailing_comma`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf"
+        "docs/agents/language.md#9",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: one trailing comma is the edge and is the normal case; two commas are an invalid case",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule per production; it meets no semantic feature"
       },
       "family": "Grammar"
     },
     {
       "id": "GRAM.TAIL-EXPRESSION",
       "title": "Final expressions may omit semicolons before } without changing their value",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-grammar-1.0.ebnf",
-        "docs/okkama-spec-11072026.md#9.7",
-        "docs/okkama-spec-11072026.md#8.11"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a final expression has its semicolon or not, both normal",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a parse rule; block values are CTRL.IF and CTRL.LOOP"
       },
       "family": "Grammar"
     }

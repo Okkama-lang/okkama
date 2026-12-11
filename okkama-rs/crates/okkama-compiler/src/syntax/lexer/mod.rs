@@ -14,8 +14,9 @@
 //! * identifiers are ASCII; any other character outside literals and
 //!   comments is an "unexpected character" error;
 //! * integer literals keep their digits as text (see
-//!   [`IntLiteral`](crate::syntax::token::IntLiteral)); only based literals
-//!   are range-checked, because the grammar limits them to `INT64_MAX`;
+//!   [`IntLiteral`](crate::syntax::token::IntLiteral)); no literal is
+//!   range-checked: decimal, `0x` and `0b` literals are exact values of any
+//!   width (#1433);
 //! * a fenced raw string keeps every character between its delimiters,
 //!   carriage returns included (#310, superseding D-030's Go rule); a CR
 //!   between tokens is whitespace.
@@ -519,20 +520,12 @@ impl Lexer<'_> {
         let digits: String = body.chars().filter(|&c| c != '_').collect();
         let literal = IntLiteral { radix, digits };
         let span = self.span_from(self.start);
+        // Based literals are exact `int` values of any width, like decimal
+        // ones (owner, 2026-12-07, #1433); only bitwise operations keep their
+        // 64-bit window, at run time.
         if !well_formed || float_like {
             let text = text.to_string();
             self.error(format!("Invalid integer literal {text}."), span);
-        } else if literal
-            .to_u128()
-            .is_none_or(|value| value > i64::MAX as u128)
-        {
-            // Based literals are bit patterns for 64-bit bitwise operations
-            // (docs/bitwise-guide.md); decimal literals have no bound.
-            let text = text.to_string();
-            self.error(
-                format!("Integer literal {text} exceeds the signed 64-bit maximum."),
-                span,
-            );
         }
         self.add_value(TokenKind::Int, TokenValue::Int(literal));
     }

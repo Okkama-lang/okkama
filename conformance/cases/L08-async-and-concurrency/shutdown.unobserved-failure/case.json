@@ -23,30 +23,30 @@
     ]
   },
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
         "runtime"
       ],
       "categories": [
-        "uncaught-error",
-        "runtime"
+        "uncaught-error"
       ],
-      "justification": "D-034 (owner decision): the unobserved failure is reported and the run fails; whether the runtime reports it as the task's uncaught error or a runtime failure is not fixed."
+      "error_type": "Broken"
     },
     "stdout": {
       "text": "failing body\nmain done\n"
     }
   },
   "spec_refs": [
-    "docs/async-guide.md#6.4"
+    "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+    "contracts/DISCREPANCY-LEDGER.md#D-034"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "async guide 6.4 and language owner decision 19.10.2026 (D-034): an unobserved error is reported and the run fails with a nonzero status."
+    "expected_basis": "async guide 6.4 and language owner decision 19.10.2026 (D-034): an unobserved error is reported and the run fails with a nonzero status. Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory",
   "notes": "D-034: language owner decision 19.10.2026 — the run fails with a nonzero status."

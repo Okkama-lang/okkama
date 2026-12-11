@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.keys-in-declaration-order",
+  "title": "enum keys sort in declaration order; enums and chars compare for equality",
+  "purpose": "MECH-13 h: a map keyed by an enum lists its values in case declaration order.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "z,a\nfalse false\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 4 (Maps: keys sort) and 3.6: enum cases order by declaration, so with Unit = (zeta, alpha) the values are z then a; == works on enum cases and chars."
+  },
+  "status": "mandatory"
+}

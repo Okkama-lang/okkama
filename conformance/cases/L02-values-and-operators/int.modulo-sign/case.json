@@ -31,8 +31,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.3",
-    "Go spec: Integer operators (truncated division)"
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-031"
   ],
   "budget": {
     "timeout_s": 30

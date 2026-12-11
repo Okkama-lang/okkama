@@ -952,6 +952,12 @@ impl<'r> Flow<'r, '_> {
                     if self.values(arm.values(), &mut case).is_none() {
                         continue;
                     }
+                    // The guard runs after the patterns, before the body (#1242).
+                    if let Some(guard) = &arm.guard
+                        && self.block(guard, true, &mut case).is_none()
+                    {
+                        continue;
+                    }
                     if let Some(value) = self.block(&arm.body, want, &mut case) {
                         carried.push(value);
                         arms.push(case);
@@ -1084,7 +1090,7 @@ impl<'r> Flow<'r, '_> {
                 *state = State::join(arms).expect("the entry path is live");
                 none()
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, order } => {
                 match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } => {
                         self.expr(receiver, true, state)?;
@@ -1108,7 +1114,11 @@ impl<'r> Flow<'r, '_> {
                     | Callee::Native(_)
                     | Callee::Test(_) => {}
                 }
-                self.transfers(args, state)?;
+                // In the order they run: named ones as written (#1434).
+                self.transfers(
+                    crate::analysis::thir::evaluation_order(args, order.as_deref()).map(|(_, arg)| arg),
+                    state,
+                )?;
                 none()
             }
             ExprKind::CallValue { callee, args } => {
@@ -1310,6 +1320,9 @@ fn bound_in_expr(expr: &Expr, out: &mut Vec<usize>) {
         }
         ExprKind::Match(body) => {
             for arm in &body.arms {
+                if let Some(guard) = &arm.guard {
+                    bound_fields(guard, out);
+                }
                 bound_fields(&arm.body, out);
             }
             if let Some(block) = &body.else_block {

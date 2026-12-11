@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.string.empty-and-characters",
+  "title": "empty() and characters() count code points",
+  "purpose": "MECH-12: the two string builtins no case called.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.STRING-LENGTH-SLICE",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "VAL.UNICODE-STRINGS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true false false\n5 233 o\n2 0\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.3",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.3: empty() is length() == 0 (a space is not empty); characters() gives the code points, so h\\u{e9}llo has five and its second is U+00E9 (233), and e followed by U+0301 is two code points, not one (Bible 6.5: no normalisation)."
+  },
+  "status": "mandatory"
+}

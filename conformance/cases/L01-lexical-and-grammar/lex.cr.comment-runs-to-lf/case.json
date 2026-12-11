@@ -1,0 +1,60 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.cr.comment-runs-to-lf",
+  "title": "a // comment ends only at LF: in a bare-CR file it swallows the rest",
+  "purpose": "MECH-13 r: a bare CR separates tokens but does not end a line comment, so main is inside the comment and the run is refused for a missing main.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.CRLF",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "LEX.COMMENTS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 0
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-030"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.1: `//` runs to the end of the line, which is LF; a bare CR is whitespace between tokens (D-030). The module therefore declares no main, a rejection before execution (DEC-07, #1436)."
+  },
+  "status": "mandatory",
+  "control_of": "L01.lex.cr.comment-runs-to-lf.control"
+}

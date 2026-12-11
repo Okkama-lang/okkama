@@ -1,271 +1,308 @@
 {
- "schema": "ocs-contracts/2",
- "family": "Modules and native boundaries",
- "description": "Module system and native declarations (spec section 5).",
- "contracts": [
-  {
-   "id": "MOD.RESOLUTION",
-   "title": "Import paths are source paths resolved local-first (importer directory, then stdlib); .ok is appended; local shadows stdlib",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.NAMESPACE",
-   "title": "Plain imports expose owned declarations only through the basename namespace, also in type positions",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.STD-PATH",
-   "title": "std.module.Declaration names a standard library declaration in place, in expressions and type positions, as a namespace import of that module",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2.1"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.TAKE",
-   "title": "take exposes exactly the selected owned names as bare bindings; missing names fail",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "discrepancies": [
-    "D-012"
-   ],
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.HIDDEN",
-   "title": "hidden object/role/enum is visible only inside its module; public signatures and does lists cannot name hidden types",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1.1"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.CONST",
-   "title": "const declares a module constant the compiler computes; hidden const stays in its module",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.ALIAS",
-   "title": "`as` replaces the namespace",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "discrepancies": [
-    "D-008"
-   ],
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.NO-REEXPORT",
-   "title": "A module's own imports are not re-exported",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.DEFINING-SCOPE",
-   "title": "Declaration bodies resolve names in their defining module",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "n/a: the contract defines no rejected or failing form",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.MULTI-FILE",
-   "title": "Several files form one module with file-local imports; names and versions must match",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.IDEMPOTENT",
-   "title": "Repeated and shared imports register once",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "n/a: the contract defines no rejected or failing form",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.IMPORT-MAIN-NOT-RUN",
-   "title": "Importing a module never runs its main",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "n/a: the contract defines no rejected or failing form",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.CYCLES",
-   "title": "Cyclic imports are rejected",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.DUPLICATES",
-   "title": "Duplicate bare names are errors; qualified same-named declarations coexist with distinct identities",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "MOD.FILE-IDENTITY",
-   "title": "A physical file reached through different spellings is one module; imports are relative to the physical file",
-   "spec_refs": [
-    "docs/import-identity.md",
-    "improvements-roadmap/results/IMP-17/RESULT.md"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "n/a: the contract defines no rejected or failing form",
-    "interaction": "required"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "NATIVE.DECL",
-   "title": "Native declarations are module-scoped, typed and bodyless; main, byte, async, variadic and defaults are not native forms",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.3",
-    "docs/okkama-grammar-1.0.ebnf"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "required",
-    "boundary": "required",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  },
-  {
-   "id": "NATIVE.LINK",
-   "title": "A native declaration without a matching provider is a runtime error with no Okkama fallback",
-   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.3",
-    "docs/okkama-grammar-1.0.ebnf"
-   ],
-   "status": "mandatory",
-   "aspects": {
-    "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
-    "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
-    "invalid": "required",
-    "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
-   },
-   "family": "Modules and native boundaries"
-  }
- ]
+  "schema": "ocs-contracts/2",
+  "family": "Modules and native boundaries",
+  "description": "Module system (docs/agents/language.md 2, Bible 19) and native declarations (native ABI scope, OUT-02).",
+  "scope": "language",
+  "contracts": [
+    {
+      "id": "MOD.RESOLUTION",
+      "title": "Import paths are file paths without .ok, looked up in the importer's directory, the package root (nearest blade.toml) and then the standard library; a local module shadows std (OKKAMA_IMPORT_DIRS is configuration, DEC-10)",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.NAMESPACE",
+      "title": "Plain imports expose owned declarations only through the basename namespace, also in type positions",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: namespaces with aliases and take are MOD.ALIAS and MOD.TAKE"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.STD-PATH",
+      "title": "std.module.Declaration names a standard library declaration in place, in expressions and type positions, as a namespace import of that module",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#standard-library-paths"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: a std path is a namespace import in place and meets other features as MOD.NAMESPACE"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.TAKE",
+      "title": "take exposes exactly the selected owned names as bare bindings; missing names fail",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.2",
+        "contracts/DISCREPANCY-LEDGER.md#D-012"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: take with an alias is a normal case of MOD.ALIAS"
+      },
+      "discrepancies": [
+        "D-012"
+      ],
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.HIDDEN",
+      "title": "hidden object/role/enum is visible only inside its module; public signatures and does lists cannot name hidden types",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.5"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.CONST",
+      "title": "const declares a module constant the compiler computes; hidden const stays in its module",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#3.7",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.ALIAS",
+      "title": "`as` replaces the namespace",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.2",
+        "contracts/DISCREPANCY-LEDGER.md#D-008"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: an import has an alias or it has none",
+        "invalid": "required",
+        "interaction": "n/a: an alias with take is a normal case"
+      },
+      "discrepancies": [
+        "D-008"
+      ],
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.NO-REEXPORT",
+      "title": "A module's own imports are not re-exported",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: a name is the module's own declaration or an import",
+        "invalid": "required",
+        "interaction": "n/a: diamond imports are MOD.IDEMPOTENT"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.DEFINING-SCOPE",
+      "title": "Declaration bodies resolve names in their defining module",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: a body resolves a name in its defining module or the name is unknown",
+        "invalid": "n/a: the contract defines no rejected or failing form",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.MULTI-FILE",
+      "title": "Several files form one module with file-local imports; names and versions must match",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#multi-file-modules"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: two files are the least that make a multi-file module and are the normal case",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.IDEMPOTENT",
+      "title": "Repeated and shared imports register once",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: one repeated import is the least repetition; more change nothing",
+        "invalid": "n/a: the contract defines no rejected or failing form",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.IMPORT-MAIN-NOT-RUN",
+      "title": "Importing a module never runs its main",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.1"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: an imported module has a main or it has none",
+        "invalid": "n/a: the contract defines no rejected or failing form",
+        "interaction": "n/a: which main runs is ENTRY.REQUIRED"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.CYCLES",
+      "title": "Cyclic imports are rejected",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#no-cycles"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
+        "boundary": "n/a: the shortest cycle, a module importing itself, is an invalid case",
+        "invalid": "required",
+        "interaction": "n/a: a cycle is refused before any other feature takes part"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.DUPLICATES",
+      "title": "Duplicate bare names are errors; qualified same-named declarations coexist with distinct identities",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: a bare name is duplicated or it is not",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "MOD.FILE-IDENTITY",
+      "title": "A physical file reached through different spellings is one module; imports are relative to the physical file",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: a file is reached by one spelling or by several; both are cases of the rule",
+        "invalid": "n/a: the contract defines no rejected or failing form",
+        "interaction": "required"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "NATIVE.DECL",
+      "title": "Native declarations are module-scoped, typed and bodyless; main, byte, async, variadic and defaults are not native forms",
+      "scope": "native-abi",
+      "scope_rationale": "OUT-02 (#1400): native declarations are written by std and extension authors against the ABI; the keyword stays reserved under LEX.KEYWORDS",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/21-processes.md#21.2",
+        "docs/OkkamaBible/chapters/en/21-processes.md#21.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#tests-and-natives"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: natives meet other features only through the ABI (OUT-02)"
+      },
+      "family": "Modules and native boundaries"
+    },
+    {
+      "id": "NATIVE.LINK",
+      "title": "A native declaration without a matching provider is a runtime error with no Okkama fallback",
+      "scope": "native-abi",
+      "scope_rationale": "OUT-02 (#1400): linking a native to its provider is the native ABI, not a rule a program of the language can state",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/21-processes.md#21.1",
+        "docs/OkkamaBible/chapters/en/21-processes.md#21.5.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "n/a: the contract is purely a rejection rule; there is no accepted form to exercise",
+        "boundary": "n/a: a provider exists or it does not",
+        "invalid": "required",
+        "interaction": "n/a: linking happens before any other feature takes part (OUT-02)"
+      },
+      "family": "Modules and native boundaries"
+    }
+  ]
 }

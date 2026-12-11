@@ -34,8 +34,8 @@
     }
   },
   "spec_refs": [
-    "docs/import-identity.md",
-    "improvements-roadmap/results/IMP-17/RESULT.md"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source"
   ],
   "budget": {
     "timeout_s": 30

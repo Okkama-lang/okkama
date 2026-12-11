@@ -10,7 +10,6 @@ use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
 use crate::source::Span;
 use crate::syntax::ast;
-use crate::syntax::token::Radix;
 
 impl Checker<'_, '_> {
     /// Выражение в позиции значения: ошибка, если значения нет.
@@ -56,7 +55,8 @@ impl Checker<'_, '_> {
     /// value, so a match whose cases all give a value lacks only the
     /// remainder branch, and the message names it (#955).
     fn uncovered_message(&self, matched: &Match, fallback: &str) -> Option<String> {
-        if matched.exhaustive || matched.else_block.is_some() {
+        // A case whose patterns were all refused (#1438) was reported already.
+        if matched.exhaustive || matched.else_block.is_some() || matched.arms.iter().any(|arm| arm.pats.is_empty()) {
             return None;
         }
         let subject = matched.subject.ty.as_ref()?.taken();
@@ -69,12 +69,12 @@ impl Checker<'_, '_> {
             if subject.is_error() || matches!(subject, Ty::Variant(..)) || !matched.arms.iter().all(|arm| gives_value(&arm.body)) {
                 return None;
             }
-            // A bool has two values, so a match over it can name the missing one.
+            // A bool has two values, so a match over it can name the missing one; a guarded case covers nothing.
             if subject == Ty::Bool {
                 let missing: Vec<&str> = [(false, "false"), (true, "true")]
                     .into_iter()
                     .filter(|(value, _)| {
-                        !matched.arms.iter().flat_map(|arm| arm.values()).any(|pattern| {
+                        !matched.arms.iter().filter(|arm| arm.guard.is_none()).flat_map(|arm| arm.values()).any(|pattern| {
                             matches!(&pattern.kind, ExprKind::Constant(Constant::Bool(seen)) if seen == value)
                         })
                     })
@@ -92,10 +92,12 @@ impl Checker<'_, '_> {
         };
         let declaration = &self.reg.enums[id.0];
         let mut seen = vec![false; declaration.cases.len()];
-        for pattern in matched.arms.iter().flat_map(|arm| arm.values()) {
-            match &pattern.kind {
-                ExprKind::EnumCase { ty, case } if ty == id => seen[*case] = true,
-                _ => return None,
+        for arm in &matched.arms {
+            for pattern in arm.values() {
+                match &pattern.kind {
+                    ExprKind::EnumCase { ty, case } if ty == id => seen[*case] |= arm.guard.is_none(),
+                    _ => return None,
+                }
             }
         }
         let missing: Vec<&str> = declaration.cases.iter().zip(&seen).filter(|(_, seen)| !**seen).map(|(name, _)| name.as_str()).collect();
@@ -976,45 +978,48 @@ impl Checker<'_, '_> {
         }
         let mut cases = Vec::new();
         let mut arms: Vec<Expr> = Vec::new();
-        // #286: a repeated enum case or literal value can never be chosen.
-        let mut seen_patterns: Vec<String> = Vec::new();
+        // A refused variant pattern (#1438) leaves the coverage unknown: no
+        // second error for a value the match may not have.
+        let mut refused = false;
         for case in &body.cases {
+            self.push_scope();
             let mut patterns = Vec::new();
+            let mut poisoned = Vec::new();
             for pattern in &case.patterns {
+                // #1438: a role is never taken apart by a variant pattern.
+                if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
+                    refused = true;
+                    continue;
+                }
+                // `case _ if cond` (#1242, owner 2026-12-12): a guarded remainder; the guard reads the subject.
+                if case.guard.is_some() && case.patterns.len() == 1 && Self::is_wildcard(pattern) {
+                    patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
+                    continue;
+                }
                 let value = self.value(pattern, Some(&subject_ty));
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
                     Self::typed(ExprKind::Unreachable, subject_ty.clone(), body.subject.span);
                 let _ =
                     self.binary_values(ast::BinaryOp::Equal, probe, value.clone(), pattern.span);
-                let key = match &value.kind {
-                    ExprKind::EnumCase { case, .. } => Some((format!("case {case}"), "Duplicate variant pattern")),
-                    ExprKind::Constant(constant) if !matches!(constant, Constant::Float(_)) => {
-                        Some((format!("{constant:?}"), "Duplicate case pattern"))
-                    }
-                    _ => None,
-                };
-                if let Some((key, message)) = key {
-                    if seen_patterns.contains(&key) {
-                        self.error(pattern.span, message);
-                    } else {
-                        seen_patterns.push(key);
-                    }
-                }
                 patterns.push(Pat {
                     span: value.span,
                     ty: subject_ty.clone(),
                     kind: PatKind::Value(value),
                 });
             }
+            let guard = case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned));
             let out = self.block(&case.body, want, expected);
             arms.push(out.clone());
-            cases.push(MatchArm {
-                pats: patterns,
-                body: self.block_of(out),
-            });
+            let mut body = self.block_of(out);
+            poisoned.append(&mut body.stmts);
+            body.stmts = poisoned;
+            cases.push(MatchArm { pats: patterns, guard, body });
+            self.pop_scope();
         }
-        let covered = self.covers(&subject_ty, &cases);
+        // #286, #1241: the variant checker finds the repeated and unreachable
+        // patterns and whether the unguarded ones cover every value.
+        let covered = self.scalar_coverage(&subject_ty, &cases);
         let exhaustive = body.else_block.is_none() && covered;
         // #286: an `else` after cases that cover every value can never run.
         if covered && let Some(block) = &body.else_block {
@@ -1028,7 +1033,7 @@ impl Checker<'_, '_> {
         let mut refs: Vec<&Expr> = arms.iter().collect();
         match &else_value {
             Some(value) => refs.push(value),
-            None if !exhaustive => refs.push(&absent),
+            None if !exhaustive && !refused => refs.push(&absent),
             None => {}
         }
         let (ty, diverges) = if subject.diverges {
@@ -1048,38 +1053,6 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
-        }
-    }
-
-    /// Образцы-константы покрывают все значения типа субъекта.
-    /// Do the checked patterns cover every value of `ty`? Read from the patterns as checked, so a
-    /// module constant holding an enum case counts like the case itself (#992), as the message
-    /// naming missing cases (`uncovered_message`) already reads them.
-    fn covers(&self, ty: &Ty, cases: &[MatchArm]) -> bool {
-        let patterns = cases.iter().flat_map(|arm| arm.values());
-        match ty {
-            Ty::Enum(id) => {
-                let mut seen = vec![false; self.reg.enums[id.0].cases.len()];
-                for pattern in patterns {
-                    if let ExprKind::EnumCase { ty, case } = &pattern.kind
-                        && ty == id
-                        && let Some(slot) = seen.get_mut(*case)
-                    {
-                        *slot = true;
-                    }
-                }
-                seen.iter().all(|seen| *seen)
-            }
-            Ty::Bool => {
-                let mut seen = [false; 2];
-                for pattern in patterns {
-                    if let ExprKind::Constant(Constant::Bool(value)) = &pattern.kind {
-                        seen[usize::from(*value)] = true;
-                    }
-                }
-                seen[0] && seen[1]
-            }
-            _ => false,
         }
     }
 
@@ -1666,9 +1639,7 @@ impl Checker<'_, '_> {
             }
         };
         // A literal keyed by a parameter bounds its argument like `%T:V` (#242).
-        if let Ty::Param(param) = key_type {
-            self.reg.params[param.0].key = true;
-        }
+        self.reg.mark_key_params(&key_type);
         if let Some(message) = self.reg.key_problem(&key_type) {
             let at = entries.first().map_or(span, |entry| entry.key.span);
             self.error(at, message);
@@ -1857,6 +1828,7 @@ impl Checker<'_, '_> {
             ExprKind::Call {
                 callee: crate::analysis::thir::Callee::Method { receiver, .. },
                 args,
+                ..
             } => {
                 if let ExprKind::Call { args: ctor, .. } = &receiver.kind {
                     types.extend(ctor.iter().map(Self::ty_of));
@@ -2056,10 +2028,7 @@ impl Checker<'_, '_> {
 }
 
 fn int_value(literal: &crate::syntax::token::IntLiteral) -> Option<IntValue> {
-    match literal.radix {
-        Radix::Decimal => IntValue::from_decimal_digits(&literal.digits),
-        Radix::Binary | Radix::Hexadecimal => literal.to_u128().map(IntValue::from_u128),
-    }
+    literal.value()
 }
 
 /// Конечный binary64 литерала `whole.fraction[e±exponent]`; экспонента любой

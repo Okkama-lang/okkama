@@ -31,11 +31,15 @@
       "categories": [
         "semantic"
       ],
-      "justification": "§11.6.1: an action that cannot complete without recursing is a semantic error."
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.6.1"
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.1"
   ],
   "budget": {
     "timeout_s": 60

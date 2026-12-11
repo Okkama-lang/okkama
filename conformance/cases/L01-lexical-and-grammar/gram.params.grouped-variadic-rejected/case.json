@@ -25,12 +25,17 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf",
-    "docs/okkama-spec-11072026.md#11.6"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/agents/language.md#3.3"
   ],
   "budget": {
     "timeout_s": 30
@@ -39,5 +44,6 @@
     "origin": "authored for OCS with issue #232",
     "expected_basis": "a variadic parameter has its own type; `first, rest is ...int` is rejected."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.params.grouped-variadic-rejected.control"
 }

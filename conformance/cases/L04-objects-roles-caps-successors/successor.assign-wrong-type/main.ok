@@ -8,12 +8,13 @@ object Box {
     renamed(v is any) is ^Box {
         ^n = v;
     }
+    n() is int { n; }
 }
 
 main() is int {
     let out = Stdout();
     let label = "many";
     let b = Box().renamed(label);
-    out.writeln("unreachable");
+    out.writeln(b.n().string());
     0;
 }

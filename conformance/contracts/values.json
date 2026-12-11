@@ -1,13 +1,16 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Values and operators",
-  "description": "Scalars, strings and operators (spec sections 6.6, 7, 8).",
+  "description": "Scalars, strings and operators (docs/agents/language.md 4, Bible 5, 6 and appendix B).",
+  "scope": "language",
   "contracts": [
     {
       "id": "VAL.INT-ARITH",
       "title": "int + - * % produce int; division and modulo by zero fail",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -21,16 +24,17 @@
     {
       "id": "VAL.INT-MODULO-SIGN",
       "title": "`%` uses truncated division: the result has the sign of the dividend, as in Go (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3",
-        "contracts/DISCREPANCY-LEDGER.md#d-031"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+        "contracts/DISCREPANCY-LEDGER.md#D-031"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: division by zero is covered by VAL.INT-ARITH",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: % meets other operators only by precedence (GRAM.PRECEDENCE)"
       },
       "discrepancies": [
         "D-031"
@@ -39,18 +43,19 @@
     },
     {
       "id": "VAL.INT-OVERFLOW",
-      "title": "Signed 64-bit int arithmetic wraps on overflow, as in Go (owner decision)",
+      "title": "int arithmetic is exact: + - * and unary - never wrap or overflow (owner ruling R01 supersedes D-016)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3",
-        "docs/bitwise-guide.md",
-        "contracts/DISCREPANCY-LEDGER.md#d-016"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.2",
+        "contracts/DISCREPANCY-LEDGER.md#D-016"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
-        "invalid": "n/a: wrapping produces a value; no overflow failure exists",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "invalid": "n/a: exact arithmetic has no overflow to fail on; the 64-bit window of the bit operations is VAL.BITWISE and VAL.SHIFTS",
+        "interaction": "n/a: an exact int leaving the 64-bit window of the bit operations is VAL.BITWISE"
       },
       "discrepancies": [
         "D-016"
@@ -60,24 +65,28 @@
     {
       "id": "VAL.INT-DIVISION",
       "title": "`/` on integer categories produces an exact rat",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the rat it produces is VAL.RAT"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.RAT",
       "title": "rat(n, d) normalises by gcd, keeps the denominator positive, rejects zero; exact arithmetic on two rats (int/byte only after .rat()) and canonical n/d text",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3",
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
@@ -91,9 +100,10 @@
     {
       "id": "VAL.FLOAT",
       "title": "float arithmetic on two floats, separate from rat and int (explicit casts only); integral floats print without a forced .0",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3",
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -107,16 +117,17 @@
     {
       "id": "VAL.FLOAT-TEXT",
       "title": "Float text is Go's FormatFloat(x, 'g', -1, 64): shortest round-trip digits, exponent below 1e-4 or from 1e6, -0 (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6",
-        "contracts/DISCREPANCY-LEDGER.md#d-032"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+        "contracts/DISCREPANCY-LEDGER.md#D-032"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: every finite float has a text; non-finite values are not representable",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: float text inside other text is ordinary string()"
       },
       "discrepancies": [
         "D-032"
@@ -126,9 +137,10 @@
     {
       "id": "VAL.BYTE",
       "title": "byte is a checked 0..255 category; byte arithmetic gives int; byte mixes with other categories only after an explicit cast",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.1",
-        "docs/okkama-spec-11072026.md#8.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -142,132 +154,148 @@
     {
       "id": "VAL.CHAR",
       "title": "char is distinct from string, compares only with char, and converts to its code point and text",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.1",
-        "docs/okkama-spec-11072026.md#6.6",
-        "docs/okkama-spec-11072026.md#6.6.1",
-        "docs/okkama-spec-11072026.md#8.4"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: char equality and the absence of char ordering are VAL.EQUALITY and VAL.ORDERING"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-CONCAT",
       "title": "string + string concatenates; mixing with other categories fails",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: concatenation meets other categories only through an explicit string() (VAL.SCALAR-CASTS)"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-LENGTH-SLICE",
       "title": "length() and slice() count Unicode code points; slice never clamps",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6",
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: code-point counting is VAL.UNICODE-STRINGS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-SPLIT-JOIN",
       "title": "split is literal and keeps empty fields; join needs exact strings",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: code points inside fields are VAL.UNICODE-STRINGS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-REPLACE",
       "title": "replace / replace_first are literal, left-to-right, non-overlapping; empty target means code-point boundaries",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: no failing form is specified besides wrong argument types (VAL.BUILTIN-CALLS)",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: code-point boundaries are VAL.UNICODE-STRINGS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-TRIM-CHOMP",
       "title": "trim() and chomp() return new strings",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: the exact whitespace set and CR LF handling are tracked separately as VAL.STRING-WHITESPACE (unresolved)",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the whitespace set and line endings are VAL.STRING-WHITESPACE"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-SEARCH",
       "title": "contains, starts_with, ends_with, find and find_last search by code point",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the absence of normalisation is VAL.UNICODE-STRINGS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-CASE-REPEAT",
       "title": "trim_start, trim_end, lower, upper (full Unicode, no locale) and repeat return new strings",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: each action returns a new string from one receiver and meets nothing else"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.STRING-ORDER",
       "title": "string less, less_or_equal and order compare lexicographically by code point: one order per type (#281)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/06-text.md#6.4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -281,16 +309,17 @@
     {
       "id": "VAL.STRING-WHITESPACE",
       "title": "trim() removes Unicode White_Space (Go strings.TrimSpace); chomp() removes one trailing CRLF or LF (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6",
-        "contracts/DISCREPANCY-LEDGER.md#d-033"
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3",
+        "contracts/DISCREPANCY-LEDGER.md#D-033"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: both actions accept every string",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: each action returns a new string from one receiver and meets nothing else"
       },
       "discrepancies": [
         "D-033"
@@ -300,14 +329,16 @@
     {
       "id": "VAL.BUILTIN-CALLS",
       "title": "Builtin receiver actions are positional-only, exact-arity and never shadow object actions",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6",
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a call is positional with the exact arity or it is refused",
         "invalid": "required",
         "interaction": "required"
       },
@@ -316,8 +347,11 @@
     {
       "id": "VAL.EQUALITY",
       "title": "Equality is strict per category; mixed categories fail instead of returning false",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.4"
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7"
       ],
       "status": "mandatory",
       "aspects": {
@@ -330,117 +364,136 @@
     },
     {
       "id": "VAL.COMPOSITE-EQUALITY",
-      "title": "Arrays, maps and ranges compare deeply",
+      "title": "Arrays, maps and ranges compare deeply when their elements may be compared; elements whose static type reaches a role, a cap or `any` make == a check error (#1348; implementation #1349-#1352)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.4"
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
+      "notes": "The accepted #1348 contract; the role-typed pins come with #1352 (MECH-17, slice 8).",
       "family": "Values and operators"
     },
     {
       "id": "VAL.ORDERING",
       "title": "< <= > >= compare numbers of one category exactly; mixed categories (int, byte, float, rat) fail without an explicit cast; non-numbers fail",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.4"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: ordering of objects is OBJ.OPERATOR-ROLES"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.NUMERIC-METHODS",
       "title": "less/less_or_equal/greater/greater_or_equal require the exact same numeric category",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the actions take two values of one category; the category is the whole rule",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: as VAL.ORDERING, objects order through OBJ.OPERATOR-ROLES"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.BOOL-STRICT",
       "title": "Conditions and ! && || require bool; no truthiness",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#7.1",
-        "docs/okkama-spec-11072026.md#8.5"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: bool has two values, both normal",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: short-circuit evaluation is CTRL.SHORT-CIRCUIT"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.BITWISE",
       "title": "& | ^ ~ on int/int or byte/byte preserve the category; mixed or other categories fail",
+      "scope": "language",
       "spec_refs": [
-        "docs/bitwise-guide.md",
-        "docs/okkama-llm-context-1.0.md#6"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.SHIFTS",
       "title": "<< >> >>> with int counts in 0..W-1; >> sign-extends int, >>> zero-fills",
+      "scope": "language",
       "spec_refs": [
-        "docs/bitwise-guide.md"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: counts are ints of one category; the operand window is VAL.BITWISE"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.BIT-METHODS",
       "title": "bit_count, leading/trailing_zeros, rotate_left/right, reverse_bits, swap_bytes",
+      "scope": "language",
       "spec_refs": [
-        "docs/bitwise-guide.md",
-        "docs/okkama-llm-context-1.0.md#6"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: each action acts on one value inside the 64-bit window"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.RANGES",
       "title": "Ranges with int bounds (byte only after .int()), start <= end, no chaining; expansion in array literals",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.6"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -454,60 +507,67 @@
     {
       "id": "VAL.SCALAR-CASTS",
       "title": "int(), float(), byte(), string() primitive cast calls",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.1"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: casts of arrays are VAL.ARRAY-CASTS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.CAST-METHODS",
       "title": "Zero-argument cast methods .int() .float() .rat() .byte() .string() and rat numerator/denominator",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: zero-argument casts of one value; casts of arrays are VAL.ARRAY-CASTS"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.ARRAY-CASTS",
       "title": "@int(...) @float(...) @byte(...) @string(...) array casts with unpack",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.1"
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: an array cast with unpack is its normal case"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.EVAL-ORDER",
       "title": "Binary operands and call arguments evaluate exactly once, left to right",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.1",
-        "docs/okkama-spec-11072026.md#11.8",
-        "docs/okkama-llm-context-1.0.md#6"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the order of two operands is the least case and is normal",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -516,49 +576,92 @@
     {
       "id": "VAL.STREAM-WRITE",
       "title": "`sink <- source` writes through the Writing/ByteSource roles, left-associative, returns the sink",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.4.1"
+        "docs/agents/language.md#8",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the Writing and ByteSource roles are io/stdout's; their own behaviour is std"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.UNICODE-STRINGS",
       "title": "Strings are sequences of Unicode code points without normalisation",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.2",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: every string action counts code points (VAL.STRING-*)"
       },
       "family": "Values and operators"
     },
     {
       "id": "VAL.DECIMAL-SPELLING",
       "title": "The general canonical string rule of math/decimal Decimal values (deferred: decimals are not a language feature yet)",
+      "scope": "stdlib",
+      "scope_rationale": "OUT-08 (#1400): the canonical spelling of math/decimal values is a std contract",
       "spec_refs": [
         "std/math/decimal.ok"
       ],
       "status": "deferred",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: the spelling rule is deferred with math/decimal (OUT-08)",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the spelling rule is deferred with math/decimal (OUT-08)"
       },
       "discrepancies": [
         "D-045"
       ],
+      "family": "Values and operators"
+    },
+    {
+      "id": "VAL.NUMBER-ACTIONS",
+      "title": "Numeric builtin actions: abs, sign, pow, sqrt, min, max and clamp on int and float (abs, sign and pow on rat) and the float actions floor, ceil, round (half away from zero), trunc, exp, ln, log2, log10, sin, cos, tan, atan2 (the angle of the point (self, other)), finite and nan; a float result must be finite and an int pow takes a non-negative exponent, or the action fails",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+        "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+        "docs/agents/language.md#4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: each action takes and gives values of its receiver's category; mixing categories in min, max and clamp is its invalid case and the casts are VAL.CAST-METHODS"
+      },
+      "family": "Values and operators"
+    },
+    {
+      "id": "VAL.ORDER-ACTION",
+      "title": "order(same) on int, byte, rat, float, char and string gives the Order of std compare (less, equal or greater); the argument has the receiver's exact type",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.2",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: the three results are the whole range and each is a normal outcome",
+        "invalid": "required",
+        "interaction": "n/a: Order is std compare's enum; sorting through Comparing is COLL.ARRAY-ACCESS (ordering)"
+      },
       "family": "Values and operators"
     }
   ]

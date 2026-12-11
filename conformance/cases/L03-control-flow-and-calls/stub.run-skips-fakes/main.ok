@@ -1,0 +1,22 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/rates" take Rates;
+
+object Counter {
+    Counter();
+
+    count() is int {
+        1;
+    }
+}
+
+test "counts" {
+    let rates is Rates = Rates.fake();
+    test.is(Counter().count(), 1);
+}
+
+main() is int {
+    Stdout().writeln(Counter().count().string());
+    0;
+}

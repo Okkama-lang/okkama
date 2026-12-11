@@ -295,6 +295,15 @@
     "keywords": {
       "patterns": [
         {
+          "comment": "A `...` stub statement (#1402): alone, after the start of a line, `{`, `;` or `}`, before `;`, `}` or the end of the line.",
+          "match": "(?:^|(?<=[{;}]))\\s*(\\.\\.\\.)(?=\\s*(?:;|\\}|$|//))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.unimplemented.okkama"
+            }
+          }
+        },
+        {
           "match": "\\b(try)([?!])",
           "captures": {
             "1": {

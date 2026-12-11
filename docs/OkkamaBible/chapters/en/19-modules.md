@@ -81,7 +81,10 @@ patch parts are for people and for `blade` (19.7), which uses them to choose
 among releases.
 
 A module's `main()` is the program's entry point when the module is the one
-being run, and it is nothing at all when the module is imported. There is no
+being run, and it is nothing at all when the module is imported. A module
+without `main()` is one that is only imported: `okkama check` accepts it, and
+`okkama run` refuses it before anything runs, with the semantic error
+"Program requires main() declaration". There is no
 `if __name__ == "__main__"` test to write, because importing never runs
 anything: not `main()`, not a static initializer, not the top level of a
 file, because a file has no executable top level. The only things a module
@@ -378,8 +381,9 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   converts back (Chapter 14), so outside code holds only the view.
 - **Public signatures cannot name hidden types.** Parameters and results of
   public actions, constructor parameters, role signatures, enum payloads,
-  generic arguments and bounds, and cap fields are all public. Any of them
-  that names a hidden type is an error at the declaration. Hidden actions,
+  generic arguments and bounds, cap fields and the types of public constants
+  are all public. Any of them that names or holds a hidden type is an error
+  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`. Hidden actions,
   fields and bodies may use hidden types freely.
 - **A public object cannot do a hidden role.** Its `does` list is part of its
   public contract. A hidden object may do public and hidden roles, which is

@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.hidden.public-const-leak",
+  "title": "a public constant cannot have a hidden type",
+  "purpose": "Public constants cannot expose hidden types.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.HIDDEN",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/vault.ok"
+  ],
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "lib/vault.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/19-modules.md",
+    "docs/agents/language.md#2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1435 (#1400 review IMPL-03)",
+    "expected_basis": "Bible 19.5: values leave a module only as public types; #1435: a public const whose type, inferred or declared, reaches a hidden type (here an array of a hidden enum) is a semantic error, while hidden const stays allowed."
+  },
+  "status": "mandatory"
+}

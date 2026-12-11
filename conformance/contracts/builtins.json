@@ -1,0 +1,804 @@
+{
+  "schema": "ocs-builtins/1",
+  "description": "The builtin actions of the language, one row per name with its receivers (Bible appendix B) and the language contracts whose cases must call it (#1400, MECH-12). ocs validate fails when the compiler's table of builtin names (implementation_table) has a name without a row, or a row names an unknown or non-language contract; the language gate fails while a row has no evidence case that calls it.",
+  "authority": "docs/OkkamaBible/chapters/en/b-builtins.md",
+  "implementation_table": "okkama-rs/crates/okkama-compiler/src/analysis/check/builtin.rs",
+  "rows": [
+    {
+      "name": "abs",
+      "receivers": [
+        "int",
+        "rat",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "atan2",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "bit_count",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "byte",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS",
+        "VAL.SCALAR-CASTS"
+      ]
+    },
+    {
+      "name": "cancel",
+      "receivers": [
+        "Future"
+      ],
+      "contracts": [
+        "ASYNC.STRUCTURED-AWAIT",
+        "ASYNC.FUTURES"
+      ]
+    },
+    {
+      "name": "cancelled",
+      "receivers": [
+        "Future"
+      ],
+      "contracts": [
+        "ASYNC.FUTURES",
+        "ASYNC.STRUCTURED-AWAIT"
+      ]
+    },
+    {
+      "name": "ceil",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "char",
+      "receivers": [
+        "int",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CHAR"
+      ]
+    },
+    {
+      "name": "characters",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.UNICODE-STRINGS"
+      ]
+    },
+    {
+      "name": "chomp",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-TRIM-CHOMP"
+      ]
+    },
+    {
+      "name": "clamp",
+      "receivers": [
+        "int",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "code",
+      "receivers": [
+        "char"
+      ],
+      "contracts": [
+        "VAL.CHAR"
+      ]
+    },
+    {
+      "name": "contains",
+      "receivers": [
+        "string",
+        "array"
+      ],
+      "contracts": [
+        "VAL.STRING-SEARCH",
+        "COLL.ARRAY-SEARCH-SHAPE"
+      ]
+    },
+    {
+      "name": "cos",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "cursor",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "denominator",
+      "receivers": [
+        "rat"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS"
+      ]
+    },
+    {
+      "name": "done",
+      "receivers": [
+        "Future"
+      ],
+      "contracts": [
+        "ASYNC.FUTURES"
+      ]
+    },
+    {
+      "name": "drop",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-SEARCH-SHAPE"
+      ]
+    },
+    {
+      "name": "empty",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-LENGTH-SLICE"
+      ]
+    },
+    {
+      "name": "ends_with",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-SEARCH"
+      ]
+    },
+    {
+      "name": "exp",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "find",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-SEARCH"
+      ]
+    },
+    {
+      "name": "find_last",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-SEARCH"
+      ]
+    },
+    {
+      "name": "finite",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "first",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "float",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS",
+        "VAL.SCALAR-CASTS"
+      ]
+    },
+    {
+      "name": "floor",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "greater",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMERIC-METHODS"
+      ]
+    },
+    {
+      "name": "greater_or_equal",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMERIC-METHODS"
+      ]
+    },
+    {
+      "name": "has",
+      "receivers": [
+        "map"
+      ],
+      "contracts": [
+        "COLL.MAP"
+      ]
+    },
+    {
+      "name": "index_of",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-SEARCH-SHAPE"
+      ]
+    },
+    {
+      "name": "int",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS",
+        "VAL.SCALAR-CASTS"
+      ]
+    },
+    {
+      "name": "item",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "join",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "VAL.STRING-SPLIT-JOIN"
+      ]
+    },
+    {
+      "name": "keys",
+      "receivers": [
+        "map"
+      ],
+      "contracts": [
+        "COLL.MAP"
+      ]
+    },
+    {
+      "name": "last",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "leading_zeros",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "length",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-LENGTH-SLICE"
+      ]
+    },
+    {
+      "name": "less",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "string"
+      ],
+      "contracts": [
+        "VAL.NUMERIC-METHODS",
+        "VAL.STRING-ORDER"
+      ]
+    },
+    {
+      "name": "less_or_equal",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "string"
+      ],
+      "contracts": [
+        "VAL.NUMERIC-METHODS",
+        "VAL.STRING-ORDER"
+      ]
+    },
+    {
+      "name": "ln",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "log10",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "log2",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "lower",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-CASE-REPEAT"
+      ]
+    },
+    {
+      "name": "max",
+      "receivers": [
+        "int",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "min",
+      "receivers": [
+        "int",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "nan",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "numerator",
+      "receivers": [
+        "rat"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS"
+      ]
+    },
+    {
+      "name": "order",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "char",
+        "string"
+      ],
+      "contracts": [
+        "VAL.ORDER-ACTION",
+        "VAL.STRING-ORDER"
+      ]
+    },
+    {
+      "name": "ordering",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "pow",
+      "receivers": [
+        "int",
+        "rat",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "rat",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS",
+        "VAL.RAT"
+      ]
+    },
+    {
+      "name": "removed_at",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-REMOVED-AT"
+      ]
+    },
+    {
+      "name": "repeat",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-CASE-REPEAT"
+      ]
+    },
+    {
+      "name": "replace",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-REPLACE"
+      ]
+    },
+    {
+      "name": "replace_first",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-REPLACE"
+      ]
+    },
+    {
+      "name": "replaced",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-REPLACED"
+      ]
+    },
+    {
+      "name": "reverse_bits",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "reversed",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-SEARCH-SHAPE"
+      ]
+    },
+    {
+      "name": "rotate_left",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "rotate_right",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "round",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "sign",
+      "receivers": [
+        "int",
+        "rat",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "sin",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "size",
+      "receivers": [
+        "array",
+        "map"
+      ],
+      "contracts": [
+        "COLL.ARRAY",
+        "COLL.MAP"
+      ]
+    },
+    {
+      "name": "slice",
+      "receivers": [
+        "string",
+        "array"
+      ],
+      "contracts": [
+        "VAL.STRING-LENGTH-SLICE",
+        "COLL.ARRAY-ACCESS"
+      ]
+    },
+    {
+      "name": "split",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-SPLIT-JOIN"
+      ]
+    },
+    {
+      "name": "sqrt",
+      "receivers": [
+        "int",
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "starts_with",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-SEARCH"
+      ]
+    },
+    {
+      "name": "string",
+      "receivers": [
+        "int",
+        "byte",
+        "rat",
+        "float",
+        "bool",
+        "char",
+        "string",
+        "function"
+      ],
+      "contracts": [
+        "VAL.CAST-METHODS",
+        "VAL.SCALAR-CASTS"
+      ]
+    },
+    {
+      "name": "swap_bytes",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "take",
+      "receivers": [
+        "array"
+      ],
+      "contracts": [
+        "COLL.ARRAY-SEARCH-SHAPE"
+      ]
+    },
+    {
+      "name": "tan",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "trailing_zeros",
+      "receivers": [
+        "int",
+        "byte"
+      ],
+      "contracts": [
+        "VAL.BIT-METHODS"
+      ]
+    },
+    {
+      "name": "trim",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-TRIM-CHOMP"
+      ]
+    },
+    {
+      "name": "trim_end",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-CASE-REPEAT"
+      ]
+    },
+    {
+      "name": "trim_start",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-CASE-REPEAT"
+      ]
+    },
+    {
+      "name": "trunc",
+      "receivers": [
+        "float"
+      ],
+      "contracts": [
+        "VAL.NUMBER-ACTIONS"
+      ]
+    },
+    {
+      "name": "upper",
+      "receivers": [
+        "string"
+      ],
+      "contracts": [
+        "VAL.STRING-CASE-REPEAT"
+      ]
+    },
+    {
+      "name": "values",
+      "receivers": [
+        "map"
+      ],
+      "contracts": [
+        "COLL.MAP"
+      ]
+    }
+  ]
+}

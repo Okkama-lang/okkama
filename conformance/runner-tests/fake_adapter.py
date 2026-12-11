@@ -23,8 +23,13 @@ def respond(path, mode, **fields):
 
 def main(argv):
     if argv == ["--info"]:
-        print(json.dumps({"implementation": "fake", "revision": {"behavior": os.environ.get("OCS_FAKE_BEHAVIOR")},
-                          "modes": ["parse", "check", "run", "test"]}))
+        # The engine label and revision model an implementation with two engine modes (#1400): the
+        # language gate groups runs by engine and requires one revision across them.
+        info = {"implementation": "fake", "revision": {"revision": os.environ.get("OCS_FAKE_REVISION", "r1")},
+                "modes": ["parse", "check", "run", "test"]}
+        if os.environ.get("OCS_FAKE_ENGINE"):
+            info["engine"] = os.environ["OCS_FAKE_ENGINE"]
+        print(json.dumps(info))
         return 0
     opts = dict(zip(argv[::2], argv[1::2]))
     req = json.load(open(opts["--request"]))
@@ -71,6 +76,18 @@ def main(argv):
     if b == "reject-semantic-check":
         respond(resp, mode, outcome="rejected", failure={"stage": "check", "category": "semantic", "message": "x"})
         return 1
+    if b == "by-mode":
+        # A correct implementation of the language-gate fixtures: run cases print hello, check cases are
+        # rejected at the line OCS_FAKE_LINE of the entry file (or with no location when it is unset).
+        if mode == "check":
+            failure = {"stage": "check", "category": "semantic", "message": "x"}
+            if os.environ.get("OCS_FAKE_LINE"):
+                failure["location"] = {"file": req["sources"][0], "line": int(os.environ["OCS_FAKE_LINE"])}
+            respond(resp, mode, outcome="rejected", failure=failure)
+            return 1
+        sys.stdout.write("hello\n")
+        respond(resp, mode, outcome="completed", exit_status=0)
+        return 0
     if b == "reject-syntax-check":
         respond(resp, mode, outcome="rejected", failure={"stage": "check", "category": "syntax", "message": "x"})
         return 1

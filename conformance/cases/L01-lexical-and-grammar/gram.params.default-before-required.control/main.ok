@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Calc {
+    Calc();
+    f(a is int = 1, b is int = 2) is int { a + b; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Calc().f(a: 2, b: 3).string());
+    0;
+}

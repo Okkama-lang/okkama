@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L00.src.empty-file.control",
+  "title": "positive control of L00.src.empty-file",
+  "purpose": "The empty file with the one missing piece added, its module header (and the entry the run needs): accepted, so the empty file is refused for the missing header alone (#1400, MECH-16).",
+  "level": "L00",
+  "contracts": [
+    {
+      "contract": "SRC.MODULE-DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L00.src.empty-file",
+    "expected_basis": "language.md 2: a file starts with `module name [vX.Y.Z];`; the cited reference accepts this file."
+  },
+  "status": "mandatory"
+}

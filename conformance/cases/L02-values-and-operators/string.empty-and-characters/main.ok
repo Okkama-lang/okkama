@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln("".empty().string(), " ", "a".empty().string(), " ", " ".empty().string());
+    let cs is @char = "h\u{e9}llo".characters();
+    out.writeln(cs.size().string(), " ", cs[1].code().string(), " ", cs[4].string());
+    out.writeln("e\u{301}".characters().size().string(), " ", "".characters().size().string());
+    0;
+}

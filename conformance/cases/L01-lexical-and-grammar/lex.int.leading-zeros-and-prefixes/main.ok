@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(010.string(), " ", 0XFF.string(), " ", 0B11.string(), " ", 007.string());
+    0;
+}

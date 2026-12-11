@@ -23,35 +23,34 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "parse"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "syntax"
       ],
-      "justification": "grammar if_expr requires else, so a parser may reject the form; an implementation that parses it as a statement must reject the missing value statically or at runtime."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.11",
-    "docs/okkama-spec-11072026.md#7.2",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#if",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 8.11: if is an expression only when both branches are present; a missing value cannot cross a typed let boundary."
+    "expected_basis": "spec 8.11: if is an expression only when both branches are present; a missing value cannot cross a typed let boundary. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

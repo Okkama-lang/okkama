@@ -375,6 +375,23 @@
             },
             "justification": {
               "type": "string"
+            },
+            "line": {
+              "type": "object",
+              "required": [
+                "file",
+                "line"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
             }
           }
         },
@@ -492,6 +509,10 @@
       "items": {
         "type": "string"
       }
+    },
+    "control_of": {
+      "type": "string",
+      "pattern": "^L[0-9]{2}(\\.[a-z0-9][a-z0-9_-]*)+$"
     }
   }
 }

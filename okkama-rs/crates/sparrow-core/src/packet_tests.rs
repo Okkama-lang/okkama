@@ -7,7 +7,7 @@ use super::*;
 // A Res's destroy adopts what its `hold` field names into a region of its own and closes it: a late edge (as an
 // Atomic would hold) through which a destroy can reach a newer identity. A Mover's destroy first transfers it out
 // of the region its `home` field names.
-const PROGRAM: &str = "sparrow 19\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
+const PROGRAM: &str = "sparrow 20\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
     type t3 region\ntype t4 object obj3\ntype t5 object obj4\n\
     object obj0 \"Res\" {\n field \"n\" t0\n field \"hold\" t2\n destroy f1\n}\n\
     object obj1 \"Node\" {\n field \"r\" t1\n field \"rest\" t2\n field \"other\" t2\n}\n\

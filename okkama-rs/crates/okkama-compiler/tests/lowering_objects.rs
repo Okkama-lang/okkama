@@ -147,6 +147,44 @@ fn overloads_and_named_arguments_resolve_statically() {
     assert!(main.contains("call @C.new#1(%"), "{main}");
 }
 
+/// Named arguments run as written, then left-out defaults in declaration
+/// order (#1434, owner 2026-12-12); positional ones as written too.
+#[test]
+fn named_arguments_run_as_written_then_defaults() {
+    let text = "module app v1.0.0;
+object T { T(); a() is int { 1; } b() is int { 2; } c() is int { 3; } da() is int { 4; } db() is int { 5; } }
+object K {
+    K();
+    f(a is int, b is int) is int { a - b; }
+    d(a is int = T().da(), b is int = T().db(), c is int = 0) is int { a + b + c; }
+}
+object P { has x is int; has y is int; P(:x, :y); }
+main() is int {
+    let t = T();
+    let k = K();
+    let one = k.f(b: t.b(), a: t.a());
+    let two = k.d(c: t.c(), a: t.a());
+    let three = k.d(b: t.b());
+    let four = k.f(t.a(), t.b());
+    let p = P(y: t.b(), x: t.a());
+    one + two + three + four;
+}";
+    let module = lower(text).unwrap_or_else(|error| panic!("{error}"));
+    ir::verify(&module).expect("lowering output verifies");
+    let main = function(&module, "main");
+    let calls: Vec<&str> = main
+        .lines()
+        .filter_map(|line| line.split("call @T.").nth(1))
+        .map(|rest| rest.split(['(', '#']).next().unwrap_or(rest))
+        .filter(|name| *name != "new")
+        .collect();
+    assert_eq!(
+        calls,
+        ["b", "a", "c", "a", "db", "b", "da", "a", "b", "b", "a"],
+        "{main}"
+    );
+}
+
 #[test]
 fn shorthand_constructors_are_specialized_by_given_fields() {
     let text = "module app v1.0.0;

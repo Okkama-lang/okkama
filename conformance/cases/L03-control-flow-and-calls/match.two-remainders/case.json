@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.two-remainders",
+  "title": "a match has one remainder",
+  "purpose": "MECH-13 f.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.MATCH",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#match"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.3: a match has at most one remainder; else and case _ together are a syntax error."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.two-remainders.control"
+}

@@ -13,6 +13,7 @@ SUITE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SUITE, "runner"))
 from ocs import model  # noqa: E402
 from ocs.judge import ADAPTER_OUTCOMES  # noqa: E402
+from ocs.profiles import PROFILE_KINDS  # noqa: E402
 
 D = "https://json-schema.org/draft/2020-12/schema"
 OUT = os.path.join(SUITE, "schema")
@@ -31,12 +32,16 @@ def output_spec():
             "justification": {"type": "string", "minLength": 1}}}]}
 
 
-def stage_spec(stages):
-    return {"type": "object", "required": ["stages", "categories"], "additionalProperties": False, "properties": {
+def stage_spec(stages, line=False):
+    props = {
         "stages": {"type": "array", "minItems": 1, "items": {"enum": list(stages)}},
         "categories": {"type": "array", "minItems": 1, "items": {"enum": list(model.CATEGORIES)}},
         "error_type": {"type": "string"},
-        "justification": {"type": "string"}}}
+        "justification": {"type": "string"}}
+    if line:
+        props["line"] = {"type": "object", "required": ["file", "line"], "additionalProperties": False,
+                         "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}}
+    return {"type": "object", "required": ["stages", "categories"], "additionalProperties": False, "properties": props}
 
 
 case = {
@@ -68,7 +73,7 @@ case = {
             "outcome": {"enum": list(model.OUTCOMES)},
             "exit_status": {"type": "integer", "minimum": 0, "maximum": 255},
             "stdout": output_spec(), "stderr": output_spec(),
-            "rejection": stage_spec(("parse", "check")),
+            "rejection": stage_spec(("parse", "check"), line=True),
             "failure": stage_spec(model.STAGES),
             "artifacts": {"type": "array", "items": {"type": "object", "required": ["path"]}},
             "justification": {"type": "string"}}},
@@ -80,6 +85,7 @@ case = {
         "notes": {"type": "string"},
         "defects": {"type": "array", "items": {"type": "string", "pattern": "^DEF-[0-9]{3}$"}},
         "features": {"type": "array", "items": {"type": "string"}},
+        "control_of": {"type": "string", "pattern": model.ID_RE.pattern},
     }}
 request = {"$schema": D, "$id": "ocs-adapter-request/2", "title": "Adapter request", "type": "object",
            "required": ["protocol", "mode", "sources", "args", "cwd", "stdlib_root", "timeout_s"], "additionalProperties": False,
@@ -98,7 +104,9 @@ response = {"$schema": D, "$id": "ocs-adapter-response/2", "title": "Adapter res
                            "failure": {"type": "object", "required": ["stage", "category"], "properties": {
                                "stage": {"enum": list(model.STAGES)},
                                "category": {"enum": list(model.CATEGORIES) + ["unclassified", "internal"]},
-                               "error_type": {"type": "string"}, "message": {"type": "string"}, "raw": {"type": "string"}}},
+                               "error_type": {"type": "string"}, "message": {"type": "string"}, "raw": {"type": "string"},
+                               "location": {"type": "object", "required": ["file", "line"], "properties": {
+                                   "file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}}}},
                            "adapter": {"type": "object"}, "elapsed_ms": {"type": "integer"}}}
 config = {"$schema": D, "$id": "ocs-adapter-config/2", "title": "Adapter configuration", "type": "object",
           "required": ["schema", "protocol", "name", "command"],
@@ -110,8 +118,12 @@ config = {"$schema": D, "$id": "ocs-adapter-config/2", "title": "Adapter configu
 profile = {"$schema": D, "$id": "ocs-profile/2", "title": "Profile", "type": "object",
            "required": ["schema", "name", "kind", "description", "select"],
            "properties": {"schema": {"const": model.PROFILE_SCHEMA}, "name": {"type": "string"},
-                          "kind": {"enum": ["milestone", "release-member", "release-gate", "informative", "benchmark"]},
+                          "kind": {"enum": list(PROFILE_KINDS)},
                           "description": {"type": "string"}, "members": {"type": "array", "items": {"type": "string"}},
+                          "notes": {"type": "string"}, "scope": {"const": "language"},
+                          "engines": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                          "std_allow_list": {"type": "array", "items": {"type": "string"}},
+                          "environment_within": {"type": "array", "items": {"enum": list(model.ENVIRONMENT_TAGS)}},
                           "select": {"type": "object", "required": ["levels"], "additionalProperties": False, "properties": {
                               "levels": {"type": "array", "items": {"enum": sorted(model.LEVELS)}},
                               "modes": {"type": "array", "items": {"enum": list(model.MODES)}},
@@ -121,10 +133,12 @@ profile = {"$schema": D, "$id": "ocs-profile/2", "title": "Profile", "type": "ob
                               "statuses": {"type": "array", "items": {"enum": list(model.CASE_STATUSES)}}}}}}
 aspect = {"oneOf": [{"const": "required"}, {"type": "string", "pattern": "^n/a: .{4,}"}]}
 contracts = {"$schema": D, "$id": "ocs-contracts/2", "title": "Contract inventory", "type": "object",
-             "required": ["schema", "contracts"],
+             "required": ["schema", "contracts", "scope"],
              "properties": {"schema": {"const": model.CONTRACTS_SCHEMA}, "family": {"type": "string"}, "description": {"type": "string"},
-                            "contracts": {"type": "array", "items": {"type": "object", "required": ["id", "title", "status", "aspects", "spec_refs"],
+                            "scope": {"enum": list(model.SCOPES)},
+                            "contracts": {"type": "array", "items": {"type": "object", "required": ["id", "title", "status", "aspects", "spec_refs", "scope"],
                                 "properties": {"id": {"type": "string", "pattern": model.CONTRACT_RE.pattern}, "title": {"type": "string"},
+                                               "scope": {"enum": list(model.SCOPES)}, "scope_rationale": {"type": "string", "minLength": 12},
                                                "status": {"enum": ["mandatory", "unresolved", "deferred", "informative"]},
                                                "spec_refs": {"type": "array", "items": {"type": "string"}},
                                                "discrepancies": {"type": "array", "items": {"type": "string", "pattern": "^D-[0-9]{3}$"}},

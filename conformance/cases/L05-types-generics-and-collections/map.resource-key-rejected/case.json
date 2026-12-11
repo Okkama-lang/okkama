@@ -23,25 +23,27 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The key category may be rejected statically or when the literal is evaluated."
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.3",
-    "docs/OkkamaBook.md#5.3",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.5",
     "contracts/DISCREPANCY-LEDGER.md#d-007"
   ],
   "budget": {
@@ -49,10 +51,11 @@
   },
   "provenance": {
     "origin": "authored for OCS with issue #212",
-    "expected_basis": "map keys are scalars, enums or value objects; a resource (destroy) has an identity and lifetime, not a value."
+    "expected_basis": "map keys are scalars, enums or value objects; a resource (destroy) has an identity and lifetime, not a value. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory",
   "defects": [
     "DEF-004"
-  ]
+  ],
+  "control_of": "L05.map.resource-key-rejected.control"
 }

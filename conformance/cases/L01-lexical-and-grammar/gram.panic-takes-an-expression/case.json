@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.panic-takes-an-expression",
+  "title": "panic takes a whole expression as its message",
+  "purpose": "MECH-09 row 4: the parser reads `panic \"a\" + \"b\"` as panic of \"ab\".",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.THROW-PANIC",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "panic"
+      ]
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.4: `\"panic\" expression`; the run panics after the earlier output (Bible 10.4)."
+  },
+  "status": "mandatory"
+}

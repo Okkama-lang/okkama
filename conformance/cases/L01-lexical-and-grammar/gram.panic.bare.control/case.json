@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.panic.bare.control",
+  "title": "positive control of L01.gram.panic.bare",
+  "purpose": "The fixture of L01.gram.panic.bare with its one offending expression repaired (`panic \"stop\";` for `panic;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.THROW-PANIC",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "ERR.PANIC",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "contracts/DISCREPANCY-LEDGER.md#D-003",
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.panic.bare",
+    "expected_basis": "The program of L01.gram.panic.bare with `panic \"stop\";` in place of `panic;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

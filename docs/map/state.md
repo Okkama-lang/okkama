@@ -74,6 +74,173 @@ also cannot hold VariantNew (`Maybe<any>.none`), so that contract row is an earl
 Generic constructor payloads in fixtures use an already typed `any`; constructor on the left
 uses explicit type arguments when context cannot infer them. `next` payload names use `child`
 or `tail`, because `next` is reserved. No CHANGELOG, commits or push in this task.
+## #1438 variant pattern on a role — feature/1438-role-pattern on release/079 782f16e95 (2026-12-12)
+
+Worktree okkama-work/p-0790-patterns, target t-0790-patterns; card In Progress. `check/variants.rs`
+(`variant_pattern_enum`, `role_pattern_message`, `role_variant_pattern`, a role arm in `payload_pattern`),
+`check/expr.rs` (scalar `match`: the refusal before the pattern is read as a value, one scope per arm for the
+poisoned names, no absent-value join and no `uncovered_message` after a refusal). Wording in decisions.md.
+- Tests: okkama-compiler `--test analysis` 101 (new `a_variant_pattern_on_a_role_names_the_role`: Error and a plain
+  role, alternatives, a guard, nested in a payload, message at the pattern). OCS: new
+  `L04.roles.variant-pattern-rejected` (check/semantic at line 20); `L07.catch.error-role-hides-fields` unchanged
+  (line 12); L07.catch, L04.roles, L03.match, L05.variants 55/55 PASS on JIT and interpreter; `./ocs validate` OK.
+  Mutants red (4): role subject not detected, nested role not detected, cascade kept, names not poisoned. SPB of
+  2547 programs against release/079: identical but the two rejection messages.
+- Same branch, owner's ruling 2026-12-12: guarded remainder `case _ if cond` (#1242 follow-up; decisions.md).
+  `check/variants.rs` (variant arms, `is_wildcard`, `scalar_coverage` maps a top `Wild`), `check/expr.rs` (scalar
+  arms), `lowering/body/matching.rs` (no pattern test, guard only). Tests: analysis
+  `a_guarded_remainder_covers_nothing`, parser `case _ if`, sparrow_variants `a_guarded_remainder_falls_through`;
+  OCS `L03.match.guard-remainder`, `…-unreachable` (control_of `…-control`): with L03.match, L04.roles, L07.catch,
+  L05.variants 58/58 PASS on JIT and interpreter. Mutants red (3). language.md 5 and grammar, Bible 16 EN/RU.
+
+## #1433–#1437 compiler findings — feature/1433-1437-findings on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-findings, target t-0790-findings; not pushed, not merged; CHANGELOG left to the merge.
+Most from the #1400 Fable review (okkama-docs/docs/design/1400-fable-review.md IMPL-01/02/03, DEC-03, DEC-07).
+- **#1433** (0de80793c): `0x`/`0b` literals are exact of any width (lexer cap removed; `IntLiteral::value` →
+  `IntValue::from_radix_digits` → `Big::parse_radix`); bitwise window unchanged (`0x8000_0000_0000_0000 & 1` fails
+  at run time). Tests: compiler `--lib literal`/`integer_values`; OCS `L01.lex.based.above-int64-max` (converted to
+  exact values) and new `…-bitwise` (run failure). Bible A.1/5, language.md, Book, LEX.BASED-LITERALS title.
+- **#1434** (2e54b78df): named arguments run as written, then left-out defaults in declaration order. THIR
+  `ExprKind::Call` has `order: Option<Box<[usize]>>` (None = parameter order, so unchanged IR for calls already in
+  order); `arrange` computes it, lowering `arguments_in` evaluates in it and binds in parameter order (worker spawn
+  too), flow walks the same order. Tests: lowering_objects `named_arguments_run_as_written_then_defaults`; OCS
+  `L02.eval-order.named-arguments`. Survey (temporary compiler patch, `okkama check` over std, t/, examples, Bible
+  examples): no reordered call whose moved arguments contain an action, role or native call, await, spawn or
+  panic; 63 sites reorder only object constructions (std http client/server/web app options, template, smtp). No
+  test changed.
+- **#1435** (05c5c6fd1): `Public constant "N" exposes hidden type "T"` in `consts::evaluate` via
+  `Registry::hidden_in`. Tests: analysis `public_constants_do_not_expose_hidden_types`; OCS
+  `L06.hidden.public-const-leak`. No std/t/examples/conformance constant affected.
+- **#1436** (b351135b2): `okkama run` without `main` → `FILE: semantic error: Program requires main() declaration`
+  before execution (`commands::require_entry`, shared with the OCS path). Tests: compiler `--lib
+  a_run_requires_the_entry_point`, okkama-cli `--test cli a_run_without_main_is_a_semantic_error`; OCS
+  `L00.entry.missing-main-fails` now check/semantic. `build`, `exec`, `sparrow` and the playground unchanged (open).
+- **#1437** (7a766d710): the const evaluator passes the right array to `ops::array_difference`. Tests: consts
+  `differences_of_constant_collections` (array and map); OCS `L06.const.collection-difference`.
+- Verified: OCS `L01.lex.based`, `L02.eval-order`, `L06.hidden`, `L00.entry`, `L06.const` all PASS on the JIT and
+  with `SPARROW_CORE_INTERPRET=1` (host, adapter build in t-0790-findings); `./ocs validate`; docs/agents/check.py
+  36/36; std `run -t` of template/engine, template/html, http/message. Mutants red for every fix.
+## #1241 literal subpatterns, #1242 case guards — feature/1241-1242-patterns on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-patterns, target t-0790-patterns; contract: the owner's #1241/#1242 sections of
+okkama-docs/docs/design/079-language-sketches.md (accepted 2026-12-12). Board cards stay In Progress. Commits:
+b62f00f18 (#1241), eb43741be (#1242), then the docs (language.md, Bible 16 and 27 EN/RU, Book 24.1, maps). Not
+pushed; CHANGELOG not touched.
+- #1241: `analysis/patterns.rs` (`Pattern::Lit`, `Head`, `specialize_lit`; bool and payload-free enums are case
+  columns of `Variants`), `check/variants.rs` (`literal_pattern`, enum cases in `payload_pattern`, `scalar_pattern`,
+  `redundant_message`, `scalar_coverage`), `check/expr.rs` (scalar `match` on the shared checker, `covers` and the
+  `seen_patterns` keys removed), `lowering/body/matching.rs` (`head_value`: a scalar occurrence is compared by itself,
+  a variant by its tag), `lowering/body/mod.rs` (`ir_constant`).
+- #1242: AST `MatchCase.guard`, parser (the old refusal replaced; `catch … if` refused by name), formatter, printer,
+  limits, std_paths; THIR `MatchArm.guard` = the binding `let`s again + the condition (`MatchArm::condition`), walked
+  by flow, frame, thir walkers, ide index/lint, lowering; `case_guard` (bool, no await); `Decision::Guard` in the
+  tree (flat chains in `decide_flat`); lowering `guard()` and, in a guarded match, shared arms and subtrees entered
+  through `join` (a guard may rebind a successor local); scalar lowering joins the miss and the false guard.
+- Tests: compiler `--lib analysis::patterns` 16 (4 new: literal columns, guarded rows, literal trees, failed
+  guards; flat = walk over guard masks), `--test analysis` 97 (3 new), `--test parser_statements` 20,
+  `--test lowering_match`, `--test printer`; okkama-cli `--test sparrow_variants` 2 new (literals, guards incl.
+  scalar, rebinding none, throw). OCS L03 13 new cases (`match.literal-*`, `match.guard*`, `match.*-rejected`,
+  `match.bool-exhaustive`): with L03.match, L05.variants, L01.gram.match/try 39/39 PASS on JIT and on the
+  interpreter (`--timeout-scale 4`). docs/agents/check.py 120/120. Mutants red (10): guarded row covers, any literal
+  matches, guard ignored in the tree, flat literal repeats unseen, await allowed, float accepted, guarded case
+  counted in the flat message, failed guard ends the match, scalar guard ignored, literal compared with another.
+- SPB identical to release/079 (e9875848a) for 1732 programs (conformance, examples, t, tests, bench; 777 more fail
+  the same way); the only difference is the `catch … if` message (L01.gram.try.guard still a parse rejection).
+- Not run locally: vscode-okkama `t/tokenization.cjs` (no node deps here; two checks added, grammar unchanged, no
+  version bump), the Bible build/check (chapters only), clippy.
+- Open for the owner: `case _ if cond`; a name in a scalar `case n if n < 0` (see decisions). Separate defects found:
+  decisions.md conflict markers from the #289 merge; `sparrow_variants` `bad_patterns_and_recursive_variants_are_rejected`
+  still expects a variant map key to be refused (#289).
+
+## #1220 Unicode property classes in Regex Dialect 1 — feature/1220-unicode-properties on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-1220, target t-0790-1220; contract: the owner's #1220 section of
+okkama-docs/docs/design/079-language-sketches.md (accepted 2026-12-12). `\p{…}`, `\P{…}`, `\pL`, in and out of
+classes: General_Category (short, long, groups, aliases), `Script=`/`sc=`, `scx=`, Alphabetic, White_Space, Uppercase,
+Lowercase, Emoji; loose names; an unknown name is `unknown Unicode property "NAME"` at the name. Tables:
+`okkama-runtime-core/src/regex_dialect/unicode.rs`, generated by `tools/generate-unicode-properties.py` (`--check`)
+from the SHA-pinned UCD 17.0.0 files in `tools/data/ucd-17.0.0`. Parser and `Property` in `regex_dialect.rs`,
+matching in Sparrow's `native_regex.rs`, the message in std `regex/pattern.ok` `prepare()` (map key `length`),
+`okkama check` warns at the whole name. Third-party notices list the tables.
+- Tests: runtime-core `--lib regex_dialect` 8 (spellings, classes, failures and offsets, spot code points, every code
+  point against the pinned files, GC against `unicode.dat`, four binary properties against Rust's `char`, the
+  generator's `--check`); sparrow-core `--lib native_regex` 15 (matching under ignore_case/ascii, prepare's record;
+  the #1221 record rerecords only the three `\p` lines #1197 refused); okkama-compiler `--lib commands::regex` 11;
+  okkama-cli `--test cli` (check/lint warning, `man_*`); std `regex/pattern.ok`, `runtime/regex.ok` on the release
+  build. Mutants red: `-` not loose, `^` accepted, Script_Extensions bound off by one, overrides ignored, no ascii cut,
+  properties case-folded, one table range edited.
+- Size: release `okkama` 23,893,472 → 23,977,552 bytes (+84,080, +0.35%) against release/079 2e916cd81 built the
+  same way (t-0790-base): `__TEXT,__const` +49,152, `__DATA_CONST,__const` +12,672, `__text` +5,888.
+- Open for the owner: `gc=`/`General_Category=`, long `Script_Extensions=`, bare script names (`\p{Greek}`),
+  `Any`/`ASCII`/`Assigned`, `=Yes`/`=No` are refused as unknown (adding any later keeps old patterns valid).
+## #289 variants as map keys — feature/289-variant-keys on release/079 (2026-12-12)
+
+Analysis (`registry.rs` key_problem / variant_key_problem / mark_key_params), IR `is_map_key`, Sparrow `ops.rs` key
+building. Tests: analysis `variants_are_map_keys_when_their_payloads_are`, `parameters_under_a_key_variant_are_key_parameters`;
+OCS `L05.map.variant-keys`, `L05.map.variant-key-rejected` (22 L05.map/generic.key cases pass on JIT and interpreter).
+Docs: language.md maps, Bible 16 (EN/RU), road-ahead entry removed, Book 24.1.
+## #1402 `...` stubs — feature/1402-stubs on release/079 2e916cd81 (2026-12-12)
+
+Worktree okkama-work/p-0790-1402, not pushed, not merged. Commits bc89d08f0 (implementation), 78e9f5cf3 (language
+reference §6.1), 606bc92b1 (VS Code 0.13.0), 8ff368004 (conformance CTRL.STUB + okkama-cli `stubs`), 19df87fc6
+(Bible 10.4 and appendix A, EN/RU).
+- Parser `StmtKind::Unimplemented` (`;` as an expression statement's); formatter keeps the written `;`; analysis
+  turns a stub into a panic whose message is `okkama_runtime_core::failure::unimplemented_message` (file as
+  diagnostics name it, one-based line) and keeps every site in `Registry::unimplemented` (bodies never lowered
+  too; `SourceModule::source` names the file); `ir::Module::unimplemented` → `Program::unimplemented`.
+- SPB 20: the site table after the tests (codec, assembler `unimplemented "FILE" N`); every `sparrow 19` header in
+  tests, fuzz, sparrow-wasm and the Sparrow book moved to 20 (book rebuilt, `build.py --check` passes).
+- Sparrow: `execute` and the test profile write one line per site to stderr (`stdout::write_error`, so captures,
+  the playground's sink and the conformance adapter see it) before any code; workers do not.
+- Verified: okkama-sparrow `--test codec` and `--lib codec|asm`; okkama-compiler `--test parser_statements`,
+  `--test analysis` (stub), `--test codegen` (an imported unused action leaves only its site), `--lib` formatter;
+  sparrow-core `--lib embedding` (order before the first write); okkama-cli `--test stubs` (run and exec of a
+  built `.spb`, JIT and `SPARROW_CORE_INTERPRET=1`, exact stderr); mutants red (checker without divergence, no
+  warning call). OCS in Docker (okkama-dev, Linux): `--case L03.stub` 8/8 PASS on the JIT and with
+  `SPARROW_CORE_INTERPRET=1`; L07.panic/L03.variadic neighbours 14/14. The run cases also built with `okkama
+  build` and run by `okkama exec` and `sparrow`, both engines (in the cage). docs/agents/check.py 36/36; Bible
+  `--check` of chapter 10; VS Code `perl t/grammar.t` and `node t/tokenization.cjs` (104/104).
+- Owner's rulings 2026-12-12 (decisions.md): panic kept; production-only warnings for `run`/`exec`, test and fake
+  bodies added by `run -t`; load order then ascending lines; placement wherever a statement stands. The tree
+  already behaved so; tests added (okkama-cli `stubs` 4 tests, parser rejections, OCS 14 cases: Docker 14/14 on
+  the JIT and the interpreter; the run cases built and run by `okkama exec` and `sparrow`, both engines, 20/20;
+  order mutant red). The CHANGELOG lines (root and vscode-okkama) are left to the merge.
+## #1400 language gate, slices 1-3 — feature/1400-gate on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-docs
+`docs/design/1400-fable-review.md` section 9; owner rulings on DEC-01..DEC-11 of 2026-12-12 (decisions.md).
+- Slice 1 (registry): every contract has a scope; 222 language contracts (from 232 core: 2 projection
+  contracts retired, 8 moved out by the OUT set), all mandatory, 634 required aspects; every language
+  reference resolves to language.md, the Bible, the ledger, decisions.md or an issue; the 210 blanket N/As
+  are gone. MECH-06 (exact int, D-016), MECH-07 (exhaustiveness, D-024), MECH-10 (projections, D-001),
+  MECH-11 (titles) done.
+- Slice 2 (report and gate): `ocs report`, `ocs gate --profile language-core` (engines sparrow-jit and
+  sparrow-interpreter), `ocs run --profile language-core`; runner-tests LanguageGateBehaviour holds the
+  fixtures. How to run: conformance/README.md.
+- Slice 3 (oracles): 321 multi-stage language negatives settled to one stage and category by running
+  `okkama check`/`run` and the OCS endpoint (only L00.entry.missing-main-fails keeps two, #1436); every
+  language negative names its diagnostic line (458); 4 negatives that failed on an unrelated shared error
+  were repaired (L03.variadic.missing-prefix, .named-call, .tail-type; L04.hidden-actions.external-call);
+  5 unearned invalid credits removed (MECH-04); MECH-05 role-typed negative and an X.ALIAS-NOMINAL
+  same-shape pair added.
+- Slices 6 and 4 (2026-12-12, after release/079 brought #1402, #289, #1220, #1433-#1437): builtin registry
+  `contracts/builtins.json` (80 names, all called by a language case); VAL.NUMBER-ACTIONS, VAL.ORDER-ACTION,
+  COLL.ARRAY-ACCESS, LEX.ENDL; MECH-13 a, f, g, h, i, k, l, r; MECH-09 pairs; IMPL-01 literal rows;
+  language.md section 5 (nested patterns) and section 9 (native item, group default, panic operand,
+  postfix fallback, try needs a catch). Positive controls for every GRAM, LEX, SRC, CTRL.STUB, VAL, COLL,
+  TYPE (B04/B09/B10), GEN.KEY-PARAMS and ENUM negative: 218 left without control_of (OBJ, CALL, CTRL, MOD,
+  ERR, SUCC, ROLE, CAP, ASYNC, X, ENTRY: slices 5, 7, 9). 13 missing mappings. Both engines pass all 1217
+  language cases. Not done in slice 4: the Bible appendix A rows of MECH-09 (param_group, "the 0.6.2
+  parser"), which need build.py; the second MECH-08 sentence waits for #1241 (slice 7).
+- Language scope after slice 3: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
+  cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
+  PASSED by design until slices 4-9 fill these.
+- Remaining: slices 4-10 of the review (grammar/source, modules/constants/entry, values/builtins,
+  control/calls/objects/generics, equality after #1349-#1352, errors/cleanup/async, CI job and the
+  incremental check). Known tickets: #1433 based literals, #1434 named-argument order, #1435 public const of
+  a hidden type, #1436 no main under run, #1437 const array difference. Stale references outside the
+  language scope (97, std and application inventories) are counted by `ocs validate`, not gated.
 
 ## Release 0.7.8 — release/078 (2026-12-11)
 

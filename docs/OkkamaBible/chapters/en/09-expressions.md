@@ -298,8 +298,9 @@ function.
 
 An expression is evaluated by these rules:
 
-- the receiver first, then the arguments left to right, each exactly once,
-  all before the call;
+- the receiver first, then the arguments left to right as written (named
+  ones too, whatever the parameters' order), then the defaults the call
+  leaves out, in declaration order; each exactly once, all before the call;
 - the left operand, then the right one, for every binary operator. Only `&&`
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;

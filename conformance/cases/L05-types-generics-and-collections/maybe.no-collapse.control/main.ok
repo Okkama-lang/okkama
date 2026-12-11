@@ -1,0 +1,3 @@
+module app v1.0.0;
+
+main() is int { Maybe<int>.none else 0; }

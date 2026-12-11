@@ -62,8 +62,9 @@
     }
   },
   "spec_refs": [
-    "std/async/event.ok",
-    "docs/okkama-spec-11072026.md#18.1"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4",
+    "std/async/event.ok"
   ],
   "budget": {
     "timeout_s": 30

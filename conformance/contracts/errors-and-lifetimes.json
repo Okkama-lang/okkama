@@ -1,28 +1,33 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Errors, cleanup and lifetimes",
-  "description": "Failure model, defer, destroy and ownership (spec sections 9.4-9.6, 10, 11.4-11.5, 14, 19).",
+  "description": "Failure model, defer, destroy and ownership (docs/agents/language.md 6 and 7; Bible 10 and 11).",
+  "scope": "language",
   "contracts": [
     {
       "id": "ERR.THROW",
       "title": "throw accepts only error enum values (or NativeFailure and rethrown Error references)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.6"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a thrown error through cleanup and async is DEFER.FAILURES, ASYNC.FAILURE and ERR.UNCAUGHT"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.CATCH",
       "title": "Typed catches in source order; non-matching failures propagate; catch types must guarantee Error",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
@@ -36,68 +41,79 @@
     {
       "id": "ERR.RETHROW",
       "title": "Bare throw rethrows the handled error unchanged; only inside a catch",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a rethrow acts as the original throw for catch selection and cleanup (ERR.CATCH, DEFER.FAILURES)"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.TRY-EXPR",
       "title": "try is an expression yielding the try or selected catch value",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a try inside loops and returns is ERR.CONTROL-NOT-CAUGHT"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.SCOPES",
       "title": "Try and catch bodies are separate scopes; the binding exists only in its catch",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a catch binding is visible in its catch or nowhere",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: cleanup across the try and catch boundary is LIFE.TRY-CLEANUP"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.PANIC",
       "title": "panic takes an exact string and is never catchable",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: a panic's way through defers and destroys is DEFER.EXITS"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.CONFIRM",
       "title": "confirm: bare failure is uncatchable, else throw raises a typed error lazily, else panic panics",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.4"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.9",
+        "contracts/DISCREPANCY-LEDGER.md#D-004"
       ],
       "status": "mandatory",
       "aspects": {
@@ -114,14 +130,15 @@
     {
       "id": "ERR.UNCAUGHT",
       "title": "An uncaught typed error terminates the program unsuccessfully after cleanup",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#3",
-        "docs/okkama-spec-11072026.md#20"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: an error is caught or it reaches the top; the status and the type name are its normal case (DEC-06)",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -130,24 +147,27 @@
     {
       "id": "ERR.ERROR-ROLE",
       "title": "Error is a system role requiring text(); only error enums (and NativeFailure) implement it, objects cannot do Error",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a type does Error or it does not",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: Error as a catch type is ERR.CATCH"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "ERR.ENUM",
       "title": "enum Name is Error declares error values: thrown, caught by enum type or Error, generated text()",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.5.1",
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -161,8 +181,10 @@
     {
       "id": "ERR.TRY-MARK",
       "title": "try? value yields Maybe<T> (none on a thrown error); try! value turns a thrown error into a panic",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6.1"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.10"
       ],
       "status": "mandatory",
       "aspects": {
@@ -176,8 +198,10 @@
     {
       "id": "ERR.CATCH-PATTERNS",
       "title": "catch clauses with several types or error enum case patterns; a missed case continues with the next clause",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
@@ -191,24 +215,28 @@
     {
       "id": "ERR.CONTROL-NOT-CAUGHT",
       "title": "Loop control and return pass through try without being caught",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6",
-        "docs/okkama-spec-11072026.md#8.13"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: next, last and return each cross a try or they do not",
         "invalid": "n/a: the contract defines no rejected or failing form",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the rule is itself the interaction of loop control and try (ERR.TRY-EXPR, CTRL.NEXT-LAST)"
       },
       "family": "Errors, cleanup and lifetimes"
     },
     {
       "id": "DEFER.ORDER",
       "title": "Deferred expressions run lazily at scope exit in LIFO order, before owned destroys",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#19"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -222,8 +250,11 @@
     {
       "id": "DEFER.EXITS",
       "title": "Defers run on normal exit, return, next/last, throw, panic and runtime errors",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#19"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.7"
       ],
       "status": "mandatory",
       "aspects": {
@@ -237,13 +268,16 @@
     {
       "id": "DEFER.FAILURES",
       "title": "Every defer runs; body failure beats defer failure beats destroy failure",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#19"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.14",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: precedence is an order among three failures, each covered as normal",
         "invalid": "required",
         "interaction": "required"
       },
@@ -252,9 +286,10 @@
     {
       "id": "LIFE.DESTROY",
       "title": "destroy runs at owning-scope exit in reverse construction order; at most once per identity",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.5",
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -268,9 +303,11 @@
     {
       "id": "LIFE.ASYNC-DESTROY",
       "title": "async destroy is awaited at the owning async scope's exit in reverse order, also on failure paths, without being interrupted by cancellation; sync code cannot own such an object",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#19",
-        "docs/okkama-spec-11072026.md#18"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+        "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
       ],
       "status": "mandatory",
       "aspects": {
@@ -284,8 +321,10 @@
     {
       "id": "LIFE.OWNERSHIP",
       "title": "Ownership follows identity: aliases, parameters and self borrow; returned objects survive",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -299,9 +338,11 @@
     {
       "id": "LIFE.TRAVERSAL",
       "title": "A traversal owns its source for the enclosing scope and each cursor or batch for one step; a superseded cursor's own resources are destroyed once",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.9",
-        "docs/okkama-spec-11072026.md#10"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.6",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -315,14 +356,16 @@
     {
       "id": "LIFE.CONSTRUCTOR-FAILURE",
       "title": "A failed constructor runs no destroy for the unfinished receiver but cleans owned resources",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.4",
-        "improvements-roadmap/results/IMP-09/RESULT.md"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/12-objects.md#12.11",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a constructor completes or fails; fields bound before the failure are its normal case",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -331,13 +374,16 @@
     {
       "id": "LIFE.TRY-CLEANUP",
       "title": "Try-owned objects are destroyed before catch selection",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.6"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.7",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: an object is owned by the try or it is not; the order before catch selection is the normal case",
         "invalid": "n/a: the contract defines no rejected or failing form",
         "interaction": "required"
       },
@@ -346,8 +392,12 @@
     {
       "id": "TEST.RUNNER",
       "title": "-t runs root-module tests (not main); exit 0 only when no test fails (a skipped test does not fail); failures are isolated per test",
+      "scope": "tooling",
+      "scope_rationale": "OUT-01 (#1400): the -t runner, its report, exit codes, filters and seeds are a tool; where a test may stand is GRAM.TEST-BLOCK and fakes in test mode are ROLE.FAKES",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#14"
+        "docs/agents/language.md#3.12",
+        "docs/agents/language.md#8",
+        "docs/OkkamaBible/chapters/en/15-testing.md#15.1"
       ],
       "status": "mandatory",
       "aspects": {

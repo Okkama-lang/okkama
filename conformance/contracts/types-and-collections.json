@@ -1,13 +1,17 @@
 {
   "schema": "ocs-contracts/2",
   "family": "Types, generics and collections",
-  "description": "Type boundaries, generics and builtin collections (spec sections 6, 8.7-8.9).",
+  "description": "Type boundaries, generics and builtin collections (docs/agents/language.md 3.11 and 4; Bible 4, 7, 8 and 17).",
+  "scope": "language",
   "contracts": [
     {
       "id": "TYPE.BOUNDARIES",
       "title": "Typed boundaries (let, fields, parameters, results) validate values deeply",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.3",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.9"
       ],
       "status": "mandatory",
       "aspects": {
@@ -21,14 +25,15 @@
     {
       "id": "TYPE.NOMINAL",
       "title": "Object, role and enum types are nominal; same shape is not same type",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#12",
-        "docs/okkama-spec-11072026.md#15"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: two types share a declaration or they do not; the same shape is the normal case",
         "invalid": "required",
         "interaction": "required"
       },
@@ -37,8 +42,10 @@
     {
       "id": "TYPE.ANY",
       "title": "any boxes values opaquely; no inspection or implicit unboxing; actions cannot cross any",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.2"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -52,8 +59,11 @@
     {
       "id": "GEN.INFERENCE",
       "title": "Generic construction infers one exact type per parameter; mixed evidence fails",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.2",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -67,13 +77,15 @@
     {
       "id": "GEN.IDENTITY",
       "title": "Applied generic types are distinct identities (Box<int> vs Box<float>)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: two specializations are equal or differ in one argument",
         "invalid": "required",
         "interaction": "required"
       },
@@ -82,74 +94,86 @@
     {
       "id": "GEN.ARITY",
       "title": "Applied types supply exactly the declared number of arguments; no explicit call-site specialization",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: arity is exact; one argument too many and one too few are invalid cases",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: arity is checked per applied type before any other feature"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "GEN.EXPECTED-TYPE",
       "title": "A declared target supplies missing evidence (e.g. empty collections) one-way",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.5",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.3"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "GEN.ROLES",
       "title": "Generic roles and exact applied role conformance",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.1"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: generic roles with successors are X.GENERIC-ROLE-SUCCESSOR"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "GEN.BOUNDS",
       "title": "One nominal role bound per object type parameter, checked after inference",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a parameter has one bound or none",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "GEN.KEY-PARAMS",
       "title": "A type parameter used as a map key takes only key types, checked at specialization and through parameters passed on",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5",
-        "docs/okkama-spec-11072026.md#8.8"
+        "docs/agents/language.md#3.11",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: a key type is legal or it is not",
         "invalid": "required",
         "interaction": "required"
       },
@@ -158,9 +182,12 @@
     {
       "id": "COLL.ARRAY",
       "title": "Arrays: immutable, indexed by int (byte only after .int()), out-of-bounds fails unless `else`",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.7",
-        "docs/okkama-spec-11072026.md#8.9"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -173,55 +200,65 @@
     },
     {
       "id": "COLL.ARRAY-SEARCH-SHAPE",
-      "title": "contains and index_of use ==; reversed, take and drop return new arrays",
+      "title": "contains and index_of use the equality of #1348 (no constructor exception); reversed, take and drop return new arrays",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "#1348",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "required"
       },
+      "notes": "The accepted #1348 contract: `[m].contains(Maybe.none)` for `m is Maybe<Pricing>` is a check error; the pin comes with #1352 (MECH-17, slice 8).",
       "family": "Types, generics and collections"
     },
     {
       "id": "COLL.ARRAY-REPLACED",
       "title": "replaced(index, value) returns a new array with one element replaced; the receiver is unchanged; out of bounds fails as indexing",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the result is a new array of the same type; the replaced element's lifetime is LIFE.OWNERSHIP"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "COLL.ARRAY-REMOVED-AT",
       "title": "removed_at(index) returns a new array without one element, by position; the receiver is unchanged; out of bounds fails as indexing",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6"
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: the result is a new array of the same type; the removed element's lifetime is LIFE.OWNERSHIP"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "COLL.MAP",
       "title": "Maps: expression keys, scalar or value-object key types with exact key identity, missing keys fail unless `else`, keys()/values() sorted by key",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#8.8",
-        "docs/okkama-spec-11072026.md#6.3"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.5"
       ],
       "status": "mandatory",
       "aspects": {
@@ -236,18 +273,18 @@
     {
       "id": "COLL.MAP-BYTE-KEYS",
       "title": "byte values are not valid map keys (owner decision)",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.3",
-        "docs/OkkamaBook.md#5.3",
-        "docs/okkama-llm-context-1.0.md#11",
-        "contracts/DISCREPANCY-LEDGER.md#d-007"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+        "contracts/DISCREPANCY-LEDGER.md#D-007"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "n/a: the contract is a rejection rule",
-        "boundary": "n/a: the contract defines no boundary values distinct from its normal behaviour",
+        "boundary": "n/a: byte is refused as a key type; no byte value is special",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: key types of generic parameters are GEN.KEY-PARAMS"
       },
       "discrepancies": [
         "D-007"
@@ -257,39 +294,47 @@
     {
       "id": "COLL.LITERAL-IDENTITY",
       "title": "Homogeneous literals infer exact element types; empty literals stay untagged; heterogeneous literals need an explicit any boundary",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: literal typing against a declared target is GEN.EXPECTED-TYPE"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "COLL.TYPED-IDENTITY",
       "title": "Typed collections retain element type tags even when empty",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.6.2"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.5"
       ],
       "status": "mandatory",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
-        "interaction": "n/a: no fragile cross-feature interaction is identified in the audited sources"
+        "interaction": "n/a: element tags at generic boundaries are GEN.EXPECTED-TYPE"
       },
       "family": "Types, generics and collections"
     },
     {
       "id": "COLL.ITERABLE",
-      "title": "User iteration is nominal through collections/iteration Iterable<T> and Cursor<T>",
+      "title": "User collections iterate nominally through collections/iteration `Iterating<T>` and `Cursor<T>`; a map is iterated through keys() or values(), never directly",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.9",
-        "docs/okkama-spec-11072026.md#6.8"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.6",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.8"
       ],
       "status": "mandatory",
       "aspects": {
@@ -303,9 +348,10 @@
     {
       "id": "COLL.BATCHING",
       "title": "Consumable sources are walked batch by batch through collections/iteration Batching<T>",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#9.9",
-        "std/collections/iteration.ok"
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.6"
       ],
       "status": "mandatory",
       "aspects": {
@@ -319,47 +365,75 @@
     {
       "id": "TYPE.VARIANTS",
       "title": "Nominal generic enums carry typed payloads and require exhaustive patterns",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#15"
+        "docs/agents/language.md#3.6",
+        "docs/OkkamaBible/chapters/en/16-enums.md#16.2",
+        "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
       ],
       "status": "mandatory",
-      "family": "Types, generics and collections",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
         "interaction": "required"
-      }
+      },
+      "family": "Types, generics and collections"
     },
     {
       "id": "TYPE.MAYBE-PRESENCE",
       "title": "Maybe and Presence preserve absence states; explicit fold and lazy fallback",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#15"
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.7"
       ],
       "status": "mandatory",
-      "family": "Types, generics and collections",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
         "interaction": "required"
-      }
+      },
+      "family": "Types, generics and collections"
     },
     {
       "id": "TYPE.COMPACT-CHOICE",
       "title": "Compact match cases (case pattern: expression;), mixed with block cases; the removed ?? !! form is a syntax error",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#15"
+        "docs/agents/language.md#3.6",
+        "docs/OkkamaBible/chapters/en/16-enums.md#16.4",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#compact-cases"
       ],
       "status": "mandatory",
-      "family": "Types, generics and collections",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
         "interaction": "required"
-      }
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ARRAY-ACCESS",
+      "title": "item, first, last and slice read an array by position and fail out of range or on an empty array; ordering() sorts ascending and stably through Comparing and cursor() gives a Cursor<T>, each with its role imported",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: a cursor feeds the iteration protocol, which is COLL.ITERABLE; sorting objects goes through their Comparing role (VAL.ORDER-ACTION)"
+      },
+      "family": "Types, generics and collections"
     }
   ]
 }
