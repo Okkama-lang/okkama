@@ -153,6 +153,49 @@ fn an_artifact_without_its_own_map_still_fails_with_the_names() {
     assert_eq!(exec(&project), names);
 }
 
+/// A `cli/command` app as Bible 23.5 writes it: a wrong argument is one line on the standard error, with the declared
+/// spelling it clearly meant when there is one, a hint and status 2, no stack; the app's own failures still get one.
+#[test]
+fn a_cli_apps_wrong_argument_is_one_line_and_a_hint() {
+    let project = Project::new("cli");
+    project.write(
+        "src/main.ok",
+        "module app;\nimport \"cli/command\" take CliCommand, Option, CliFailure;\nimport \"cli/arguments\" take ProcessArguments;\n\
+         import \"io/stdout\" take Stdout, Stderr;\n\nenum AppError is Error = (refused(interface is string));\n\n\
+         main() is int {\n    let command = CliCommand(name: \"app\", options: [Option(name: \"interface\")]);\n    try {\n        \
+         let interface = command.invocation(ProcessArguments().strings()).text(\"interface\") else \"none\";\n        \
+         confirm interface != \"down\" else throw AppError.refused(interface);\n        \
+         Stdout().writeln(\"interface \" + interface);\n        0;\n    }\n    \
+         catch CliFailure.detailed(index, token, message) {\n        \
+         Stderr().write(\"app: \" + token + \": \" + message + \"\\nTry 'app --help'.\\n\");\n        2;\n    };\n}\n",
+    );
+    let run = |arguments: &[&str]| {
+        let bin = bin_dir();
+        let output = Command::new(bin.join(format!("blade{}", std::env::consts::EXE_SUFFIX)))
+            .arg("run")
+            .arg("--")
+            .args(arguments)
+            .current_dir(&project.0)
+            .env("BLADE_OKKAMA", bin.join(format!("okkama{}", std::env::consts::EXE_SUFFIX)))
+            .env("OKKAMA_STDLIB_DIR", Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../std"))
+            .env_remove("OKKAMA_TRACE")
+            .output()
+            .unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (output.status.code(), text(&output.stdout), text(&output.stderr))
+    };
+    let usage = |line: &str| (Some(2), String::new(), format!("app: {line}\nTry 'app --help'.\n"));
+    assert_eq!(run(&["--interface", "cli"]), (Some(0), "interface cli\n".to_string(), String::new()));
+    assert_eq!(run(&["-interface", "cli"]), usage("-interface: unknown short option; did you mean --interface?"));
+    // No declared name is near: no suggestion.
+    assert_eq!(run(&["--colour", "red"]), usage("--colour: unknown option"));
+    // A failure of the app itself is not a usage error: it keeps its source stack.
+    let (code, _, stderr) = run(&["--interface", "down"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.starts_with("AppError: AppError.refused(\"down\")\n  --> src/main.ok:12:9\n"), "{stderr}");
+    assert!(stderr.contains("Stack trace (most recent call first):\n  at main (src/main.ok:12:9)\n"), "{stderr}");
+}
+
 /// The directory with the built `blade` and `okkama`: OKKAMA_TEST_BIN_DIR, or the nearest ancestor of this test
 /// binary that holds both (cargo test puts it in target/<profile>/deps; other runners may nest it deeper).
 fn bin_dir() -> PathBuf {

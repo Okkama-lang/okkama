@@ -44,6 +44,14 @@ test "a bad argument is a usage error with status 2" {
     test.is(outcome.err().size(), 2);
 }
 
+test "a mistyped option names the one it clearly meant" {
+    let outcome = Tool().outcome(["-top", "5"], Given(files: [:], typed: []));
+    test.is(outcome.code(), 2);
+    test.is(outcome.err(), ["tally: -top: unknown short option; did you mean --top?", "Try 'tally --help'."]);
+    let unknown = Tool().outcome(["--colour"], Given(files: [:], typed: []));
+    test.is(unknown.err(), ["tally: --colour: unknown option", "Try 'tally --help'."]);
+}
+
 test "help goes to the standard output with status 0" {
     let outcome = Tool().outcome(["--help"], Given(files: [:], typed: []));
     test.is(outcome.code(), 0);

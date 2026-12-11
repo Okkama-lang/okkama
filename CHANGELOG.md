@@ -25,6 +25,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   map was written for that very artifact (checked by digest) and a source line only when the file still has the
   text it was built from (#1403).
 
+- `cli/command`: when one declared option, flag or child command is clearly what a refused argument meant, the
+  `CliFailure` message ends with it: `-interface` is refused as `unknown short option; did you mean --interface?`.
+  Leading dashes do not count; otherwise a name at most two edits away (one under six letters, none under three) is
+  offered only when no other name is as near. What is accepted does not change. The module's documentation and Bible
+  23.5 answer a `CliFailure` in `main` with one line and `Try '… --help'.`, no trace (#1403).
+
 ### Changed
 
 - `okkama exec` no longer shows instruction numbers, opcodes and registers in a failure's stack by default: without

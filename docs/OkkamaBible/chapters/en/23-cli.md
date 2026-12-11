@@ -198,6 +198,15 @@ with the reason and a hint, `Try 'tally --help'.`, and exit status 2. No
 trace is shown: the user needs to know what to type, not where the
 program was.
 
+The reason for a `CliFailure` is its token and its message, which is why
+`tally` takes the case apart instead of printing the error whole. When one
+declared name is clearly what the user meant, the message already ends with
+it: `tally -top 5` is refused as
+`tally: -top: unknown short option; did you mean --top?`. Leading dashes do not
+count, and otherwise a name a letter or two away is offered only when no other
+name is as close, so `--colour` is just an `unknown option`. The suggestion
+never changes what is accepted: `-top` is still refused.
+
 **A failure of the work**, here a file that does not exist or cannot be
 read, is answered with the file system's own description and exit status 1.
 `fs/file` has already turned the host's error into a case of `FileError`

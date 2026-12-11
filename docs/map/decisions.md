@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+
+## A refused argument names what it clearly meant, inside CliFailure's message (#1403 part 2; owner 2026-12-11)
+
+- Owner chose sketch A: no new API; the message itself ends with "; did you mean --NAME?" and `main` prints
+  `token: message` plus `Try '… --help'.` with status 2. Sketch B (`command.explain`) was not taken.
+- A suggestion only on a unique nearest name; when two names are as near (`--portz` for `port`/`ports`) or none is,
+  nothing is said. What is accepted never changes. The short-cluster refusal suggests only the exact undashed name,
+  so `-pinterface` (meant as `-p interface`?) gets no `--interface`.
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).

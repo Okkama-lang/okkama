@@ -6,8 +6,14 @@ Worktree okkama-work/p-0770-1403. Part 1 (runtime stacks) done: map beside the S
 in decisions.md). Tests: okkama-compiler `locations` (4 unit), okkama-cli `traces` (5; exec with the map equals
 `okkama run` byte for byte), blade `stacks` (3, real `blade run`: two project files, vm, off, edited sources, a map
 of another build, no map, a damaged map). Mutants red: no artifact digest check, no file digest check, `vm` ignored.
-Part 2 (a readable `CliFailure` with a suggestion in `cli/command`): sketches A/B on #1403, waits for the owner
-(std public API).
+Part 2 done (owner chose sketch A, 2026-12-11): `cli/command` adds "; did you mean --NAME?" (or a child command)
+to the `CliFailure` message through the hidden `CliSuggestion` (Levenshtein over bytes, dashes ignored, bound 2 for
+names of 6+ letters, 1 for 3–5, 0 below; unique nearest only; the short-cluster "value option must be final" refusal
+takes only the exact undashed name). No public API; inventory current. Tests: std `cli/command` (new block: 12
+refusals, a short `-i`, child commands with a tie and with no near name), blade `stacks` 4 (a real `blade run` of a
+cli app: `--interface cli` 0, `-interface cli` one line + hint and 2, `--colour` no suggestion, the app's own error
+keeps its source stack), Bible `23-tally-tests` (tally now prints `token: message`). Mutants red: ties ≥ 1, exact
+ignored, dashes kept, cost always 1.
 
 ## #1406 named apps in Blade — same branch (2026-12-11)
 
