@@ -5,6 +5,7 @@ pub mod lock;
 pub mod manifest;
 mod native;
 pub mod project;
+mod supervise;
 mod toolchain;
 pub mod version;
 
@@ -29,8 +30,9 @@ USAGE:
     blade update [NAME...]           resolve NAMEs again, the others staying where
                                      they are; without NAME, everything
     blade remove NAME                drop a dependency and what only it needed
-    blade build                      compile the project as [build] says
-    blade run [--no-native] [-- ARGS...]
+    blade build [APP|--all]          compile the project as [build] says, or
+                                     the app APP, or each app on its own
+    blade run [--no-native] [APP|--all] [-- ARGS...]
                                      build if the sources differ from the last
                                      build's (contents, files added or removed)
                                      or okkama does (its version, its binary,
@@ -38,6 +40,11 @@ USAGE:
                                      that change a build: okkama env), then run
                                      it as [run] says; ARGS follow [run] args
                                      --no-native skips native builds and loading
+                                     --all builds every app (none starts if one
+                                     fails), runs them together with output
+                                     lines marked [APP], stops the others when
+                                     one fails and exits with its status;
+                                     ARGS go to one app, not to --all
     blade --help                     (also -h, help)
     blade --version                  (also -V, -v, version)
 
@@ -59,6 +66,16 @@ blade.toml, build and run (all keys optional, defaults shown):
     [run]
     args = []
     env = {}
+
+Several programs in one project: named apps instead of [build] and [run].
+APP is the name exactly as declared, a project-relative path.
+    [apps.\"cmd/web\"]
+    entry = \"src/cmd/web.ok\"     # default src/APP.ok, or a list
+    output = \"target/cmd/web.spb\"  # default target/APP.spb
+    args = []
+    env = {}
+    [apps.\"cmd/web\".dependencies]  # its own; one version of a package
+                                   # serves the whole project
 Blade runs the okkama next to it (or on PATH; BLADE_OKKAMA overrides).
 ";
 
@@ -260,23 +277,45 @@ fn finish(result: Result<Report, String>) -> ExitCode {
     }
 }
 
+/// `APP`, `--all` or nothing, before the program's arguments (#1406).
+fn selection(args: &[String]) -> Result<(project::Selection, &[String]), ()> {
+    match args.split_first() {
+        Some((all, rest)) if all == "--all" => Ok((project::Selection::All, rest)),
+        Some((app, rest)) if !app.starts_with('-') => Ok((project::Selection::App(app.clone()), rest)),
+        Some((dashes, _)) if dashes != "--" => Err(()),
+        _ => Ok((project::Selection::Default, args)),
+    }
+}
+
 impl Command for CommandBuild {
     fn execute(&self) -> ExitCode {
-        if !self.args.is_empty() {
+        let Ok((which, [])) = selection(&self.args) else {
             eprint!("{HELP}");
             return ExitCode::from(2);
-        }
-        let project = match project_root().and_then(|root| project::Project::read(&root)) {
-            Ok(project) => project,
+        };
+        let apps = match project_root().and_then(|root| project::Apps::read(&root)) {
+            Ok(apps) => apps,
             Err(e) => return failure(&e),
         };
-        match project::build(&project, true) {
-            Ok(_) => {
-                println!("built {}", project.output);
-                ExitCode::SUCCESS
+        let programs = match apps.select(&which) {
+            Ok(programs) => programs,
+            Err(e) => return failure(&e),
+        };
+        // Each app on its own: one that fails does not stop the others (#1406).
+        let mut failed = false;
+        for project in programs {
+            match project::build(project, true) {
+                Ok(_) => println!("built {}", project.output),
+                Err(e) => {
+                    failed = true;
+                    match &project.app {
+                        Some(app) => eprintln!("blade: app {app}: {e}"),
+                        None => eprintln!("blade: {e}"),
+                    }
+                }
             }
-            Err(e) => failure(&e),
         }
+        if failed { ExitCode::from(2) } else { ExitCode::SUCCESS }
     }
 }
 
@@ -286,6 +325,10 @@ impl Command for CommandRun {
             Some((flag, rest)) if flag == "--no-native" => (true, rest),
             _ => (false, self.args.as_slice()),
         };
+        let Ok((which, args)) = selection(args) else {
+            eprint!("{HELP}");
+            return ExitCode::from(2);
+        };
         let extra = match args.split_first() {
             None => &[][..],
             Some((dashes, rest)) if dashes == "--" => rest,
@@ -294,11 +337,25 @@ impl Command for CommandRun {
                 return ExitCode::from(2);
             }
         };
-        let project = match project_root().and_then(|root| project::Project::read(&root)) {
-            Ok(project) => project,
+        let apps = match project_root().and_then(|root| project::Apps::read(&root)) {
+            Ok(apps) => apps,
             Err(e) => return failure(&e),
         };
-        match project::run_with_native(&project, extra, no_native) {
+        if which == project::Selection::All && apps.named {
+            if !extra.is_empty() {
+                return failure("arguments after -- go to one app: `blade run APP -- ARGS`; give each app its own in \
+                                [apps.\"NAME\"] args");
+            }
+            return match project::run_all(&apps.programs, no_native) {
+                Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                Err(e) => failure(&e),
+            };
+        }
+        let project = match apps.select(&which) {
+            Ok(programs) => programs[0],
+            Err(e) => return failure(&e),
+        };
+        match project::run_with_native(project, extra, no_native) {
             // The program's status, clamped to what a process can return.
             Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(e) => failure(&e),

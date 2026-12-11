@@ -63,7 +63,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_STDLIB_DIR — cli: `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
-- OKKAMA_TRACE — cli: `main.rs`
+- OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`
 - OKKAMA_VERIFY_OWNERSHIP — lower: `lowering/mod.rs`
 - OUT_DIR — other: `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`

@@ -37,7 +37,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #739 from the #601 K2 probes; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #739 from the #601 K2 probes; Sparrow is the reference behaviour",
     "expected_basis": "#739, K2 probe `finaldefer`: the task's body has produced 7 and its `defer await` waits on an event when main cancels the task. A `defer await` is not shielded: the cancellation is delivered at the deferred await, the deferred work does not finish, and the task (or the action awaiting it) ends Cancelled."
   },
   "status": "mandatory"

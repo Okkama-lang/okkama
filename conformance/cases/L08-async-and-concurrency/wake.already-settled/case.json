@@ -36,7 +36,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340: await of a settled future returns its cached outcome without a suspension point; the woken waiter runs only at main's next real suspension."
   },
   "status": "mandatory"

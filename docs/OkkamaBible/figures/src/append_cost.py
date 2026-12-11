@@ -18,4 +18,4 @@ for language in ("en", "ru"):
               (("items + [x], 0.4.2", "items + [x], 0.4.2"), points("append_copy")),
               (("items + [x], 0.4.3", "items + [x], 0.4.3"), points("append"))]
     lines("append-cost", series, language, ("elements", "элементов"), ("seconds", "секунды"),
-          note=("Tomato, Apple M2 Max", "Tomato, Apple M2 Max"))
+          note=("Sparrow, Apple M2 Max", "Sparrow, Apple M2 Max"))

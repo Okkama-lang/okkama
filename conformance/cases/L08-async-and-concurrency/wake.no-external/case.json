@@ -36,7 +36,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340: a ready task is progress; a program that only coordinates through rendezvous channels is not reported as stuck."
   },
   "status": "mandatory"

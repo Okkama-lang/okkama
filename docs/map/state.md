@@ -1,5 +1,56 @@
 # State (update at the end of every task)
 
+## Release 0.7.7 — release/077 (2026-12-11)
+
+Board v0.7.7 complete: #1403, #1406, #1281, #1426 (language and std) and the packages #1285–#1287 (their own repos,
+not in the CHANGELOG). Version 0.7.7 (5f275220b), CHANGELOG [0.7.7], the Bible rebuilt with okkama 0.7.7.
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.7/micro.html): v0.7.6 (tc-0760-rc, code a5d65e367)
+  against tc-0770-rc (5f275220b), A1 B1 B2 A2, 66 cells: 29 reliable pairs, all noise, geomean −0.61%; role-call
+  +13.3% inconclusive (seed spread 25%, noisy in 0.7.5 too).
+- Next: PR release/077 → main, tag v0.7.7 on the merge commit (explicit SHA, checked before push), Packages, then the
+  image (`gh workflow run image.yml --ref main -f version=0.7.7 -f publish=true`), main into develop.
+
+
+## #1281 the server reports what it wrote — feature/1281-wire-outcome on feature/1403-source-stacks 047cb7bfb (2026-12-11)
+
+Worktree okkama-work/p-0770-1281. Owner 2026-12-11: do it in 0.7.7, API by std principles. `http/request_context`:
+`ExchangeEnd` (answered/cut/reset/dropped), role `ExchangeWatching`, `HttpRequestContext.watch`/`report` (one hidden
+`Atomic<ExchangeWatch>` per context, shared by routed successors; first report wins; a throwing watcher is ignored;
+a late watcher is told at once). Reporters: server.ok `HttpServerPeer` (`exchange`, `report`, `delivered`;
+failure_response answered/cut, else dropped; Cancelled → dropped; WebSocket 101 after the handshake),
+http2_server.ok `Http2ServerStream` (`exchange`, `answering`; reset/dropped become cut once HEADERS went),
+web/testing (the five rethrown errors as the server's statuses), around.ok's test dispatcher. Logs:
+request_log `LoggedExchange`/`WrittenExchange`, `RequestLogEnd`; `status(cause)` prediction removed.
+- Tests: std http/server in Docker (HTTP/1 and h2c on loopback: 200, the deadline's 503, a broken body cut),
+  http2_server, request_log, app, around, testing; mutants red (HTTP/1 cut as answered, HTTP/2 without cut, reports
+  not once). Micro (one binary tc-0760-rc-s1, std before/after, 8 http/web cells, A A A / B B): medians −0.5% to
+  +2.3% (http-request-context-parameters +2.3%, the context's extra Atomic), inside the 10% band. Cell
+  web-routing-dispatch now reports the end it runs by hand (AccessLog writes only from a report).
+
+## #1403 source stacks for `blade run` — feature/1403-source-stacks on release/076 a5d65e367 (2026-12-11)
+
+Worktree okkama-work/p-0770-1403. Part 1 (runtime stacks) done: map beside the SPB, `exec` renders from it (decision
+in decisions.md). Tests: okkama-compiler `locations` (4 unit), okkama-cli `traces` (5; exec with the map equals
+`okkama run` byte for byte), blade `stacks` (3, real `blade run`: two project files, vm, off, edited sources, a map
+of another build, no map, a damaged map). Mutants red: no artifact digest check, no file digest check, `vm` ignored.
+Part 2 done (owner chose sketch A, 2026-12-11): `cli/command` adds "; did you mean --NAME?" (or a child command)
+to the `CliFailure` message through the hidden `CliSuggestion` (Levenshtein over bytes, dashes ignored, bound 2 for
+names of 6+ letters, 1 for 3–5, 0 below; unique nearest only; the short-cluster "value option must be final" refusal
+takes only the exact undashed name). No public API; inventory current. Tests: std `cli/command` (new block: 12
+refusals, a short `-i`, child commands with a tie and with no near name), blade `stacks` 4 (a real `blade run` of a
+cli app: `--interface cli` 0, `-interface cli` one line + hint and 2, `--colour` no suggestion, the app's own error
+keeps its source stack), Bible `23-tally-tests` (tally now prints `token: message`). Mutants red: ties ≥ 1, exact
+ignored, dashes kept, cost always 1.
+
+## #1406 named apps in Blade — same branch (2026-12-11)
+
+`blade/src/project.rs` (`Apps`, `Selection`, `check_app_name`, stamp format 3: tree + map), `manifest.rs`
+(`app_dependencies`, the conflict rule), `native.rs` (`build_only`), new `supervise.rs` (`run --all`; signal-hook,
+`kill -TERM` because blade forbids unsafe), `lib.rs` (CLI), okkama-cli `lsp/source_set.rs` (an app's entry list).
+Tests: blade `--lib project` 12 (4 new), `--test apps` 5 (real CLI: own builds, per-app invalidation, broken
+web-only file, build-all, run-all failure/stop, SIGINT reap, legacy). Mutants red: leaf selection, no digest check
+in the map stamp, no stop on failure, start despite a failed build. LSP tests not run locally (hook: no --bin).
+
 ## Release 0.7.6 — release/076 (2026-12-11)
 
 Owner 2026-12-11: release 0.7.6 as is (#1424, #1223), and the Debian slim image to GHCR with the nearest release
@@ -3701,13 +3752,13 @@ The parked branch feature/847-schedule (worktree sch) is obsolete: remove it.
 
 ## Tweed (decided 2026-11-20): phase 0 measurements
 
-Setup: Tomato v0.5.8 (Linux toolchain `okkama-work/micro-tc/v0.5.8`, `--engine sparrow`, which that old CLI still
+Setup: Sparrow 0.5 v0.5.8 (Linux toolchain `okkama-work/micro-tc/v0.5.8`, `--engine sparrow`, which that old CLI still
 takes: its default was IR) and CPython 3.13 in the same `okkama-dev` container, 1 CPU. Micro-v2 protocol, oracles checked.
 Scripts: scratchpad `tweed0/` (session 36c16e3b).
 
-- **Micro, ns/iteration, Tomato / Python.**
+- **Micro, ns/iteration, Sparrow 0.5 / Python.**
 
-  | Bench | Tomato | Python |
+  | Bench | Sparrow 0.5 | Python |
   |---|---|---|
   | baseline | 4.2 | 22.8 |
   | constructor | 8.3 | 102 |
@@ -3716,8 +3767,8 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | destroy-observed | 84 | 184 |
   | defer | 11.7 | 97 |
 
-  Tomato is faster everywhere. A resource still costs about 87 ns over a plain object, 11× the object itself.
-- **11-ownership: Tomato 84 ms, Python 30 ms (2.8× slower).** The same program without `Vault.destroy` takes
+  Sparrow 0.5 is faster everywhere. A resource still costs about 87 ns over a plain object, 11× the object itself.
+- **11-ownership: Sparrow 0.5 84 ms, Python 30 ms (2.8× slower).** The same program without `Vault.destroy` takes
   4.6 ms. **The ownership tax is about 95% of the run.**
 - **Why.** devtrace counters, per run of 11-ownership:
 
@@ -3729,7 +3780,7 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | graph walks | 2.9k |
   | walk steps | 2.9M |
 
-  Only about 400 objects have a destroy. Tomato decides "managed" **per type**: every `Record` has a
+  Only about 400 objects have a destroy. Sparrow 0.5 decides "managed" **per type**: every `Record` has a
   `Ledger`-role field, and `Vault` is one implementation of that role. The decision should be **per
   instance**: 99.9% of the records hold a plain `Account`.
 - **Tweed runtime, phase 1.**
@@ -3742,7 +3793,7 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
 
 ## Board (2026-11-20, after the cleanup)
 
-- **Milestone 21: "0.6.0 — Tweed".** 30 Tomato tickets are open, and the Tweed epic is **#903**.
+- **Milestone 21: "0.6.0 — Tweed".** 30 Sparrow 0.5 tickets are open, and the Tweed epic is **#903**.
 - **#903's sub-issues:**
 
   | Ticket | Item | State |
@@ -3755,20 +3806,20 @@ Scripts: scratchpad `tweed0/` (session 36c16e3b).
   | #909 | phase 2 elaboration pass | open |
   | #910 | debug-only checker | open |
   | #911 | retire Champ | open |
-  | #912 | devtrace for Tomato's pipeline | open |
+  | #912 | devtrace for Sparrow 0.5's pipeline | open |
   | #913 | naming | open |
 
-  Also linked: #523 (the OH-* roadmap), and the Tomato async fixes #587, #769, #797, #817, #845 and #846.
+  Also linked: #523 (the OH-* roadmap), and the Sparrow 0.5 async fixes #587, #769, #797, #817, #845 and #846.
 - **Closed as not planned:** 95 Champ/OIR-2 tickets, among them the corpora buckets #895–#902.
 
 ## Next
 
 1. #911 is done: step 1 (CI) in wave/80, step 2 (code) in wave/81.
-2. #908 is done: in the container 11-ownership takes 100.5 ms on Tomato, 23.0 ms on Tweed and 28.2 ms on CPython.
+2. #908 is done: in the container 11-ownership takes 100.5 ms on Sparrow 0.5, 23.0 ms on Tweed and 28.2 ms on CPython.
    Command and table: bench/ownership/README.md.
 3. #909, phase 2: elide region tracking of values that do not escape (a reduce accumulator's versions), plus
    the remaining region-add calls.
-4. #914: a temporary child in a group reads a lent resource after its destroy (Tomato bug).
+4. #914: a temporary child in a group reads a lent resource after its destroy (Sparrow 0.5 bug).
 5. #909 step 2a merged (044ce1979 = release/0.6.0): the IDENTITY header bit; small closes sort on the stack.
 6. #528 (OH-04), in-object identity: **+16 chosen by the owner (2026-11-20)**, the packed variant removed.
    Numbers: okkama-docs/runtime/identity-layout-528.md (merged: 0e29d87d0).

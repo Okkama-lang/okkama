@@ -207,7 +207,7 @@ def main():
     if a.runs<3:p.error('at least three process samples required')
     if a.placements and (a.runs%len(a.placements) or a.runs<2*len(a.placements)):
         p.error('--runs must be a multiple of the placements, with at least two runs per placement')
-    engines=[{'tomato':'sparrow'}.get(e,e) for e in a.engines.split(',')]
+    engines=a.engines.split(',')
     if len(set(engines))!=len(engines) or not set(engines)<={'ir','sparrow','jvm'}:p.error('unknown or duplicate engine')
     manifest=json.loads((HERE/'manifest.json').read_text());selected=set(a.only.split(',')) if a.only else {n for n in manifest if not manifest[n].get('extension')}  # ext cells only by --only: a release baseline cannot load extensions
     if not selected<=manifest.keys():p.error('unknown benchmark: '+','.join(sorted(selected-manifest.keys())))

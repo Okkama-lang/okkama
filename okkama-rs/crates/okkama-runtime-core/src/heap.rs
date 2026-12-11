@@ -128,7 +128,7 @@ impl Object {
 /// срез плоского массива. Цепочки `a + [x]` и `[x] + a` пишут в буфер на
 /// месте, у его границы; срез, который держит не меньше половины источника,
 /// разделяет его хранилище. Версия видит только свои элементы, и они не
-/// меняются — представления Tomato из 0.4.3 (#246, #247, #249) на `Rc`.
+/// меняются — представления Sparrow из 0.4.3 (#246, #247, #249) на `Rc`.
 #[derive(Debug, Default)]
 pub struct Array(Repr, Plain);
 
@@ -176,7 +176,7 @@ enum Chain {
     Replaced,
 }
 
-/// Массивы короче этого `replaced` копирует, как прежде (`TRIE_MIN` Tomato).
+/// Массивы короче этого `replaced` копирует, как прежде (`TRIE_MIN` Sparrow).
 pub const TRIE_MIN: usize = 64;
 
 /// Хранилище цепочки добавлений: `slots` до `capacity`, записаны
@@ -280,7 +280,7 @@ impl std::ops::Deref for Items<'_> {
 }
 
 /// Массивы короче этого копируются при добавлении, как прежде: копия
-/// нескольких значений дешевле буфера и версии (`CHAIN_MIN` Tomato).
+/// нескольких значений дешевле буфера и версии (`CHAIN_MIN` Sparrow).
 pub const CHAIN_MIN: usize = 32;
 
 /// Общие буферы и срезы, если не `OKKAMA_ARRAYS=flat`, при котором каждое
@@ -387,7 +387,7 @@ impl Array {
         }
         let item = trie.get(index).cloned();
         // Read rather than changed: flat after a pass of reads, as many as
-        // the copy costs (Tomato waits two passes; here a read by path costs
+        // the copy costs (Sparrow waits two passes; here a read by path costs
         // more against a flat read than there).
         reads.set(reads.get() + 1);
         if reads.get() >= trie.len() {
@@ -528,7 +528,7 @@ pub fn slice_shared(array: &Rc<Array>, range: std::ops::Range<usize>) -> Option<
 /// копирует, пока запись не делает версию словаря больше чем из
 /// [`MAP_SMALL`] записей: тогда он на месте становится персистентным
 /// B+ деревом ([`okkama_persistent::PMap`]), и версии от него делят узлы —
-/// запись копирует один путь (#335, как Tomato в #252–#254). Только у
+/// запись копирует один путь (#335, как Sparrow в #252–#254). Только у
 /// словаря простых ключей и значений (см. [`Plain`]): узлы общие у версий,
 /// а сборщик циклов считает каждое ребро одной сильной ссылкой.
 #[derive(Debug, Default)]
@@ -547,11 +547,11 @@ impl Default for Entries {
 }
 
 /// Словарь не больше этого копируется при записи, как прежде (`SMALL`
-/// Tomato, столько же, сколько [`TRIE_MIN`]).
+/// Sparrow, столько же, сколько [`TRIE_MIN`]).
 pub const MAP_SMALL: usize = 64;
 
 /// Персистентные словари, если не `OKKAMA_MAPS=btree`, при котором каждая
-/// версия — копия (для замеров на одном бинарнике; тот же ключ, что у Tomato).
+/// версия — копия (для замеров на одном бинарнике; тот же ключ, что у Sparrow).
 pub fn persistent_maps() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("OKKAMA_MAPS").map_or(true, |v| v != "btree"))

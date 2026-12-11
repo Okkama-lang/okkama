@@ -37,7 +37,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #739 from the #601 K2 probes; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #739 from the #601 K2 probes; Sparrow is the reference behaviour",
     "expected_basis": "#739, probe `20-late-cancel` (Bible 20.5): main cancels the worker after the child it awaits has settled; the worker has no later await, so it completes with 42, runs its defer and is not cancelled. With a later await the cancellation is delivered there (`cancel.after-await-settled`)."
   },
   "status": "mandatory"

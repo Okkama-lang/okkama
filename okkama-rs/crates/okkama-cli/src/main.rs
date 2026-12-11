@@ -27,6 +27,7 @@ static ALLOCATOR: allocation_stats::Counting = allocation_stats::Counting;
 // The one switch policy of every crate (#1095); `crate::env_switch` names it.
 use okkama_devtrace::env_switch;
 
+mod stack_map;
 mod agents;
 mod core;
 mod doctest;
@@ -270,6 +271,11 @@ type, object, role and function tables), runnable with `okkama exec FILE.spb`
 or the standalone `sparrow FILE.spb`. With -t it holds the test profile, run by
 `okkama exec` or `sparrow test`. `sparrow --disassemble` prints its assembly.
 
+Beside it, FILE.spb.map holds the places of its instructions in the source
+(project files relative to the current directory, std files relative to the
+std directory, no source text); `okkama exec` draws the stack of a failure
+from it.
+
 Source, lowering and codegen errors exit with code 1, usage errors with code 2,
 and input/output errors with code 3. Errors go to stderr; stdout stays empty.
 ";
@@ -292,6 +298,11 @@ tests. Source files are not required. main must return an integer
 in 0..255, used as the process exit status; an uncaught failure is reported
 on stderr with exit 1. File-format errors exit with 1, usage errors with 2,
 and read errors with 3.
+
+The failure's source line and call stack come from FILE.spb.map when
+`okkama build` wrote it for this very file; without it, the stack names the
+functions only. OKKAMA_TRACE=vm prints the stack in Sparrow terms (function
+and instruction numbers and texts), OKKAMA_TRACE=off the failure alone.
 ";
 
 fn sparrow_exec_command(args: &[String]) -> Outcome {
@@ -335,7 +346,8 @@ fn sparrow_exec_command(args: &[String]) -> Outcome {
     match sparrow_core::run_executable(
         bytes, arguments, core::worker_command(Path::new(path), &limits), limits,
         sparrow_core::ExecutionOptions {
-            tests: Some(Box::new(okkama_runtime_core::stdout::Buffered)), trace, ..Default::default()
+            tests: Some(Box::new(okkama_runtime_core::stdout::Buffered)), trace,
+            render: stack_map::exec_renderer(Path::new(path), stdlib_dir()), ..Default::default()
         },
     ) {
         Ok(sparrow_core::Execution::Tests(passed)) => Outcome {
@@ -1341,7 +1353,7 @@ fn build_command(args: &[String]) -> Outcome {
         Ok(sources) => sources,
         Err(outcome) => return outcome,
     };
-    let (artifact, warnings) = match commands::build(&sources, line.tests, &mut loader, artifact_name) {
+    let (artifact, module, warnings) = match commands::compile(&sources, line.tests, &mut loader, artifact_name) {
         Ok(built) => built,
         Err(report) => return report_failure(report),
     };
@@ -1367,6 +1379,11 @@ fn build_command(args: &[String]) -> Outcome {
                 EXIT_IO,
             );
         }
+    }
+    // The places of the instructions, for the stack of a failure under `okkama exec` (#1403).
+    let base = current_dir().unwrap_or_default();
+    if let Err(message) = stack_map::write(Path::new(output), &module, artifact.main(), &base, &stdlib_dir()) {
+        return Outcome::failure(format!("okkama: {message}\n"), EXIT_IO);
     }
     Outcome {
         stdout: String::new(),

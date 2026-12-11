@@ -1,6 +1,6 @@
-# Ownership in Tomato and Tweed, in one page
+# Ownership in Sparrow 0.5 and Tweed, in one page
 
-Champ's static model (OIR-2) was removed on 2026-11-20 (#911). Ownership is Tomato's: the lowering emits cleanup
+Champ's static model (OIR-2) was removed on 2026-11-20 (#911). Ownership is Sparrow 0.5's: the lowering emits cleanup
 regions, and the runtime tracks resource identities. Tweed (#903) keeps that design and makes it cheap.
 
 ## Language rules (the Bible, ch. 11, 12, 18, 20)

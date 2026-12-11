@@ -472,7 +472,13 @@ pub struct ExecutionOptions {
     /// Optional launcher setup (e.g. an interrupt watchdog). Invalid SPB
     /// must be rejected before this callback has any effects.
     pub on_verified: Option<Box<dyn FnOnce() + Send>>,
+    /// How a stack is drawn when `trace` is on (#1403): given the SPB's functions and the stack's sites. Without
+    /// it, in Sparrow terms ([`render_trace`]): function, instruction number and text.
+    pub render: Option<Box<StackRenderer>>,
 }
+
+/// A launcher's drawing of an uncaught failure's stack: the SPB's functions and the stack's sites in, the text out.
+pub type StackRenderer = dyn Fn(&[okkama_sparrow::Function], &[Site]) -> String + Send;
 
 impl std::fmt::Debug for ExecutionOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -496,7 +502,7 @@ pub fn run_executable(
             Ok(program) => program,
             Err(error) => return Ok(Err(ExecutionError::Load(Error(error.to_string())))),
         };
-        let ExecutionOptions { stats, trace, tests, on_verified } = options;
+        let ExecutionOptions { stats, trace, tests, on_verified, render } = options;
         if let Some(prepare) = on_verified {
             prepare();
         }
@@ -523,8 +529,10 @@ pub fn run_executable(
                 uncaught.trace_offset = error.0.len();
             }
             // Loaded appends worker functions; the launcher only sees SPB functions.
-            let report = uncaught.render_report(&error.0, |sites| {
-                render_trace_functions(&runtime.loaded.program.functions[..original_functions], sites)
+            let functions = &runtime.loaded.program.functions[..original_functions];
+            let report = uncaught.render_report(&error.0, |sites| match &render {
+                Some(render) => render(functions, sites),
+                None => render_trace_functions(functions, sites),
             });
             // Launchers print the prefix with a newline, then this suffix. Split
             // before the first inserted stack (a secondary's cause can precede

@@ -17,3 +17,7 @@ serde_json = "1.0"
 sha2 = "0.11.0"
 toml = "1.1.8"
 toml_edit = "0.25.17"
+
+# `blade run --all` forwards an interrupt to the apps it started and reaps them (#1406).
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"

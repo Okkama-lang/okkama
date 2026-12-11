@@ -6,6 +6,61 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.7] — 2026-12-11
+
+Okkama 0.7.7 continues the 0.7.x series with diagnostics and Blade. A built program that fails under `blade run`
+or `okkama exec` now shows the same source-level stack as `okkama run`, from a location map written beside the
+artifact (#1403), and a mistyped command-line option is answered with the declared spelling it clearly meant. Blade
+builds and runs several named programs of one project, alone or together (#1406). HTTP request logs say what the
+server actually wrote, from a report the server makes for each exchange (#1281). Sparrow's current version is
+called Tweed everywhere (#1426).
+
+### Added
+
+- Blade: several programs in one project (#1406). `[apps."NAME"]` (a project-relative path such as `cmd/web`)
+  declares each app's entry, output, args, env and own dependencies, instead of `[build]`/`[run]`. `blade build APP`
+  and `blade run APP [-- ARGS]` act on the app named exactly as declared; with several apps and none named Blade
+  asks instead of guessing. `blade build --all` builds each app on its own; `blade run --all` builds every app,
+  starts none when one fails to build, then runs them together: output lines marked `[APP]`, an app that ends with
+  0 ends alone, one that fails stops the others (SIGTERM, then SIGKILL after 5 s) and its status is Blade's, and
+  SIGINT/SIGTERM stop and reap every app. Each app compiles only its entry and what it imports, rebuilds when a file
+  it read changes (the build's location map lists them) and builds and loads only the native packages it reads. An
+  app's dependencies join the project's: one `pkg/`, one version per package, and a package declared differently in
+  two places is refused. Projects with `[build]`/`[run]` work as before.
+
+- `okkama build` writes `FILE.spb.map` beside the artifact: the source places of its instructions, with project
+  files named relative to the build directory, std files relative to the std directory and no source text. `okkama
+  exec`, and so `blade run`, reports an uncaught failure with the source line and stack `okkama run` shows, when the
+  map was written for that very artifact (checked by digest) and a source line only when the file still has the
+  text it was built from (#1403).
+
+- `cli/command`: when one declared option, flag or child command is clearly what a refused argument meant, the
+  `CliFailure` message ends with it: `-interface` is refused as `unknown short option; did you mean --interface?`.
+  Leading dashes do not count; otherwise a name at most two edits away (one under six letters, none under three) is
+  offered only when no other name is as near. What is accepted does not change. The module's documentation and Bible
+  23.5 answer a `CliFailure` in `main` with one line and `Try '… --help'.`, no trace (#1403).
+
+- `http/request_context`: the server reports how each exchange ended on the wire (#1281). `context.watch(watcher)`
+  tells an `ExchangeWatching` once: `ExchangeEnd.answered(status)` (the whole response went out), `cut(status)` (it
+  began and did not finish), `reset` (an HTTP/2 stream reset with no status) or `dropped` (nothing went out).
+  HttpServer over HTTP/1 and HTTP/2 and `WebTestClient` report; `report(end)` is theirs to call, and only the first
+  report counts.
+
+### Changed
+
+- Tweed is the only name of Sparrow's current version (#1426): the code, the benchmarks, the docs, the Bible's
+  figures and the conformance cases no longer name the version before it, and history says "Sparrow 0.5". The micro
+  runner's `--engines tomato` alias is gone (`sparrow` is the engine).
+
+- Request logs (`WebApplication(logger:)`, `AccessLog`) are written from the server's report, not predicted from
+  what the handler returned (#1281): a handler its deadline cancelled is 503, a response whose body broke keeps its
+  status with `end: "cut"`, and an exchange with nothing written is `-` with `end: "dropped"` (or `"reset"` over
+  HTTP/2). The time taken now runs until the response was written. Called without a server or `WebTestClient`
+  (a handler run by hand), they write nothing until the context is told `report(end)`.
+
+- `okkama exec` no longer shows instruction numbers, opcodes and registers in a failure's stack by default: without
+  a matching map it names the functions only; `OKKAMA_TRACE=vm` asks for the stack in Sparrow terms (#1403).
+
 ## [0.7.6] — 2026-12-11
 
 Okkama 0.7.6 is a small maintenance release of the 0.7.x series. The SPB verifier and the extension binder now check a
@@ -10674,7 +10729,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/Okkama-lang/okkama/compare/v0.7.3...v0.7.4

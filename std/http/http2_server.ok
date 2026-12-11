@@ -5,7 +5,7 @@ module http/http2_server v1.0.0;
 
 import "http/method" take Method;
 import "http/handler" take Handling, HandlingResult, HandlingKind, ResponseHandling;
-import "http/request_context" take HttpRequestContext;
+import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "http/exchange" take ExchangeDetails;
 import "http/message" take Request, Response, InvalidHttpMessage;
@@ -730,6 +730,10 @@ hidden object Http2ServerStream {
     has cancelled is Cancellation;
     has sent is Atomic<bool>;
     has continuing is Future<bool>;
+    // The request's context, told how its exchange ended, and the status its
+    // HEADERS carried once sent (#1281).
+    has exchange is Atomic<@HttpRequestContext>;
+    has answering is Atomic<@Status>;
 
     Http2ServerStream(
         owner is Http2ServerState,
@@ -751,6 +755,10 @@ hidden object Http2ServerStream {
         cancelled = Cancellation();
         sent = Atomic(false);
         continuing = Http2ServerContinue(self).run();
+        let no_exchange is @HttpRequestContext = [];
+        exchange = Atomic(no_exchange);
+        let no_status is @Status = [];
+        answering = Atomic(no_status);
     }
 
     stream() is int {
@@ -849,6 +857,7 @@ hidden object Http2ServerStream {
                 details: owner.details(),
                 cancellation: cancelled.cancelling()
             );
+            exchange.replace([context]);
             let expected = head.headers().values(HeaderName("expect"));
             let unsupported = expected.size() > 0
                 && (expected.size() != 1
@@ -918,21 +927,42 @@ hidden object Http2ServerStream {
                     )
                 );
             }
+            for answering.value() -> status {
+                self.report(ExchangeEnd.answered(status));
+            }
             true;
         }
         catch e is Cancelled {
+            self.report(ExchangeEnd.dropped);
             false;
         }
         catch Http2Fault.detailed(_, code, _, _) {
             self.reset(code);
+            self.report(ExchangeEnd.reset);
             false;
         }
         catch e is Error {
             self.reset(2);
+            self.report(ExchangeEnd.reset);
             false;
         };
         completed.set();
         result;
+    }
+
+    // Tells the request's watchers how the exchange ended: an end before the
+    // response is cut once its HEADERS went out (#1281).
+    hidden report(end is ExchangeEnd) is void {
+        let told = if answering.value().size() == 0
+            || end == ExchangeEnd.answered(answering.value()[0]) {
+            end;
+        }
+        else {
+            ExchangeEnd.cut(answering.value()[0]);
+        };
+        for exchange.value() -> context {
+            context.report(told);
+        }
     }
 
     async continue_request() is bool {
@@ -990,6 +1020,7 @@ hidden object Http2ServerStream {
         }
         let zero = suppressed || (known.size() == 1 && known[0].sign() == 0);
         let ticket = owner.output().headers(self.stream(), fields, owner.budget(), 16384, zero);
+        answering.replace([status]);
         sent.replace(true);
         let pending = ticket.delivered();
         await pending;

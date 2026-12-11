@@ -5,6 +5,31 @@ are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeate
 the session's memory; older rulings live in the commits and tickets named.
 
 
+
+
+## Release 0.7.7: the micro A/B passes; package work stays out of the CHANGELOG (2026-12-11)
+
+- No cell past the band (29 reliable pairs in the noise, geomean −0.61%).
+- Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
+  packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
+  without a release and its version is skipped, once every package on its board is done.
+## The server tells the request how its exchange ended; logs write from that (#1281; owner 2026-12-11)
+
+- A watcher on the request's context, not a completion Future: logging needs no task of its own and the server
+  calls a synchronous `ended` at the moment it knows. Four ends: `answered(status)`, `cut(status)` (began, did not
+  finish: the bytes may or may not have reached the peer), `reset` (HTTP/2, no status), `dropped`.
+- `report` is public because the reporters live in other modules (server, HTTP/2, the test client); only the first
+  report counts, so a handler cannot rewrite what the server said after it.
+- Log lines keep their format; `-` for no status and an `end` field only when no whole response went out. The time
+  taken now ends when the response was written.
+## A refused argument names what it clearly meant, inside CliFailure's message (#1403 part 2; owner 2026-12-11)
+
+- Owner chose sketch A: no new API; the message itself ends with "; did you mean --NAME?" and `main` prints
+  `token: message` plus `Try '… --help'.` with status 2. Sketch B (`command.explain`) was not taken.
+- A suggestion only on a unique nearest name; when two names are as near (`--portz` for `port`/`ports`) or none is,
+  nothing is said. What is accepted never changes. The short-cluster refusal suggests only the exact undashed name,
+  so `-pinterface` (meant as `-p interface`?) gets no `--interface`.
+
 ## Release 0.7.6: the micro A/B passes; the image is published by version, not by pin (2026-12-11)
 
 - No cell past the band (17 reliable pairs in the noise, geomean +1.02%); the runtime's hot path did not change.
@@ -2144,18 +2169,18 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
 - **2026-11-20. One engine, no selector.** `okkama run` has no `--engine`, and `OKKAMA_ENGINE` and
   `OCS_RUST_ENGINE` are ignored (a4b8ad285). Only `bench/micro/run.py` still passes the flag, and only to old
   toolchains that know it.
-- **2026-11-20. Tweed is built on Tomato's pipeline**, keeping every Tomato optimization (persistent
-  collections, reduce/map fast paths, JIT). Only the ownership tracking is replaced, in phases (#903). Tomato's
+- **2026-11-20. Tweed is built on Sparrow 0.5's pipeline**, keeping every Sparrow 0.5 optimization (persistent
+  collections, reduce/map fast paths, JIT). Only the ownership tracking is replaced, in phases (#903). Sparrow 0.5's
   async bugs are fixed on the way: #587, #797, #817, #845, #846. The board was cleaned the same day:
   - 95 Champ/OIR-2 tickets were closed as not planned;
   - the 0.6.0 milestone was renamed to "Tweed";
-  - 30 Tomato tickets were kept: the OH-* ownership roadmap #523 and the JIT, GC and startup items.
-- **2026-11-20. The next engine is named Tweed** (Sparrow's next version, after Tomato; "Champ" is retired:
+  - 30 Sparrow 0.5 tickets were kept: the OH-* ownership roadmap #523 and the JIT, GC and startup items.
+- **2026-11-20. The next engine is named Tweed** (Sparrow's next version, after Sparrow 0.5; "Champ" is retired:
   the static-ownership attempt). Tweed is the next release's engine. Its ownership has one implementation:
   lowering holds the rules, one elaboration pass (static where proven locally, otherwise dynamic), a runtime
   owner tree with O(1) transfers, and one checker in debug and CI only. **Target:** the ownership overhead
-  should be at least on par with Python, which it is 4–5× slower than today. "10× Tomato" is not the goal.
-  Phase 0 is measurement (Tomato's ownership tax, the share that can be static, a prototype of the owner tree).
+  should be at least on par with Python, which it is 4–5× slower than today. "10× Sparrow 0.5" is not the goal.
+  Phase 0 is measurement (Sparrow 0.5's ownership tax, the share that can be static, a prototype of the owner tree).
 - **2026-11-20. Ownership gets one implementation.** Five layers re-derive the same rule. The owner wants to
   throw that out and adopt a proven model after a survey of Swift, Rust, Koka/Lean, Nim, Mojo, Python, Lua and
   Go, even if that means a rewrite. **Decided** the same day: Tweed (above). Don't extend the old own and don't
@@ -2182,9 +2207,9 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   the limits first (#887).
 - **2026-11-16. Claude writes the code.** Fable is the architect and reviewer for async, and since 2026-11-20
   is consulted only for a new model rule, in one compact message.
-- **2026-11-15. Champ is Tomato minus runtime ownership.** Every Tomato optimization is mandatory in Champ
+- **2026-11-15. Champ is Sparrow 0.5 minus runtime ownership.** Every Sparrow 0.5 optimization is mandatory in Champ
   (#826). Performance is measured only once Champ is production-ready.
-- **The parity reference is Tomato built from the same tree** (#794), never an installed or released binary.
+- **The parity reference is Sparrow 0.5 built from the same tree** (#794), never an installed or released binary.
 - **The JVM backend was removed** (#585), and the IR engine before it (#584).
 - **2026-11-21. Inlining lives in the JIT, not in OIR** (#541, `docs/inliner-541.md`). Only field accessors are
   inlined; an inlined entry still polls the budget. Inlining a callee that can fail waits for an inline-frame
@@ -3359,3 +3384,31 @@ same rule (async, arity, scalars, arrays, maps, `?T` as `$variant_Maybe_N` of `s
 takes a short name for a handle of the export's own module. The difference is deliberate and pinned by
 `native_abi_types_match_by_one_contract_with_two_handle_rules`; which signatures load did not change, and changing
 it needs a design decision of its own.
+
+## Source stacks for built artifacts: a map beside the SPB (#1403, 2026-12-11)
+
+`okkama build` writes `OUTPUT.map` (`okkama_compiler::commands::locations`): the artifact's sha256, each source
+file's sha256 and name (project files relative to the build directory, std files relative to the std directory,
+others as found), and per function the instructions where the place changes (span, line, column). The SPB format
+is unchanged: old and stripped artifacts run as before. `okkama exec` (`okkama-cli/src/stack_map.rs`, through
+`sparrow_core::ExecutionOptions::render`) re-reads and digests the artifact only when it draws a stack, uses the map
+only for that digest, and shows a source line only for a file whose text has the built digest. Without a matching
+map the stack names the functions; `OKKAMA_TRACE=vm` keeps the Sparrow terms; `sparrow` (the VM tool) keeps them by
+default. The snippet rule is `okkama run`'s (the nearest frame of a root file), one renderer (`render_places`).
+
+## Named apps in Blade (#1406, 2026-12-11)
+
+- `[apps."NAME"]` replaces `[build]`/`[run]` (both together are refused). NAME is a project-relative path (segments
+  of letters, digits, `_`, `-`); defaults `src/NAME.ok`, `target/NAME.spb`; outputs must differ. Selection is the
+  exact name; several apps and no name is an error; one app needs no name.
+- Dependencies: `[apps."NAME".dependencies]` join the project's (one `pkg/`, one lock, one version per package); a
+  name declared differently in two places is refused. An app checks only `[dependencies]` and its own as installed.
+- Invalidation: stamp format 3 = toolchain + tree (names of all `.ok` files, manifest, lock and the entry by
+  content) + the build's map digest, with every non-std file in the map still at its digest. An edit rebuilds the
+  apps whose build read the file; an added or removed file rebuilds all. Without a map (old okkama) every source
+  counts, as before.
+- Natives: an app builds its bytecode first and then only the native packages under `pkg/` its map lists.
+- `run --all`: build all first, start none on a build failure; stdin null; output lines prefixed `[NAME] `; exit 0
+  of one app ends it alone; a failure stops the others (SIGTERM, SIGKILL after 5 s) and is Blade's status (signal:
+  128 + n); SIGINT/SIGTERM to Blade stop and reap all (exit 128 + n). Args after `--` are refused with `--all`.
+

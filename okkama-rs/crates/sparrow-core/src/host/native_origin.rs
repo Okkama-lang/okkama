@@ -171,7 +171,7 @@ impl Heap {
                 _ => return Err(Error("expected an origin native object".into())),
             },
             Type::Any => self.any_to_origin(slot)?,
-            // A Tomato rat is a payload around the origin's own Rat (#489).
+            // A Sparrow rat is a payload around the origin's own Rat (#489).
             Type::Rat => match self.core().payload::<crate::ops::Rational>(slot.bits) {
                 Some(rational) => Value::Rat(Rc::new(rational.0.clone())),
                 None => return Err(Error("expected a rat".into())),

@@ -34,7 +34,7 @@ brotli = ["providers", "dep:brotli"]
 [dependencies]
 okkama-allocation-counter = { path = "../../tools/allocation-counter", optional = true }
 okkama-runtime-abi = { path = "../okkama-runtime-abi" }
-# Tries for chains of `replaced` (#335), as on Tomato.
+# Tries for chains of `replaced` (#335), as on Sparrow.
 okkama-persistent = { path = "../okkama-persistent" }
 # Длинная арифметика `int` (Karatsuba/Toom-3, двоичные разряды).
 num-bigint = "0.4"

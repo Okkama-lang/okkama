@@ -22,7 +22,7 @@ import argparse, json, re, statistics
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ENGINE_NAMES = {"sparrow": "Tomato", "ir": "IR", "jvm": "JVM"}
+ENGINE_NAMES = {"sparrow": "Sparrow", "ir": "IR", "jvm": "JVM"}
 SAME = ["suite_hash", "protocol", "n", "warmup", "quality_policy", "placements"]
 
 

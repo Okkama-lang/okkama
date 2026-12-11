@@ -37,7 +37,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #739 from the #601 K2 probes; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #739 from the #601 K2 probes; Sparrow is the reference behaviour",
     "expected_basis": "#739, K2 probe `window`: main cancels the worker after main observed the child the worker also awaits. In the first scenario the worker awaits an inner action that observes the child and completes; the cancellation is delivered at the worker's await of it, which the worker catches (-2), and the inner Future is not cancelled. In the second the worker awaits the child itself as its last await: its result stands (42) and it is not cancelled, because a cancellation still pending when the body has produced its result is not delivered at the final exit."
   },
   "status": "mandatory"

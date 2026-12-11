@@ -182,9 +182,9 @@ covered (owner, 2026-11-17). The book aims at about 400 pages per language.
 
 - 2026-11-20: 11.5 gains "A role can hide a resource" (`11-role-resource`): a role-typed field holds a
   resource or a plain value, and ownership follows the value; the records' array moves with its vaults to the
-  caller. Checked on 0.5.8 and tree Tomato with Tweed's #905. `build.py --check` passes `--engine sparrow`
+  caller. Checked on 0.5.8 and tree Sparrow 0.5 with Tweed's #905. `build.py --check` passes `--engine sparrow`
   only to a toolchain that knows it (0.6.0 has one engine and no such option). 20.9's claim that a child
-  started as a temporary keeps what it borrows was true on Champ (#882), which is gone; on Tomato a temporary
+  started as a temporary keeps what it borrows was true on Champ (#882), which is gone; on Sparrow 0.5 a temporary
   child read a lent resource after its destroy (#914). Fixed the same day (`FutureGroup.start` no longer
   adopts a temporary; the starting scope hands it to the group with what it borrows); both forms are tested.
   Chapter 23 no longer shows `--target sparrow` (one engine, one target).
@@ -195,7 +195,7 @@ covered (owner, 2026-11-17). The book aims at about 400 pages per language.
   `FutureGroup` (`20-group`) and `FutureScope` (`20-scope`, the body holds
   `Supervising`: start, count, cancel, never wait). 20.8 adds `Lock`
   (`20-lock`), `Semaphore` (`20-semaphore`), `Barrier` (`20-barrier`) and
-  `Cancellation` (`20-cancellation`). Checked on 0.5.8 and tree Tomato. Found
+  `Cancellation` (`20-cancellation`). Checked on 0.5.8 and tree Sparrow 0.5. Found
   while writing: an unclosed `LockGuard` or `Permit` is never released (#846);
   the book states the idiom `defer guard.close()`.
 
@@ -204,7 +204,7 @@ covered (owner, 2026-11-17). The book aims at about 400 pages per language.
   or beside its object, generic owners (`12-cap-outside`); what a field may
   do (`12-cap-self-rejected`); every read recomputes (`12-cap-reads`); for
   ownership a cap is its owner (`12-cap-owner`, checked on 0.5.8 and tree
-  Tomato: a returned cap moves the owner and its resources, a cap of an owned
+  Sparrow 0.5: a returned cap moves the owner and its resources, a cap of an owned
   object borrows); a cap stays on its version after a successor
   (`12-cap-snapshot`); no equality (`12-cap-compare-rejected`); cap, role or
   hidden action; the std's ~130 caps; caps elsewhere (Java records, Kotlin,
@@ -454,12 +454,12 @@ Updated with each chapter: `build.py --stats`.
   POSTPONED). The failure reports quoted in 25.6 are the 0.6.0 form (#756);
   0.5.8 prints `Priced@…`.
 
-## Naming (owner, 2026-11-10)
+## Naming (owner, 2026-11-10; 2026-12-11)
 
-The virtual machine is **Sparrow**. **Tomato** is the name of its current
-version, as Tahoe is a version of macOS. Chapters call the machine Sparrow,
-and name Tomato only where a version matters (for example, against the
-previous Sparrow, `sparrow-origin`).
+The virtual machine is **Sparrow**. **Tweed** is the name of its current
+version (since 0.6.0), as Tahoe is a version of macOS. Chapters call the
+machine Sparrow and name Tweed only where a version matters. The versions
+before it are not named; history says "Sparrow 0.5".
 
 ## Notes for the build
 
@@ -589,5 +589,5 @@ To add for the floor:
   returned future borrows its parameter and leaves it with the caller (§6.3c,
   #862, #866); a child that outlives its starter's scope keeps what it borrows
   until the program ends (#881), at the price of holding it until shutdown;
-  the uncovered cases name #882. The expected output is tree Tomato's and
+  the uncovered cases name #882. The expected output is tree Sparrow 0.5's and
   Champ's (0.6.0): release 0.5.8 destroys `lent` before the child reads it.

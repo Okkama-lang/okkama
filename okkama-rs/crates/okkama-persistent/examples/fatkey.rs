@@ -1,4 +1,4 @@
-//! Lookups with a key shaped like Tomato's map key (#252): a 40-byte enum
+//! Lookups with a key shaped like Sparrow's map key (#252): a 40-byte enum
 //! compared by variant, then by value. Medians of 7 runs.
 
 use std::cmp::Ordering;

@@ -1,7 +1,7 @@
 module t v1.0.0;
 
 // t/op: rat — signs, reduction, 64-bit boundaries, promotion to big parts
-// and back, conversions, keys and aliases (#326: Tomato keeps small parts as
+// and back, conversions, keys and aliases (#326: Sparrow keeps small parts as
 // machine integers and must agree with the other engines everywhere).
 import "tap" take Tap;
 

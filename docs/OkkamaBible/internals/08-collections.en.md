@@ -83,7 +83,7 @@ One idiom still copies on every engine, because it builds a new array with
 described 0.5.x
 
 Since 0.5.3 the IR engine and the JVM keep chains the same way (issues #335,
-#336). The rules are Tomato's, adapted to their memory: reference counts
+#336). The rules are Sparrow 0.5's, adapted to their memory: reference counts
 with a cycle collector on the IR engine, the JVM's own collector and
 `java.util.List` on the JVM. A step of an append chain at 100 000 elements
 costs 200–400 ns on the IR engine and 45–70 ns on the JVM, where each was a
@@ -126,7 +126,7 @@ described 0.5.x
 `for file.text() -> line { … }` asks for a batch, walks it
 as an array and asks again; `next`, `last` and `return` work as in any loop,
 and `map`, `filter`, `reduce` take such a source too. The reason is cost. A
-cursor is an object and three role calls per item, about 0.7 µs on Tomato; a
+cursor is an object and three role calls per item, about 0.7 µs on Sparrow 0.5; a
 batch is one call per batch and then the array loop, about 0.09 µs per line
 of a file whose batches the runtime cuts in Rust (#465). A source that does
 both roles is walked in batches.

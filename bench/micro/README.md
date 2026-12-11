@@ -92,7 +92,7 @@ an explicit std directory; it must be a complete matching installation, not a
 host macOS binary. The runner does not silently borrow std from `okkama-new`.
 Crypto-dependent programs also require the matching native library in that installation.
 
-`--engines tomato` remains an alias for Sparrow. Since 0.6.0 Sparrow is the only engine and `okkama run` has no
+Since 0.6.0 Sparrow is the only engine and `okkama run` has no
 `--engine`; the runner passes it only to an older toolchain that knows it (whose default before #584 was IR). `--only NAME,NAME` validates all
 names; `--plan` prints the selection without executing it. `--n` is now one positive
 integer, not the old per-engine assignment string. Sparrow source setup occurs

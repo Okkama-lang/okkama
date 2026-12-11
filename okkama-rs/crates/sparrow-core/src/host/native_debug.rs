@@ -22,7 +22,7 @@ const DEPTH: usize = 64;
 /// A value resolved from a word and its static type.
 enum Node {
     Scalar(Word, Shape),
-    /// A Tomato rat: a payload around the origin's own Rat (#489, #508).
+    /// A Sparrow rat: a payload around the origin's own Rat (#489, #508).
     Rat(Word),
     Enum(u32, u32),
     Array(Word, TypeRef),

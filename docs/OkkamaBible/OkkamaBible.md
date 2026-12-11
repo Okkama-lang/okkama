@@ -16871,7 +16871,8 @@ then from the package root. `blade build` compiles the project as `[build]`
 says; `blade run` builds unless the output was built from the sources as they
 are now, then runs it as `[run]` says, and the program's exit status is
 blade's. "The sources as they are" means which `.ok` files there are (the
-dependencies' in `pkg/` included), the bytes of each, `blade.toml` and
+dependencies' in `pkg/` included), the bytes of each file the program was
+built from (the build's map beside the output lists them), `blade.toml` and
 `blade.lock`, and the compiler that builds them: the `okkama` version, the
 bytes of the `okkama` binary and of the std it compiles against
 (`OKKAMA_STDLIB_DIR` or the one it was installed with), the files of each
@@ -16884,6 +16885,39 @@ does a new `okkama`, an edited std or import directory or another
 `OKKAMA_IR_PASSES`, while a variable that changes nothing in the build does
 not, so
 `blade run` never runs a program that `blade build` would no longer make.
+
+### Several programs in one project
+
+A project can hold several programs that share its modules, such as a web
+server and a command-line tool over one domain model. Each is an app, named
+by a project-relative path, and the manifest has `[apps]` instead of
+`[build]` and `[run]`:
+
+```toml
+[apps."cmd/web"]
+entry = "src/cmd/web.ok"         # the default: src/NAME.ok
+output = "target/cmd/web.spb"    # the default: target/NAME.spb
+args = ["--port", "8080"]
+
+[apps."cmd/cli"]
+
+[apps."cmd/web".dependencies]
+httpkit = "2.0.0"
+```
+
+`blade build cmd/web` and `blade run cmd/web -- ARGS` act on one app, named
+exactly as declared: `web` is not `cmd/web`. With several apps and no name,
+Blade asks for one instead of guessing. Each app compiles only its entry and
+what it imports, so a broken file of the web app does not stop the tool from
+building, and an edit rebuilds the apps that read the file and no others.
+`blade build --all` builds every app, each on its own. `blade run --all`
+builds every app first, starts none if one fails to build, then runs them
+together: their output lines are marked `[cmd/web]`, an app that ends with
+status 0 ends alone, and one that fails stops the others, whose status
+Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
+go to one app only. An app's own dependencies join the project's:
+one `pkg/` and one version of each package for the whole project, so a
+package declared in two places must be declared alike.
 
 ### A package is a repository
 
@@ -22270,6 +22304,15 @@ with the reason and a hint, `Try 'tally --help'.`, and exit status 2. No
 trace is shown: the user needs to know what to type, not where the
 program was.
 
+The reason for a `CliFailure` is its token and its message, which is why
+`tally` takes the case apart instead of printing the error whole. When one
+declared name is clearly what the user meant, the message already ends with
+it: `tally -top 5` is refused as
+`tally: -top: unknown short option; did you mean --top?`. Leading dashes do not
+count, and otherwise a name a letter or two away is offered only when no other
+name is as close, so `--colour` is just an `unknown option`. The suggestion
+never changes what is accepted: `-top` is still refused.
+
 **A failure of the work**, here a file that does not exist or cannot be
 read, is answered with the file system's own description and exit status 1.
 `fs/file` has already turned the host's error into a case of `FileError`
@@ -22909,7 +22952,11 @@ file: `okkama run tally.ok --top 5 notes.txt`. To ship it, `okkama build
 tally.ok -o tally.spb` compiles it into a bytecode file that
 `okkama exec` runs without recompiling (Chapter 19 covers modules, packages
 and their versions). The program is the same either way. Its behaviour does
-not depend on how it was started.
+not depend on how it was started. Next to `tally.spb` the build writes
+`tally.spb.map`, the places of the program's code in its source files (named
+relative to the project, with no source text). With the map beside the file,
+`okkama exec` reports a failure with its source line and call stack, as
+`okkama run` does; without it, the stack names the functions only.
 
 ## 23.13 What the design costs
 
@@ -23362,18 +23409,21 @@ server's 500 is made after the whole chain, so no around sees that reply;
 an around that counts failed requests counts the errors.
 
 For request logging, pass the application's `Logger` as
-`WebApplication(routes: routes, logger: log)`. It logs every completed request,
+`WebApplication(routes: routes, logger: log)`. It logs every request,
 including 404s and fallbacks, at info: `GET /notes?limit=5 200 0.412 ms`.
 The client address is the `address` field; elapsed time uses the application's
-`clock`. An `Exception` the routes answer keeps its status at info. An error
-that leaves the routes, an `Exception` that escapes them included, is logged
-at error with its cause attached and the status the server answers it with,
-then propagates: 500, or 503 for a `TimedOut`, and over HTTP/1.1 the
-server's own statuses for a broken or too large request (400, 408, 413,
-431). Two outcomes only the server knows are logged as 500: a handler that
-was cancelled, which the server answers 503 when its own deadline cancelled
-it and not at all when the client went away, and over HTTP/2 a stream
-fault, for which the server resets the stream without any status. Without `logger:`, the
+`clock`. The line is written when the server reports how the exchange ended
+on the wire, so it says what the client got, not what the handler returned.
+An `Exception` the routes answer keeps its status at info. An error that
+leaves the routes, an `Exception` that escapes them included, is logged at
+error with its cause attached and the status the server answered it with,
+then propagates: 500, or 503 for a `TimedOut` or a handler that the server's
+own deadline cancelled, and over HTTP/1.1 the server's own statuses for a
+broken or too large request (400, 408, 413, 431). When no whole response
+went out, the `end` field says how the exchange ended: `cut` when the
+response began and did not finish, `reset` when an HTTP/2 stream was reset
+without a status, and `dropped` when nothing went out at all, for example
+because the client went away; the status is then `-`. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.

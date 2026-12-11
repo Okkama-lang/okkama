@@ -198,7 +198,7 @@ impl Entries {
     /// A standard map of more than [`SMALL`] entries that a new version is
     /// about to be made from turns persistent, in place: the same entries,
     /// built bottom-up into full nodes as the B-tree hands them over, so it
-    /// and every later version share them. A Tomato heap has one thread, so
+    /// and every later version share them. A Sparrow heap has one thread, so
     /// no reader sees the change.
     pub fn make_persistent(&mut self) {
         if let Entries::BTree(map) = self
@@ -462,7 +462,7 @@ mod tests {
     }
 
     /// A string key looked up by its text against one made for the lookup,
-    /// as Tomato did before #343: run with `cargo test --release -p
+    /// as Sparrow did before #343: run with `cargo test --release -p
     /// sparrow-core maps::tests::text_costs -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -515,7 +515,7 @@ mod tests {
         }
     }
 
-    /// Both kinds of entries with Tomato's own keys (#252): run with
+    /// Both kinds of entries with Sparrow's own keys (#252): run with
     /// `cargo test --release -p sparrow-core maps::tests::costs -- --ignored --nocapture`.
     #[test]
     #[ignore]
