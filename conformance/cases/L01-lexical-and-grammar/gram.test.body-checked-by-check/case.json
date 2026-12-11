@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.test.body-checked-by-check",
+  "title": "check reads test bodies",
+  "purpose": "MECH-13 m.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.TEST-BLOCK",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#tests-and-natives"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2 and language.md 3.12: check analyses test bodies, so the int binding of a string is refused."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.test.body-checked-by-check.control"
+}
