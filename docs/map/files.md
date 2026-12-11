@@ -84,12 +84,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 736 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 23 files, 7882 lines
+## compiler — 23 files, 7887 lines
 
 - `okkama-compiler/src/commands.rs` 488 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
 - `okkama-compiler/src/lib.rs` 21 — Okkama compiler library: source text to verified Sparrow bytecode (SPB).
-- `okkama-compiler/src/commands/locations.rs` 282 — The places of a built program's instructions, kept beside its SPB (#1403).
+- `okkama-compiler/src/commands/locations.rs` 287 — The places of a built program's instructions, kept beside its SPB (#1403).
 - `okkama-compiler/src/commands/regex.rs` 188 — `okkama check` validates the Regex patterns it can know before the run (#1221): a string literal passed
 - `okkama-compiler/src/commands/trace.rs` 97 — Место и стек вызовов неперехваченного отказа — для диагностики запуска.
 - `okkama-compiler/src/diagnostics/mod.rs` 213 — Structured diagnostics.
@@ -217,7 +217,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/env_switch.rs` 121 — The environment-switch policy, one implementation for every crate (#1095): booleans (#1067), byte counts
 - `okkama-devtrace/src/lib.rs` 330 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 13 files, 5647 lines
+## cli — 13 files, 5651 lines
 
 - `okkama-cli/src/agents.rs` 219 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
@@ -231,16 +231,17 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/repl.rs` 554 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/stack_map.rs` 48 — The source places of a built artifact's stack (#1403): `okkama build` writes `OUTPUT.map` beside the SPB, and
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
-- `okkama-cli/src/lsp/source_set.rs` 105 — The files `okkama lsp` analyses with an open file as one module (#1399).
+- `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 88 files, 28471 lines
+## other — 89 files, 29049 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
-- `blade/src/lib.rs` 322 — Core library for the Blade command-line tool.
+- `blade/src/lib.rs` 375 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
-- `blade/src/manifest.rs` 344 — `blade.toml` — the manifest of a Blade project or package, and the project
-- `blade/src/native.rs` 175 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 433 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/manifest.rs` 373 — `blade.toml` — the manifest of a Blade project or package, and the project
+- `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
+- `blade/src/project.rs` 759 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/supervise.rs` 165 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 563 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7

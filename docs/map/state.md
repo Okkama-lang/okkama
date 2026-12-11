@@ -6,7 +6,17 @@ Worktree okkama-work/p-0770-1403. Part 1 (runtime stacks) done: map beside the S
 in decisions.md). Tests: okkama-compiler `locations` (4 unit), okkama-cli `traces` (5; exec with the map equals
 `okkama run` byte for byte), blade `stacks` (3, real `blade run`: two project files, vm, off, edited sources, a map
 of another build, no map, a damaged map). Mutants red: no artifact digest check, no file digest check, `vm` ignored.
-Part 2 (a readable `CliFailure` with a suggestion in `cli/command`) not started.
+Part 2 (a readable `CliFailure` with a suggestion in `cli/command`): sketches A/B on #1403, waits for the owner
+(std public API).
+
+## #1406 named apps in Blade — same branch (2026-12-11)
+
+`blade/src/project.rs` (`Apps`, `Selection`, `check_app_name`, stamp format 3: tree + map), `manifest.rs`
+(`app_dependencies`, the conflict rule), `native.rs` (`build_only`), new `supervise.rs` (`run --all`; signal-hook,
+`kill -TERM` because blade forbids unsafe), `lib.rs` (CLI), okkama-cli `lsp/source_set.rs` (an app's entry list).
+Tests: blade `--lib project` 12 (4 new), `--test apps` 5 (real CLI: own builds, per-app invalidation, broken
+web-only file, build-all, run-all failure/stop, SIGINT reap, legacy). Mutants red: leaf selection, no digest check
+in the map stamp, no stop on failure, start despite a failed build. LSP tests not run locally (hook: no --bin).
 
 ## 0.7.6 — release/076 from main cc8e4c373 (v0.7.5), 2026-12-11
 

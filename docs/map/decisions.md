@@ -3356,3 +3356,19 @@ only for that digest, and shows a source line only for a file whose text has the
 map the stack names the functions; `OKKAMA_TRACE=vm` keeps the Sparrow terms; `sparrow` (the VM tool) keeps them by
 default. The snippet rule is `okkama run`'s (the nearest frame of a root file), one renderer (`render_places`).
 
+## Named apps in Blade (#1406, 2026-12-11)
+
+- `[apps."NAME"]` replaces `[build]`/`[run]` (both together are refused). NAME is a project-relative path (segments
+  of letters, digits, `_`, `-`); defaults `src/NAME.ok`, `target/NAME.spb`; outputs must differ. Selection is the
+  exact name; several apps and no name is an error; one app needs no name.
+- Dependencies: `[apps."NAME".dependencies]` join the project's (one `pkg/`, one lock, one version per package); a
+  name declared differently in two places is refused. An app checks only `[dependencies]` and its own as installed.
+- Invalidation: stamp format 3 = toolchain + tree (names of all `.ok` files, manifest, lock and the entry by
+  content) + the build's map digest, with every non-std file in the map still at its digest. An edit rebuilds the
+  apps whose build read the file; an added or removed file rebuilds all. Without a map (old okkama) every source
+  counts, as before.
+- Natives: an app builds its bytecode first and then only the native packages under `pkg/` its map lists.
+- `run --all`: build all first, start none on a build failure; stdin null; output lines prefixed `[NAME] `; exit 0
+  of one app ends it alone; a failure stops the others (SIGTERM, SIGKILL after 5 s) and is Blade's status (signal:
+  128 + n); SIGINT/SIGTERM to Blade stop and reap all (exit 128 + n). Args after `--` are refused with `--all`.
+

@@ -8,6 +8,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Added
 
+- Blade: several programs in one project (#1406). `[apps."NAME"]` (a project-relative path such as `cmd/web`)
+  declares each app's entry, output, args, env and own dependencies, instead of `[build]`/`[run]`. `blade build APP`
+  and `blade run APP [-- ARGS]` act on the app named exactly as declared; with several apps and none named Blade
+  asks instead of guessing. `blade build --all` builds each app on its own; `blade run --all` builds every app,
+  starts none when one fails to build, then runs them together: output lines marked `[APP]`, an app that ends with
+  0 ends alone, one that fails stops the others (SIGTERM, then SIGKILL after 5 s) and its status is Blade's, and
+  SIGINT/SIGTERM stop and reap every app. Each app compiles only its entry and what it imports, rebuilds when a file
+  it read changes (the build's location map lists them) and builds and loads only the native packages it reads. An
+  app's dependencies join the project's: one `pkg/`, one version per package, and a package declared differently in
+  two places is refused. Projects with `[build]`/`[run]` work as before.
+
 - `okkama build` writes `FILE.spb.map` beside the artifact: the source places of its instructions, with project
   files named relative to the build directory, std files relative to the std directory and no source text. `okkama
   exec`, and so `blade run`, reports an uncaught failure with the source line and stack `okkama run` shows, when the

@@ -512,7 +512,8 @@ then from the package root. `blade build` compiles the project as `[build]`
 says; `blade run` builds unless the output was built from the sources as they
 are now, then runs it as `[run]` says, and the program's exit status is
 blade's. "The sources as they are" means which `.ok` files there are (the
-dependencies' in `pkg/` included), the bytes of each, `blade.toml` and
+dependencies' in `pkg/` included), the bytes of each file the program was
+built from (the build's map beside the output lists them), `blade.toml` and
 `blade.lock`, and the compiler that builds them: the `okkama` version, the
 bytes of the `okkama` binary and of the std it compiles against
 (`OKKAMA_STDLIB_DIR` or the one it was installed with), the files of each
@@ -525,6 +526,39 @@ does a new `okkama`, an edited std or import directory or another
 `OKKAMA_IR_PASSES`, while a variable that changes nothing in the build does
 not, so
 `blade run` never runs a program that `blade build` would no longer make.
+
+### Several programs in one project
+
+A project can hold several programs that share its modules, such as a web
+server and a command-line tool over one domain model. Each is an app, named
+by a project-relative path, and the manifest has `[apps]` instead of
+`[build]` and `[run]`:
+
+```toml
+[apps."cmd/web"]
+entry = "src/cmd/web.ok"         # the default: src/NAME.ok
+output = "target/cmd/web.spb"    # the default: target/NAME.spb
+args = ["--port", "8080"]
+
+[apps."cmd/cli"]
+
+[apps."cmd/web".dependencies]
+httpkit = "2.0.0"
+```
+
+`blade build cmd/web` and `blade run cmd/web -- ARGS` act on one app, named
+exactly as declared: `web` is not `cmd/web`. With several apps and no name,
+Blade asks for one instead of guessing. Each app compiles only its entry and
+what it imports, so a broken file of the web app does not stop the tool from
+building, and an edit rebuilds the apps that read the file and no others.
+`blade build --all` builds every app, each on its own. `blade run --all`
+builds every app first, starts none if one fails to build, then runs them
+together: their output lines are marked `[cmd/web]`, an app that ends with
+status 0 ends alone, and one that fails stops the others, whose status
+Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
+go to one app only. An app's own dependencies join the project's:
+one `pkg/` and one version of each package for the whole project, so a
+package declared in two places must be declared alike.
 
 ### A package is a repository
 

@@ -72,18 +72,22 @@ impl Locations {
     /// The places of `module`'s instructions, for the artifact whose digest is `artifact`. `base` is the directory
     /// of the build and `std` the std directory; `digest` digests bytes as `artifact` was digested.
     pub fn of(module: &ir::Module, artifact: String, base: &str, std: &str, digest: &dyn Fn(&[u8]) -> String) -> Locations {
+        // Every file the program was built from, with or without code of its own (#1406: Blade's fingerprint of an
+        // app is these files).
         let mut files: Vec<File> = Vec::new();
         let mut by_module: HashMap<usize, usize> = HashMap::new();
+        for (source_module, source) in module.debug.sources.iter().enumerate() {
+            let Some(source) = source else { continue };
+            let (kind, path) = named(source.name(), base, std);
+            files.push(File { digest: digest(source.text().as_bytes()), kind, path });
+            by_module.insert(source_module, files.len() - 1);
+        }
         let mut functions = HashMap::new();
         for (index, function) in module.functions.iter().enumerate() {
             let func = ir::FuncId(index);
             let Some(&source_module) = module.debug.function_modules.get(index) else { continue };
             let Some(source) = module.source_of(func) else { continue };
-            let file = *by_module.entry(source_module).or_insert_with(|| {
-                let (kind, path) = named(source.name(), base, std);
-                files.push(File { digest: digest(source.text().as_bytes()), kind, path });
-                files.len() - 1
-            });
+            let Some(&file) = by_module.get(&source_module) else { continue };
             let mut entries: Vec<Entry> = Vec::new();
             let mut pc = 0;
             while let Some(span) = function.span_at(pc) {
@@ -97,6 +101,11 @@ impl Locations {
             }
         }
         Locations { artifact, files, functions }
+    }
+
+    /// The files the program was built from: kind, name and the digest of the text that was read.
+    pub fn files(&self) -> impl Iterator<Item = (FileKind, &str, &str)> {
+        self.files.iter().map(|file| (file.kind, file.path.as_str(), file.digest.as_str()))
     }
 
     /// Whether the map was written for the artifact of this digest.

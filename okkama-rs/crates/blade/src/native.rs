@@ -62,6 +62,11 @@ fn library(target: &Path) -> PathBuf {
 
 /// Check every package before starting any build scripts.
 pub(crate) fn build(root: &Path) -> Result<Vec<PathBuf>, String> {
+    build_only(root, None)
+}
+
+/// [`build`] of the native packages in `only` (#1406: those an app's program reads), or of every one.
+pub(crate) fn build_only(root: &Path, only: Option<&std::collections::BTreeSet<String>>) -> Result<Vec<PathBuf>, String> {
     let root = root.canonicalize().map_err(|error| format!("{}: {error}", root.display()))?;
     let root = root.as_path();
     let manifest = Manifest::read(root)?;
@@ -75,7 +80,9 @@ pub(crate) fn build(root: &Path) -> Result<Vec<PathBuf>, String> {
         if locked.native != installed.native.is_some() {
             return Err(format!("{name}: native mark differs from blade.lock; run `blade sync`"));
         }
-        if let Some(path) = &installed.native {
+        if let Some(path) = &installed.native
+            && only.is_none_or(|only| only.contains(name))
+        {
             crates.push((name, package.clone(), crate_dir(&package, path)?));
         }
     }
