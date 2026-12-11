@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Changed
+
+- std: `ParsedPrivateKey` (`crypto/key_format`) also reads a PKCS#1 `RSA PRIVATE KEY` PEM block, the form GitHub
+  gives App keys in and older OpenSSL writes. `pkcs8()` returns it wrapped as a PKCS#8 `PrivateKeyInfo`, byte for
+  byte what `openssl pkcs8 -topk8 -nocrypt` writes, so `algorithm()` answers `rsa` and
+  `RsaPrivateKey(pkcs8: parsed.pkcs8())` loads it (#1431).
+
 ## [0.7.7] — 2026-12-11
 
 Okkama 0.7.7 continues the 0.7.x series with diagnostics and Blade. A built program that fails under `blade run`

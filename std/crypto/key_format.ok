@@ -1,7 +1,8 @@
 module crypto/key_format v1.0.0;
 
-// Keys in PEM files: PKCS#8 `PRIVATE KEY` and SubjectPublicKeyInfo `PUBLIC
-// KEY`.
+// Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the
+// form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8
+// equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`.
 //
 //     let parsed = ParsedPrivateKey(pem_text);
 //     parsed.algorithm();                          // KeyAlgorithm.ed25519, …
@@ -89,11 +90,18 @@ object ParsedPrivateKey {
         origin = pem;
     }
 
-    // The DER PKCS#8 bytes.
+    // The DER PKCS#8 bytes. An RSA PRIVATE KEY block (PKCS#1) comes wrapped
+    // in a PrivateKeyInfo with the rsaEncryption algorithm, byte for byte as
+    // `openssl pkcs8 -topk8 -nocrypt` writes it.
     pkcs8() is SecretBytes {
         let block = PemBlock(origin);
+        if block.kind() == "RSA PRIVATE KEY" {
+            return SecretBytes(RsaPkcs8Wrapping(block.bytes()).bytes());
+        }
         confirm block.kind() == "PRIVATE KEY"
-            else throw InvalidCryptoInput.because("expected a PRIVATE KEY PEM block");
+            else throw InvalidCryptoInput.because(
+                "expected a PRIVATE KEY or RSA PRIVATE KEY PEM block"
+            );
         SecretBytes(block.bytes());
     }
 
@@ -190,6 +198,60 @@ object ParsedPublicKey {
     }
 }
 
+// A PKCS#1 RSAPrivateKey as a PKCS#8 PrivateKeyInfo: version 0, the
+// rsaEncryption AlgorithmIdentifier (1.2.840.113549.1.1.1 with NULL
+// parameters) and the PKCS#1 bytes as an OCTET STRING.
+hidden object RsaPkcs8Wrapping {
+    has pkcs1 is @byte;
+
+    RsaPkcs8Wrapping(pkcs1 is @byte) {
+        confirm pkcs1.size() > 0 && pkcs1[0].int() == 48
+            else throw InvalidCryptoInput.because("an RSA PRIVATE KEY that is not a DER sequence");
+        confirm pkcs1.size() < 65000
+            else throw InvalidCryptoInput.because("an RSA PRIVATE KEY too long");
+        self.pkcs1 = pkcs1;
+    }
+
+    bytes() is @byte {
+        let version is @byte = [2, 1, 0].map() -> octet {
+            octet.byte();
+        };
+        let algorithm is @byte = [48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0]
+            .map() -> octet {
+                octet.byte();
+            };
+        let key is @byte = [4.byte()] + DerLength(pkcs1.size()).bytes() + pkcs1;
+        let inner = version + algorithm + key;
+        [48.byte()] + DerLength(inner.size()).bytes() + inner;
+    }
+}
+
+// A DER definite length below 65536.
+hidden object DerLength {
+    has size is int;
+
+    DerLength(size is int) {
+        self.size = size;
+    }
+
+    bytes() is @byte {
+        if size < 128 {
+            [size.byte()];
+        }
+        else if size < 256 {
+            [129.byte(), size.byte()];
+        }
+        else {
+            [130.byte(), ((size >> 8) & 255).byte(), (size & 255).byte()];
+        }
+    }
+}
+
+// The RSA key of the tests, PKCS#1 and PKCS#8 (made with openssl).
+hidden const RSA_TEST_PKCS1 = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpQIBAAKCAQEApXK3hfNeafhb+Q2vhlh1MNhgBscPEto29NJQFaQaXVOlSEvM\nvOO1Lap8VeIipc9bTKngjR5qPUNBG/PR2fCeVgagNaxDIKYlqwEinVvKs0CcbAfY\nWRJ+XT2RYBmQzwiEl2Jq8+fyZpDxXUWJJsr+q05pFoZoGOew7oZlEgzYITu98bvL\nZ210+8OR0li1JoX6tPNQ0MKv1l9IBPBfSMqCkBXRX5DWiTvGuNWLytkpql8peqRg\nHJ8mc3QGm8+Uj3yCELrK8xMjarYfZ2i4/PDXvQI7N/YvajQQ4JPWWixil50T+aVr\nOeIMts+3Qd4hI71Nd9qmEu94zyl9umnr5Zu+iwIDAQABAoIBADVlnlyhjL231fs+\nEwHRh9UhaHCXi0Ji4izGuekaIxYu2l/IcwYdmcpoxSM0zkjkcQt/okT5ZYFrNNbQ\nLNDhi0Cpd8iK1clyRiL4RVMzHmsW9cUaDRXGVblDFynEZoujLKPtNCaPHBlFO1kG\nibrW9jWUo28NJwiuslhxUKpwMcsbh1v3wN87Zi/E3Oe/7xqOvxICE0jJiEyuJ0Hy\nSi06dxkAg7ulIumipJgRRkJzrcUyLJP2r31tXEgfhHK9tIpQxzPEq1Fu3i8/2qh5\nKERjm2jbTWc4q93BBkm+AOJ8vvFkPwbHJOOqhOP6r9a95CNMVCdhD7Qb4VJyloMt\n7bYJ5QUCgYEA2uUc05Yio0XXUbcD5uLRvQ5H62w3hjSDYvMyXStbpoHHq0tmVdWe\nuwTIlo+PqJkJzjOVv43g263Y10dY7WeTnYRftLBqVqamhevrrmis173j7o1WBhZJ\nbhCaDTtc3QCO9JIpnTdaRFB5QZ3mTeLhpTy2QWyp0BhngKd4XzgkRWUCgYEAwX5K\n4JFLJBITYkXKhdhmNc+pQZ4SeAclE8rXYYxVJHm81E1FM50BC5kP6cd9qoXFxgBm\n2QFfyb8RHgHW40i949iBIErsb9xPJGqpRoT+Mou8gkPbVrpHxPCpr3SprqFVopu2\nde5yQbQl5EnYW8M6RjFiaKQ4OCT9BzzHYijbbS8CgYEAqhqb4S1t83XF0yGnLZic\nJw/fAetR5sAOTinxvIeCLI30DYCFoTRlqq4X9zDPEdUD0rMxru9hizW5KeqvB6aT\nBzikazUhHf9Zrv7cYufDUdCmPW6mKArPu3G5VYkJLFFPxm2DW0J1qlrjMAO1wlcK\nxS6972+zMxyT6l26ZDyrqyUCgYEAr7O13JwzBmsfjPJhCA9MKPsL8BjRHosmYQWl\ndOAQhJHDJWmROGAOjfCMobXT6B+XSsgcnFuCFtnYek4jSrpILHjyMFe4wY7lkuUE\nF5Q2m8GGCSgDKYr4Ft6Ox1OBraC0+Xa6RfajbARhEB76R8FMzmaTvP+6SUlVNtg7\nGWiOcGMCgYEAn2C0ynKdmERNUhVB5ao6WB8g4AmqIICx8KtCUkWX4lnRPHjdyKas\nNm3qf6juyJC+5q/EtfsfBzG5XFwKiMUfuKQr0k4g/fyhBi4jZlnOE4rIZrk3dMn1\nxYYYx1RqGez1QSIzwklKXwnc3nmppWglYY7p0WDSKDu484KP5rmNpMw=\n-----END RSA PRIVATE KEY-----\n";
+
+hidden const RSA_TEST_PKCS8 = "-----BEGIN PRIVATE KEY-----\nMIIEvwIBADANBgkqhkiG9w0BAQEFAASCBKkwggSlAgEAAoIBAQClcreF815p+Fv5\nDa+GWHUw2GAGxw8S2jb00lAVpBpdU6VIS8y847UtqnxV4iKlz1tMqeCNHmo9Q0Eb\n89HZ8J5WBqA1rEMgpiWrASKdW8qzQJxsB9hZEn5dPZFgGZDPCISXYmrz5/JmkPFd\nRYkmyv6rTmkWhmgY57DuhmUSDNghO73xu8tnbXT7w5HSWLUmhfq081DQwq/WX0gE\n8F9IyoKQFdFfkNaJO8a41YvK2SmqXyl6pGAcnyZzdAabz5SPfIIQusrzEyNqth9n\naLj88Ne9Ajs39i9qNBDgk9ZaLGKXnRP5pWs54gy2z7dB3iEjvU132qYS73jPKX26\naevlm76LAgMBAAECggEANWWeXKGMvbfV+z4TAdGH1SFocJeLQmLiLMa56RojFi7a\nX8hzBh2ZymjFIzTOSORxC3+iRPllgWs01tAs0OGLQKl3yIrVyXJGIvhFUzMeaxb1\nxRoNFcZVuUMXKcRmi6Mso+00Jo8cGUU7WQaJutb2NZSjbw0nCK6yWHFQqnAxyxuH\nW/fA3ztmL8Tc57/vGo6/EgITSMmITK4nQfJKLTp3GQCDu6Ui6aKkmBFGQnOtxTIs\nk/avfW1cSB+Ecr20ilDHM8SrUW7eLz/aqHkoRGObaNtNZzir3cEGSb4A4ny+8WQ/\nBsck46qE4/qv1r3kI0xUJ2EPtBvhUnKWgy3ttgnlBQKBgQDa5RzTliKjRddRtwPm\n4tG9DkfrbDeGNINi8zJdK1umgcerS2ZV1Z67BMiWj4+omQnOM5W/jeDbrdjXR1jt\nZ5OdhF+0sGpWpqaF6+uuaKzXvePujVYGFkluEJoNO1zdAI70kimdN1pEUHlBneZN\n4uGlPLZBbKnQGGeAp3hfOCRFZQKBgQDBfkrgkUskEhNiRcqF2GY1z6lBnhJ4ByUT\nytdhjFUkebzUTUUznQELmQ/px32qhcXGAGbZAV/JvxEeAdbjSL3j2IEgSuxv3E8k\naqlGhP4yi7yCQ9tWukfE8KmvdKmuoVWim7Z17nJBtCXkSdhbwzpGMWJopDg4JP0H\nPMdiKNttLwKBgQCqGpvhLW3zdcXTIactmJwnD98B61HmwA5OKfG8h4IsjfQNgIWh\nNGWqrhf3MM8R1QPSszGu72GLNbkp6q8HppMHOKRrNSEd/1mu/txi58NR0KY9bqYo\nCs+7cblViQksUU/GbYNbQnWqWuMwA7XCVwrFLr3vb7MzHJPqXbpkPKurJQKBgQCv\ns7XcnDMGax+M8mEID0wo+wvwGNEeiyZhBaV04BCEkcMlaZE4YA6N8IyhtdPoH5dK\nyBycW4IW2dh6TiNKukgsePIwV7jBjuWS5QQXlDabwYYJKAMpivgW3o7HU4GtoLT5\ndrpF9qNsBGEQHvpHwUzOZpO8/7pJSVU22DsZaI5wYwKBgQCfYLTKcp2YRE1SFUHl\nqjpYHyDgCaoggLHwq0JSRZfiWdE8eN3Ipqw2bep/qO7IkL7mr8S1+x8HMblcXAqI\nxR+4pCvSTiD9/KEGLiNmWc4TishmuTd0yfXFhhjHVGoZ7PVBIjPCSUpfCdzeeaml\naCVhjunRYNIoO7jzgo/muY2kzA==\n-----END PRIVATE KEY-----\n";
+
 test "OpenSSL Ed25519 and P-256 keys and signatures interoperate" {
     let message = Utf8Encoded("hello").bytes();
     let ed = ParsedPublicKey(
@@ -262,4 +324,20 @@ test "RSA PEM keys are recognised but need an explicit scheme" {
             "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAigREzzduCyebc+NFzycZPZorxURCPJ/PUBcIYWCzXO4=\n-----END PUBLIC KEY-----\n"
         ).pkcs8();
     };
+}
+
+test "an RSA PRIVATE KEY block is read as the PKCS#8 openssl writes for it" {
+    let pkcs1 = ParsedPrivateKey(RSA_TEST_PKCS1);
+    test.is(pkcs1.pkcs8().export_bytes(), ParsedPrivateKey(RSA_TEST_PKCS8).pkcs8().export_bytes());
+    test.ok(pkcs1.algorithm() == KeyAlgorithm.rsa);
+    test.throws(InvalidCryptoInput) {
+        pkcs1.signing_key();
+    };
+    test.throws(InvalidCryptoInput) {
+        ParsedPrivateKey("-----BEGIN RSA PRIVATE KEY-----\nAgEA\n-----END RSA PRIVATE KEY-----\n")
+            .pkcs8();
+    };
+    test.is(DerLength(127).bytes().size(), 1);
+    test.is(DerLength(200).bytes()[0].int(), 129);
+    test.is(DerLength(1190).bytes()[1].int() * 256 + DerLength(1190).bytes()[2].int(), 1190);
 }
