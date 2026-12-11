@@ -320,6 +320,14 @@ Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-d
   234 contracts, 671 required aspects, 0 missing mappings, 1658 language cases PASS on each engine, 594
   negatives each with a line and a control. Left: slice 10 (Wave job, incremental check, residual limits,
   the 97 stale references outside the language scope).
+- Slice 10 (2026-12-12, after release/079 7ad5f7501): Wave job "Language gate" (blocking) judges the two
+  conformance runs with `ocs gate --profile language-core` and publishes `language-report`; CI job "Language
+  rules changed with their tests" runs `ocs changed --base <merge base>` on pull requests; README has the CI
+  section and the residual limitations; the 97 stale references outside the language scope are fixed
+  (`okkama-docs:` prefix for documents of the sibling repository; scenario cases for the applications); the
+  suite tree hash ignores `*.log`; revisions compare by the adapter's source fingerprint. Not yet run on an
+  engine (the micro A/B held the machine): L03.match.pattern-nesting-over-limit and its control (DEC-08).
+  #1400 slices 1-10 are done; what remains is the owner's call on 0.8.0 and the first CI run of the gate job.
 - Language scope after slice 3: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
   cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
   PASSED by design until slices 4-9 fill these.

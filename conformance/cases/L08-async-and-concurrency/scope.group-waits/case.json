@@ -31,7 +31,7 @@
   },
   "spec_refs": [
     "std/async/scope.ok",
-    "docs/async-guide.md#11.1"
+    "okkama-docs:docs/async-guide.md#11.1"
   ],
   "budget": {
     "timeout_s": 30

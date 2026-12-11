@@ -185,8 +185,13 @@ def run_engine(summary):
 
 
 def run_revision(summary):
+    """The implementation a run measured. A source fingerprint, when the adapter reports one, is the identity:
+    runs on different runners may restore probes cached at different commits of the same sources."""
     info = summary.get("adapter", {}).get("info", {}) or {}
-    return json.dumps(info.get("revision"), sort_keys=True)
+    revision = info.get("revision")
+    if isinstance(revision, dict) and revision.get("source_fingerprint"):
+        return json.dumps({"source_fingerprint": revision["source_fingerprint"]})
+    return json.dumps(revision, sort_keys=True)
 
 
 def group_runs(loaded):

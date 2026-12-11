@@ -15,7 +15,9 @@
   ],
   "entry": "main.ok",
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#14"
+    "docs/agents/language.md#3.12",
+    "docs/agents/language.md#8",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.1"
   ],
   "budget": {
     "timeout_s": 30

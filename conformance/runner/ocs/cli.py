@@ -1,4 +1,4 @@
-"""Command line interface: validate, list, run, coverage, gate, report, diff, mutate."""
+"""Command line interface: validate, list, run, coverage, gate, report, changed, diff, mutate."""
 
 import argparse
 import concurrent.futures
@@ -15,6 +15,7 @@ import time
 
 from . import coverage as cov
 from . import builtins as bi
+from . import changes as changes_mod
 from . import language as lang
 from . import refs as refs_mod
 from .discovery import discover
@@ -26,6 +27,8 @@ from .profiles import load_profiles, probe_environment
 SUITE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EXCLUDED_FROM_SUITE_HASH = ("reports", "coverage", "__pycache__", ".pytest_cache", ".target")
 EXCLUDED_FILES = (".DS_Store",)
+# Logs a job writes next to the runner while it runs (`tee ocs.log`) are not part of the suite.
+EXCLUDED_SUFFIXES = (".pyc", ".log")
 
 
 def suite_tree_hash(root=SUITE_ROOT):
@@ -39,7 +42,7 @@ def suite_tree_hash(root=SUITE_ROOT):
         if any(p in EXCLUDED_FROM_SUITE_HASH for p in parts):
             continue
         for fname in sorted(filenames):
-            if fname.endswith(".pyc") or fname in EXCLUDED_FILES:
+            if fname.endswith(EXCLUDED_SUFFIXES) or fname in EXCLUDED_FILES:
                 continue
             full = os.path.join(dirpath, fname)
             h.update(os.path.relpath(full, root).encode("utf-8") + b"\0")
@@ -475,6 +478,35 @@ def cmd_language_gate(args, profiles):
     return 0 if not reasons else 1
 
 
+def cmd_changed(args):
+    """The incremental check of a change to the language scope against a base revision (#1400)."""
+    rep = discover(SUITE_ROOT)
+    profiles = load_profiles(SUITE_ROOT)
+    profile = language_profile(profiles, args.profile)
+    contracts, _ = cov.load_contracts(SUITE_ROOT)
+    stdlib = os.path.abspath(args.stdlib_root) if args.stdlib_root else default_stdlib_root()
+    try:
+        result = changes_mod.check(SUITE_ROOT, args.base, profile, rep, contracts, stdlib)
+    except changes_mod.ChangeError as exc:
+        print("cannot compare with %s: %s" % (args.base, exc))
+        return 2
+    if args.print_cases:
+        for cid in result["changed_cases"]:
+            print(cid)
+        return 0 if not result["errors"] else 1
+    print("against %s: %d new or changed language contracts, %d new or changed cases" % (
+        args.base, len(result["changed_contracts"]), len(result["changed_cases"])))
+    for n in result["notes"]:
+        print("  note: " + n)
+    if result["errors"]:
+        print("INCREMENTAL CHECK FAILED (%d problems):" % len(result["errors"]))
+        for e in result["errors"]:
+            print("  - " + e)
+        return 1
+    print("incremental check OK")
+    return 0
+
+
 def load_results(dirs):
     merged = {}
     runs = []
@@ -753,6 +785,11 @@ def main(argv=None):
     p.add_argument("--results", action="append", help="a run directory, one per engine (repeatable)")
     p.add_argument("--stdlib-root")
     p.add_argument("--out", help="directory for language-report.json and language-report.md")
+    p = sub.add_parser("changed", help="incremental check: new or changed language rules come with their tests")
+    p.add_argument("--base", required=True, help="git revision to compare with (the pull request's base)")
+    p.add_argument("--profile", help="the language gate profile (default: the only one)")
+    p.add_argument("--stdlib-root")
+    p.add_argument("--print-cases", action="store_true", help="print only the new and changed case ids")
     p = sub.add_parser("diff", help="differential comparison of two runs")
     p.add_argument("--left", required=True)
     p.add_argument("--right", required=True)
@@ -767,4 +804,4 @@ def main(argv=None):
         ap.print_help()
         return 2
     return {"validate": cmd_validate, "list": cmd_list, "run": cmd_run, "coverage": cmd_coverage,
-            "gate": cmd_gate, "report": cmd_report, "diff": cmd_diff, "mutate": cmd_mutate}[args.cmd](args)
+            "gate": cmd_gate, "report": cmd_report, "changed": cmd_changed, "diff": cmd_diff, "mutate": cmd_mutate}[args.cmd](args)

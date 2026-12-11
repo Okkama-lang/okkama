@@ -37,8 +37,7 @@
     }
   },
   "spec_refs": [
-    "std/cli/arguments.ok",
-    "docs/okkama-spec-11072026.md#5.8"
+    "std/cli/arguments.ok"
   ],
   "budget": {
     "timeout_s": 30

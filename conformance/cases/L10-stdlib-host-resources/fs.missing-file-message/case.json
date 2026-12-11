@@ -39,7 +39,7 @@
   },
   "spec_refs": [
     "std/fs/file.ok",
-    "docs/std/filesystem-errors.md"
+    "okkama-docs:docs/std/filesystem-errors.md"
   ],
   "budget": {
     "timeout_s": 30

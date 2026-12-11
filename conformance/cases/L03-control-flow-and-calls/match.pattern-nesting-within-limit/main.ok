@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+main() is int {
+    let m is Maybe<int> = Maybe.some(1);
+    match m { case Maybe.some(v) { 1; } else { 0; } };
+    0;
+}

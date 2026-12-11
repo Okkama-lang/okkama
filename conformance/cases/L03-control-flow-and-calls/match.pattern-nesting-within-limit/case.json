@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.pattern-nesting-within-limit",
+  "title": "a nested pattern within the parser's limit",
+  "purpose": "The positive control of L03.match.pattern-nesting-over-limit: the same program with one level of nesting.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.MATCH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "#1400",
+    "docs/OkkamaBible/chapters/en/16-enums.md#nested-patterns",
+    "docs/agents/language.md#3.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.6: a payload pattern may be a variant pattern nested up to the parser's depth limit; one level is accepted."
+  },
+  "status": "mandatory"
+}

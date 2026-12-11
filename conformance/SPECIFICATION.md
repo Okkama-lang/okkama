@@ -75,7 +75,7 @@ correct.
 * `VERSION` / `release.json` — suite version (semantic versioning), language
   contract document and snapshot date, default std root.
 * Every run records the **suite tree hash** (SHA-256 over every file except
-  `reports/`, `coverage/`, adapter build caches such as `.target/` and `.DS_Store` files), the std tree hash, the implementation
+  `reports/`, `coverage/`, adapter build caches such as `.target/`, `.DS_Store` files and `*.log` files a job writes while it runs), the std tree hash, the implementation
   revision reported by the adapter, the profile file hash and the timeout scale.
 * Case IDs are stable: a case may be fixed, but its ID is never reused for a
   different claim. Removing a mandatory case requires a ledger or contract
@@ -312,6 +312,11 @@ expectation is never weakened.
 * `runner-tests/mutations.json` + `ocs mutate` apply source and expectation
   mutations to real cases; every mutant MUST be reported as non-PASS.
 * The harness module's own failure paths are cases (`L04.harness.*`).
+* The language gate (`LanguageGateBehaviour`: a missing mapping, a missing engine run, skipped or
+  unsupported evidence, a wrong expected result, mixed implementations, a cross-surface case, a negative
+  without line or control each fail it; a complete fixture passes) and the incremental check
+  (`IncrementalCheck`: a new rule without evidence, a negative without line or control, an unexplained
+  removal) have their own fixtures.
 
 ## 15. Performance and stress
 

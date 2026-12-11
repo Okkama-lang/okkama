@@ -43,7 +43,7 @@
   "spec_refs": [
     "std/db/row.ok",
     "std/db/read.ok",
-    "docs/std/db-values.md"
+    "okkama-docs:docs/std/db-values.md"
   ],
   "budget": {
     "timeout_s": 30
