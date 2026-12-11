@@ -1045,7 +1045,7 @@ mod tests {
         fn weight(value: &V) -> usize {
             value.0 + value.1.iter().map(weight).sum::<usize>()
         }
-        (row + weight(value)) % 2 == 0
+        (row + weight(value)).is_multiple_of(2)
     }
 
     /// Runs the tree on `value`: the row it picks and the occurrences it
@@ -1122,7 +1122,7 @@ mod tests {
         assert_eq!(cases, vec![(Head::Case(1), 0, Decision::Leaf(0)), (Head::Case(0), 1, Decision::Leaf(1))]);
         assert_eq!(tree.occurrences.len(), 1, "a flat tree reads no payload");
         // Not complete: the rest goes to the else.
-        let tree = decide(&Toy, &opt(T::Int), &[some(w())], &vec![false; 1], &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &opt(T::Int), &[some(w())], &[false; 1], &mut Budget::new()).unwrap();
         let Decision::Switch { default: Some(default), .. } = &tree.decision else { panic!("{tree:?}") };
         assert_eq!(**default, Decision::Fail);
     }
@@ -1198,7 +1198,7 @@ mod tests {
         ] {
             let rows = flat(&cases);
             // Unguarded, every other row guarded (#1242), every row guarded.
-            for guard in [|_: usize| false, |row: usize| row % 2 == 0, |_: usize| true] {
+            for guard in [|_: usize| false, |row: usize| row.is_multiple_of(2), |_: usize| true] {
                 let guarded: Vec<bool> = (0..rows.len()).map(guard).collect();
                 for witnesses in [true, false] {
                     let fast = check(&Toy, &ty, &rows, &reported, &guarded, witnesses, &mut Budget::with(0, 0)).unwrap();
