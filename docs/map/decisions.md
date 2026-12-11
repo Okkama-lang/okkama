@@ -7,6 +7,28 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
+
+- Owner, 2026-12-12 (okkama-docs/docs/design/079-language-sketches.md, #1220): General_Category short and long,
+  `Script=`/`sc=`, `scx=`, Alphabetic, White_Space, Uppercase, Lowercase, Emoji, `\pL`; negation `\P` only
+  (`\p{^…}` a syntax error); loose names (case, `_`, `-`, spaces); an unknown name a syntax error at its offset
+  quoting it; inside classes; Unicode 17.0.0 from our own generated tables, not regex-syntax's; ignore_case leaves the
+  set as it is, ascii cuts it to ASCII; every valid pattern keeps its meaning.
+- Settled, 2026-12-12: names resolve when the pattern is parsed, in `okkama_runtime_core::regex_dialect`, so `okkama
+  check` sees an unknown name. Tables: UCD files committed with SHA-256 in tools/data/ucd-17.0.0 (no fetch at
+  generation), generator `tools/generate-unicode-properties.py`; General_Category and Script as runs (start + value),
+  Script_Extensions as the ScriptExtensions.txt ranges over Script, binary properties as ranges. All UCD aliases of the
+  supported values count (`Grek`, `Qaac`, `punct`, `Combining_Mark`, `space`, `WSpace`…).
+- Settled: the quoted name is the text between the braces as written (`unknown Unicode property "sc=Foo"`), the
+  offset its first scalar; `CompileFailure::UnknownProperty(offset, length)` replaces #1197's `Unsupported`; prepare's
+  map reports it as status 1, kind 0 with `length`. An empty or unclosed name, `^`, or `\p` before anything but an
+  ASCII letter is plain `invalid regex expression` at that scalar. `\pLu` is `\pL` then `u`.
+- Settled: loose matching folds ASCII only (no Unicode case, no `is` prefix); `_`, `-` and U+0020 drop anywhere, also
+  around `=`; inside braces verbose mode keeps spaces and `#` as part of the name. A property in a class is like `\d`:
+  never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
+- Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
+  are unknown names now.
+
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
 - Owner, 2026-12-11: #1431 is fixed in 0.7.8. `ParsedPrivateKey.pkcs8()` accepts an `RSA PRIVATE KEY` block and

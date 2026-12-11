@@ -1458,19 +1458,18 @@ fn check_reports_errors_that_only_lowering_finds() {
 /// itself warns about the pattern its test builds on purpose to catch the throw.
 #[test]
 fn check_warns_about_an_invalid_literal_regex_pattern() {
-    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     let output = run_stdin(&["check", "-"], source.as_bytes());
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stderr(&output),
-        "<stdin>:6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes (\\p{…}, \\P{…}) are not \
-         part of Okkama Regex Dialect 1\n"
+        "<stdin>:6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property \"Foo\"\n"
     );
     let pattern = std_dir().join("regex/pattern.ok");
     let output = run(&["check", pattern.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        stderr(&output).ends_with(":571:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        stderr(&output).ends_with(":618:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
         "{}",
         stderr(&output)
     );
@@ -2364,10 +2363,10 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
 #[test]
 fn lint_reports_what_check_reports_after_the_analysis() {
     let grow = "module grow;\n\n// A value in a box.\nobject Box<T> {\n    has value is T;\n\n    // Boxes value.\n    Box(:value);\n}\n\n// Grows its value box by box.\nobject Grow<T> {\n    has value is T;\n\n    // Starts from value.\n    Grow(:value);\n\n    // Depth of the boxes made.\n    deeper(depth is int) is int {\n        if depth == 0 { return 0; }\n        Grow(value: Box(value: value)).deeper(depth - 1) + 1;\n    }\n}\n\nmain() is int {\n    Grow(value: 1).deeper(3);\n}\n";
-    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     for (name, text, check_code, place) in [
         ("grow.ok", grow, 1, ":19:5: error: The program requests a chain of more than 256 generic specializations"),
-        ("regex.ok", regex, 0, ":6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes"),
+        ("regex.ok", regex, 0, ":6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property"),
     ] {
         let file = TempFile::new(name, text.as_bytes());
         let checked = run(&["check", file.path()]);
