@@ -1117,8 +1117,9 @@ cash.add_bonus(bonus: 10);
 - Positional and named arguments must not be mixed in one call.
 - Duplicate named arguments, wrong arity, and unknown action names are
   errors.
-- Receiver and arguments evaluate exactly once, left to right, in the
-  *caller's* scope.
+- Receiver and arguments evaluate exactly once, left to right as written
+  (named ones in the order the call writes them), in the *caller's* scope;
+  left-out defaults evaluate after them, in declaration order.
 - **Default values.** Trailing parameters of an object's action or
   constructor may declare one: `greet(name is string, mark is string = "!")`.
   A call may leave them out — positionally from the end, or by name in any

@@ -115,7 +115,10 @@ action of an object, where the reader can find both the call and the exit.
   parameters: with `pick(c is Maybe<T> = Maybe<T>.none)`, a call on a
   `Show<string>` gets a `Maybe<string>`.
 - **Evaluation order.** The receiver and the arguments are evaluated once,
-  left to right, in the caller's scope.
+  left to right as written, in the caller's scope. Named arguments run in the
+  order the call writes them, not the order of the parameters, and so do a
+  shorthand constructor's. The defaults a call leaves out run after them, in
+  declaration order.
 
 Variadic actions, role signatures, natives and enum payloads have no
 defaults.

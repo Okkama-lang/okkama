@@ -98,7 +98,7 @@ impl Scan<'_, '_> {
         }
         match &expr.kind {
             ExprKind::Closure { body, .. } => self.block(&body.block, body.module),
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 for (argument, written) in self.defaults_from_elsewhere(module, callee, args) {
                     crate::ide::lint::walk_expr(argument, &mut |inner| {
                         self.visit(inner, written);

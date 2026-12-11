@@ -1084,7 +1084,7 @@ impl<'r> Flow<'r, '_> {
                 *state = State::join(arms).expect("the entry path is live");
                 none()
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, order } => {
                 match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } => {
                         self.expr(receiver, true, state)?;
@@ -1108,7 +1108,11 @@ impl<'r> Flow<'r, '_> {
                     | Callee::Native(_)
                     | Callee::Test(_) => {}
                 }
-                self.transfers(args, state)?;
+                // In the order they run: named ones as written (#1434).
+                self.transfers(
+                    crate::analysis::thir::evaluation_order(args, order.as_deref()).map(|(_, arg)| arg),
+                    state,
+                )?;
                 none()
             }
             ExprKind::CallValue { callee, args } => {

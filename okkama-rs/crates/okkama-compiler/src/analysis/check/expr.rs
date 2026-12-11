@@ -1840,6 +1840,7 @@ impl Checker<'_, '_> {
             ExprKind::Call {
                 callee: crate::analysis::thir::Callee::Method { receiver, .. },
                 args,
+                ..
             } => {
                 if let ExprKind::Call { args: ctor, .. } = &receiver.kind {
                     types.extend(ctor.iter().map(Self::ty_of));

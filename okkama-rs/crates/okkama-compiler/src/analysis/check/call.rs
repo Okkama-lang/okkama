@@ -571,14 +571,17 @@ impl Checker<'_, '_> {
     }
 
     /// Упорядочить аргументы по параметрам и привести их к типам параметров;
-    /// variadic-хвост собирается узлом `Pack`.
+    /// variadic-хвост собирается узлом `Pack`. The second value is the order
+    /// the arguments run in when it is not parameter order (#1434, owner
+    /// 2026-12-12): named arguments as written, then left-out defaults in
+    /// declaration order.
     pub(super) fn arrange(
         &mut self,
         call: CallArgs,
         shape: &Shape,
         what: &str,
         span: Span,
-    ) -> Vec<Expr> {
+    ) -> (Vec<Expr>, Option<Box<[usize]>>) {
         if shape.variadic && call.named() {
             let subject = what
                 .strip_prefix("Action ")
@@ -587,7 +590,7 @@ impl Checker<'_, '_> {
                 span,
                 format!("Variadic {subject} does not accept named arguments"),
             );
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let fixed_count = if shape.variadic {
             shape.params.len() - 1
@@ -600,36 +603,54 @@ impl Checker<'_, '_> {
         } else {
             Vec::new()
         };
-        // One slot per fixed parameter; a left-out one takes its default (#149).
-        let mut slots: Vec<Option<Arg>> = (0..fixed_count).map(|_| None).collect();
+        // One slot per fixed parameter, with the argument's written position;
+        // a left-out one takes its default (#149).
+        let mut slots: Vec<Option<(usize, Arg)>> = (0..fixed_count).map(|_| None).collect();
         if values.iter().any(|arg| arg.name.is_some()) {
+            let mut written: Vec<Option<Arg>> = values.into_iter().map(Some).collect();
             for (slot, (name, _)) in slots.iter_mut().zip(&shape.params[..fixed_count]) {
-                if let Some(position) = values
+                if let Some(position) = written
                     .iter()
-                    .position(|arg| arg.name.as_deref() == Some(name.as_str()))
+                    .position(|arg| arg.as_ref().is_some_and(|arg| arg.name.as_deref() == Some(name.as_str())))
                 {
-                    *slot = Some(values.remove(position));
+                    *slot = written[position].take().map(|arg| (position, arg));
                 }
             }
         } else {
-            for (slot, arg) in slots.iter_mut().zip(values) {
-                *slot = Some(arg);
+            for (slot, (position, arg)) in slots.iter_mut().zip(values.into_iter().enumerate()) {
+                *slot = Some((position, arg));
             }
         }
         let mut args = Vec::new();
+        // Each argument's place in the evaluation order: explicit ones by
+        // written position, then defaults by parameter (#1434).
+        let mut runs: Vec<(bool, usize)> = Vec::new();
         for (index, (slot, (name, ty))) in slots.into_iter().zip(&shape.params[..fixed_count]).enumerate() {
             match slot {
-                Some(arg) => {
+                Some((position, arg)) => {
                     let what = format!("{what} argument \"{name}\"");
                     args.push(self.coerce(arg.value, ty, arg.span, &what));
+                    runs.push((false, position));
                 }
                 None => {
                     if let Some(default) = shape.defaults.get(index).cloned().flatten() {
                         args.push(self.param_default(default, ty, span));
+                        runs.push((true, index));
                     }
                 }
             }
         }
+        let mut order: Vec<usize> = (0..runs.len()).collect();
+        order.sort_by_key(|&arg| runs[arg]);
+        // A variadic tail is positional, so it comes last either way.
+        if shape.variadic {
+            order.push(runs.len());
+        }
+        let order = order
+            .iter()
+            .enumerate()
+            .any(|(place, &arg)| place != arg)
+            .then(|| order.into_boxed_slice());
         if shape.variadic {
             let element = match &shape.params[fixed_count].1 {
                 Ty::Array(element) => (**element).clone(),
@@ -677,12 +698,13 @@ impl Checker<'_, '_> {
                 span,
             ));
         }
-        args
+        (args, order)
     }
 
     fn call_result(
         callee: Callee,
         args: Vec<Expr>,
+        order: Option<Box<[usize]>>,
         result: Option<Ty>,
         is_async: bool,
         span: Span,
@@ -694,7 +716,7 @@ impl Checker<'_, '_> {
             result
         };
         Expr {
-            kind: ExprKind::Call { callee, args },
+            kind: ExprKind::Call { callee, args, order },
             ty,
             diverges,
             span,
@@ -899,10 +921,11 @@ impl Checker<'_, '_> {
                 return Self::poisoned(span);
             }
         }
-        let args = self.arrange(call, &shape, &format!("Native action \"{name}\""), span);
+        let (args, order) = self.arrange(call, &shape, &format!("Native action \"{name}\""), span);
         Self::call_result(
             Callee::Native(native),
             args,
+            order,
             result,
             is_async,
             span,
@@ -963,7 +986,8 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         }
         let diverges = call.diverges || callee.diverges;
-        let args = self.arrange(call, &shape, "Action value", span);
+        // Positional only, so in parameter order.
+        let (args, _) = self.arrange(call, &shape, "Action value", span);
         let result = if action.is_async {
             Some(Ty::Future(action.result.clone().map(Box::new)))
         } else {
@@ -1354,7 +1378,7 @@ impl Checker<'_, '_> {
         } else {
             (shape, Vec::new())
         };
-        let args = self.arrange(call, &shape, &format!("Constructor \"{name}\""), span);
+        let (args, order) = self.arrange(call, &shape, &format!("Constructor \"{name}\""), span);
         Expr {
             kind: ExprKind::Call {
                 callee: Callee::Ctor {
@@ -1364,6 +1388,7 @@ impl Checker<'_, '_> {
                     given,
                 },
                 args,
+                order,
             },
             ty: Some(object_ty),
             diverges,
@@ -1645,7 +1670,7 @@ impl Checker<'_, '_> {
         let result = Ty::subst_result(info.result.as_ref(), &env);
         let is_async = info.is_async;
         let diverges = call.diverges || target.diverges;
-        let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
+        let (args, order) = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
         // Вызов на receiver потребляет successor-результат.
         Self::call_result(
             Callee::Method {
@@ -1654,6 +1679,7 @@ impl Checker<'_, '_> {
                 method,
             },
             args,
+            order,
             result,
             is_async,
             span,
@@ -1721,7 +1747,7 @@ impl Checker<'_, '_> {
         let result = Ty::subst_result(info.methods[slot].result.as_ref(), &env);
         let is_async = info.methods[slot].is_async;
         let diverges = call.diverges || target.diverges;
-        let args = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
+        let (args, order) = self.arrange(call, &shape, &format!("Action \"{}\"", name.text), span);
         // Значение `self` в позиции receiver роли: граница роли.
         let target = match Self::ty_of(&target).taken() {
             Ty::Role(..) => target,
@@ -1737,6 +1763,7 @@ impl Checker<'_, '_> {
                 slot,
             },
             args,
+            order,
             result,
             is_async,
             span,
@@ -1808,13 +1835,14 @@ impl Checker<'_, '_> {
         let call = ExprKind::Call {
             callee: Callee::Test(name.text.clone()),
             args: values,
+            order: None,
         };
         // `test.case` answers whether its block runs (#809).
         if name.text == "case" {
             return Self::call_result(Callee::Test(name.text.clone()), match call {
                 ExprKind::Call { args, .. } => args,
                 _ => unreachable!(),
-            }, Some(Ty::Bool), false, span, false);
+            }, None, Some(Ty::Bool), false, span, false);
         }
         Self::unit(call, span)
     }

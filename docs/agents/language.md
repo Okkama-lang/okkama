@@ -271,7 +271,9 @@ for an action called for its effect. The value is the last expression.
 
 - `a, b is int` shares a type. Trailing parameters may have defaults,
   evaluated at each call in the declaring module.
-- Calls are positional or named (any order), never mixed.
+- Calls are positional or named (any order), never mixed. Arguments run as
+  written, named ones too; the defaults a call leaves out run after them, in
+  declaration order.
 - Overloads differ by parameter count, parameter types or variadic shape;
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;
@@ -1071,7 +1073,8 @@ block may shadow it.
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
 `...`. Bitwise operators bind tighter than comparisons. Conditions must be
-`bool`. Operands and arguments are evaluated left to right, once; only `&&`
+`bool`. Operands and arguments are evaluated left to right as written (named
+arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
 
 **`if`** has mandatory braces. As a value it needs `else` and one type in

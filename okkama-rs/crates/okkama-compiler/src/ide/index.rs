@@ -764,7 +764,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     self.block(&catch.body, body, object);
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 self.callee(callee, expr.span, body, object);
                 self.exprs(args, body, object);
             }
