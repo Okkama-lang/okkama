@@ -241,8 +241,10 @@ available() is bool {
 }
 ```
 
-`...` stands alone. It is not a value and not an argument, so `let x = ...;`
-and `book(...);` are syntax errors, and its `;` follows the rule of an
+`...` stands alone, wherever a statement may: in an action, `main`, a
+constructor, `destroy`, an anonymous action, a test or a fake. It is not a
+value and not an argument, so `let x = ...;`, `book(...);`, `defer ...;` and a
+compact `if` or `case` branch made of it are syntax errors, and its `;` follows the rule of an
 expression statement: it may be left out before the block's `}` and is needed
 before another statement. A path that ends in `...` never completes, as one
 that ends in `throw` does, so the action may declare any result without
@@ -254,7 +256,9 @@ declaration and the rest of the program are checked as usual:
 A stub is never silent. Every launch of the program first writes one line to
 standard error for each stub in it, before any of the program's own code runs:
 in imported modules too, in actions nothing calls, and on branches that will
-not be taken. The line names the file and the line:
+not be taken. A test run also warns of the stubs in tests and fakes. The
+lines follow the order in which the modules load, imports first, and the line
+order within a file. Each names the file and the line:
 
 ```text
 unimplemented at "10-stub.ok" line 11

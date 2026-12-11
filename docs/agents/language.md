@@ -1379,10 +1379,14 @@ example.ok:4:24: syntax error at "{": Expect "is" after catch error name.
 ### 6.1 Stubs: `...`
 
 `...` is a statement that stands for code not written yet, so a model and its
-contracts can be sketched before every action is implemented. It is not a
-value and not an argument: `let x = ...;` and `book(...);` are syntax
-errors. Its `;` follows the rule of an expression statement: it may be left
-out before the block's `}` and is needed before another statement.
+contracts can be sketched before every action is implemented. It stands
+wherever a statement does: an action, `main`, a constructor, `destroy`, a
+successor action, an anonymous action, a test or a fake. It is not a value
+and not an argument, so where an expression is required it is a syntax
+error: `let x = ...;`, `book(...);`, `defer ...;`, a compact `if` branch
+(`if c: ... else: 1`) and a compact `case p: ...;`. Its `;` follows the rule
+of an expression statement: it may be left out before the block's `}` and is
+needed before another statement.
 
 ```okkama,run
 module shop;
@@ -1422,10 +1426,13 @@ main() is int {
   declaration and the rest of the program are checked as usual: a `return
   "ten";` in `price` above is still an error.
 - **Startup warnings.** Every launch of a program (`okkama run`, `okkama
-  exec`, `sparrow`, a test run) first writes one line to stderr for each
-  distinct stub of the program, imported modules included, whether or not it
-  can run: `unimplemented at "shop.ok" line 9`, with the file as diagnostics
-  name it and the one-based line. The warnings do not change the exit status.
+  exec`, `sparrow`) first writes one line to stderr for each distinct stub of
+  the production code it loads, imported modules included, whether or not it
+  can run: `unimplemented at "shop.ok" line 9`, with the file spelled as
+  diagnostics spell it and the one-based line. `okkama run -t` also warns of
+  the stubs in test and fake bodies. The lines follow the modules' load order
+  (imports first, the program's own files last), lines ascending within a
+  file. The warnings do not change the exit status.
   A built `.spb` keeps the list, so a stub whose code the compiler left out
   (an imported action nothing calls) still warns.
 - **Reaching one.** Control that arrives at a stub panics with the same text,

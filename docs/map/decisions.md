@@ -7,6 +7,16 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
+
+1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
+2. `run`, `exec` and `sparrow` warn of the sites of the production code they load; `run -t` also of those in test
+   and fake bodies (an imported module's fakes too; its own tests are not loaded, so they do not warn).
+3. The file is spelled as diagnostics spell it; warnings follow module load order, lines ascending in a file.
+4. `...` stands wherever a statement does (constructor, destroy, successor and anonymous actions, main, tests,
+   fakes); where an expression is required (`let x = ...;`, `f(...)`, `defer ...;`, a compact `if` branch, a
+   compact `case p: …;`) it is a parse-stage syntax error.
+
 ## `...` stubs: how the sites are named, kept and warned of (#1402, 2026-12-12)
 
 Choices the owner's specification left open, settled in the implementation:
@@ -14,9 +24,9 @@ Choices the owner's specification left open, settled in the implementation:
   into the panic, Sparrow into each warning. A site is named as diagnostics name its file (the root as the user
   gave it, an import relative to the current directory when under it, otherwise as found); a built `.spb` keeps
   the name it was built with.
-- **One warning per site, not per line or message**: two stubs on one line warn twice. Order: modules as loaded
-  (imports first, the root's files last), then source order. The specification orders the warnings only before
-  user code, so conformance cases assert them as a partial order.
+- **One warning per site, not per line or message**: two stubs on one line warn twice, in column order. Order:
+  modules as loaded (imports first, the root's files last), then source order (ruled by the owner, see above);
+  conformance cases assert it exactly.
 - **The sites are a table of the artifact, SPB 20**, not code: an imported action nothing calls is never lowered,
   and its site must still warn. A new table is an incompatible format change, so the version grows (the #1061
   rule) and every assembly header moves with it; an optional trailing section was rejected because a 0.7.8

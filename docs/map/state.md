@@ -21,8 +21,11 @@ reference §6.1), 606bc92b1 (VS Code 0.13.0), 8ff368004 (conformance CTRL.STUB +
   `SPARROW_CORE_INTERPRET=1`; L07.panic/L03.variadic neighbours 14/14. The run cases also built with `okkama
   build` and run by `okkama exec` and `sparrow`, both engines (in the cage). docs/agents/check.py 36/36; Bible
   `--check` of chapter 10; VS Code `perl t/grammar.t` and `node t/tokenization.cjs` (104/104).
-- Open for the owner: a stub that runs is a panic (bug class, no catch sees it), not a catchable error; see the
-  report of #1402. The CHANGELOG lines (root and vscode-okkama) are left to the merge.
+- Owner's rulings 2026-12-12 (decisions.md): panic kept; production-only warnings for `run`/`exec`, test and fake
+  bodies added by `run -t`; load order then ascending lines; placement wherever a statement stands. The tree
+  already behaved so; tests added (okkama-cli `stubs` 4 tests, parser rejections, OCS 14 cases: Docker 14/14 on
+  the JIT and the interpreter; the run cases built and run by `okkama exec` and `sparrow`, both engines, 20/20;
+  order mutant red). The CHANGELOG lines (root and vscode-okkama) are left to the merge.
 
 ## Release 0.7.8 — release/078 (2026-12-11)
 
