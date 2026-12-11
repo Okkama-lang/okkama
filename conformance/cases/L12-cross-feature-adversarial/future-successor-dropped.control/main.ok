@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+object Counter {
+    has n is int;
+    Counter(:n);
+    async bumped() is ^Counter { ^n = n + 1; }
+}
+
+async main() is int {
+    Counter(n: 1);
+    0;
+}

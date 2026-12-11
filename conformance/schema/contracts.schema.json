@@ -5,7 +5,8 @@
   "type": "object",
   "required": [
     "schema",
-    "contracts"
+    "contracts",
+    "scope"
   ],
   "properties": {
     "schema": {
@@ -17,6 +18,16 @@
     "description": {
       "type": "string"
     },
+    "scope": {
+      "enum": [
+        "language",
+        "tooling",
+        "native-abi",
+        "stdlib",
+        "application",
+        "cross-surface"
+      ]
+    },
     "contracts": {
       "type": "array",
       "items": {
@@ -26,7 +37,8 @@
           "title",
           "status",
           "aspects",
-          "spec_refs"
+          "spec_refs",
+          "scope"
         ],
         "properties": {
           "id": {
@@ -35,6 +47,20 @@
           },
           "title": {
             "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "language",
+              "tooling",
+              "native-abi",
+              "stdlib",
+              "application",
+              "cross-surface"
+            ]
+          },
+          "scope_rationale": {
+            "type": "string",
+            "minLength": 12
           },
           "status": {
             "enum": [

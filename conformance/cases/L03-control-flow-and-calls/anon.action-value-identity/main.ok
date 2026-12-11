@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let f = (n is int) is int { n + 1; };
+    let h = f;
+    let g = (n is int) is int { n + 1; };
+    out.writeln((f == h).string(), " ", (f == g).string(), " ", (f != g).string());
+    0;
+}

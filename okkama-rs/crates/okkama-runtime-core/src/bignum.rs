@@ -45,6 +45,18 @@ impl Big {
         BigInt::parse_bytes(text.as_bytes(), 10).map(Self)
     }
 
+    /// Unsigned digits in base 2, 10 or 16 (either case), no sign and no
+    /// separators; leading zeros allowed. Any width (#1433).
+    pub fn parse_radix(digits: &str, radix: u32) -> Option<Self> {
+        let valid = !digits.is_empty()
+            && matches!(radix, 2 | 10 | 16)
+            && digits.chars().all(|ch| ch.is_digit(radix));
+        if !valid {
+            return None;
+        }
+        BigInt::parse_bytes(digits.as_bytes(), radix).map(Self)
+    }
+
     pub fn is_zero(&self) -> bool {
         self.0.is_zero()
     }

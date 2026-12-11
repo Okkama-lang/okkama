@@ -183,10 +183,12 @@ fn handle(request: &Json) -> Reply {
         return Reply::internal(&mode, "the request names no sources".to_string());
     }
     // Программы исполняются в production-грамматике: тела `test` не разбираются (§14);
-    // тестовый режим разбирает их и исполняет тесты корня.
+    // тестовый режим разбирает их и исполняет тесты корня. Проверка, как `okkama check`,
+    // разбирает и анализирует и тела тестов и fakes (#1440).
     let testing = mode == "test";
+    let checking = mode == "check";
     let options = ParseOptions {
-        mode: if testing {
+        mode: if testing || checking {
             ParseMode::Full
         } else {
             ParseMode::Production
@@ -222,6 +224,15 @@ fn handle(request: &Json) -> Reply {
     if mode == "parse" {
         return Reply::new(&mode, "accepted", "parse");
     }
+    // `check` also analyses the test profile of a program with tests, as `okkama check` does (#649, #1440).
+    let test_profile: Option<Vec<(SourceFile, ast::Program)>> = (checking
+        && files.iter().any(|(_, program)| okkama_compiler::ide::program_has_tests(program)))
+    .then(|| {
+        files
+            .iter()
+            .map(|(source, program)| (source.clone(), prune::desugar_test_items(program.clone())))
+            .collect()
+    });
     let files: Vec<(SourceFile, ast::Program)> = files
         .into_iter()
         .map(|(source, program)| {
@@ -252,6 +263,18 @@ fn handle(request: &Json) -> Reply {
         lowering::check_linked_tests(&roots, &mut loader)
     } else {
         lowering::check_linked_files(&roots, &mut loader)
+    };
+    let checked = match (checked, &test_profile) {
+        (Ok(_), Some(tested)) => {
+            let roots: Vec<RootFile<'_>> = tested.iter().map(|(source, program)| RootFile { program, source }).collect();
+            let mut loader = match request.get("stdlib_root").and_then(Json::as_str) {
+                Some(root) => FileLoader::with_stdlib(PathBuf::from(root)),
+                None => FileLoader::from_env(),
+            }
+            .for_tests();
+            lowering::check_linked_tests(&roots, &mut loader)
+        }
+        (checked, _) => checked,
     };
     match checked {
         Ok(_) => {}
@@ -316,17 +339,11 @@ fn handle(request: &Json) -> Reply {
     if mode == "check" {
         return Reply::new(&mode, "accepted", "check");
     }
-    // Исполняемой программе нужна точка входа (текст Perl-интерпретатора).
-    if module.entry.is_none() && !testing {
-        return Reply::rejected(
-            &mode,
-            "check",
-            "semantic",
-            format!(
-                "{}: semantic error: Program requires main() declaration\n",
-                source.name()
-            ),
-        );
+    // Исполняемой программе нужна точка входа: отказ до исполнения (#1436).
+    if !testing
+        && let Err(report) = okkama_compiler::commands::require_entry(&module, source)
+    {
+        return Reply::rejected(&mode, "check", "semantic", report.text);
     }
     run(&mode, &module, request)
 }

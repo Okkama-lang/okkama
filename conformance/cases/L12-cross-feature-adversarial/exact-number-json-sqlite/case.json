@@ -32,8 +32,7 @@
     }
   },
   "spec_refs": [
-    "docs/sql-numeric-transport.md",
-    "improvements-roadmap/results/IMP-24/RESULT.md",
+    "okkama-docs:docs/sql-numeric-transport.md",
     "std/json.ok"
   ],
   "budget": {

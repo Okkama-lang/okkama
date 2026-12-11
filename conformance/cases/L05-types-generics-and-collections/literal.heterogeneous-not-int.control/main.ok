@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box<T> {
+    has value is T;
+    Box(:value);
+    get() is T { value; }
+}
+
+object Taker {
+    Taker();
+    ints(values is @int) is int { values.size(); }
+    boxed(box is Box<int>) is int { box.get(); }
+    anything(values is @any) is int { values.size(); }
+}
+
+main() is int {
+    let out = Stdout();
+    let mixed = [1, 2];
+    let n = Taker().ints(mixed);
+    out.writeln("unreachable");
+    0;
+}

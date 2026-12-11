@@ -317,9 +317,12 @@ fn match_fields(node: Node, body: &MatchBody) -> Node {
         .field(
             "cases",
             list(&body.cases, |case| {
-                Node::new("MatchCase", case.span)
-                    .field("patterns", list(&case.patterns, expr_node))
-                    .field("body", Value::node(block_node(&case.body)))
+                let node = Node::new("MatchCase", case.span).field("patterns", list(&case.patterns, expr_node));
+                let node = match &case.guard {
+                    Some(guard) => node.field("guard", Value::node(expr_node(guard))),
+                    None => node,
+                };
+                node.field("body", Value::node(block_node(&case.body)))
             }),
         )
         .field("else", opt_node(body.else_block.as_ref(), block_node))
@@ -412,6 +415,7 @@ fn stmt_node(stmt: &Stmt) -> Node {
                 }),
             )
             .field("body", Value::node(block_node(body))),
+        StmtKind::Unimplemented => Node::new("UnimplementedStatement", span),
         StmtKind::Next { condition } => Node::new("NextStatement", span)
             .field("condition", opt_node(condition.as_ref(), expr_node)),
         StmtKind::Last { value, condition } => Node::new("LastStatement", span)

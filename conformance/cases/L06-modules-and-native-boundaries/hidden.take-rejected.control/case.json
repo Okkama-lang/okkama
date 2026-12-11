@@ -1,0 +1,38 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.hidden.take-rejected.control",
+  "title": "positive control of L06.hidden.take-rejected",
+  "purpose": "The fixture of L06.hidden.take-rejected with its one offending expression repaired (`import \"lib/payments\";` for `import \"lib/payments\" take Payment;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.HIDDEN",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/payments.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.hidden.take-rejected",
+    "expected_basis": "The program of L06.hidden.take-rejected with `import \"lib/payments\";` in place of `import \"lib/payments\" take Payment;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

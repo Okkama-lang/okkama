@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } object Value { has n is int; Value(:n); } main() is int { confirm Box(value: 1).equal(1); confirm Box(value: Maybe.some(1)).equal(Maybe.some(1)); confirm Box(value: Value(n: 1)).equal(Value(n: 1)); 0; }

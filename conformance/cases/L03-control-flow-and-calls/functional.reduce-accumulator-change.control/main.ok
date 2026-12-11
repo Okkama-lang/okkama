@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let r = [1, 2].reduce(0) -> acc, v { acc + v; };
+    out.writeln("unreachable");
+    0;
+}

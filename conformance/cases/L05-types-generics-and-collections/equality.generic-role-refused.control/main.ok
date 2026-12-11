@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } role R { n() is int; } object Value does R { Value(); n() is int { 1; } } main() is int { let r is R = Value(); confirm Box(value: 1).equal(1); 0; }

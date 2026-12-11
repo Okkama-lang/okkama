@@ -23,29 +23,34 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "check"
       ],
       "categories": [
         "semantic"
       ],
-      "justification": "#491: the value may read only fields, self, constants and other once lets."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/OkkamaBook.md#186-once-let"
+    "docs/agents/language.md#3.8",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.13"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #491",
-    "expected_basis": "#491: `once let x = max * n` with a parameter n is refused."
+    "expected_basis": "#491: `once let x = max * n` with a parameter n is refused. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.once.rejects-parameter.control"
 }

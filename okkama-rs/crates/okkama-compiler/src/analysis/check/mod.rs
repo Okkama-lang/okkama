@@ -14,6 +14,8 @@ mod builtin;
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
 mod collections;
+mod comparable;
+pub use comparable::Summaries as ComparabilitySummaries;
 mod consts;
 mod expr;
 mod frame;
@@ -175,6 +177,7 @@ pub(super) fn check_bodies(reg: &mut Registry<'_>) -> Vec<Body> {
                 bodies.push(checker.finish(BodyOwner::Entry, Vec::new(), block, entry.span));
             }
     }
+    Checker::new(reg, Kind::Entry, None, None).check_equality_arguments();
     reg.check_key_arguments();
     // Defaults that failed only at a call (#1294): said when nothing else is.
     let failures = std::mem::take(&mut reg.default_failures);
@@ -215,7 +218,7 @@ pub(super) fn infer_field_types(reg: &mut Registry<'_>) {
     let mut found = Vec::new();
     for &(object, field) in &pending {
         let default = reg.objects[object].fields[field].default.expect("pending fields have an initializer");
-        let marks = (reg.errors.len(), reg.warnings.len(), reg.key_uses.len());
+        let marks = (reg.errors.len(), reg.warnings.len(), reg.key_uses.len(), reg.equality_uses.len());
         let mut checker = Checker::new(reg, Kind::Default, Some(ObjectId(object)), None);
         let value = checker.value(default, None);
         let ty = Checker::ty_of(&value).taken();
@@ -228,6 +231,7 @@ pub(super) fn infer_field_types(reg: &mut Registry<'_>) {
             reg.errors.truncate(marks.0);
             reg.warnings.truncate(marks.1);
             reg.key_uses.truncate(marks.2);
+            reg.equality_uses.truncate(marks.3);
         }
         found.push((inferred, ty, diverges, reported, value.ty.is_some()));
     }
@@ -512,7 +516,11 @@ impl<'r, 'a> Checker<'r, 'a> {
     /// they stand for (#1294).
     pub(super) fn resolve_type(&mut self, ty: &ast::TypeExpr) -> Ty {
         let generics = self.generics.clone();
-        self.reg.resolve(ty, &generics).subst(&self.bound)
+        let resolved = self.reg.resolve(ty, &generics).subst(&self.bound);
+        if !self.bound.is_empty() {
+            self.reg.note_equality_instance(&resolved, ty.span);
+        }
+        resolved
     }
 
     pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, block: Block, span: Span) -> Body {

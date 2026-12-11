@@ -22,8 +22,6 @@
     "outcome": "success"
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.3",
-    "docs/okkama-spec-11072026.md#11.6",
     "std/runtime/tls_transport.ok"
   ],
   "budget": {

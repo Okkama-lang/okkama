@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let xs = [1, 2].map() -> v { if v == 1 { 1; } else { 2; } };
+    out.writeln("unreachable");
+    0;
+}

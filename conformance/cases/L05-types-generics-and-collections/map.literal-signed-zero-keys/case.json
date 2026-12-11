@@ -30,14 +30,17 @@
       ],
       "categories": [
         "runtime"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.8"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.5"
   ],
   "budget": {
     "timeout_s": 30

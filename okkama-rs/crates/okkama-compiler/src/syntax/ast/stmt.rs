@@ -77,6 +77,9 @@ pub enum StmtKind {
         name: Name,
         value: Expr,
     },
+    /// `...` (#1402): a stub. It never completes; reaching it panics with its site, and every launch of the
+    /// program warns of it first. Its `;` follows the expression statement's rule.
+    Unimplemented,
     /// `expr;` or `expr if cond;`. A statement-level `loop { }` is also an
     /// expression statement (its `;` is optional).
     Expr { expr: Expr, condition: Option<Expr> },
@@ -120,10 +123,12 @@ pub struct MatchBody {
     pub span: Span,
 }
 
-/// `case p1, p2 { }`
+/// `case p1, p2 { }`, `case p if cond { }` (#1242).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchCase {
     pub patterns: Vec<Expr>,
+    /// The guard after the patterns: the case runs only when it holds.
+    pub guard: Option<Expr>,
     pub body: Block,
     /// Written `case p: value;` (#893): `body` is that one expression statement.
     pub compact: bool,

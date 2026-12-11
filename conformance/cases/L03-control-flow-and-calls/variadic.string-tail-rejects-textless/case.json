@@ -31,12 +31,15 @@
       "categories": [
         "semantic"
       ],
-      "justification": "Blank has no string() action, so no writeln signature accepts it; the checker rejects the call, and the first line never prints."
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.8",
-    "docs/okkama-spec-11072026.md#11.8.1"
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
   ],
   "budget": {
     "timeout_s": 30
@@ -45,5 +48,6 @@
     "origin": "authored for the text conversion of ...string tails",
     "expected_basis": "Book 18.4: the conversion needs string() is string on the value's type."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.variadic.string-tail-rejects-textless.control"
 }

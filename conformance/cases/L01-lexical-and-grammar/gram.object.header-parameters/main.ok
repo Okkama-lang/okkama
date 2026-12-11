@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Point(x is int) {
+    Point();
+}
+
+main() is int {
+    0;
+}

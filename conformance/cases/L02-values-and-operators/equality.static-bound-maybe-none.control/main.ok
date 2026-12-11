@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+main() is int { let m is Maybe<any> = Maybe.none; let absent is Maybe<any> = Maybe.none; m != Maybe.none; 0; }

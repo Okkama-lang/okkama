@@ -1,0 +1,58 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.role-allowed",
+  "title": "Tag tests, public comparisons and destructuring with a role payload",
+  "purpose": "Against a payload-free explicit constructor `==`/`!=` compare only the tag, even when another case carries a role; explicit comparisons of public values and pattern destructuring stay legal.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "EQ.CONSTRUCTOR-TAG",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "false\ntrue\nfalse\nfalse\nfalse\ntrue\ntrue\n7\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1352 (owner contract #1348, accepted 2026-12-12; DEC-04)",
+    "expected_basis": "#1348 accepted table: roles never compare structurally, at any depth or entry point; a payload-free explicit constructor is a tag test; destructuring and explicit public comparisons stay."
+  },
+  "status": "mandatory"
+}

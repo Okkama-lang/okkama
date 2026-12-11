@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.number.sqrt-negative-fails",
+  "title": "the square root of a negative float fails at run time",
+  "purpose": "A float result must be finite.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.NUMBER-ACTIONS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1: every float result must be finite, or the operation fails; the operand is a value, so the failure is at run time after the earlier output (Bible 4.9)."
+  },
+  "status": "mandatory"
+}

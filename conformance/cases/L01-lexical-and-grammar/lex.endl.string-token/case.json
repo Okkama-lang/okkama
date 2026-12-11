@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.endl.string-token",
+  "title": "endl is the string \"\\n\"",
+  "purpose": "MECH-13 a.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.ENDL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "a\nb\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 1 (literal table): endl is exactly \"\\n\", usable wherever a string is."
+  },
+  "status": "mandatory"
+}

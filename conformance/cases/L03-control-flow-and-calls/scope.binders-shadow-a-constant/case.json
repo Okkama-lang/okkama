@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.scope.binders-shadow-a-constant",
+  "title": "let, a parameter, for, reduce and catch bindings may reuse a constant's name",
+  "purpose": "Owner ruling DEC-02 (2026-12-12): ordinary binders shadow a visible constant; only patterns refuse (L03.match.constant-subpattern-rejected).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.SCOPE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "MOD.CONST",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1\n2 3 1\n4\n11\nOops.bad 1\n"
+    }
+  },
+  "spec_refs": [
+    "#1400",
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "DEC-02 and Bible 9.2: each binder introduces a new name in its own scope; the constant limit is 1 outside them and is unchanged afterwards."
+  },
+  "status": "mandatory"
+}

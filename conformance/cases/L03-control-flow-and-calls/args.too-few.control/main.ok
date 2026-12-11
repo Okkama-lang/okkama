@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Calc {
+    Calc();
+    sub(left is int, right is int) is int { left - right; }
+}
+
+main() is int {
+    let out = Stdout();
+    let x = Calc().sub(1, 2);
+    out.writeln("unreachable");
+    0;
+}

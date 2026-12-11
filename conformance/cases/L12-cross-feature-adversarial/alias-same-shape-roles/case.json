@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.alias-same-shape-roles",
+  "title": "two same-spelled roles of the same shape are both usable through their aliases",
+  "purpose": "A positive case that really uses two same-spelled roles (MECH-04): each object does the role of its own module.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.ALIAS-NOMINAL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "billing/money.ok",
+    "inventory/money.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "250\n3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-04) from the cited reference",
+    "expected_basis": "language.md 2 and Bible 19 (Two names, two types): a declaration's identity is its module and name. money.Amount and stock.Amount have the same shape and are different roles; Price does the first and Count the second."
+  },
+  "status": "mandatory"
+}

@@ -38,7 +38,11 @@ into the runner.
 ```
 
 `--info` prints one JSON object describing the implementation (name, revision,
-configuration, supported modes). It is recorded in every run summary.
+configuration, supported modes, and `engine` when the implementation has
+several engine modes). It is recorded in every run summary; the language gate
+groups runs by `engine` and requires one `revision` across them. The Rust
+adapter reports `sparrow-interpreter` under `SPARROW_CORE_INTERPRET=1` and
+`sparrow-jit` otherwise.
 
 For a case the runner starts the command with:
 
@@ -98,6 +102,12 @@ file; several sources form one multi-file module.
 | `failed` | a runtime failure ended the program | `failure.stage` = runtime, `failure.category` | nonzero |
 | `internal-error` | the implementation itself broke (not a language failure) | `failure` with raw detail | any |
 | `unsupported` | the implementation cannot perform the mode | `unsupported_reason` | any |
+
+A rejection MAY carry `failure.location`, `{"file": PATH, "line": N}`: the
+source file (absolute or relative to the working directory) and one-based line
+of the first diagnostic. A case that declares `expect.rejection.line` fails
+without it (#1400, MECH-16). The Rust adapter translates the binary's
+`FILE:LINE:COLUMN: kind error: …` convention into this field.
 
 `failure.category` uses the logical categories of SPECIFICATION.md §6
 (`syntax`, `semantic`, `resolution`, `runtime`, `panic`, `uncaught-error`).

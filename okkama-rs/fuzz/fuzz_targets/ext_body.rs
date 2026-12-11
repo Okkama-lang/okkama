@@ -153,7 +153,7 @@ static ASYNC_EXTENSION: okk_extension = okk_extension { exports: &ASYNC_EXPORT, 
 pub fn exercise(data: &[u8]) {
     CREATED.with(|n| n.set(0));
     DROPPED.with(|n| n.set(0));
-    let program = okkama_sparrow::assemble(r#"sparrow 19
+    let program = okkama_sparrow::assemble(r#"sparrow 20
 module "ext_fuzz" "1.0.0"
 handle "fuzz.ext::State"
 handle "fuzz.ext::Other"

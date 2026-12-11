@@ -660,6 +660,16 @@ pub struct Program {
     pub entry: Option<FuncRef>,
     /// Тестовый профиль: имя и функция каждого теста корня.
     pub tests: Option<Vec<(String, FuncRef)>>,
+    /// Every `...` stub site of the program's source (#1402), whether or not its code was kept: a launch warns
+    /// of each before the program runs.
+    pub unimplemented: Vec<Unimplemented>,
+}
+
+/// A `...` stub site (#1402): the file as the compiler named it and the one-based line.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Unimplemented {
+    pub file: String,
+    pub line: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+enum E is Error = (e);
+
+main() is int {
+    try { 1; } catch e is E { 2; }
+    0;
+}

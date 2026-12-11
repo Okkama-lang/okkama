@@ -15,9 +15,24 @@ import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
 // groups and `?`, `*`, `+`, `{m}`, `{m,}` and `{m,n}` quantifiers.
 // Escapes are `\n`, `\r`, `\t`, `\x{…}` (a code point) and a backslash before
 // any metacharacter, `-`, space or `#`; the class shorthands are `\d`, `\w`,
-// `\s` and their negations `\D`, `\W`, `\S`. Unicode property classes
-// (`\p{…}`, `\P{…}`), backreferences, lookaround, conditionals, recursion,
-// subroutine calls and executable constructs are not part of the dialect.
+// `\s` and their negations `\D`, `\W`, `\S`. Backreferences, lookaround,
+// conditionals, recursion, subroutine calls and executable constructs are not
+// part of the dialect.
+//
+// A Unicode property class `\p{NAME}` matches a scalar with the property and
+// `\P{NAME}` one without it (#1220); both stand in character classes too, as
+// in `[\p{Lu}\p{Nd}_]`. NAME is a General_Category value or group, short or
+// long (`\p{L}`, `\p{Lu}`, `\p{Letter}`, `\p{Uppercase_Letter}`), a script
+// (`\p{Script=Greek}`, `\p{sc=Grek}`), a script extension (`\p{scx=Greek}`),
+// or one of Alphabetic, White_Space, Uppercase, Lowercase and Emoji, each by
+// any of its Unicode aliases; a one-letter category may drop the braces:
+// `\pL`. Names match loosely: case, `_`, `-` and spaces do not count, so
+// `\p{uppercase letter}` is `\p{Lu}`. Negation is `\P` only, `\p{^…}` is a
+// syntax error, and a name of no supported property is one too, which
+// InvalidRegex quotes: unknown Unicode property "Foo". With ignore_case a
+// property class keeps its own set (`\p{Lu}` matches no lowercase letter);
+// with ascii it keeps the ASCII part of the set, and `\P{…}` all the rest.
+//
 // Syntax offsets count Unicode scalar values from zero. Compile limits are
 // 4,096 expression scalars, 256 nested groups, 1,024 captures and 16,384 NFA
 // states. Unicode property data is pinned to Unicode 17.0.0. With ignore_case
@@ -217,10 +232,9 @@ object Regex {
             panic "regex provider could not prepare pattern";
         };
         if status["status"] == 1 && status["kind"] == 0 {
-            throw InvalidRegex.located(
-                status["offset"],
-                "Unicode property classes (\\p{…}, \\P{…}) are not part of Okkama Regex Dialect 1"
-            );
+            let start = status["offset"];
+            let name = source.slice(start, start + status["length"]);
+            throw InvalidRegex.located(start, "unknown Unicode property \"" + name + "\"");
         }
         if status["status"] == 1 {
             throw InvalidRegex.located(status["offset"], "invalid regex expression");
@@ -397,7 +411,37 @@ test "a regex reports its groups, flags and syntax errors" {
     test.is(offset("a)"), 1);
 }
 
-test "a Unicode property class is named in its syntax error (#1197)" {
+test "a Unicode property class matches its set (#1220)" {
+    test.ok(Regex("\\p{L}+").found("Ελλάδα"));
+    test.is(Regex("^\\p{L}+$").found("Ελλάδα1"), false);
+    test.is(
+        Regex("[\\p{Lu}\\p{Nd}_]+").all("Ab_٣9 x").map() -> each {
+            each.text();
+        },
+        ["A", "_٣9"]
+    );
+    test.is(
+        Regex("\\P{Script=Latin}+").all("abc Δέλτα").map() -> each {
+            each.text();
+        },
+        [" Δέλτα"]
+    );
+    test.ok(Regex("^\\pL\\p{sc=Grek}\\p{scx=Hira}$").found("aαー"));
+    test.ok(Regex("^\\p{ Uppercase-letter }\\p{WHITE_SPACE}\\p{emoji}$").found("Ä 😀"));
+    test.is(
+        Regex("[^\\p{L}]+").all("ab12cd").map() -> each {
+            each.text();
+        },
+        ["12"]
+    );
+    // ignore_case keeps the set; ascii keeps its ASCII part, and \P the rest.
+    test.is(Regex(expression: "\\p{Lu}", flags: [RegexFlag.ignore_case]).found("a"), false);
+    test.ok(Regex(expression: "[\\p{Lu}x]", flags: [RegexFlag.ignore_case]).found("X"));
+    test.is(Regex(expression: "\\p{L}", flags: [RegexFlag.ascii]).found("é"), false);
+    test.ok(Regex(expression: "^\\P{L}$", flags: [RegexFlag.ascii]).found("é"));
+}
+
+test "an unknown Unicode property is a syntax error that quotes it (#1220)" {
     let reason = (expression is string) is string {
         try {
             Regex(expression).group_count();
@@ -407,9 +451,12 @@ test "a Unicode property class is named in its syntax error (#1197)" {
             offset.string() + ": " + message;
         }
     };
-    let unsupported = "Unicode property classes (\\p{…}, \\P{…}) are not part of Okkama Regex Dialect 1";
-    test.is(reason("\\p{L}+"), "1: " + unsupported);
-    test.is(reason("[a\\P{Lu}]"), "3: " + unsupported);
+    test.is(reason("\\p{L}+"), "compiled");
+    test.is(reason("\\p{Foo}+"), "3: unknown Unicode property \"Foo\"");
+    test.is(reason("[a\\P{sc=Elvish}]"), "5: unknown Unicode property \"sc=Elvish\"");
+    test.is(reason("ж\\pX"), "3: unknown Unicode property \"X\"");
+    test.is(reason("\\p{^L}"), "3: invalid regex expression");
+    test.is(reason("\\p{}"), "3: invalid regex expression");
     test.is(reason("\\q"), "1: invalid regex expression");
 }
 

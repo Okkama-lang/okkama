@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.bool-exhaustive",
+  "title": "match.bool-exhaustive",
+  "purpose": "Verify a bool match with true and false gives a value without else, also over a payload.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
+    "expected_basis": "#1241 contract: bool is covered by true and false; the only acceptance change of scalar match is that a bool match with true and false is exhaustive without else."
+  },
+  "status": "mandatory"
+}

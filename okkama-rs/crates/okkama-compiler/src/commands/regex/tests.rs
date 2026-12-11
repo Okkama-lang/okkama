@@ -126,7 +126,8 @@ fn valid_literals_are_not_reported() {
     Regex(\"\").found(\"\");
     Regex(```[a-z]+(x|y)?```).found(\"\");
     Regex(endl).found(\"\");
-    Regex(\"\\u{e9}\\t\\\\x{41}\").found(\"\");";
+    Regex(\"\\u{e9}\\t\\\\x{41}\").found(\"\");
+    Regex(\"\\\\p{L}+\\\\P{sc=Greek}[\\\\p{Lu}\\\\pN_]\\\\p{white space}\").found(\"\");";
     let report = checked(&program("", body));
     assert_eq!(report.text, "", "{body}");
 }
@@ -135,12 +136,15 @@ fn valid_literals_are_not_reported() {
 /// spells it, at the closing quote when the offset is the end, in a fenced literal too.
 #[test]
 fn an_invalid_literal_is_one_warning_at_its_scalar() {
-    let cases: [(&str, String, (u32, u32)); 7] = [
+    let cases: [(&str, String, (u32, u32)); 9] = [
         // Unbalanced group: the offset is the end, the warning is at the closing quote.
         ("\"a(b\"", invalid(3), (4, 5)),
         ("\"a)\"", invalid(1), (2, 3)),
-        // `\p{L}`: the `p` after the escaped backslash.
-        ("\"\\\\p{L}+\"", format!("Regex throws InvalidRegex at offset 1: {UNICODE_PROPERTY}"), (3, 4)),
+        // #1220: an unknown property is its whole name, `Foo` after `\p{`; spelled with an escape too.
+        ("\"\\\\p{Foo}+\"", format!("Regex throws InvalidRegex at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 8)),
+        ("\"\\\\P{F\\u{6f}o}\"", format!("Regex throws InvalidRegex at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 13)),
+        // `\p{^L}`: negation is `\P` only, a syntax error at the `^`.
+        ("\"\\\\p{^L}\"", invalid(3), (5, 6)),
         // A bad escape `\q` after a `\u{…}` escape and a group: offset 3 is the `q`, byte 10.
         ("\"\\u{e9}(\\\\q\"", invalid(3), (10, 11)),
         // The fault is spelled by an escape: `)` written `\u{29}`.
@@ -266,7 +270,7 @@ fn the_messages_are_the_words_of_prepare() {
         })
         .collect();
     assert!(strings.contains(&INVALID.to_string()), "{strings:?}");
-    assert!(strings.contains(&UNICODE_PROPERTY.to_string()), "{strings:?}");
+    assert!(strings.contains(&UNKNOWN_PROPERTY.to_string()), "{strings:?}");
     assert!(text[start..end].contains("throw InvalidRegex.located("));
     assert!(text[start..end].contains("throw RegexLimitExceeded.detailed("));
     let cases = format!("enum RegexLimit = ({});", LIMITS.join(", "));

@@ -27,11 +27,13 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "\u001b|\u0000|é|🙂|􏿿|A|\\u{41}|12\n"
+      "text": "\u001b|\u0000|\u00e9|\ud83d\ude42|\udbff\udfff|A|\\u{41}|12\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#4.2"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3"
   ],
   "budget": {
     "timeout_s": 30

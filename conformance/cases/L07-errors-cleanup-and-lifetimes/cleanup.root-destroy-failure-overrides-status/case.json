@@ -1,0 +1,61 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.cleanup.root-destroy-failure-overrides-status",
+  "title": "a failing root destroy turns main's result into a failure",
+  "purpose": "DEC-06 pair: main yields 3, its binding's destroy throws.",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "X.PRIMARY-FAILURE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ENTRY.STATUS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "uncaught-error"
+      ],
+      "error_type": "Denied",
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "main returns 3\nreleasing\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.14",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 6 and #1400 DEC-06: the program succeeds only if cleanup completes; the destroy's Denied reaches the top, so the run fails with status 1, not 3."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has given is string;
+    Customer(:given);
+    cap Card {
+        title is string { given; }
+    }
+}
+
+main() is int {
+    let m = ["Ada": 1];
+    Stdout().writeln(m.size().string());
+    0;
+}

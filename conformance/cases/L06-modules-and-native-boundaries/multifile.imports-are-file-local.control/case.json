@@ -1,0 +1,39 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.multifile.imports-are-file-local.control",
+  "title": "positive control of L06.multifile.imports-are-file-local",
+  "purpose": "The fixture of L06.multifile.imports-are-file-local with its one offending expression repaired (`import \"io/stdout\" take Stdout;\nimport \"lib/shapes\" take Square;` for `import \"io/stdout\" take Stdout;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.MULTI-FILE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok",
+    "part.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/shapes.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#multi-file-modules"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.multifile.imports-are-file-local",
+    "expected_basis": "The program of L06.multifile.imports-are-file-local with `import \"io/stdout\" take Stdout;\nimport \"lib/shapes\" take Square;` in place of `import \"io/stdout\" take Stdout;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

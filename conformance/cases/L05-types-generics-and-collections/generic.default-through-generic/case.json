@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.default-through-generic",
+  "title": "a default typed by the object's parameter",
+  "purpose": "MECH-19 (Defaults x generics), ported from t/lang/generic-defaults.ok.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.EXPECTED-TYPE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CALL.ARGUMENTS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "base given\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 13.2 and 17.3: the default Maybe<T>.none is evaluated per call in the declaring scope with T = string; omitted it gives the item, given it gives the payload."
+  },
+  "status": "mandatory"
+}

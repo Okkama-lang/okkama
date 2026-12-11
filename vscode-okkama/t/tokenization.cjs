@@ -64,6 +64,9 @@ let checks = 0;
   check('test.case("empty") {\n  test.ok(true);\n}', 0, 'test', 'variable.language.test.okkama');
   check('test.case("empty") {\n  test.ok(true);\n}', 0, 'case', 'keyword.control.conditional.okkama', true);
   check('match s { case Shape.dot: 0; }', 0, 'case', 'keyword.control.conditional.okkama');
+  // A case guard (#1242): `if` after the patterns is the conditional keyword, the patterns keep their scopes.
+  check('match o { case Order.paid(amount) if amount > 1000: review(o); }', 0, 'if', 'keyword.control.conditional.okkama');
+  check('match o { case Order.paid(amount) if amount > 1000 { review(o); } }', 0, 'paid', 'constant.other.enum.okkama');
   for (const declaration of ['cap Card {', 'cap Customer::Card {', 'cap Box::lowercase {', 'cap\nCustomer::Card\n{']) {
     const source = declaration + '\n label is string { "}"; }\n}';
     check(source, 0, 'cap', 'keyword.declaration.cap.okkama');
@@ -132,6 +135,14 @@ let checks = 0;
   check('let package is Package = Package.fake();', 0, 'fake', 'constant.other.enum.okkama', true);
   check('Stdout().writeln(text);', 0, 'writeln', 'constant.other.enum.okkama', true);
   check('for 1..10 -> i { i; }', 0, '10', 'constant.numeric.integer.okkama');
+  // #1402: a `...` stub statement, alone in a body or before `;`; variadic `...` and ranges keep their scopes.
+  check('book() is void {\n    ...\n}', 1, '...', 'keyword.control.unimplemented.okkama');
+  check('available() is bool { ...; }', 0, '...', 'keyword.control.unimplemented.okkama');
+  check('if ready { return 1; } ...;', 0, '...', 'keyword.control.unimplemented.okkama');
+  check('take(xs...);', 0, '...', 'keyword.operator.variadic.okkama');
+  check('take(xs...);', 0, '...', 'keyword.control.unimplemented.okkama', true);
+  check('for 0..3 -> i { i; }', 0, '..', 'keyword.operator.range.okkama');
+  check('let s = 0..=3;', 0, '..=', 'keyword.operator.range.okkama');
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',

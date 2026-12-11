@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.shutdown.root-async-destroy-awaited",
+  "title": "the end of the program awaits the async destroys of main's bindings",
+  "purpose": "MECH-13 p.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SHUTDOWN",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "LIFE.ASYNC-DESTROY",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "main done\nclosing second\nflushing\nclosed second\nclosing first\nflushing\nclosed first\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.13",
+    "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "decisions.md (#1367) and Bible 11.8: the end of async main awaits each pending async destroy, in reverse construction order, and may suspend inside it; the run succeeds once cleanup completes."
+  },
+  "status": "mandatory"
+}

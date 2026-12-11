@@ -174,6 +174,43 @@ Patterns are of two kinds:
   `const zero = 0` in scope, `case Shape.circle(zero)` is refused
   (`Constant "zero" cannot be rebound by a pattern; bind another name`)
   rather than read as a new name that hides it or as a comparison (#1244).
+- **A literal or an enum case inside a variant pattern** (since 0.7.9,
+  #1241). A field may hold an int (decimal, hex or binary, with a leading
+  `-`), a string, a char, `true` or `false`, or a case of a payload-free
+  enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
+  `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
+  same `==` a value pattern uses.
+
+A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
+
+```okkama
+match order {
+    case Order.paid(amount) if amount > 1000 { review(order); }
+    case Order.paid(amount) { ship(order); }
+    case Order.draft { hold(order); }
+}
+```
+
+The patterns are tried first; when one matches, the guard runs with the
+case's bindings, and when it is false, matching goes on with the next cases.
+One guard covers every pattern its case lists. The guard reads the bindings
+and moves nothing, so the case after a false guard still has the whole value.
+It may call actions and throw, and the throw leaves the `match` as a throw
+in a branch would; it may not wait (`Guards cannot await; await before the
+match`).
+
+`case _ if cond` is a guarded remainder: any value that reaches it is taken
+when the guard holds, and the cases after it are tried when it does not. In a
+`match` over a scalar a name is a value compared with `==`, not a binding, so
+the guard reads the subject itself:
+
+```okkama
+let sign = match n {
+    case 0 { "zero"; }
+    case _ if n < 0 { "negative"; }
+    else { "positive"; }
+};
+```
 
 All branches of a `match` that produces a value must produce one type:
 
@@ -234,6 +271,16 @@ pattern`), so is a nested case that earlier cases already cover together
 (`Unreachable case`), and so is an `else` after cases that already cover every
 value (`Unreachable else`). Until 0.6.0 only the first of those was reported
 (issue #286).
+
+Literals and guards keep both checks honest. An `int`, a `string` or a `char`
+has more values than any list of literals, so only `_` or a name covers such a
+field, and the gap is named with `_` (`Non-exhaustive match: missing
+Maybe.some(_)`); `true` and `false` cover a `bool`, and the cases of an enum
+cover it. A guard may be false, so a guarded case never counts toward
+covering. It can still be unreachable, and that is an error like any other
+covered case: a guarded remainder is unreachable only when the unguarded
+cases before it cover every value. A `match` over a scalar is checked the same way, and a `match`
+over a `bool` with both `true` and `false` produces a value without `else`.
 
 ### Nested patterns
 
@@ -387,14 +434,13 @@ interpreters in ML and Haskell.
 | Data per case | variants | no (unions are separate and untagged) | variant records, unchecked tag | sealed classes and records | yes | yes | no |
 | Exhaustiveness checked | yes; lint only for statement matches over payload-free enums | no | no | `switch` expressions and pattern `switch` | yes | warning (`-Wincomplete-patterns`) | no |
 | Recursive data | yes | through pointers | through pointers | yes | through `Box` | yes | — |
-| Nested patterns | yes: cases, names and `_` | — | — | yes | yes | yes | — |
+| Nested patterns | yes: cases, literals, names, `_`; guards | — | — | yes | yes | yes | — |
 | Actions on cases | no | — | — | yes | `impl` blocks | type classes | methods on the type |
 
 Okkama's enum keeps the type safety of the Haskell and Rust column, with
-nested patterns since 0.7.1. It leaves out what those languages build on top
-of it: literal patterns inside a variant, guards, derived orderings and
-methods. The first two are not there yet. The last two are left out on
-purpose, for the reasons in §16.1.
+nested patterns since 0.7.1 and literal patterns and guards since 0.7.9. It
+leaves out what those languages build on top of it: derived orderings and
+methods. Both are left out on purpose, for the reasons in §16.1.
 
 ## 16.9 Limits
 
@@ -410,17 +456,22 @@ purpose, for the reasons in §16.1.
   `Nest<T>`):
 
 {{example:16-recursive-rejected}}
-- **Nested patterns take cases, names and `_`.** A literal inside a variant
-  pattern is refused (`case Reading.value(0)`: `Literal patterns are not
-  supported inside a variant pattern`), and so is a case of a payload-free
-  enum (`case Expr.bin(Op.add, l, r)`: `Payload-free enum patterns are not
-  supported inside a variant pattern`); bind the field and compare it in the
-  branch. A case has no guard (`case Maybe.some(x) if x > 0`: `Case guards
-  are not supported`), and a `catch` pattern binds names and `_` only. A
-  pattern of the wrong enum names the field: `Pattern Presence.some(x) cannot
-  match payload "amount" of type Maybe<int>`.
-- **Variants are not map keys.** A payload-free enum is a key; a variant is
-  not: `Map key type Reading is not a scalar key type` (issue #289).
+- **Nested patterns take cases, literals, names and `_`.** A float is
+  refused (`case Reading.value(0.5)`: `Float patterns are not supported;
+  compare in the case body`), because NaN and `-0.0` make float equality a
+  trap; bind the field and compare it in the branch. A constant's name binds
+  and is refused, as above. A guard may not wait, and a `catch` pattern
+  binds names and `_` only and takes no guard (`Catch patterns take no
+  guard; test the error inside the catch.`). A pattern of the wrong enum
+  names the field: `Pattern Presence.some(x) cannot match payload "amount"
+  of type Maybe<int>`.
+- **A variant is a map key when its payloads are.** Every payload of every
+  case must itself be a key type: a scalar, a payload-free enum, a value
+  object or a key variant, recursively, so `[Reading.value(1): "one"]` and
+  `[Expr.add(Expr.num(1), Expr.num(2)): 3]` are maps (#289). Keys order by
+  case declaration, then by payloads. A payload that is an array, a map, a
+  role, `any` or an action keeps the variant out: `Map key type Holder cannot
+  be a key: case "some" field "v" (@int): @int is not a key type`.
 
 ## 16.10 What this design costs
 

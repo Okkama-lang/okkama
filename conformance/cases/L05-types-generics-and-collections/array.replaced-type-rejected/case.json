@@ -30,11 +30,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.6"
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
   ],
   "budget": {
     "timeout_s": 30
@@ -43,5 +48,6 @@
     "origin": "authored for #250",
     "expected_basis": "spec 6.6 and #250: value meets the element type by the boundary rules of a parameter; no other conversion."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.replaced-type-rejected.control"
 }

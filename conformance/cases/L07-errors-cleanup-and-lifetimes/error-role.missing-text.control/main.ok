@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Broken {
+    Broken();
+    text() is string { "broken"; }
+}
+
+main() is int {
+    let out = Stdout();
+    let e = Broken();
+    out.writeln("unreachable");
+    0;
+}

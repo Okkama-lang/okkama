@@ -1,0 +1,57 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-assertion-isnt",
+  "title": "Assertions use general comparability",
+  "purpose": "Assertions use general comparability.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "invalid",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "test",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 accepted 0.7.9 design",
+    "expected_basis": "Accepted #1349 structural query rejects any/caps at every statically visible depth; constructor exception applies only to binary operators."
+  },
+  "status": "mandatory",
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections.",
+  "control_of": "L02.equality.static-assertion-isnt.control"
+}

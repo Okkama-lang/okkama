@@ -6,6 +6,82 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.9] — 2026-12-12
+
+Okkama 0.7.9 makes equality a static rule. A role no longer compares structurally: a consumer that receives a
+`Pricing` cannot observe the implementation's fields through `==`, at any depth, in any container or at any
+comparison entry point (#1348). Against an explicit enum constructor, `==` compares the tag and only that case's
+fields. The release also brings literal subpatterns and guards in `match`, variants as map keys, `...` stubs,
+Unicode property classes in regexes, and the first executable coverage gate of the language rules (#1400).
+
+### Breaking
+
+- Language: values of a role type do not compare with `==`/`!=`, nor anything that holds a role (an object field,
+  an array, a map value, a variant payload, a generic argument). The same holds for `contains`, `index_of`, array
+  `-`, `test.is`/`test.isnt`, value patterns and `Atomic.compare_and_replace`. Compare what the role declares
+  instead (`a.price() == b.price()`). This supersedes the role equality of #299 (#1348, #1352).
+- Language: `any`, caps and opaque handles are refused at every statically visible depth, with the path to the
+  leaf in the message (`Cannot compare Order and Order: Order.pricing → Pricing is a role`) (#1349).
+- Language: a generic parameter that a body compares requires comparable arguments at every instantiation;
+  `Atomic<T>.compare_and_replace` requires a comparable `T` at the call, and `Atomic<T>` without it stays legal
+  (#1350).
+
+### Added
+
+- Conformance: the language rules are a catalogue of 234 contracts with stable ids, scopes and normative
+  anchors; every negative case names its diagnostic line and has a positive control. `ocs gate --profile
+  language-core` runs on both Sparrow engines in Wave and blocks; a pull request that changes a language rule must
+  bring its evidence (`ocs changed`). The gate passes on 0.7.9: 1658 language cases on each engine (#1400).
+- Language: against an explicit enum constructor, `==` and `!=` are directed by it: a payload-free case
+  (`x == Payment.pending`, `m == Maybe.none`, either side) compares the tag only, and a case with a payload compares
+  the tag and then that case's fields. A binding, a constant or a call is not a constructor (#1349, #1348).
+- Language: `...` is a statement stub (#1402). An action whose body or branch is `...` still has its declaration
+  and its other paths checked. Every launch writes `unimplemented at "file.ok" line N` to stderr for each stub site
+  of the program it loads, before any user code runs, and `run -t` also covers test and fake bodies. Reaching a stub
+  is a panic: not catchable, the run reports the site and exits 1. A built artifact keeps the sites, so an unused
+  stub still warns. The SPB format moves to version 20. Editor highlighting in VS Code extension 0.13.0.
+- Language: a variant pattern takes literals and plain enum cases as subpatterns: `case Expr.add(Expr.num(0), x)`,
+  `case Expr.bin(Op.add, l, r)`, `case Token.word("let")`, negative and based ints, chars and bools. A float or a
+  constant's name stays refused. Scalar `match` uses the same exhaustiveness checker, so a bool `match` with `true`
+  and `false` needs no `else` (#1241).
+- Language: case guards, `case P if cond`, in variant and scalar matches. A false guard goes on to the next case; a
+  guarded case never counts for exhaustiveness; the bindings are borrowed during the guard; a guard cannot `await`,
+  and a `catch` takes none. `case _ if cond` is a guarded remainder, so a scalar guard reads the subject:
+  `case _ if n < 0` (#1242).
+- Language: a variant is a map key when every payload of every case is a key type, recursively:
+  `[Reading.value(1): "one"]`, `%Maybe<int>:V`. Keys compare by case and payloads and sort by case declaration
+  order, then payloads (#289).
+- std: Regex Dialect 1 has Unicode property classes `\p{…}` and `\P{…}`: General_Category (`\p{L}`, `\p{Lu}`,
+  `\p{Letter}`), Script and Script_Extensions (`\p{sc=Greek}`, `\p{scx=…}`), and Alphabetic, White_Space,
+  Uppercase, Lowercase and Emoji, also inside classes and as `\pL`. Names match loosely; an unknown one is a syntax
+  error at its offset. The data is Unicode 17.0.0, as for case folding; `ignore_case` does not widen a property
+  (#1220).
+
+### Changed
+
+- Language: `0x` and `0b` literals are exact integers of any width, like decimal ones: `0x8000_0000_0000_0000` is
+  `9223372036854775808` instead of a lexical error. Bitwise operations keep their 64-bit window (#1433).
+- Language: named arguments are evaluated in the order they are written, then the omitted defaults in declaration
+  order, as the reference promised; they were evaluated in parameter order (#1434).
+- Language: `okkama run` on a module without `main` is a semantic error before anything runs, not a runtime
+  failure (#1436).
+
+### Fixed
+
+- std: `os/port` waits on a private flag with `compare_and_replace` instead of comparing the outcome, which held an
+  opaque JSON node; `url/value`, `html/events` and `xml/parse` no longer rely on role equality. No public change
+  (#1351).
+- Language: a refused search's `else` fallback no longer adds `Optional fallback requires Maybe<T>` (#1439).
+- Conformance: the OCS endpoint's check mode analyses test and fake bodies, as `okkama check` does (#1440).
+- Language: a variant pattern on a value of a role type is refused with a message that names the role and the
+  variant (`Variant pattern Coded.coded(code) cannot take apart a value of role type Error; …`) instead of
+  `Undefined variable` (#1438).
+
+- Language: a public `const` whose type reaches a hidden type is an error: `Public constant "N" exposes hidden type
+  "T"`; `hidden const` stays allowed (#1435).
+- Language: array and map difference in a module constant (`const REST = [1, 2] - [2];`) is computed instead of
+  failing with `expected array value` (#1437).
+
 ## [0.7.8] — 2026-12-11
 
 Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older
@@ -10741,7 +10817,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6

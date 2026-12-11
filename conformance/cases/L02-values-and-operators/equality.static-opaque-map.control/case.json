@@ -1,0 +1,42 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-opaque-map.control",
+  "title": "positive control of L02.equality.static-opaque-map",
+  "purpose": "The fixture of L02.equality.static-opaque-map with its one offending expression repaired (`let b is Box<int> = Box(value: 1);` for `let b is Box<any> = Box(value: opaque);`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.equality.static-opaque-map",
+    "expected_basis": "The program of L02.equality.static-opaque-map with `let b is Box<int> = Box(value: 1);` in place of `let b is Box<any> = Box(value: opaque);`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

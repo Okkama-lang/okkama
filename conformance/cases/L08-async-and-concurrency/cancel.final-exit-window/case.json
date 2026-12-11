@@ -30,15 +30,15 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#18",
-    "docs/async-guide.md#4.6"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.5"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #739 from the #601 K2 probes; Sparrow is the reference behaviour",
-    "expected_basis": "#739, K2 probe `window`: main cancels the worker after main observed the child the worker also awaits. In the first scenario the worker awaits an inner action that observes the child and completes; the cancellation is delivered at the worker's await of it, which the worker catches (-2), and the inner Future is not cancelled. In the second the worker awaits the child itself as its last await: its result stands (42) and it is not cancelled, because a cancellation still pending when the body has produced its result is not delivered at the final exit."
+    "origin": "authored for #739 from the #601 K2 probes",
+    "expected_basis": "#739, K2 probe `window`: main cancels the worker after main observed the child the worker also awaits. In the first scenario the worker awaits an inner action that observes the child and completes; the cancellation is delivered at the worker's await of it, which the worker catches (-2), and the inner Future is not cancelled. In the second the worker awaits the child itself as its last await: its result stands (42) and it is not cancelled, because a cancellation still pending when the body has produced its result is not delivered at the final exit. Authority: Bible 20.5 (structured await and cancellation); the implementation is evidence, not the oracle (#1400, MECH-01)."
   },
   "status": "mandatory"
 }

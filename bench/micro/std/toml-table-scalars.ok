@@ -3,6 +3,37 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "toml/parse" take ParsedToml;
+import "toml/value" take TomlValue, TomlVisitor, TomlMember, TomlLocalDate, TomlLocalTime, TomlLocalDateTime,
+    TomlOffsetDateTime;
+import "collections/sequence" take Sequencing;
+import "async/atomic" take Atomic;
+
+// An integer value as its visitor sees it: a role value does not compare
+// (#1351), so raw values are compared through what they accept.
+object SeenInteger does TomlVisitor {
+    has origin is TomlValue;
+    has seen is Atomic<int>;
+    SeenInteger(origin is TomlValue) {
+        self.origin = origin;
+        seen = Atomic(-1);
+    }
+    int() is int {
+        origin.accept(self);
+        seen.value();
+    }
+    text(value is string) is void {}
+    integer(value is int) is void { seen.replace(value); }
+    real(value is float) is void {}
+    infinity(negative is bool) is void {}
+    not_a_number() is void {}
+    boolean(value is bool) is void {}
+    elements(values is Sequencing<TomlValue>) is void {}
+    members(values is Sequencing<TomlMember>) is void {}
+    local_date(value is TomlLocalDate) is void {}
+    local_time(value is TomlLocalTime) is void {}
+    local_datetime(value is TomlLocalDateTime) is void {}
+    offset_datetime(value is TomlOffsetDateTime) is void {}
+}
 
 // A parsed table read by its scalar and array readers.
 object Bench {
@@ -15,7 +46,7 @@ object Bench {
             "tags = [\"a\", \"b" + x + "\"]\nports = [1, " + x + "]\n[server]\nhost = \"h" + x + "\"\n").root();
         let total = root.int("port") + root.float("ratio").int() + (if root.boolean("on") { 1; } else { 0; })
             + root.texts("tags").size() + root.ints("ports")[1] + root.get("server").text("host").length()
-            + (if root.value("port") == root.value("port") { 1; } else { 0; });
+            + (if SeenInteger(root.value("port")).int() == SeenInteger(root.value("port")).int() { 1; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

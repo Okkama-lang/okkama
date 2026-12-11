@@ -22,6 +22,18 @@ object CountedSource does Source {
 
 enum Negative is Error = (found);
 
+// Stats holds a role, and roles do not compare (#1351): equality is observed
+// on an object whose once let reads its own comparable field.
+object Total {
+    has values is @int;
+    Total(:values);
+
+    sum() is int {
+        once let kept = values.reduce(0) -> sum, item { sum + item; };
+        kept;
+    }
+}
+
 object Stats {
     has source is Source;
     has label is string;
@@ -65,7 +77,9 @@ main() is int {
     out.writeln(stats.maximum().string() + " " + stats.minimum().string() + " " + stats.maximum().string());
     out.writeln("reads after three answers: " + reads.value().string());
 
-    out.writeln("equal to an unused one: " + (stats == Stats(source: CountedSource(values: [5, 1, 9], reads: reads), label: "a")).string());
+    let used = Total(values: [5, 1, 9]);
+    let summed = used.sum();
+    out.writeln("equal to an unused one: " + (used == Total(values: [5, 1, 9]) && summed == 15).string());
 
     let renamed = stats.renamed("b");
     out.writeln(renamed.maximum().string());

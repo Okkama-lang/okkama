@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.next-last.next-outside-loop.control",
+  "title": "positive control of L03.next-last.next-outside-loop",
+  "purpose": "The fixture of L03.next-last.next-outside-loop with its one offending expression repaired (`` for `    next;\n`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.NEXT-LAST",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#next-last-and-the-postfix-condition"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.next-last.next-outside-loop",
+    "expected_basis": "The program of L03.next-last.next-outside-loop with `` in place of `    next;\n`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

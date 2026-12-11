@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+object Box {
+    has x is int;
+    Box(:x);
+}
+
+main() is int {
+    let b = Box(x: 1);
+    
+    0;
+}

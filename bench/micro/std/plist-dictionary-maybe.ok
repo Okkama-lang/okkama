@@ -5,7 +5,8 @@ import "../support/harness" take Measurement;
 import "encoding/utf" take Utf8Encoded;
 import "plist/parse" take ParsedPlist;
 
-// Text lists and raw values of a parsed plist; maybe readers of scalars.
+// Text lists and raw values of a parsed plist (compared by kind(): a role value
+// does not compare, #1351); maybe readers of scalars.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -20,7 +21,7 @@ object Bench {
             "<key>items</key><array><dict><key>id</key><integer>" + x + "</integer></dict></array>" +
             "<key>inner</key><dict><key>k</key><string>v" + x + "</string></dict></dict></plist>";
         let root = ParsedPlist(Utf8Encoded(text).bytes()).dictionary();
-        let total = root.texts("tags").size() + (if root.value("on") == root.value("on") { 1; } else { 0; })
+        let total = root.texts("tags").size() + (if root.value("on").kind() == root.value("on").kind() { 1; } else { 0; })
             + (if root.maybe("on").boolean() else false { 1; } else { 0; }) + (root.maybe("blob").data() else []).size()
             + (if root.maybe("when").date() == Maybe.none { 0; } else { 1; }) + (root.maybe("ratio").float() else 0.0).int();
         self.run(i + 1, n, acc + total % 7);

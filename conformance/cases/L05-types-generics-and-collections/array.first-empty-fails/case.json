@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.first-empty-fails",
+  "title": "first() of an empty array fails at run time",
+  "purpose": "Reading the first item of nothing is a run failure, not an absent value.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.4: first() and last() fail on an empty array; the array's length is a value, so the failure is at run time after the earlier output."
+  },
+  "status": "mandatory"
+}

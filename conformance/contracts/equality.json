@@ -1,0 +1,103 @@
+{
+  "schema": "ocs-contracts/2",
+  "family": "Equality (#1348)",
+  "description": "The accepted equality contract of #1348 (owner, 2026-12-07; DEC-04 of #1400, 2026-12-12), implemented by #1349-#1352. Pins, not the implementation issues' test lists.",
+  "scope": "language",
+  "contracts": [
+    {
+      "id": "EQ.CONSTRUCTOR-TAG",
+      "title": "An explicit payload-free constructor on either side of == or != makes the comparison a tag test, with no comparability obligation on the payloads (DEC-04, symmetric)",
+      "scope": "language",
+      "spec_refs": [
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/map/decisions.md#dec-04-symmetric-explicit-adt-equality-1349-owner-comment-in-1348-2026-12-12"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "n/a: a tag test is never refused; an explicit payload constructor's refusals are EQ.CONSTRUCTOR-PAYLOAD",
+        "interaction": "required"
+      },
+      "family": "Equality (#1348)"
+    },
+    {
+      "id": "EQ.CONSTRUCTOR-PAYLOAD",
+      "title": "An explicit payload constructor requires the fields of its own case to be comparable; equal tags compare those fields, unequal tags are unequal, and both operands are evaluated once, left to right",
+      "scope": "language",
+      "spec_refs": [
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/map/decisions.md#dec-04-symmetric-explicit-adt-equality-1349-owner-comment-in-1348-2026-12-12"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Equality (#1348)"
+    },
+    {
+      "id": "EQ.EXPLICIT-CONSTRUCTOR",
+      "title": "Only a syntactically explicit constructor (Enum.case, Enum.case(args), a module-qualified or type-argument spelling, grouping) gets the constructor rule; bindings, constants and action results compare by the general rule",
+      "scope": "language",
+      "spec_refs": [
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/map/decisions.md#dec-04-symmetric-explicit-adt-equality-1349-owner-comment-in-1348-2026-12-12"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Equality (#1348)"
+    },
+    {
+      "id": "EQ.NOT-COMPARABLE",
+      "title": "A value whose static type reaches a role, a cap, any or a handle (directly or through arrays, map values, fields, variant payloads and generic arguments) cannot be compared: ==, !=, value patterns, contains, index_of, difference, test assertions and compare_and_replace are check errors",
+      "scope": "language",
+      "spec_refs": [
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/map/decisions.md#static-equality-boundary-for-079-1349-owner-contract-1348-2026-12-12"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Equality (#1348)"
+    },
+    {
+      "id": "EQ.GENERIC-OBLIGATION",
+      "title": "A type parameter compared in a declaration requires comparable arguments at every instantiation, through forwarding to other declarations and nesting; compare_and_replace checks its T",
+      "scope": "language",
+      "spec_refs": [
+        "#1348",
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+        "docs/map/decisions.md#generic-equality-obligations-1350-accepted-design-2026-12-12"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Equality (#1348)"
+    }
+  ]
+}

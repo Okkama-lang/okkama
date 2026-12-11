@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.test-run-warns-fakes",
+  "title": "a test run warns of the stub in a fake's body",
+  "purpose": "Observe which stub sites a launch warns of in production and in test runs.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "test",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/rates.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": "ignore",
+    "stderr": {
+      "text": "unimplemented at \"lib/rates.ok\" line 7\n"
+    },
+    "justification": "The embedded test report format is not normative; spec 14 fixes the exit status."
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the rulings of 2026-12-12",
+    "expected_basis": "Owner 2026-12-12: `run -t` warns of the sites of the code it loads, test and fake bodies included; the fake's stub never runs, so the test passes."
+  },
+  "status": "mandatory"
+}

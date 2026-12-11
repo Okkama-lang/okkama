@@ -4,7 +4,7 @@
 use crate::{program::Loaded, runtime::Runtime};
 
 fn program(symbol: &str) -> okkama_sparrow::Program {
-    okkama_sparrow::assemble(&format!(r#"sparrow 19
+    okkama_sparrow::assemble(&format!(r#"sparrow 20
 module "extension_test" "1.0.0"
 type t0 int
 function f0 "native" native "{symbol}" {{
@@ -196,7 +196,7 @@ fn wrapper(symbol: &str, params: &[usize], result: usize) -> okkama_sparrow::Pro
     let regs = (0..params.len()).map(|r| format!("r{r}")).collect::<Vec<_>>().join(", ");
     let all = params.iter().copied().chain([result]).map(|t| format!("t{t}")).collect::<Vec<_>>().join(", ");
     let dst = params.len();
-    let source = format!(r#"sparrow 19
+    let source = format!(r#"sparrow 20
 module "extension_test" "1.0.0"
 {TYPES}
 function f0 "native" native "{symbol}" {{
@@ -326,7 +326,7 @@ unsafe extern "C" fn checksum_crc32(c: *mut okk_call, args: *const okk_slot, out
 }
 
 fn catching(symbol: &str, result: usize) -> okkama_sparrow::Program {
-    okkama_sparrow::assemble(&format!(r#"sparrow 19
+    okkama_sparrow::assemble(&format!(r#"sparrow 20
 module "extension_test" "1.0.0"
 {TYPES}
 function f0 "native" native "{symbol}" {{
@@ -524,7 +524,7 @@ fn ext_public_entry_uses_limits_registry_and_load_refusals() {
 
 #[test]
 fn ext_native_driver_keeps_missing_provider_and_std_dispatch() {
-    let source = |symbol: &str, result: &str| format!(r#"sparrow 19
+    let source = |symbol: &str, result: &str| format!(r#"sparrow 20
 module "driver_test" "1.0.0"
 type t0 str
 type t1 bool

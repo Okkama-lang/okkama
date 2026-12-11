@@ -30,11 +30,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [
-    "docs/for-await.md"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.10"
   ],
   "budget": {
     "timeout_s": 30
@@ -43,5 +48,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "for await requires an async context, next returning Future<Maybe<T>>, and one unbatched binding."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L08.for-await.sync-action.control"
 }

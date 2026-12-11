@@ -38,8 +38,7 @@
     }
   },
   "spec_refs": [
-    "std/net/stream.ok",
-    "docs/okkama-llm-context-1.0.md#23"
+    "std/net/stream.ok"
   ],
   "budget": {
     "timeout_s": 60

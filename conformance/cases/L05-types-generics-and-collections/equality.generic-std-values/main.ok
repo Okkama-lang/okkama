@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "collections/set" take OrderedSet, DifferentFrom; import "collections/frequencies" take Frequencies; main() is int { let counts = Frequencies(values: [1, 2, 1]); confirm counts.total() == 3 && counts.size() == 2 && counts.amount(1) == 2; let values = OrderedSet(values: [1, 1, 2]); confirm values.size() == 2 && values.membership(2); confirm DifferentFrom(origin: 1).comparison(2); 0; }

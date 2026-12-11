@@ -1,0 +1,27 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+
+object Worker {
+    has gate is Event;
+    Worker(:gate);
+    async run() is int {
+        Stdout().writeln("worker started");
+        await gate.wait();
+        Stdout().writeln("worker resumed");
+        7;
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let gate = Event();
+    let task = spawn Worker(gate: gate).run();
+    out.writeln("main after spawn");
+    gate.set();
+    out.writeln("main set the gate");
+    let result = await task;
+    out.writeln("result ", result.string());
+    0;
+}

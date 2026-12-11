@@ -24,34 +24,35 @@
   },
   "harness": true,
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "spec 11.9: statically visible successor loss is a semantic error; runtime discard checks remain defensive. Either stage is conforming; the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "conformance/harness/okkama/conformance/check.ok",
-    "docs/okkama-spec-11072026.md#11.9",
-    "docs/okkama-spec-11072026.md#9.12",
-    "docs/okkama-spec-11072026.md#11.1"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.6",
+    "conformance/harness/okkama/conformance/check.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.9 / static successor consumption: `c.same_int(...)` as a discarded statement loses a successor."
+    "expected_basis": "spec 11.9 / static successor consumption: `c.same_int(...)` as a discarded statement loses a successor. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.harness.discarded-check-is-error.control"
 }

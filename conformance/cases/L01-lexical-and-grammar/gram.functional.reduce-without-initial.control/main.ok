@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    let n = [1, 2].reduce(0) -> a, v { a + v; };
+    0;
+}

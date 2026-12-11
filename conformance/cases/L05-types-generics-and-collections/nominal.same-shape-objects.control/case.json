@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.nominal.same-shape-objects.control",
+  "title": "positive control of L05.nominal.same-shape-objects",
+  "purpose": "The fixture of L05.nominal.same-shape-objects with its one offending expression repaired (`Meters(n: 3)` for `Feet(n: 3)`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.NOMINAL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.nominal.same-shape-objects",
+    "expected_basis": "The program of L05.nominal.same-shape-objects with `Meters(n: 3)` in place of `Feet(n: 3)`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.spawn.eager-start",
+  "title": "spawn runs the task at once until its first suspension",
+  "purpose": "A pure twin of L08.spawn.eager-start-and-channel (DEC-09: no channel).",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SPAWN-TASK",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "worker started\nmain after spawn\nmain set the gate\nworker resumed\nresult 7\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 20.4: the task runs at once, until its first suspension, so its line comes first; Bible 20.3: setting the gate makes it ready, and it runs only when main suspends at await."
+  },
+  "status": "mandatory"
+}

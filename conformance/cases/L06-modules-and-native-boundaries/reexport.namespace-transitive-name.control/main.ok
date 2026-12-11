@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/outer";
+
+main() is int {
+    let out = Stdout();
+    let s = outer.Facade();
+    0;
+}

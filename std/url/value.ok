@@ -273,6 +273,41 @@ hidden role UrlHost {
     name() is HostName;
     address() is IpAddress;
     string() is string;
+    // The host as a closed value, which compares where a role does not (#1351).
+    form() is UrlHostForm;
+}
+
+// What UrlParts keeps of its host. A role does not compare, and UrlParts
+// compares by its canonical parts, so it keeps this closed form (#1351).
+hidden enum UrlHostForm = (
+    empty,
+    name(origin is HostName),
+    address(origin is IpAddress),
+    future(origin is string)
+);
+
+// The host a form stands for.
+hidden object UrlHostOfForm {
+    has origin is UrlHostForm;
+
+    UrlHostOfForm(:origin);
+
+    host() is UrlHost {
+        match origin {
+            case UrlHostForm.empty {
+                EmptyUrlHost();
+            }
+            case UrlHostForm.name(name) {
+                NamedUrlHost(name);
+            }
+            case UrlHostForm.address(address) {
+                AddressUrlHost(address);
+            }
+            case UrlHostForm.future(text) {
+                FutureUrlHost(text);
+            }
+        }
+    }
 }
 
 hidden object NamedUrlHost does UrlHost {
@@ -284,6 +319,10 @@ hidden object NamedUrlHost does UrlHost {
 
     kind() is UrlHostKind {
         UrlHostKind.name;
+    }
+
+    form() is UrlHostForm {
+        UrlHostForm.name(origin);
     }
 
     name() is HostName {
@@ -310,6 +349,10 @@ hidden object AddressUrlHost does UrlHost {
         UrlHostKind.address;
     }
 
+    form() is UrlHostForm {
+        UrlHostForm.address(origin);
+    }
+
     address() is IpAddress {
         origin;
     }
@@ -333,6 +376,10 @@ hidden object EmptyUrlHost does UrlHost {
 
     kind() is UrlHostKind {
         UrlHostKind.empty;
+    }
+
+    form() is UrlHostForm {
+        UrlHostForm.empty;
     }
 
     name() is HostName {
@@ -375,6 +422,10 @@ hidden object FutureUrlHost does UrlHost {
 
     kind() is UrlHostKind {
         UrlHostKind.future;
+    }
+
+    form() is UrlHostForm {
+        UrlHostForm.future(origin);
     }
 
     name() is HostName {
@@ -1088,8 +1139,9 @@ hidden object UrlResolution {
 // dropped, as RFC 3986 normalization allows.
 object UrlParts {
     has scheme_text is string;
-    // Keep the canonical host already validated by the constructor (#943).
-    has hosts is @UrlHost;
+    // Keep the canonical host already validated by the constructor (#943),
+    // in its closed form, so that `==` compares it (#1351).
+    has hosts is @UrlHostForm;
     has userinfo_text is Maybe<string>;
     has host_text is Maybe<string>;
     has port_number is Maybe<int>;
@@ -1119,7 +1171,9 @@ object UrlParts {
             query: query,
             fragment: fragment,
         ).pieces());
-        hosts = canonical.hosts();
+        hosts = canonical.hosts().map() -> host {
+            host.form();
+        };
         scheme_text = canonical.scheme();
         userinfo_text = canonical.userinfo();
         host_text = canonical.host();
@@ -1410,7 +1464,7 @@ object UrlParts {
 
     hidden host_value() is UrlHost {
         confirm hosts.size() == 1 else throw MissingUrlAuthority.missing;
-        hosts[0];
+        UrlHostOfForm(origin: hosts[0]).host();
     }
 }
 

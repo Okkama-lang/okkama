@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.multifile.order-main-first",
+  "title": "the files of one module have no order (main.ok part.ok)",
+  "purpose": "MECH-19 (Multi-file x order): both orders give the same program.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.MULTI-FILE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok",
+    "part.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "hi 3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#multi-file-modules"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 19 (Multi-file modules, \"No order\"): main in main.ok uses Greeter and LIMIT declared in part.ok whatever order the files are given in."
+  },
+  "status": "mandatory"
+}

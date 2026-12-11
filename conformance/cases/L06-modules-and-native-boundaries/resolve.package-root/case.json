@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.resolve.package-root",
+  "title": "an import is found at the package root",
+  "purpose": "DEC-10: the nearest directory with blade.toml is a lookup place; the tool is not run.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.RESOLUTION",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "src/deep/main.ok"
+  ],
+  "entry": "src/deep/main.ok",
+  "support": [
+    "blade.toml",
+    "lib/money.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "250\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.3",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 2 and Bible 19.3: lookup goes to the importer's directory, then the package root; lib/money is not next to src/deep/main.ok but at the root."
+  },
+  "status": "mandatory"
+}

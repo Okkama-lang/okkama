@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+object Box {
+    Box();
+}
+
+main() is int {
+    0;
+}

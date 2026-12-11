@@ -81,8 +81,25 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         args: &'r [thir::Expr],
         span: Span,
     ) -> Result<Option<Vec<ir::ValueId>>> {
-        let mut pending = Vec::new();
-        for arg in args {
+        self.arguments_in(args, None, span)
+    }
+
+    /// [`Self::arguments`], evaluated in `order` (a call's
+    /// [`ExprKind::Call`] `order`, #1434) and bound in parameter order.
+    pub(super) fn arguments_in(
+        &mut self,
+        args: &'r [thir::Expr],
+        order: Option<&[usize]>,
+        span: Span,
+    ) -> Result<Option<Vec<ir::ValueId>>> {
+        let mut pending: Vec<Option<Pending<'r>>> = (0..args.len()).map(|_| None).collect();
+        let indices: Vec<usize> = match order {
+            Some(order) => order.to_vec(),
+            None => (0..args.len()).collect(),
+        };
+        for index in indices {
+            let arg = &args[index];
+            let slot = &mut pending[index];
             match &arg.kind {
                 ExprKind::Pack { items, spread } => {
                     let mut values = Vec::new();
@@ -99,7 +116,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         },
                         None => None,
                     };
-                    pending.push(Pending::Pack {
+                    *slot = Some(Pending::Pack {
                         items: values,
                         spread,
                         expr: arg,
@@ -109,12 +126,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     let Some((value, coercion)) = self.operand(arg)? else {
                         return Ok(None);
                     };
-                    pending.push(Pending::Value(value, coercion));
+                    *slot = Some(Pending::Value(value, coercion));
                 }
             }
         }
         let mut values = Vec::new();
-        for item in pending {
+        for item in pending.into_iter().map(|item| item.expect("every argument is evaluated")) {
             match item {
                 Pending::Value(value, coercion) => values.push(self.bound(value, coercion)?.value),
                 Pending::Pack {
@@ -221,6 +238,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         &mut self,
         callee: &'r Callee,
         args: &'r [thir::Expr],
+        order: Option<&[usize]>,
         expr: &'r thir::Expr,
         span: Span,
     ) -> Result<Out> {
@@ -251,7 +269,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Err(unsupported(span, &format!("VM intrinsics of `{name}`")));
                 }
                 let func = self.ctx.method_func(object, *method, span)?;
-                let Some(values) = self.arguments(args, span)? else {
+                let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };
                 let mut call_args = vec![target.value];
@@ -269,7 +287,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 let Some(target) = self.value(receiver)? else {
                     return Ok(Out::Diverged);
                 };
-                let Some(values) = self.arguments(args, span)? else {
+                let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };
                 self.finish_call(
@@ -290,7 +308,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             } => {
                 let type_args: Vec<Ty> = type_args.iter().map(|arg| arg.subst(&self.env)).collect();
                 let instance = self.ctx.object_instance(*object, type_args, span)?;
-                let Some(values) = self.arguments(args, span)? else {
+                let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };
                 let func = self.ctx.ctor_func(instance, *ctor, given.clone());
@@ -302,14 +320,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             }
             Callee::Native(native) => {
                 let func = self.ctx.native_func(*native, span)?;
-                let Some(values) = self.arguments(args, span)? else {
+                let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };
                 self.finish_call(InstKind::Call { func, args: values }, expr, span)
             }
             Callee::Builtin { receiver, op } => self.builtin(receiver, op, args, expr, span),
             Callee::Test(name) => {
-                let Some(values) = self.arguments(args, span)? else {
+                let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };
                 let types = values

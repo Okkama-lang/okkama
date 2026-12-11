@@ -2,9 +2,13 @@
 //! the Thompson NFA with its state limit, and the failures they report. One validator for two callers: Sparrow's
 //! `runtime/regex` provider (`sparrow-core/src/host/native_regex.rs`) runs the program it returns, and `okkama
 //! check` (`okkama-compiler/src/commands/regex.rs`) reports the failure of a literal pattern. Matching stays
-//! Sparrow's. Pure Rust data: no value, slot or host call, so the compiler builds it for wasm32 too.
+//! Sparrow's. Pure Rust data: no value, slot or host call, so the compiler builds it for wasm32 too. Unicode
+//! property classes (`\p{…}`, `\P{…}`, #1220) are resolved here against the generated Unicode 17.0.0 tables of
+//! [`unicode`].
 
 use std::collections::BTreeMap;
+
+pub mod unicode;
 
 pub const MAX_PATTERN: usize = 4096;
 pub const MAX_STATES: usize = 16384;
@@ -15,9 +19,9 @@ pub const MAX_GROUPS: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompileFailure {
     Syntax(i64),
-    /// #1197: a construct of other dialects that Dialect 1 leaves out, at its offset: 0 is a Unicode property class
-    /// (`\p{…}`, `\P{…}`). Reported as a syntax error whose `kind` names the construct.
-    Unsupported(i64, i64),
+    /// #1220: the name of a Unicode property class (`\p{NAME}`, `\pN`) that names no supported property, at the
+    /// offset of its first scalar, and its length in scalars. A syntax error that quotes the name.
+    UnknownProperty(i64, i64),
     /// Limit kind (0: pattern, 1: nesting, 2: groups, 3: states) and its bound.
     Limit(i64, i64),
 }
@@ -30,6 +34,81 @@ pub enum Matcher {
     Class { negate: bool, members: Vec<Matcher> },
     Dot,
     Shorthand { code: char, negate: bool },
+    /// `\p{…}` (`negate`: `\P{…}`), #1220. Matched as the property's set: ignore_case does not widen it, ascii
+    /// cuts it to ASCII.
+    Property { property: Property, negate: bool },
+}
+
+/// A Unicode property of a property class (#1220), resolved from its name when the pattern is parsed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Property {
+    /// General_Category values: a mask of bits indexed like [`unicode::CATEGORIES`].
+    Category(u32),
+    /// Script, an index into [`unicode::SCRIPTS`].
+    Script(u8),
+    /// Script_Extensions containing the script, an index into [`unicode::SCRIPTS`].
+    ScriptExtension(u8),
+    /// A binary property, an index into [`unicode::BINARY`].
+    Binary(u8),
+}
+
+/// Where `point` falls in the runs of `starts`, which begin at 0: the index of its run.
+fn run(starts: &[u32], point: u32) -> usize {
+    starts.partition_point(|start| *start <= point) - 1
+}
+
+fn in_ranges(ranges: &[(u32, u32)], point: u32) -> bool {
+    let after = ranges.partition_point(|(first, _)| *first <= point);
+    after > 0 && point <= ranges[after - 1].1
+}
+
+impl Property {
+    /// The property a class names: General_Category values and groups and the binary properties by any UCD alias,
+    /// `Script=`/`sc=` and `scx=` with a script's short or long name. Matched loosely (UTS #18, UAX44-LM3 without the
+    /// `is` prefix): ASCII case, `_`, `-` and spaces do not count.
+    pub fn named(name: &str) -> Option<Property> {
+        let key: String = name
+            .chars()
+            .filter(|c| !matches!(c, '_' | '-' | ' '))
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        let find = |table: &[(&str, Property)], key: &str| {
+            table.binary_search_by(|(name, _)| (*name).cmp(key)).ok().map(|at| table[at].1)
+        };
+        let Some((property, value)) = key.split_once('=') else {
+            return find(&unicode::NAMES, &key);
+        };
+        let script = unicode::SCRIPT_NAMES
+            .binary_search_by(|(name, _)| (*name).cmp(value))
+            .ok()
+            .map(|at| unicode::SCRIPT_NAMES[at].1)?;
+        match property {
+            "script" | "sc" => Some(Property::Script(script)),
+            "scx" => Some(Property::ScriptExtension(script)),
+            _ => None,
+        }
+    }
+
+    /// Whether `point` has the property. A value past U+10FFFF has none.
+    pub fn contains(self, point: u32) -> bool {
+        if point > 0x10ffff {
+            return false;
+        }
+        match self {
+            Property::Category(mask) => {
+                mask & (1 << unicode::CATEGORY_OF[run(&unicode::CATEGORY_STARTS, point)]) != 0
+            }
+            Property::Script(script) => unicode::SCRIPT_OF[run(&unicode::SCRIPT_STARTS, point)] == script,
+            Property::ScriptExtension(script) => {
+                let after = unicode::EXTENSIONS.partition_point(|(first, _, _)| *first <= point);
+                match after.checked_sub(1).map(|at| unicode::EXTENSIONS[at]) {
+                    Some((_, last, set)) if point <= last => unicode::EXTENSION_SETS[set as usize].contains(&script),
+                    _ => unicode::SCRIPT_OF[run(&unicode::SCRIPT_STARTS, point)] == script,
+                }
+            }
+            Property::Binary(index) => in_ranges(unicode::BINARY[index as usize], point),
+        }
+    }
 }
 
 /// A matcher of one scalar.
@@ -175,7 +254,7 @@ impl Parser {
             Some('n') => return Ok((literal('\n' as u32), false)),
             Some('r') => return Ok((literal('\r' as u32), false)),
             Some('t') => return Ok((literal('\t' as u32), false)),
-            Some('p' | 'P') => return Err(CompileFailure::Unsupported(self.index as i64 - 1, 0)),
+            Some(letter @ ('p' | 'P')) => return self.property(letter == 'P'),
             Some('x') => {
                 if !self.eat('{') {
                     return Err(self.invalid());
@@ -215,6 +294,37 @@ impl Parser {
             return Err(CompileFailure::Syntax(self.index as i64 - 1));
         }
         Ok((literal(escaped), false))
+    }
+
+    /// A Unicode property class after its `\p` or `\P` (`negate`), #1220: `{NAME}` or one ASCII letter. An empty
+    /// or unclosed name, a name after `^` (negation is `\P` only) or a `\p` before anything but a letter is a syntax
+    /// error; a name of no supported property is [`CompileFailure::UnknownProperty`].
+    fn property(&mut self, negate: bool) -> Compiled<(Matcher, bool)> {
+        let (start, end) = if self.eat('{') {
+            let start = self.index;
+            while !self.at_end() && self.peek() != Some('}' as u32) {
+                self.index += 1;
+            }
+            if self.at_end() || self.index == start {
+                return Err(self.invalid());
+            }
+            if self.source[start] == '^' as u32 {
+                return Err(CompileFailure::Syntax(start as i64));
+            }
+            self.index += 1;
+            (start, self.index - 1)
+        } else {
+            let start = self.index;
+            let letter = self.advance()?;
+            if !char::from_u32(letter).is_some_and(|c| c.is_ascii_alphabetic()) {
+                return Err(CompileFailure::Syntax(start as i64));
+            }
+            (start, self.index)
+        };
+        let name: String = self.source[start..end].iter().filter_map(|point| char::from_u32(*point)).collect();
+        let property = Property::named(&name)
+            .ok_or(CompileFailure::UnknownProperty(start as i64, (end - start) as i64))?;
+        Ok((Matcher::Property { property, negate }, true))
     }
 
     fn number(&mut self) -> Compiled<i64> {
@@ -620,3 +730,6 @@ pub fn compile_pattern(pattern: &str, verbose: bool) -> Compiled<Nfa> {
         group_names: parser.group_names,
     })
 }
+
+#[cfg(test)]
+mod tests;

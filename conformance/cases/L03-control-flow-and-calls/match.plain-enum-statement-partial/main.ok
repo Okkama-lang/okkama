@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Unit = (celsius, kelvin, rankine);
+
+main() is int {
+    let out = Stdout();
+    let u is Unit = Unit.rankine;
+    out.writeln("before");
+    match u {
+        case Unit.celsius { out.writeln("celsius"); }
+        case Unit.kelvin { out.writeln("kelvin"); }
+    }
+    out.writeln("after");
+    0;
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.generic-successor-wrong-argument.control",
+  "title": "positive control of L12.generic-successor-wrong-argument",
+  "purpose": "The fixture of L12.generic-successor-wrong-argument with its one offending expression repaired (`cell.revised(2)` for `cell.revised(\"two\")`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.GENERIC-ROLE-SUCCESSOR",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.5",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L12.generic-successor-wrong-argument",
+    "expected_basis": "The program of L12.generic-successor-wrong-argument with `cell.revised(2)` in place of `cell.revised(\"two\")`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

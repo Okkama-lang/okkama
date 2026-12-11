@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Calc {
+    Calc();
+    f(x, y is int = 5) is int { x * 10 + y; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Calc().f(1).string(), " ", Calc().f(1, 2).string());
+    0;
+}

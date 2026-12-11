@@ -34,7 +34,7 @@
   },
   "spec_refs": [
     "std/db/query.ok",
-    "docs/std/db-values.md"
+    "okkama-docs:docs/std/db-values.md"
   ],
   "budget": {
     "timeout_s": 60

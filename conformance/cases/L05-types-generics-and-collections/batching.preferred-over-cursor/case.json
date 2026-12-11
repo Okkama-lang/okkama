@@ -36,8 +36,10 @@
     }
   },
   "spec_refs": [
-    "std/collections/iteration.ok",
-    "docs/okkama-spec-11072026.md#9.9"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.6",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.8",
+    "std/collections/iteration.ok"
   ],
   "budget": {
     "timeout_s": 30

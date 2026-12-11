@@ -126,6 +126,7 @@ async main() is int {
     used.loud();
     let counts is %Key:int = [used: 1];
     t = t.ok(counts.has(Key(name: "k")), "a used object is the same map key");
-    t = t.ok(Sheet(source: Counted(values: [1], reads: reads), title: "z") == Sheet(source: Counted(values: [1], reads: reads), title: "z"), "slots stay out of ==");
+    // A role field (Sheet.source) does not compare since #1352; Key shows the same rule with a comparable field.
+    t = t.ok(used == Key(name: "k"), "slots stay out of ==");
     t.done();
 }

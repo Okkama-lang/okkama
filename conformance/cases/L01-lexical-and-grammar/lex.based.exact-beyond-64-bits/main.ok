@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(0x8000_0000_0000_0000.string());
+    out.writeln(0b1000000000000000000000000000000000000000000000000000000000000000.string());
+    out.writeln(0x1_0000_0000_0000_0000_0000_0000_0000_0000.string());
+    out.writeln(0X100000000000000000000000000000000.string(), " ", (-0x8000_0000_0000_0000).string());
+    out.writeln((0x8000_0000_0000_0000 == 9223372036854775808).string());
+    0;
+}

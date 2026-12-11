@@ -29,25 +29,25 @@
         "runtime"
       ],
       "categories": [
-        "panic",
         "runtime"
       ],
-      "justification": "spec 9.4 calls a bare failed confirm an uncatchable programming error while 11.4 says it panics (D-004); both categories are uncatchable."
+      "exit_status": 1
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.4",
-    "docs/okkama-spec-11072026.md#11.4"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.9",
+    "contracts/DISCREPANCY-LEDGER.md#D-004"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 9.4: a bare failed confirm is an uncatchable programming error (spec 11.4 calls it a panic; D-004)."
+    "expected_basis": "spec 9.4: a bare failed confirm is an uncatchable programming error (spec 11.4 calls it a panic; D-004). Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

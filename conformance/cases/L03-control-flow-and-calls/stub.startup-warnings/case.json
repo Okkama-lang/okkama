@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.stub.startup-warnings",
+  "title": "every stub site warns once before user code; none runs, so the program succeeds",
+  "purpose": "Observe the startup warnings of a program whose stubs never run.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.STUB",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/plan.ok",
+    "lib/shop.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout",
+      "stderr"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "10\n"
+    },
+    "stderr": {
+      "text": "unimplemented at \"lib/shop.ok\" line 7\nunimplemented at \"lib/shop.ok\" line 11\nunimplemented at \"lib/shop.ok\" line 18\nunimplemented at \"lib/plan.ok\" line 8\nunimplemented at \"lib/plan.ok\" line 10\nuser code\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1402 from the owner's specification of `...` stubs",
+    "expected_basis": "#1402: each distinct stub site of the launched program, imported modules, unused actions (book, available, all of Plan) and untaken branches (price(true)) included, gives `unimplemented at \"FILE\" line N` on stderr before user code; warnings do not change the exit status and nothing reaches stdout. Owner 2026-12-12: warnings follow module load order (imports in the order imported, the root last), lines ascending within a file."
+  },
+  "status": "mandatory"
+}

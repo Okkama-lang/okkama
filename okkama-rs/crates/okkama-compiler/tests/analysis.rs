@@ -15,6 +15,7 @@ fn errors(text: &str) -> Vec<SemanticError> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     match analysis::analyze(vec![module]) {
         Ok(_) => Vec::new(),
@@ -209,6 +210,7 @@ fn warnings(text: &str) -> Vec<String> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     analysis::analyze(vec![module])
         .expect("valid program")
@@ -297,6 +299,7 @@ fn boundaries_are_explicit_coercions_in_thir() {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     }])
     .expect("valid program");
     let main = analysis
@@ -1091,9 +1094,9 @@ fn values_holding_any_are_never_compared() {
              if a == a || xs == xs || m == m { 1; } else { 0; } }"
         ),
         [
-            "Cannot compare any and any",
-            "Cannot compare @any and @any",
-            "Cannot compare %string:any and %string:any",
+            "Cannot compare any and any: any is opaque",
+            "Cannot compare @any and @any: @any → any is opaque",
+            "Cannot compare %string:any and %string:any: %string:any → any is opaque",
         ]
     );
 }
@@ -1275,6 +1278,7 @@ fn test_mode_located(text: &str) -> Vec<(String, String)> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     };
     analysis::analyze(vec![module])
         .err()
@@ -1607,6 +1611,49 @@ fn value_objects_are_map_keys() {
     assert_eq!(messages("main() is int { let a is %@int:int = [:]; 0; }"), ["Map key type @int is not a scalar key type"]);
 }
 
+/// A variant is a map key when every payload of every case is a key type (#289): scalars, payload-free enums,
+/// value objects and key variants, recursively, a variant holding itself included. An object may hold a key
+/// variant. The first payload that is not a key is named with its case and field.
+#[test]
+fn variants_are_map_keys_when_their_payloads_are() {
+    let declarations = "enum Suit = (hearts, spades); \
+        object Card { has rank is int; Card(:rank); } \
+        enum Reading = (empty, value(item is int), pair(a is string, b is char), suit(s is Suit), card(c is Card)); \
+        enum Expr = (num(n is int), add(l is Expr, r is Expr)); \
+        object Keyed { has reading is Reading; Keyed(:reading); } \
+        enum Holder = (none, some(v is @int)); \
+        enum Deep = (end, wrap(h is Holder)); \
+        enum Acting = (act(f is () is int)); \
+        object Held { has holder is Holder; Held(:holder); }";
+    assert!(messages(&format!("{declarations} main() is int {{ let a = [Reading.value(1): 1, Reading.empty: 2]; \
+        let b = [Expr.add(Expr.num(1), Expr.num(2)): 3]; let c is %Maybe<int>:int = [Maybe.some(1): 1]; \
+        let d is %Keyed:int = [:]; let e is %Maybe<Reading>:int = [:]; a.size() + b.size() + c.size() + d.size() + e.size(); }}")).is_empty());
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a = [Holder.none: 1]; let b is %Deep:int = [:]; \
+            let c is %Acting:int = [:]; let d is %Held:int = [:]; let e is %Maybe<@int>:int = [:]; 0; }}")),
+        [
+            "Map key type Holder cannot be a key: case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Deep cannot be a key: case \"wrap\" field \"h\" (Holder): case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Acting cannot be a key: case \"act\" field \"f\" (() is int): () is int is not a key type",
+            "Map key type Held cannot be a key: field \"holder\" (Holder): case \"some\" field \"v\" (@int): @int is not a key type",
+            "Map key type Maybe<@int> cannot be a key: case \"some\" field \"value\" (@int): @int is not a key type",
+        ]
+    );
+}
+
+/// A parameter standing in a key variant's type arguments is a key parameter (#289, #242): `%Maybe<T>:V`
+/// bounds `T` like `%T:V`.
+#[test]
+fn parameters_under_a_key_variant_are_key_parameters() {
+    let declarations = "object Index<T> { has entries is %Maybe<T>:int; Index() { let empty is %Maybe<T>:int = [:]; entries = empty; } } \
+        object Literal<T> { has item is T; Literal(item is T) { self.item = item; } count() is int { [Maybe.some(item): 1].size(); } }";
+    assert!(messages(&format!("{declarations} main() is int {{ let a is Index<string> = Index(); let b = Literal(item: 1); b.count(); }}")).is_empty());
+    let refused = messages(&format!("{declarations} main() is int {{ let a is Index<@int> = Index(); let b = Literal(item: [1]); 0; }}"));
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(refused[0].starts_with("Generic parameter \"T\" for object \"Index\" is a map key"), "{refused:?}");
+    assert!(refused[1].starts_with("Generic parameter \"T\" for object \"Literal\" is a map key"), "{refused:?}");
+}
+
 /// A generic parameter used as a map key takes only key types (#242): the
 /// specialization is rejected at compile time, also through a parameter
 /// passed on to another generic object and through a key used only in a body.
@@ -1710,6 +1757,7 @@ fn defaults_name_the_declaring_objects_type_parameters() {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
+        source: None,
     }])
     .expect("valid program");
     let unresolved = |ty: &okkama_compiler::analysis::ty::Ty| ty.is_error() || format!("{ty:?}").contains("Param(");
@@ -1812,6 +1860,38 @@ fn constants_are_computed_by_the_compiler() {
     }
 }
 
+/// A public constant is a public position (#1435, Bible 19.5): its type,
+/// inferred or declared, alone or inside a collection, may not reach a
+/// hidden type; `hidden const` may.
+#[test]
+fn public_constants_do_not_expose_hidden_types() {
+    let decls = "hidden enum Secret = (a, b); enum Open = (x, y);";
+    for constant in [
+        "const DEFAULT = Secret.a;",
+        "const DEFAULT is Secret = Secret.a;",
+        "const DEFAULT = [Secret.a, Secret.b];",
+        "const DEFAULT is @Secret = [];",
+        "const DEFAULT = [Secret.a: \"leaked\"];",
+        "const DEFAULT = [\"kept\": [Secret.b]];",
+    ] {
+        let found = messages(&format!("{decls} {constant} main() is int {{ 0; }}"));
+        assert_eq!(
+            found,
+            ["Public constant \"DEFAULT\" exposes hidden type \"Secret\""],
+            "{constant}"
+        );
+    }
+    for constant in [
+        "hidden const DEFAULT = Secret.a;",
+        "hidden const DEFAULT is @Secret = [Secret.a];",
+        "const DEFAULT = Open.x;",
+        "const DEFAULT = [Open.x: 1];",
+    ] {
+        let found = messages(&format!("{decls} {constant} main() is int {{ 0; }}"));
+        assert!(found.is_empty(), "{constant}: {found:?}");
+    }
+}
+
 #[test]
 fn positional_calls_of_shorthand_constructors_name_the_named_form() {
     // #311: reported before generic inference and before the arguments.
@@ -1853,7 +1933,7 @@ fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     }
     assert_eq!(
         messages("main() is int { let a is any = 1; let xs is @any = [a]; let b = xs.contains(a); 0; }"),
-        ["Type \"@any\" has no builtin action \"contains\"; its builtin actions: drop, first, item, join, last, ordering, removed_at, replaced, reversed, size, slice, take; with a block: map, filter, reduce, any, all, find"]
+        ["Cannot compare any and any: any is opaque"]
     );
 }
 
@@ -2011,20 +2091,23 @@ fn generic_cases_do_not_impose_an_uninferred_parameter_on_their_payloads() {
 
 #[test]
 fn builtin_role_parameters_wrap_implementers_and_nothing_else_does() {
-    // #299: role.wrap where the role is the declared type, as for action parameters.
+    // #299: role.wrap where the role is the declared type, as for action parameters. Since #1352 a role does not
+    // compare, so the searches over roles are refused and the wrapping is shown by `replaced`.
     let decls = "role Shape { area() is int; } \
                  object Square does Shape { has side is int; Square(:side); area() is int { side * side; } } \
                  object Rect does Shape { has w is int; Rect(:w); area() is int { w; } }";
     let check = |body: &str| messages(&format!("{decls} main() is int {{ let c = 1 > 0; let shapes is @Shape = [Square(side: 1)]; {body} 0; }}"));
     for body in [
-        "let a = shapes.contains(Square(side: 1));",
-        "let a = shapes.index_of(Rect(w: 2)) else -1;",
-        "let s is Shape = Rect(w: 1); let a = shapes.contains(s);",
+        "let a = shapes.replaced(0, Square(side: 1));",
+        "let a = shapes.replaced(0, Rect(w: 2));",
+        "let s is Shape = Rect(w: 1); let a = shapes.replaced(0, s);",
     ] {
         assert!(check(body).is_empty(), "{body}: {:?}", check(body));
     }
     for (body, expected) in [
-        ("let a = shapes.contains(5);", "Cannot pass int to builtin action \"contains\" parameter of type Shape"),
+        ("let a = shapes.replaced(0, 5);", "Cannot pass int to builtin action \"replaced\" parameter of type Shape"),
+        ("let a = shapes.contains(Square(side: 1));", "Cannot compare Shape and Shape: Shape is a role"),
+        ("let a = shapes.index_of(Rect(w: 2)) else -1;", "Cannot compare Shape and Shape: Shape is a role"),
         ("let s is Shape = Rect(w: 1); let a = s == Rect(w: 1);", "Cannot compare Shape and Rect"),
         ("let a = if c { Rect(w: 1); } else { Square(side: 1); };", "Branches produce different types: Rect and Square"),
     ] {
@@ -2311,7 +2394,7 @@ fn a_repeated_constant_key_in_a_map_literal_is_rejected() {
 fn field_type(text: &str, object: &str, field: &str) -> String {
     let source = SourceFile::new("test.ok", format!("module app v1.0.0; {text}")).expect("small source");
     let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
-    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new() };
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: None };
     let analysis = analysis::analyze(vec![module]).unwrap_or_else(|errors| panic!("{text}: {errors:?}"));
     let registry = &analysis.registry;
     let info = registry.objects.iter().find(|info| info.name == object).expect("object");
@@ -2501,9 +2584,9 @@ fn find_takes_the_expected_element_as_a_boundary() {
 }
 
 /// #288: a nested variant pattern names what is missing by a witness, an arm
-/// that earlier arms cover together is unreachable, and what this release
-/// does not take inside a variant pattern is a semantic error. Flat matches
-/// keep their wording.
+/// that earlier arms cover together is unreachable, and what a variant
+/// pattern does not take is a semantic error. Flat matches keep their
+/// wording.
 #[test]
 fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
     let program = |body: &str| {
@@ -2519,16 +2602,8 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
             "Non-exhaustive match: missing Pair.both(Maybe.none, _)",
         ),
         (
-            "match p { case Pair.both(Maybe.some(_), 1) { 0; } else { 1; } }",
-            "Literal patterns are not supported inside a variant pattern",
-        ),
-        (
-            "match p { case Pair.both(Maybe.some(-1), _) { 0; } else { 1; } }",
-            "Literal patterns are not supported inside a variant pattern",
-        ),
-        (
-            "match e { case E.bin(Op.plus, _) { 0; } else { 1; } }",
-            "Payload-free enum patterns are not supported inside a variant pattern",
+            "match p { case Pair.both(Maybe.some(_), 1.5) { 0; } else { 1; } }",
+            "Float patterns are not supported; compare in the case body",
         ),
         (
             "match e { case E.opt(Presence.some(x)) { 0; } else { 1; } }",
@@ -2573,12 +2648,12 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
     }
     // A reported pattern leaves no gap and hides nothing: one message each.
     assert_eq!(
-        messages(&program("match e { case E.opt(Maybe.some(0)) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
-        ["Literal patterns are not supported inside a variant pattern"]
+        messages(&program("match e { case E.opt(Maybe.some(\"0\")) { 0; } case E.opt(Maybe.some(n)) { n; } else { 1; } }")),
+        ["Pattern \"0\" cannot match payload \"value\" of type int"]
     );
     assert_eq!(
-        messages(&program("match p { case Pair.both(m, 1) { 0; } case Pair.none { 1; } else { 2; } }")),
-        ["Literal patterns are not supported inside a variant pattern"]
+        messages(&program("match p { case Pair.both(m, 'x') { 0; } case Pair.none { 1; } else { 2; } }")),
+        ["Pattern 'x' cannot match payload \"second\" of type int"]
     );
     // Valid nested matches, generic and recursive, check cleanly.
     let valid = "enum Expr = (num(v is int), add(l is Expr, r is Expr), neg(e is Expr)); \
@@ -2588,6 +2663,226 @@ fn nested_variant_patterns_report_gaps_dead_cases_and_unsupported_forms() {
                  let b = match m { case Maybe.some(Maybe.some(v)) { v; } case Maybe.some(Maybe.none) { 0; } case Maybe.none { -1; } }; \
                  a + b; } } main() is int { 0; }";
     assert_eq!(messages(valid), Vec::<String>::new());
+}
+
+/// #1241: int (decimal, hex, binary, negative), string, char and bool
+/// literals and payload-free enum cases are subpatterns of a variant
+/// pattern. An int, string or char column is covered by a wildcard only and
+/// its witness is `_`; bool by `true` and `false`; an enum by its cases.
+/// Floats and constants are refused.
+#[test]
+fn literal_and_enum_subpatterns_check_like_cases() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); \
+             enum T = (num(v is int), op(o is Op, l is int), word(w is string), mark(c is char, on is bool), real(x is float), raw(b is byte)); \
+             const LIMIT = 3; object Q {{ Q(); f(t is T) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    let rest = "case T.real(_): 10; case T.raw(_): 11;";
+    let valid = format!(
+        "match t {{ case T.num(0): 0; case T.num(-1): 1; case T.num(0x10): 2; case T.num(0b11): 3; case T.num(n): n; \
+         case T.op(Op.plus, 0): 4; case T.op(Op.minus, l): l; case T.op(_, _): 5; case T.word(\"let\"): 6; case T.word(_): 7; \
+         case T.mark('x', true): 8; case T.mark(_, false): 9; case T.mark(_, true): 12; {rest} }}"
+    );
+    assert_eq!(messages(&program(&valid)), Vec::<String>::new());
+    let float = "Float patterns are not supported; compare in the case body";
+    for (body, expected) in [
+        ("match t { case T.real(1.5): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.real(-0.0): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.real(1): 0; else { 1; } }".to_string(), float.to_string()),
+        ("match t { case T.num(2.0): 0; else { 1; } }".to_string(), float.to_string()),
+        (
+            "match t { case T.num(LIMIT): 0; else { 1; } }".to_string(),
+            "Constant \"LIMIT\" cannot be rebound by a pattern; bind another name".to_string(),
+        ),
+        ("match t { case T.num(\"x\"): 0; else { 1; } }".to_string(), "Pattern \"x\" cannot match payload \"v\" of type int".to_string()),
+        ("match t { case T.mark(1, _): 0; else { 1; } }".to_string(), "Pattern 1 cannot match payload \"c\" of type char".to_string()),
+        ("match t { case T.op(Op.plus(1), _): 0; else { 1; } }".to_string(), "Wrong number of variant pattern bindings".to_string()),
+        ("match t { case T.op(Op.times, _): 0; else { 1; } }".to_string(), "Unknown enum variant".to_string()),
+        ("match t { case T.op(_, Op.plus): 0; else { 1; } }".to_string(), "Pattern Op.plus cannot match payload \"l\" of type int".to_string()),
+        ("match t { case T.num(-x): 0; else { 1; } }".to_string(), "Expected a binding or _ in variant pattern".to_string()),
+        ("match t { case T.mark(_, !true): 0; else { 1; } }".to_string(), "Expected a binding or _ in variant pattern".to_string()),
+        // Witnesses: `_` for an infinite column, the missing value of a bool or an enum.
+        (
+            format!("match t {{ case T.num(0): 0; case T.op(_, _): 1; case T.word(_): 2; case T.mark(_, _): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.num(_)".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(Op.plus, _): 1; case T.word(_): 2; case T.mark(_, true): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.op(Op.minus, _), T.mark(_, false)".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(_, _): 1; case T.word(\"a\"): 2; case T.mark('a', _): 3; {rest} }}"),
+            "Non-exhaustive match: missing T.word(_), T.mark(_, _)".to_string(),
+        ),
+        // Redundancy: a repeated literal (in any spelling), and rows that cover a column together.
+        (
+            "match t { case T.num(1): 0; case T.num(0x1): 1; else { 2; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.num(1)".to_string(),
+        ),
+        (
+            "match t { case T.op(Op.plus, _): 0; case T.op(Op.minus, _): 1; case T.op(o, _): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.op(o, _)".to_string(),
+        ),
+        (
+            "match t { case T.mark(_, true): 0; case T.mark(_, false): 1; case T.mark(c, b): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.mark(c, b)".to_string(),
+        ),
+        (
+            "match t { case T.word(\"a\"): 0; case T.word(_): 1; case T.word(\"b\"): 2; else { 3; } }".to_string(),
+            "Unreachable case: earlier cases already cover T.word(\"b\")".to_string(),
+        ),
+        (
+            format!("match t {{ case T.num(_): 0; case T.op(Op.plus, _): 1; case T.op(Op.minus, _): 2; case T.word(_): 3; case T.mark(_, true): 4; case T.mark(_, false): 5; {rest} else {{ 6; }} }}"),
+            "Unreachable else: the cases already cover every value".to_string(),
+        ),
+    ] {
+        assert_eq!(messages(&program(&body)), [expected.as_str()], "{body}");
+    }
+}
+
+/// #1241: a scalar `match` is checked by the variant checker. What it
+/// accepts is unchanged; a repeated value keeps its message, and a value the
+/// checker cannot see into (a local, a call, a float) is never reported.
+#[test]
+fn a_scalar_match_shares_the_variant_checker() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); object Q {{ Q(); f(n is int, s is string, c is char, b is bool, o is Op, x is float) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        ("match n { case 1: 0; case 0x1: 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match n { case -1, 2, -1: 0; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match s { case \"a\", \"a\": 0; else { 1; } }", vec!["Duplicate case pattern"]),
+        ("match c { case 'a': 0; case 'a': 1; else { 1; } }", vec!["Duplicate case pattern"]),
+        ("match b { case true: 0; case true: 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        ("match o { case Op.plus: 0; case Op.plus: 1; else { 2; } }", vec!["Duplicate variant pattern"]),
+        ("match b { case true: 0; case false: 1; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        ("match o { case Op.plus, Op.minus: 0; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        ("let k = match b { case true: 0; case false: 1; }; k;", vec![]),
+        ("let k = match o { case Op.plus: 0; case Op.minus: 1; }; k;", vec![]),
+        ("let k = match b { case true: 0; }; k;", vec!["match over bool does not cover false, so it has no value here; add the case or an `else` branch"]),
+        ("let m = 3; let k = match n { case m: 0; case m: 1; else { 2; } }; k;", vec![]),
+        ("let k = match b { case true: 0; case false: 1; case b: 2; }; k;", vec![]),
+        ("match x { case 1.5: 0; case 1.5: 1; else { 2; } }", vec![]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
+/// #1242: `case P if cond`: `cond` is a bool over the case's bindings; a
+/// guarded row covers nothing but can be unreachable; a guard may not await.
+#[test]
+fn case_guards_check_bool_conditions_over_the_bindings() {
+    let program = |body: &str| {
+        format!(
+            "enum Pair = (both(first is Maybe<int>, second is int), none); \
+             object Q {{ Q(); g(v is int) is bool {{ v > 0; }} async later(v is int) is bool {{ v > 0; }} \
+             async f(p is Pair, m is Maybe<int>, n is int, b is bool) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        // Valid: a guard over the bindings, alternatives under one guard, a scalar guard.
+        ("match m { case Maybe.some(x) if x > 0 && self.g(x): x; case Maybe.some(y): -y; case Maybe.none: 0; }", vec![]),
+        ("match p { case Pair.both(Maybe.some(x), y) if x == y { x; } case Pair.both(_, y): y; case Pair.none: 0; }", vec![]),
+        ("match n { case 1, 2 if self.g(n): 0; case 1: 1; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(_): 1; case Maybe.none if self.g(n): 0; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.some(_): 1; case Maybe.none: 0; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        // A guarded row covers nothing.
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.none: 0; }", vec!["Non-exhaustive match: missing some"]),
+        (
+            "match p { case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.both(Maybe.none, _): 0; case Pair.none: 1; }",
+            vec!["Non-exhaustive match: missing Pair.both(Maybe.some(_), _)"],
+        ),
+        ("let k = match b { case true if self.g(n): 0; case false: 1; }; k;", vec!["match over bool does not cover true, so it has no value here; add the case or an `else` branch"]),
+        // ... but can be unreachable.
+        ("match m { case Maybe.some(_): 0; case Maybe.some(x) if x > 0: x; case Maybe.none: 1; }", vec!["Duplicate variant pattern"]),
+        (
+            "match p { case Pair.both(_, _): 0; case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.none: 1; }",
+            vec!["Unreachable case: earlier cases already cover Pair.both(Maybe.some(x), _)"],
+        ),
+        ("match n { case 1: 0; case 1 if self.g(n): 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        // The condition.
+        ("match m { case Maybe.some(x) if x: x; else { 0; } }", vec!["Guard must be bool, got int"]),
+        ("match m { case Maybe.some(x) if y > 0: x; else { 0; } }", vec!["Undefined variable \"y\""]),
+        ("match m { case Maybe.some(x) if await self.later(x): x; else { 0; } }", vec!["Guards cannot await; await before the match"]),
+        ("match n { case 1 if await self.later(n): 0; else { 1; } }", vec!["Guards cannot await; await before the match"]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
+/// #1242, owner 2026-12-12: `case _ if cond` is a guarded remainder in
+/// variant and scalar matches. It never covers; it is unreachable only when
+/// earlier unguarded cases cover every value. A scalar guard reads the subject.
+#[test]
+fn a_guarded_remainder_covers_nothing() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); object Q {{ Q(); g(v is int) is bool {{ v > 0; }} \
+             f(m is Maybe<int>, n is int, b is bool, o is Op) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        ("match m { case Maybe.some(x) if x > 0: x; case _ if self.g(n): 1; case Maybe.some(_): 2; case Maybe.none: 3; }", vec![]),
+        ("match n { case 0: 0; case _ if n < 0: -1; else { 1; } }", vec![]),
+        ("let k = match b { case true: 1; case _ if b: 2; case false: 3; }; k;", vec![]),
+        ("match m { case _ if self.g(n): 1; case Maybe.none: 0; }", vec!["Non-exhaustive match: missing some"]),
+        ("let k = match n { case 1: 1; case _ if n > 0: 2; }; k;", vec!["match over int cannot cover every value, so it has no value here; add an `else` branch (or `case _`)"]),
+        ("let k = match o { case _ if self.g(n): 1; case Op.plus: 2; }; k;", vec!["match over enum `Op` does not cover minus, so it has no value here; add the cases or an `else` branch"]),
+        ("match m { case Maybe.some(_): 1; case Maybe.none: 0; case _ if b: 2; }", vec!["Unreachable case: earlier cases already cover _"]),
+        ("match b { case true: 1; case false: 2; case _ if b: 3; }", vec!["Unreachable case: earlier cases already cover _"]),
+        ("match o { case Op.plus, Op.minus: 1; case _ if b: 2; }", vec!["Unreachable case: earlier cases already cover _"]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
+/// #1438: a value of a role type is never taken apart by a variant pattern,
+/// at the top of a `match` (scalar path) or in a payload; the error names the
+/// pattern, the role and the enum, at the pattern, with no undefined names
+/// and no second error about the match's value.
+#[test]
+fn a_variant_pattern_on_a_role_names_the_role() {
+    let program = |body: &str| {
+        format!(
+            "role Shape {{ area() is int; }} enum Sq = (sq(s is int), dot); enum Coded is Error = (coded(code is int), plain); \
+             enum Wrap = (w(inner is Error), s(shape is Shape)); \
+             object Q {{ Q(); f(e is Error, sh is Shape, wr is Wrap) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    let error = |pattern: &str, role: &str, enumeration: &str| {
+        format!(
+            "Variant pattern {pattern} cannot take apart a value of role type {role}; match on a value of the enum type {enumeration}"
+        )
+    };
+    for (body, expected) in [
+        ("match e { case Coded.coded(code) { code; } else { 0; } }", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("let n = match e { case Coded.coded(code) { code; } }; n;", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("match e { case Coded.plain { 1; } else { 0; } }", vec![error("Coded.plain", "Error", "Coded")]),
+        ("match sh { case Sq.sq(n) if n > 0 { n; } else { 0; } }", vec![error("Sq.sq(n)", "Shape", "Sq")]),
+        (
+            "match e { case Coded.coded(code), Coded.plain { 1; } else { 0; } }",
+            vec![error("Coded.coded(code)", "Error", "Coded"), error("Coded.plain", "Error", "Coded")],
+        ),
+        // Nested: a payload of a role type.
+        (
+            "match wr { case Wrap.w(Coded.coded(c)) { c; } case Wrap.s(Sq.sq(n)) { n; } else { 0; } }",
+            vec![error("Coded.coded(c)", "Error", "Coded"), error("Sq.sq(n)", "Shape", "Sq")],
+        ),
+        ("match e { case Coded.coded(Maybe.some(x)) { x; } else { 0; } }", vec![error("Coded.coded(Maybe.some(x))", "Error", "Coded")]),
+        // A role is still matched by value and bound whole.
+        ("match wr { case Wrap.w(inner) { 0; } case Wrap.s(shape) { shape.area(); } }", vec![]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    // At the pattern.
+    let text = format!("module app v1.0.0; {}", program("match sh { case Sq.sq(n) { n; } else { 0; } }"));
+    let found = errors(&text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].span.start as usize, text.find("Sq.sq(n)").unwrap());
 }
 
 /// #288: a match whose decision tree would grow past its budget is a semantic
@@ -2807,5 +3102,65 @@ fn void_is_refused_where_the_parameter_stands_for_a_value() {
     assert_eq!(
         messages(&format!("{job} enum E<T> = (held(f is Future<T>), empty); async main() is int {{ let e = E.held(W().run()); 0; }}")),
         ["Cannot infer type arguments for E.held; provide an expected type or explicit type arguments"]
+    );
+}
+
+/// #1402: the program's `...` sites (file and line, in source order) and the messages of the panics that the stubs
+/// standing directly in action bodies became.
+fn stub_sites(text: &str) -> (Vec<(String, u32)>, Vec<String>) {
+    let source = SourceFile::new("lib/shop.ok", text).expect("small source");
+    let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source) };
+    let analysis = analysis::analyze(vec![module]).expect("valid program");
+    let mut panics = Vec::new();
+    for body in &analysis.bodies {
+        for stmt in &body.block.stmts {
+            if let StmtKind::Expr(expr) = &stmt.kind
+                && let ExprKind::Panic(message) = &expr.kind
+                && let ExprKind::Constant(analysis::thir::Constant::Str(text)) = &message.kind
+            {
+                assert!(expr.diverges, "a stub never completes");
+                panics.push(text.clone());
+            }
+        }
+    }
+    (analysis.registry.unimplemented_sites(), panics)
+}
+
+#[test]
+fn a_stub_ends_its_path_and_the_other_paths_are_checked() {
+    // #1402: any declared result; a path ending in `...` never completes normally, like a throw.
+    let stubs = "object B { B(); book() is void { ... } available() is bool { ...; } \
+                 price(known is bool) is int { if known { return 10; } ... } \
+                 later() is @string { ...; } }";
+    assert_eq!(messages(&format!("{stubs} main() is int {{ 0; }}")), Vec::<String>::new());
+    assert_eq!(messages("main() is int { ... }"), Vec::<String>::new());
+    // The other paths are not excused: a wrong result, or a path that ends without one.
+    assert_eq!(
+        messages("object B { B(); price(known is bool) is int { if known { return \"ten\"; } ... } } main() is int { 0; }"),
+        ["Return value must be int, got string"]
+    );
+    assert_ne!(
+        messages("object B { B(); price(known is bool) is int { if known { ... } } } main() is int { 0; }"),
+        Vec::<String>::new()
+    );
+    // The declaration and the rest of the body are still checked.
+    assert_eq!(
+        messages("object B { B(); book() is Missing { ... } } main() is int { 0; }"),
+        ["Type \"Missing\" is not declared"]
+    );
+}
+
+#[test]
+fn every_stub_site_is_kept_and_its_panic_names_it() {
+    // #1402: unused actions and untaken branches count; the panic's text is the warning's.
+    let text = "module app v1.0.0;\nobject B {\n    B();\n    book() is void {\n        ...\n    }\n    \
+                price(known is bool) is int {\n        if known {\n            ...;\n        }\n        ...\n    }\n}\n\
+                main() is int {\n    0;\n}\n";
+    let (sites, panics) = stub_sites(text);
+    assert_eq!(sites, [("lib/shop.ok".to_string(), 5), ("lib/shop.ok".to_string(), 9), ("lib/shop.ok".to_string(), 11)]);
+    assert_eq!(
+        panics,
+        ["unimplemented at \"lib/shop.ok\" line 5", "unimplemented at \"lib/shop.ok\" line 11"]
     );
 }

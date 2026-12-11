@@ -33,7 +33,7 @@
   },
   "spec_refs": [
     "std/async/collect.ok",
-    "docs/async-guide.md#12.1"
+    "okkama-docs:docs/async-guide.md#12.1"
   ],
   "budget": {
     "timeout_s": 30

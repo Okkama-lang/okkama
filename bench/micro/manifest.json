@@ -9589,7 +9589,8 @@
     "allocation_sensitive": false,
     "targets": [
       "plist/parse",
-      "plist/value"
+      "plist/value",
+      "plist/write"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
@@ -9599,7 +9600,9 @@
       "plist/parse:PlistXmlText.whitespace",
       "plist/value:PlistArray.new",
       "plist/value:PlistDictionary.new",
-      "plist/value:PlistUid.new"
+      "plist/value:PlistUid.new",
+      "plist/write:EncodedPlist.bytes",
+      "plist/write:EncodedPlist.new"
     ]
   },
   "plist-dictionary-reads": {

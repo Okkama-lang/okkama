@@ -33,8 +33,7 @@
     }
   },
   "spec_refs": [
-    "docs/durable-commands.md",
-    "improvements-roadmap/results/IMP-10/RESULT.md"
+    "okkama-docs:docs/durable-commands.md"
   ],
   "budget": {
     "timeout_s": 90

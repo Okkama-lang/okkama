@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.number.int-has-no-floor.control",
+  "title": "positive control of L02.number.int-has-no-floor",
+  "purpose": "The fixture of L02.number.int-has-no-floor with its one offending expression repaired (`5.0.floor()` for `5.floor()`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.NUMBER-ACTIONS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.number.int-has-no-floor",
+    "expected_basis": "The program of L02.number.int-has-no-floor with `5.0.floor()` in place of `5.floor()`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

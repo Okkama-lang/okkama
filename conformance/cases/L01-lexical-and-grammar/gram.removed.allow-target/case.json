@@ -31,12 +31,18 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#16",
-    "docs/allow-removal.md"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-021",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.6"
   ],
   "budget": {
     "timeout_s": 30
@@ -45,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 16: the former `allow` declaration is removed and rejected by the parser; no compatibility switch."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.removed.allow.control"
 }

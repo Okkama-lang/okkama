@@ -30,7 +30,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.8"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#match",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
   ],
   "budget": {
     "timeout_s": 30

@@ -156,7 +156,7 @@ pub struct Expr {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Constant {
     /// Каноническая десятичная запись.
     Int(String),
@@ -372,9 +372,13 @@ pub enum ExprKind {
     Try(Box<Try>),
     Block(Block),
     Panic(Box<Expr>),
+    /// `args` are in parameter order. `order`, when present, is the order
+    /// they are evaluated in (#1434): named arguments as written, then
+    /// left-out defaults in declaration order; `None` is parameter order.
     Call {
         callee: Callee,
         args: Vec<Expr>,
+        order: Option<Box<[usize]>>,
     },
     Array(Vec<ArrayPart>),
     Map(Vec<(Expr, Expr)>),
@@ -594,10 +598,23 @@ pub struct Match {
 #[derive(Clone, Debug)]
 pub struct MatchArm {
     pub pats: Vec<Pat>,
+    /// `case p if cond` (#1242): the arm's binding `let`s again, then `cond`
+    /// as the block's value. It runs after a pattern matched; when false,
+    /// matching goes on with the next rows. The bindings only read payloads,
+    /// so nothing moves before the guard holds.
+    pub guard: Option<Block>,
     pub body: Block,
 }
 
 impl MatchArm {
+    /// The guard's condition, without the binding `let`s before it.
+    pub fn condition(&self) -> Option<&Expr> {
+        self.guard.as_ref().and_then(|guard| match guard.stmts.last().map(|stmt| &stmt.kind) {
+            Some(StmtKind::Expr(value)) => Some(value),
+            _ => None,
+        })
+    }
+
     /// The value patterns of a scalar match, compared with `==`.
     pub fn values(&self) -> impl Iterator<Item = &Expr> {
         self.pats.iter().filter_map(|pat| match &pat.kind {
@@ -769,7 +786,11 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         }
         ExprKind::Match(found) => {
             expr_uses_receiver(&found.subject)
-                || found.arms.iter().any(|arm| arm.values().any(expr_uses_receiver) || block_uses_receiver(&arm.body))
+                || found.arms.iter().any(|arm| {
+                    arm.values().any(expr_uses_receiver)
+                        || arm.guard.as_ref().is_some_and(block_uses_receiver)
+                        || block_uses_receiver(&arm.body)
+                })
                 || found.else_block.as_ref().is_some_and(block_uses_receiver)
         }
         ExprKind::Loop(block) | ExprKind::Block(block) => block_uses_receiver(block),
@@ -777,7 +798,7 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         ExprKind::Try(found) => {
             block_uses_receiver(&found.body) || found.catches.iter().any(|catch| block_uses_receiver(&catch.body))
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             any(args)
                 || match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
@@ -875,6 +896,16 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
     }
 }
 
+/// A call's arguments in the order they are evaluated (#1434): `order`
+/// of [`ExprKind::Call`], or as listed.
+pub fn evaluation_order<'a>(args: &'a [Expr], order: Option<&'a [usize]>) -> impl Iterator<Item = (usize, &'a Expr)> + 'a {
+    let indices: Box<dyn Iterator<Item = usize> + 'a> = match order {
+        Some(order) => Box::new(order.iter().copied()),
+        None => Box::new(0..args.len()),
+    };
+    indices.map(move |index| (index, &args[index]))
+}
+
 /// How many times `body` names `local`: reads, rebinds and captures by an
 /// anonymous action. Lowering keeps a `reduce` accumulator in a builder only
 /// when every mention is one it can rewrite (#243). The walk names every
@@ -949,13 +980,17 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         }
         ExprKind::Match(found) => {
             one(&found.subject)
-                + found.arms.iter().map(|arm| arm.values().map(one).sum::<usize>() + block(&arm.body)).sum::<usize>()
+                + found
+                    .arms
+                    .iter()
+                    .map(|arm| arm.values().map(one).sum::<usize>() + arm.guard.as_ref().map_or(0, block) + block(&arm.body))
+                    .sum::<usize>()
                 + found.else_block.as_ref().map_or(0, block)
         }
         ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
         ExprKind::For { source, body, .. } => source_mentions(source, local) + block(body),
         ExprKind::Try(found) => block(&found.body) + found.catches.iter().map(|catch| block(&catch.body)).sum::<usize>(),
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             all(args)
                 + match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
@@ -1118,6 +1153,9 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
             visit(&found.subject);
             for arm in &found.arms {
                 arm.values().for_each(&mut *visit);
+                if let Some(guard) = &arm.guard {
+                    each_block_expr(guard, visit);
+                }
                 each_block_expr(&arm.body, visit);
             }
             if let Some(block) = &found.else_block {
@@ -1135,7 +1173,7 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
                 each_block_expr(&catch.body, visit);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             match callee {
                 Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
                     visit(receiver)

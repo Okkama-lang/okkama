@@ -1,0 +1,57 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.guards",
+  "title": "match.guards",
+  "purpose": "Observe case guards: patterns first, then the guard; a false guard goes on with the next cases; a guard sees the bindings without moving them and may throw.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ERR.CATCH",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "check big 5000\nbig\ncheck big 7\nsmall 7\nneg\ncheck pair 3\npair\ncheck pair 4\nsame\ncheck text long text\nlong long text\ncheck text ab\nshort ab 2\ncheck any\nnone-or-zero\ncheck any\nnone-or-zero\nzero\ncheck scalar 7\nseven\nother\nthrow -2\ncaught -2\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
+    "expected_basis": "#1242 contract: patterns first, then the guard; a false guard goes on with the next rows; the guard covers every pattern listed; it sees the bindings borrowed (the next case still reads the payload); it may call actions and throw, and a throw leaves the match like a throw in a body."
+  },
+  "status": "mandatory"
+}

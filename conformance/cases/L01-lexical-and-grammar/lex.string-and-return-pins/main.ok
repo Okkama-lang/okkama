@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Pick {
+    Pick();
+    of(c is bool) is int {
+        return if c { 1; } else { 2; };
+    }
+    early(c is bool) is int {
+        return 7 if c;
+        8;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let text = "two
+lines";
+    out.writeln(text.length().string());
+    out.writeln(text);
+    out.writeln(Pick().of(true).string(), " ", Pick().of(false).string(), " ", Pick().early(true).string(), " ", Pick().early(false).string());
+    0;
+}

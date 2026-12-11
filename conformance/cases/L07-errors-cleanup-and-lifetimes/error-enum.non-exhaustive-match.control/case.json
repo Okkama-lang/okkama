@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.error-enum.non-exhaustive-match.control",
+  "title": "positive control of L07.error-enum.non-exhaustive-match",
+  "purpose": "The fixture of L07.error-enum.non-exhaustive-match with its one offending expression repaired (`case Timeout.expired { 1; }\n            case Timeout.cancelled { 2; }` for `case Timeout.expired { 1; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.ENUM",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.error-enum.non-exhaustive-match",
+    "expected_basis": "The program of L07.error-enum.non-exhaustive-match with `case Timeout.expired { 1; }\n            case Timeout.cancelled { 2; }` in place of `case Timeout.expired { 1; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

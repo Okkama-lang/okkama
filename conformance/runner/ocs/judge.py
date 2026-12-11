@@ -21,7 +21,7 @@ class Observation(object):
 
     def __init__(self, response=None, response_error=None, stdout=b"", stderr=b"",
                  process_exit=None, process_signal=None, timed_out=False,
-                 artifacts=None, elapsed_s=0.0):
+                 artifacts=None, elapsed_s=0.0, work_dir=None):
         self.response = response
         self.response_error = response_error
         self.stdout = stdout
@@ -31,6 +31,7 @@ class Observation(object):
         self.timed_out = timed_out
         self.artifacts = artifacts or {}
         self.elapsed_s = elapsed_s
+        self.work_dir = work_dir
 
 
 def validate_response(resp, requested_mode):
@@ -66,6 +67,10 @@ def validate_response(resp, requested_mode):
             return "failure.stage must be one of %s" % (STAGES,)
         if failure.get("category") not in CATEGORIES + ("unclassified",):
             return "failure.category %r is not a logical category" % (failure.get("category"),)
+        loc = failure.get("location")
+        if loc is not None and not (isinstance(loc, dict) and isinstance(loc.get("file"), str)
+                                    and isinstance(loc.get("line"), int) and not isinstance(loc.get("line"), bool)):
+            return "failure.location must be {file, line}"
         if outcome == "rejected" and failure["stage"] == "runtime":
             return "a rejection cannot happen at runtime; report 'failed'"
         if outcome == "failed" and failure["stage"] != "runtime":
@@ -182,6 +187,12 @@ def judge(case, obs):
                     failure.get("category"), failure.get("error_type"), spec["categories"]))
             if "error_type" in spec and failure.get("error_type") != spec["error_type"]:
                 reasons.append("uncaught error type %r, expected %r" % (failure.get("error_type"), spec["error_type"]))
+            if "exit_status" in spec and outcome == "failed" and obs.process_exit != spec["exit_status"]:
+                reasons.append("failing run exited %s, the contract requires %s" % (obs.process_exit, spec["exit_status"]))
+            if "line" in spec:
+                r = _compare_location(failure.get("location"), spec["line"], obs.work_dir)
+                if r:
+                    reasons.append(r)
 
     default_stdout = {"text": ""}
     if want != "success" or mode in ("run", "test"):
@@ -210,6 +221,21 @@ def judge(case, obs):
             reasons.append(r)
 
     return ("FAIL", reasons) if reasons else ("PASS", [])
+
+
+def _compare_location(location, want, work_dir):
+    """The first diagnostic must point at the declared file and line (MECH-16)."""
+    if not isinstance(location, dict) or not isinstance(location.get("file"), str) \
+            or not isinstance(location.get("line"), int):
+        return "the adapter reported no diagnostic location; the case requires %s line %d" % (want["file"], want["line"])
+    path = location["file"]
+    if work_dir and os.path.isabs(path):
+        path = os.path.relpath(os.path.realpath(path), os.path.realpath(work_dir))
+    path = path.replace(os.sep, "/")
+    if path != want["file"] or location["line"] != want["line"]:
+        return "first diagnostic at %s line %d, the case requires %s line %d" % (
+            path, location["line"], want["file"], want["line"])
+    return None
 
 
 def _failure_text(failure):

@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Values<T> { Values(); eq(a is Maybe<T>, b is Maybe<T>) is bool { a == b; } } main() is int { let instance is Values<int> = Values(); 0; }

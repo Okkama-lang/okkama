@@ -702,3 +702,44 @@ fn match_with_only_a_case_remainder() {
     let text = "module app;\n\nmain() is int {\n    match x {\n        case _ {\n            1;\n        }\n    }\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+#[test]
+fn a_stub_keeps_its_optional_semicolon_and_reparses() {
+    // #1402: `...` is printed as written, its `;` kept or left out as an expression statement's; `fmt` formats
+    // the output again, so it reparses to the same text.
+    let text = "module app v1.0.0;\nobject B{B();book() is void{   ...   }\navailable() is bool{...  ;}\nprice(known is bool) is int{if known{return 1;}\n...;\nfinal() ;}\nfinal() is int{...}}\nmain() is int{let r=0..=3;0;}\n";
+    assert_eq!(
+        fmt(text),
+        "module app v1.0.0;
+
+object B {
+    B();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 1;
+        }
+        ...;
+        final();
+    }
+
+    final() is int {
+        ...
+    }
+}
+
+main() is int {
+    let r = 0..=3;
+    0;
+}
+"
+    );
+}

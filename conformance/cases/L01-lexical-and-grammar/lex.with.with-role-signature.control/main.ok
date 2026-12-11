@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+role Configurable {
+    limited(limit is int) is int;
+}
+
+main() is int {
+    0;
+}

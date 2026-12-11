@@ -1,0 +1,25 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/forms" take Forms;
+
+object Sum {
+    Sum();
+
+    of(values is ...int) is int {
+        let all = values...;
+        all.reduce(0) -> total, value { total + value; };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let parts = [1, 2, 3];
+    out.writeln(Sum().of(parts...).string());
+    let upto = (0..3).map() -> step { step; };
+    out.writeln(upto.size().string());
+    let spread = [0, 2..=4];
+    out.writeln(spread.size().string());
+    out.writeln(Forms().picked(2));
+    0;
+}

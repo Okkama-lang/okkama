@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Tags<T> { Tags(); eq(a is Maybe<T>) is bool { a == Maybe.none; } } main() is int { let tags is Tags<any> = Tags(); confirm tags.eq(Maybe.none); 0; }

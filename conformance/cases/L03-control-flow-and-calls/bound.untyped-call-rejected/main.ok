@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Price {
+    has cents is int;
+    Price(:cents);
+    of(n is int) is int { cents * n; }
+}
+
+main() is int {
+    let p = Price(cents: 3);
+    let f = p.of;
+    Stdout().writeln(f(2).string());
+    0;
+}

@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.once.computed-once",
   "title": "once let is computed once per object and reset by a successor",
-  "purpose": "Observe that a once let reads its role input once, is shared through a hidden action, is left out of equality, is reset by a successor and stays empty after a failure.",
+  "purpose": "Observe that a once let reads its role input once, is shared through a hidden action, is left out of equality, is reset by a successor and stays empty after a failure. Equality is observed on an object with comparable fields, because an object holding a role does not compare (#1351).",
   "level": "L04",
   "contracts": [
     {
@@ -32,14 +32,15 @@
     }
   },
   "spec_refs": [
-    "docs/OkkamaBook.md#186-once-let"
+    "docs/agents/language.md#3.8",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.13"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #491",
-    "expected_basis": "#491: one slot per once site per object, filled by the first evaluation; a successor starts empty; a throw leaves the slot empty; slots are not part of ==."
+    "expected_basis": "#491: one slot per once site per object, filled by the first evaluation; a successor starts empty; a throw leaves the slot empty; slots are not part of ==. #1351: Stats holds a role and no longer compares; the slot's absence from == is observed on Total."
   },
   "status": "mandatory"
 }

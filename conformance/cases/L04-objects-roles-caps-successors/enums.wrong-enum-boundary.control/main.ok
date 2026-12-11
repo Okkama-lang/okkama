@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Color = (red, blue);
+enum Light = (red, green);
+
+main() is int {
+    let out = Stdout();
+    let c is Color = Color.blue;
+    out.writeln("unreachable");
+    0;
+}

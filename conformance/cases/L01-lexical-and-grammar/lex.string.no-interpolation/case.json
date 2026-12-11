@@ -10,12 +10,6 @@
       "aspects": [
         "boundary"
       ]
-    },
-    {
-      "contract": "GRAM.REMOVED-SYNTAX",
-      "aspects": [
-        "invalid"
-      ]
     }
   ],
   "mode": "run",
@@ -36,8 +30,10 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-llm-context-1.0.md#2",
-    "docs/okkama-spec-11072026.md#4.2"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-021"
   ],
   "budget": {
     "timeout_s": 30
@@ -46,5 +42,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "There is no string interpolation; `$`, `{` and `}` inside a string literal are ordinary characters."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "The invalid credit for GRAM.REMOVED-SYNTAX was removed: a passing program rejects nothing (#1400, MECH-04)."
 }

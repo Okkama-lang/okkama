@@ -30,8 +30,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.6",
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.1"
   ],
   "budget": {
     "timeout_s": 30

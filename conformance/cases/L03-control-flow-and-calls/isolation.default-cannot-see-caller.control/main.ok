@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Widget {
+    has size is int = 1;
+    Widget();
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 5;
+    let w = Widget();
+    out.writeln("unreachable");
+    0;
+}

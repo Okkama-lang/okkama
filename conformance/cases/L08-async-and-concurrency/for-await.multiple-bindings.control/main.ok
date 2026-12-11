@@ -1,0 +1,2 @@
+module app v1.0.0;
+object S { S(); async next() is Maybe<int> { Maybe.none; } } async main() is int { for await S() -> a {} 0; }

@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.one-file.two-files-one-module",
+  "title": "two files that declare one module name are refused, even as v1 and v2",
+  "purpose": "MECH-13 j.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.ONE-FILE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "a/money.ok",
+    "b/money.ok"
+  ],
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "b/money.ok",
+        "line": 1
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#one-name-one-source",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 19 (One name, one source) and 19.7: a program uses one file per module name; the second file is refused before execution, which is also why major-version identity is not observable in one program (OUT-07)."
+  },
+  "status": "mandatory",
+  "control_of": "L06.one-file.two-files-one-module.control"
+}

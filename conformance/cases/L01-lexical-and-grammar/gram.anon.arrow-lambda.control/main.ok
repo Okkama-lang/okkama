@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    let f = (x is int) is int { x; };
+    0;
+}

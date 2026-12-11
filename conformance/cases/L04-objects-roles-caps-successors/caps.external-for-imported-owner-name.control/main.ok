@@ -1,0 +1,18 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Unknown {
+    Unknown();
+}
+
+cap Unknown::View {
+    x is int { 1; }
+}
+
+main() is int {
+    let out = Stdout();
+    let x = 1;
+    out.writeln("unreachable");
+    0;
+}

@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+const A = 1;
+const A = 2;
+
+main() is int {
+    A;
+}

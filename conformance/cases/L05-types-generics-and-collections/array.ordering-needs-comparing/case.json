@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.ordering-needs-comparing",
+  "title": "ordering() needs Comparing imported",
+  "purpose": "Without the role in scope the call is refused, and the message names the import (#952).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.4 and appendix B's preface: ordering() sorts through Comparing (import it); without the import the compiler names the import to add."
+  },
+  "status": "mandatory",
+  "control_of": "L05.array.ordering-needs-comparing.control"
+}

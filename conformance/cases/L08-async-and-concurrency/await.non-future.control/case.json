@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.await.non-future.control",
+  "title": "positive control of L08.await.non-future",
+  "purpose": "The fixture of L08.await.non-future with its one offending expression repaired (`let n = 5;` for `let n = await 5;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.AWAIT-CONTEXT",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L08.await.non-future",
+    "expected_basis": "The program of L08.await.non-future with `let n = 5;` in place of `let n = await 5;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

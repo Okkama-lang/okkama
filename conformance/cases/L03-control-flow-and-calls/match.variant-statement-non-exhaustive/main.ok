@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Stage = (draft, paid(amount is int));
+
+main() is int {
+    let out = Stdout();
+    let s is Stage = Stage.paid(5);
+    match s {
+        case Stage.draft { out.writeln("draft"); }
+    }
+    0;
+}

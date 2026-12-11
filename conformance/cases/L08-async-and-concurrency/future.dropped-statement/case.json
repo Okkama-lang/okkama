@@ -26,10 +26,17 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 14
+      }
     }
   },
   "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.6",
     "docs/OkkamaBible/chapters/en/13-actions.md"
   ],
   "budget": {
@@ -39,5 +46,6 @@
     "origin": "authored for #1194",
     "expected_basis": "Owner's decision of 2026-11-30 on #1194: an explicitly dropped lazy Future is a compile error; an unused binding (L08.future.never-awaited) and a dropped spawn result stay accepted."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L08.future.dropped-statement.control"
 }

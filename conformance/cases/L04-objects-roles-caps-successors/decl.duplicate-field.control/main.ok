@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box {
+    has n is int;
+    Box(:n);
+}
+
+main() is int {
+    let out = Stdout();
+    let x = 1;
+    out.writeln("unreachable");
+    0;
+}

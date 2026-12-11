@@ -30,14 +30,16 @@
       ],
       "categories": [
         "panic"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.6.1"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.10"
   ],
   "budget": {
     "timeout_s": 30

@@ -31,15 +31,16 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "NotFound"
+      "error_type": "NotFound",
+      "exit_status": 1
     },
     "stdout": {
       "text": "working\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#3",
-    "docs/okkama-spec-11072026.md#20"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
   ],
   "budget": {
     "timeout_s": 30

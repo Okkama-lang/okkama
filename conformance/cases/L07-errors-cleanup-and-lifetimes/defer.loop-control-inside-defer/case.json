@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.defer.loop-control-inside-defer",
+  "title": "next and last may target a loop inside a defer",
+  "purpose": "Grid E04 (approved, #1246): loop control that stays inside the deferred code.",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "DEFER.EXITS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.NEXT-LAST",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "body 0\ncleanup 0\nbody 1\ncleanup 1\ninner 0 0\ninner 0 2\ninner 1 0\ninner 1 2\nafter\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "#1400 E04 and language.md 5: a deferred `loop { \u2026 last; }` ends only itself and the outer loop runs both iterations; `next` in a for inside the deferred loop skips j == 1; deferred code runs as each iteration's block ends."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } object Identity<U> { has b is Box<() is U>; has f is Box<Future<U>>; Identity(:b, :f); } main() is int { let i is Identity<any> = panic "unused"; 0; }

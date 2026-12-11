@@ -1,0 +1,10 @@
+module payments v1.0.0;
+
+role Debugging {
+    debug() is int;
+}
+
+object Connection does Debugging {
+    Connection();
+    debug() is int { 1; }
+}

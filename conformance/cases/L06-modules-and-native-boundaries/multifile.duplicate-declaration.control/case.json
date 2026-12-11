@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.multifile.duplicate-declaration.control",
+  "title": "positive control of L06.multifile.duplicate-declaration",
+  "purpose": "The fixture of L06.multifile.duplicate-declaration with its one offending expression repaired (`object Farewell {\n    Farewell();\n}\n` for `object Greeter {\n    Greeter();\n}\n`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.MULTI-FILE",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "MOD.DUPLICATES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok",
+    "part.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#multi-file-modules",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.multifile.duplicate-declaration",
+    "expected_basis": "The program of L06.multifile.duplicate-declaration with `object Farewell {\n    Farewell();\n}\n` in place of `object Greeter {\n    Greeter();\n}\n`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

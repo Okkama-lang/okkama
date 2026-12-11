@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Loop {
+    Loop();
+    spin(n is int) is int { n; }
+}
+
+main() is int {
+    Loop().spin(0);
+}

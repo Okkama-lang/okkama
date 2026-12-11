@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(2.5.round().string(), " ", (-2.5).round().string(), " ", 0.5.round().string(), " ", (-0.5).round().string());
+    out.writeln(5.pow(0).string(), " ", rat(2, 3).pow(-2).string(), " ", 0.clamp(0, 10).string(), " ", 10.clamp(0, 10).string());
+    out.writeln((-2.5).floor().string(), " ", (-2.5).ceil().string(), " ", 0.0.sqrt().string());
+    0;
+}

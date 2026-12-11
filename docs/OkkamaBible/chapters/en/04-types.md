@@ -166,10 +166,12 @@ fields are interchangeable everywhere a program can observe them.
 - **Collections compare element by element.** Arrays are equal when they
   have the same length and equal elements in order; maps when they have the
   same keys with equal values.
-- **Values behind a role** are equal when they are the same kind of object
-  with equal fields. A `Square` and a `Circle` behind `Shape` are simply
-  unequal: the comparison is allowed, because both are `Shape` values, and
-  its answer is `false`.
+- **Values behind a role do not compare.** A role promises actions, not
+  what an equality would look at, so `first == second` on two `Shape` values
+  is a compile-time error, and so is comparing an array, a map, an object or
+  an enum payload that holds a role. The program compares what the role
+  answers, `first.area() == second.area()`, or a value it chooses for the
+  purpose (Chapter 14).
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
   true: both are the rational one half. A `float` is equal only to the same
   binary64 value, so `0.1 + 0.2 == 0.3` is false (Chapter 5).
@@ -233,8 +235,9 @@ The Okkama compiler checks, before anything runs:
 - that conditions are `bool`, successors are used, fields are not accessed
   from outside, and objects that claim a role implement all of it;
 - that a `match` used as a value covers every case of its enum, so that it
-  always produces one (a non-exhaustive `match` used as a statement is
-  allowed, and the editor flags it with a lint).
+  always produces one, and that a `match` over a variant covers every case
+  even as a statement (a non-exhaustive statement `match` over a plain enum
+  is allowed, and the editor flags it with a lint).
 
 Three short programs show what such a refusal looks like. The first
 multiplies a count by a price:

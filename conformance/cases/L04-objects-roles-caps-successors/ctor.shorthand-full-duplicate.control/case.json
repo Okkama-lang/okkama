@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.ctor.shorthand-full-duplicate.control",
+  "title": "positive control of L04.ctor.shorthand-full-duplicate",
+  "purpose": "The fixture of L04.ctor.shorthand-full-duplicate with its one offending expression repaired (`Point(left is int) { x = left; y = 0; }` for `Point(left is int, top is int) { x = left; y = top; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.CONSTRUCTORS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.ctor.shorthand-full-duplicate",
+    "expected_basis": "The program of L04.ctor.shorthand-full-duplicate with `Point(left is int) { x = left; y = 0; }` in place of `Point(left is int, top is int) { x = left; y = top; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let xs is @int = [];
+    let m is Maybe<int> = Maybe.none;
+    let n = 1 + m else 0;
+    out.writeln(n.string());
+    let ys = [5];
+    out.writeln((2 * ys[0] else 7).string(), " ", (2 * ys[3] else 7).string());
+    0;
+}

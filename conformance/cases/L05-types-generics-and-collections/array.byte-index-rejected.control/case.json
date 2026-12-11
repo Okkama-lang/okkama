@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.byte-index-rejected.control",
+  "title": "positive control of L05.array.byte-index-rejected",
+  "purpose": "The fixture of L05.array.byte-index-rejected with its one offending expression repaired (`[byte(1).int()]` for `[byte(1)]`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "VAL.BYTE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.array.byte-index-rejected",
+    "expected_basis": "The program of L05.array.byte-index-rejected with `[byte(1).int()]` in place of `[byte(1)]`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -118,6 +118,14 @@
       "text": "LICENSE.unicode"
     },
     {
+      "name": "Unicode Character Database, regex property tables",
+      "version": "17.0.0",
+      "license": "Unicode-3.0",
+      "source": "UCD 17.0.0 files from unicode.org (tools/data/ucd-17.0.0/manifest.json, SHA-256 pinned) by tools/generate-unicode-properties.py",
+      "in": "okkama-runtime-core/src/regex_dialect/unicode.rs (in every binary that links okkama-runtime-core)",
+      "text": "LICENSE.unicode"
+    },
+    {
       "name": "Unicode IDNA Mapping Table (UTS #46) and Bidi_Class/Joining_Type",
       "version": "as in Net::IDN::UTS46 2.591 and Perl's Unicode::UCD",
       "license": "Unicode-3.0",

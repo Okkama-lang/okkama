@@ -27,21 +27,25 @@
         "check"
       ],
       "categories": [
-        "resolution",
-        "semantic"
+        "resolution"
       ],
-      "justification": "Selecting a hidden name is an import resolution failure, reported like a missing take name; either category is a static rejection."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.1.2"
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #153",
-    "expected_basis": "spec 5.1.2: hidden const keeps the constant inside its module."
+    "expected_basis": "spec 5.1.2: hidden const keeps the constant inside its module. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L06.const.hidden-take-rejected.control"
 }

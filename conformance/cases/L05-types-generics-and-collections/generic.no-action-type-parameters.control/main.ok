@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Tool {
+    Tool();
+    same(x is int) is int { x; }
+}
+
+main() is int {
+    0;
+}

@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Compared<T> { Compared(); equal(a is T, b is T) is bool { [a] - [b] == []; } } main() is int { let instance is Compared<int> = Compared(); 0; }

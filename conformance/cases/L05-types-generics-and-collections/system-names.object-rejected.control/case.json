@@ -1,0 +1,34 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.system-names.object-rejected.control",
+  "title": "positive control of L05.system-names.object-rejected",
+  "purpose": "The fixture of L05.system-names.object-rejected with its one offending expression repaired (`object Perhaps {\n    Perhaps();` for `object Maybe {\n    Maybe();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.SYSTEM-NAMES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.system-names.object-rejected",
+    "expected_basis": "The program of L05.system-names.object-rejected with `object Perhaps {\n    Perhaps();` in place of `object Maybe {\n    Maybe();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

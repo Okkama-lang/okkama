@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.spawn.worker-rejects-objects.control",
+  "title": "positive control of L08.spawn.worker-rejects-objects",
+  "purpose": "The fixture of L08.spawn.worker-rejects-objects with its one offending expression repaired (`describe(item is int) is int` for `describe(item is Item) is int`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SPAWN-WORKER",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4",
+    "docs/OkkamaBible/chapters/en/21-processes.md#21.5.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L08.spawn.worker-rejects-objects",
+    "expected_basis": "The program of L08.spawn.worker-rejects-objects with `describe(item is int) is int` in place of `describe(item is Item) is int`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

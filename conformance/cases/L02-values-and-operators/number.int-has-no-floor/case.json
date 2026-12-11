@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.number.int-has-no-floor",
+  "title": "floor is a float action; an int has none",
+  "purpose": "The float-only actions are refused on an int before execution.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.NUMBER-ACTIONS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1: floor() is among the eleven actions of float only; Bible 4.9: types are checked before execution."
+  },
+  "status": "mandatory",
+  "control_of": "L02.number.int-has-no-floor.control"
+}
