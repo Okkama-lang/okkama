@@ -46,6 +46,45 @@ inspection (`--keep failed`).
 The Rust adapter uses Sparrow. Removed engines are rejected (#584, #585).
 Results for one engine do not establish support in another. The selected engine appears in each run's adapter configuration.
 
+## The language report and the language gate (#1400)
+
+The 0.8.0 gate is about the language alone. Contracts carry a `scope`; the gate profile
+`profiles/language-core.json` counts only `scope: language` contracts and the mandatory cases that are
+evidence for them (a case importing a std module outside the profile's `std_allow_list`, or needing an
+environment outside its `environment_within`, is cross-surface and proves no language rule). It needs one
+run per engine it names, from the same suite tree and the same implementation revision. The Rust adapter
+reports the engine in `--info`: `sparrow-interpreter` under `SPARROW_CORE_INTERPRET=1`, otherwise
+`sparrow-jit`.
+
+```sh
+cd conformance
+T=/path/to/target        # e.g. okkama-work/t-<worktree>
+CARGO_NET_OFFLINE=true ./ocs run --adapter adapters/rust/adapter.json --profile language-core \
+  --adapter-env OCS_RUST_TARGET_DIR=$T -j 4 --quiet --out reports/runs/lang-jit
+CARGO_NET_OFFLINE=true ./ocs run --adapter adapters/rust/adapter.json --profile language-core \
+  --adapter-env OCS_RUST_TARGET_DIR=$T --adapter-env SPARROW_CORE_INTERPRET=1 --timeout-scale 4 \
+  -j 4 --quiet --out reports/runs/lang-interp
+
+./ocs report --results reports/runs/lang-jit --results reports/runs/lang-interp --out reports/language
+./ocs gate --profile language-core --results reports/runs/lang-jit --results reports/runs/lang-interp
+```
+
+`--profile language-core` runs only the language evidence; a `full-release` run (as the Wave runs it)
+serves the report and the gate as well. `ocs report` writes `language-report.json` and
+`language-report.md`: per contract, aspect and engine one verdict of `missing-mapping`, `not-run`,
+`skipped`, `unsupported`, `failing` or `passing`, with the suite tree, git commit and implementation
+revision of each run. `ocs gate --profile language-core` is PASSED only when every required aspect is
+passing on every engine and nothing else is open; each reason it prints is one missing piece of evidence.
+`ocs validate` prints the language scope's counts (contracts, required aspects, missing mappings,
+evidence and cross-surface cases) on every run.
+
+Updating obligations: a new language rule gets a contract with `scope: language`, anchored references
+(`docs/agents/language.md#3.4`, `docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness`, `#NNNN` for an
+owner ruling) and, for each aspect, `required` or an N/A whose reason is specific to the rule; its cases
+map to it in the same change. A count is not coverage: the report says what each mapped case proves on
+each engine, and `runner-tests/test_runner.py` (`LanguageGateBehaviour`) proves the gate fails on a
+missing mapping, a missing engine run, skipped or unsupported evidence and a wrong expected result.
+
 ## Locating the implementation and the standard library
 
 * The standard library root defaults to `../std` (relative to this directory,

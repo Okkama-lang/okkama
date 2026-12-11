@@ -23,8 +23,13 @@ def respond(path, mode, **fields):
 
 def main(argv):
     if argv == ["--info"]:
-        print(json.dumps({"implementation": "fake", "revision": {"behavior": os.environ.get("OCS_FAKE_BEHAVIOR")},
-                          "modes": ["parse", "check", "run", "test"]}))
+        # The engine label and revision model an implementation with two engine modes (#1400): the
+        # language gate groups runs by engine and requires one revision across them.
+        info = {"implementation": "fake", "revision": {"revision": os.environ.get("OCS_FAKE_REVISION", "r1")},
+                "modes": ["parse", "check", "run", "test"]}
+        if os.environ.get("OCS_FAKE_ENGINE"):
+            info["engine"] = os.environ["OCS_FAKE_ENGINE"]
+        print(json.dumps(info))
         return 0
     opts = dict(zip(argv[::2], argv[1::2]))
     req = json.load(open(opts["--request"]))

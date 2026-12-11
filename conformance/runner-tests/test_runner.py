@@ -91,6 +91,9 @@ class MiniSuite(object):
         self.profile("everything", "release-member", {"levels": list(model.LEVELS), "environment_within":
                                                       ["stdout", "stderr", "sqlite"]})
         self.profile("full-release", "release-gate", {"levels": list(model.LEVELS)}, members=["everything"])
+        self.profile("language-core", "language-gate", {"levels": list(model.LEVELS)},
+                     engines=["jit", "interp"], std_allow_list=["io/stdout"],
+                     environment_within=["stdout", "stderr"])
 
     def contracts(self, items, scope="language"):
         json.dump({"schema": "ocs-contracts/2", "family": "T", "scope": scope, "contracts": items},
@@ -136,6 +139,17 @@ class MiniSuite(object):
                 r = json.loads(line)
                 recs[r["id"]] = r
         return recs["L00." + cid], recs, p
+
+    def run_engine(self, name, engine, behavior="success", extra_env=None, extra=()):
+        """A run of the whole mini suite by one engine of the fake implementation."""
+        out = os.path.join(self.root, "reports", name)
+        env = {"OCS_FAKE_ENGINE": engine}
+        env.update(extra_env or {})
+        p = self.ocs("run", "--adapter", "adapters/fake/adapter.json", "--profile", "full-release", "--out", out,
+                     "--quiet", "--keep", "none", *extra, behavior=behavior, extra_env=env)
+        if not os.path.exists(os.path.join(out, "results.jsonl")):
+            raise AssertionError("no results: " + p.stdout)
+        return out
 
     def close(self):
         shutil.rmtree(self.base, ignore_errors=True)
@@ -526,6 +540,139 @@ class ContractInventoryValidation(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("aspect boundary has a blanket N/A", out)
 
+
+
+class LanguageGateBehaviour(unittest.TestCase):
+    """#1400 slice 2 (MECH-02, MECH-20): the language gate fails for each missing piece of evidence and
+    passes for a complete fixture. Every fixture runs the fake implementation's two engines."""
+
+    def gate(self, s, runs, profile="language-core"):
+        args = ["gate", "--profile", profile]
+        for r in runs:
+            args += ["--results", r]
+        g = s.ocs(*args)
+        return g.returncode, g.stdout
+
+    def both(self, s, interp_behavior=None, interp_env=None, interp_extra=(), behavior="success", env=None):
+        jit = s.run_engine("jit", "jit", behavior=behavior, extra_env=env)
+        interp = s.run_engine("interp", "interp", behavior=interp_behavior or behavior, extra_env=dict(env or {}, **(interp_env or {})),
+                              extra=interp_extra)
+        return jit, interp
+
+    def test_complete_fixture_passes(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s))
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Language gate language-core: PASSED", out)
+        finally:
+            s.close()
+
+    def test_missing_mapping_fails(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE"), contract("T.TWO")])
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("missing mapping: 1 required aspects of language contracts have no evidence case (T.TWO [normal])", out)
+        finally:
+            s.close()
+
+    def test_missing_engine_run_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            jit, _ = self.both(s)
+            rc, out = self.gate(s, [jit])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp has no run", out)
+        finally:
+            s.close()
+
+    def test_unsupported_evidence_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s, interp_behavior="unsupported"))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp: 0/1 language cases PASS (1 UNSUPPORTED)", out)
+        finally:
+            s.close()
+
+    def test_skipped_evidence_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            s.add("two", base_case("two"))
+            rc, out = self.gate(s, self.both(s, interp_extra=("--case", "L00.one")))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine interp: 1/2 language cases PASS (1 NOT_RUN)", out)
+            self.assertNotIn("engine jit:", out)
+        finally:
+            s.close()
+
+    def test_wrong_expected_result_fails(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one", expect={"outcome": "success", "exit_status": 0, "stdout": {"text": "hellp\n"}}))
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine jit: 0/1 language cases PASS (1 FAIL)", out)
+            self.assertIn("engine interp: 0/1 language cases PASS (1 FAIL)", out)
+        finally:
+            s.close()
+
+    def test_runs_of_different_revisions_fail(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            rc, out = self.gate(s, self.both(s, interp_env={"OCS_FAKE_REVISION": "r2"}))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("different implementation revisions", out)
+        finally:
+            s.close()
+
+    def test_cross_surface_case_is_not_evidence(self):
+        s = MiniSuite()
+        try:
+            os.makedirs(os.path.join(s.root, "stdlib", "db"))
+            open(os.path.join(s.root, "stdlib", "db", "sqlite.ok"), "w").write("module db/sqlite;\n")
+            src = 'module app v1.0.0;\n\nimport "db/sqlite";\n\nmain() is int {\n    0;\n}\n'
+            s.add("one", base_case("one"), files={"main.ok": src})
+            rc, out = self.gate(s, self.both(s))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("missing mapping: 1 required aspects", out)
+            r = s.ocs("report", "--results", os.path.join(s.root, "reports", "jit"), "--out",
+                      os.path.join(s.root, "reports", "lang"))
+            self.assertEqual(r.returncode, 0, r.stdout)
+            doc = json.load(open(os.path.join(s.root, "reports", "lang", "language-report.json")))
+            self.assertIn("db/sqlite", doc["cross_surface_cases"]["L00.one"][0])
+        finally:
+            s.close()
+
+    def test_report_gives_a_verdict_per_contract_and_engine(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE"), contract("T.TWO")])
+            s.add("one", base_case("one"))
+            jit, interp = self.both(s, interp_behavior="unsupported")
+            out = os.path.join(s.root, "reports", "lang")
+            r = s.ocs("report", "--results", jit, "--results", interp, "--out", out)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            doc = json.load(open(os.path.join(out, "language-report.json")))
+            rows = {row["contract"]: row for row in doc["contracts"]}
+            self.assertEqual(rows["T.ONE"]["verdict"], {"interp": "unsupported", "jit": "passing"})
+            self.assertEqual(rows["T.TWO"]["verdict"], {"interp": "missing-mapping", "jit": "missing-mapping"})
+            self.assertEqual(rows["T.ONE"]["aspects"]["normal"]["engines"]["jit"]["cases"], {"L00.one": "passing"})
+            self.assertIn("| jit |", open(os.path.join(out, "language-report.md")).read())
+            # Without results every mapped case is "not-run", never passing.
+            r = s.ocs("report", "--out", out)
+            doc = json.load(open(os.path.join(out, "language-report.json")))
+            self.assertEqual(doc["engines_reported"], [])
+        finally:
+            s.close()
 
 
 class ModelValidation(unittest.TestCase):

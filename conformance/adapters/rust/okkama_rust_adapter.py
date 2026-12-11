@@ -211,12 +211,25 @@ def probe_uncached(engine="sparrow"):
     return ev
 
 
+def engine_mode():
+    """The engine label of the language gate: Sparrow's interpreter or its JIT (#1400, MECH-02).
+
+    SPARROW_CORE_INTERPRET follows the switch rule of okkama-devtrace env_switch: off when unset, empty or
+    0/false/off/no in any case, on otherwise.
+    """
+    value = os.environ.get("SPARROW_CORE_INTERPRET", "")
+    if value.strip().lower() in ("", "0", "false", "off", "no"):
+        return "sparrow-jit"
+    return "sparrow-interpreter"
+
+
 def main(argv):
     if argv == ["--info"]:
         ev = probe()
         print(json.dumps({
             "protocol": PROTOCOL,
             "adapter": {"name": "okkama-rust", "version": "1"},
+            "engine": engine_mode(),
             "implementation": "okkama-rs (Rust implementation, in development)",
             "revision": {"git_head": ev.get("git_head"), "status_entries": ev.get("git_status_entries")},
             "configuration": {k: ev.get(k) for k in ("root", "cargo", "binary", "rust_sources", "build_exit", "engine",

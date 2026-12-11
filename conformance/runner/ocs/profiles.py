@@ -6,6 +6,9 @@ import socket
 from .model import ENVIRONMENT_TAGS, LEVELS, MODES, PROFILE_SCHEMA, CaseError, load_json
 
 
+PROFILE_KINDS = ("milestone", "release-member", "release-gate", "language-gate", "informative", "benchmark")
+
+
 class Profile(object):
     def __init__(self, path, data):
         self.path = path
@@ -40,8 +43,7 @@ def validate_profile(data, path):
         "unsupported schema %r (this runner reads %s)" % (data.get("schema"), PROFILE_SCHEMA))
     for key in ("name", "description", "select", "kind"):
         req(key in data, "missing %s" % key)
-    req(data["kind"] in ("milestone", "release-member", "release-gate", "informative", "benchmark"),
-        "kind must be milestone/release-member/release-gate/informative/benchmark")
+    req(data["kind"] in PROFILE_KINDS, "kind must be one of %s" % (PROFILE_KINDS,))
     sel = data["select"]
     req(isinstance(sel.get("levels"), list) and sel["levels"] and all(l in LEVELS for l in sel["levels"]),
         "select.levels must list known levels")
@@ -57,6 +59,18 @@ def validate_profile(data, path):
         "unknown select keys")
     if data["kind"] == "release-gate":
         req(isinstance(data.get("members"), list) and data["members"], "release gate must list member profiles")
+    extra = set(data) - {"schema", "name", "kind", "description", "select", "members", "notes"}
+    if data["kind"] == "language-gate":
+        # Selection is by contract scope, not by level (#1400): `select` only bounds the levels.
+        req(isinstance(data.get("engines"), list) and data["engines"]
+            and all(isinstance(e, str) and e for e in data["engines"]), "a language gate names its engines")
+        req(isinstance(data.get("std_allow_list"), list) and all(isinstance(m, str) for m in data["std_allow_list"]),
+            "a language gate lists the std modules a language case may import (std_allow_list)")
+        for t in data.get("environment_within", []):
+            req(t in ENVIRONMENT_TAGS, "unknown environment tag %s" % t)
+        extra -= {"engines", "std_allow_list", "environment_within", "scope"}
+        req(data.get("scope", "language") == "language", "a language gate selects scope language")
+    req(not extra, "unknown profile keys %s" % sorted(extra))
 
 
 def load_profiles(suite_root):

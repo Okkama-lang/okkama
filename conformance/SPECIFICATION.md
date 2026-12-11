@@ -53,6 +53,16 @@ date; standard-library root and tree hash; the gate profile and its members;
 platform/environment; implementation name, revision and configuration
 (`ocs gate --out` writes exactly these fields).
 
+The **language gate** (`profiles/language-core.json`, #1400) is a separate claim
+about the language alone. It passes only when, for every engine the profile
+names, a run of the same suite tree and the same implementation revision has
+PASS for every mandatory case that is evidence for a `scope: language` contract;
+every required aspect of those contracts has evidence; no such contract is
+unresolved or deferred; and their references resolve. A case that imports a
+standard module outside the profile's `std_allow_list`, or needs an environment
+outside its `environment_within`, is cross-surface: it is not evidence for a
+language rule. `ocs report` writes the per-rule, per-engine verdicts.
+
 A **milestone** (`bootstrap`, `frontend`) or a single **release-member**
 profile can pass on its own; its report says "not a release claim" and MUST
 NOT be summarised as language conformance. "100 % conformant to this suite

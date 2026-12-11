@@ -13,6 +13,7 @@ SUITE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SUITE, "runner"))
 from ocs import model  # noqa: E402
 from ocs.judge import ADAPTER_OUTCOMES  # noqa: E402
+from ocs.profiles import PROFILE_KINDS  # noqa: E402
 
 D = "https://json-schema.org/draft/2020-12/schema"
 OUT = os.path.join(SUITE, "schema")
@@ -31,12 +32,16 @@ def output_spec():
             "justification": {"type": "string", "minLength": 1}}}]}
 
 
-def stage_spec(stages):
-    return {"type": "object", "required": ["stages", "categories"], "additionalProperties": False, "properties": {
+def stage_spec(stages, line=False):
+    props = {
         "stages": {"type": "array", "minItems": 1, "items": {"enum": list(stages)}},
         "categories": {"type": "array", "minItems": 1, "items": {"enum": list(model.CATEGORIES)}},
         "error_type": {"type": "string"},
-        "justification": {"type": "string"}}}
+        "justification": {"type": "string"}}
+    if line:
+        props["line"] = {"type": "object", "required": ["file", "line"], "additionalProperties": False,
+                         "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}}
+    return {"type": "object", "required": ["stages", "categories"], "additionalProperties": False, "properties": props}
 
 
 case = {
@@ -110,8 +115,12 @@ config = {"$schema": D, "$id": "ocs-adapter-config/2", "title": "Adapter configu
 profile = {"$schema": D, "$id": "ocs-profile/2", "title": "Profile", "type": "object",
            "required": ["schema", "name", "kind", "description", "select"],
            "properties": {"schema": {"const": model.PROFILE_SCHEMA}, "name": {"type": "string"},
-                          "kind": {"enum": ["milestone", "release-member", "release-gate", "informative", "benchmark"]},
+                          "kind": {"enum": list(PROFILE_KINDS)},
                           "description": {"type": "string"}, "members": {"type": "array", "items": {"type": "string"}},
+                          "notes": {"type": "string"}, "scope": {"const": "language"},
+                          "engines": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                          "std_allow_list": {"type": "array", "items": {"type": "string"}},
+                          "environment_within": {"type": "array", "items": {"enum": list(model.ENVIRONMENT_TAGS)}},
                           "select": {"type": "object", "required": ["levels"], "additionalProperties": False, "properties": {
                               "levels": {"type": "array", "items": {"enum": sorted(model.LEVELS)}},
                               "modes": {"type": "array", "items": {"enum": list(model.MODES)}},
