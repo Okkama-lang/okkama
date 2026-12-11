@@ -1860,6 +1860,38 @@ fn constants_are_computed_by_the_compiler() {
     }
 }
 
+/// A public constant is a public position (#1435, Bible 19.5): its type,
+/// inferred or declared, alone or inside a collection, may not reach a
+/// hidden type; `hidden const` may.
+#[test]
+fn public_constants_do_not_expose_hidden_types() {
+    let decls = "hidden enum Secret = (a, b); enum Open = (x, y);";
+    for constant in [
+        "const DEFAULT = Secret.a;",
+        "const DEFAULT is Secret = Secret.a;",
+        "const DEFAULT = [Secret.a, Secret.b];",
+        "const DEFAULT is @Secret = [];",
+        "const DEFAULT = [Secret.a: \"leaked\"];",
+        "const DEFAULT = [\"kept\": [Secret.b]];",
+    ] {
+        let found = messages(&format!("{decls} {constant} main() is int {{ 0; }}"));
+        assert_eq!(
+            found,
+            ["Public constant \"DEFAULT\" exposes hidden type \"Secret\""],
+            "{constant}"
+        );
+    }
+    for constant in [
+        "hidden const DEFAULT = Secret.a;",
+        "hidden const DEFAULT is @Secret = [Secret.a];",
+        "const DEFAULT = Open.x;",
+        "const DEFAULT = [Open.x: 1];",
+    ] {
+        let found = messages(&format!("{decls} {constant} main() is int {{ 0; }}"));
+        assert!(found.is_empty(), "{constant}: {found:?}");
+    }
+}
+
 #[test]
 fn positional_calls_of_shorthand_constructors_name_the_named_form() {
     // #311: reported before generic inference and before the arguments.

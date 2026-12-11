@@ -10,7 +10,6 @@ use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
 use crate::source::Span;
 use crate::syntax::ast;
-use crate::syntax::token::Radix;
 
 impl Checker<'_, '_> {
     /// Выражение в позиции значения: ошибка, если значения нет.
@@ -1841,6 +1840,7 @@ impl Checker<'_, '_> {
             ExprKind::Call {
                 callee: crate::analysis::thir::Callee::Method { receiver, .. },
                 args,
+                ..
             } => {
                 if let ExprKind::Call { args: ctor, .. } = &receiver.kind {
                     types.extend(ctor.iter().map(Self::ty_of));
@@ -2040,10 +2040,7 @@ impl Checker<'_, '_> {
 }
 
 fn int_value(literal: &crate::syntax::token::IntLiteral) -> Option<IntValue> {
-    match literal.radix {
-        Radix::Decimal => IntValue::from_decimal_digits(&literal.digits),
-        Radix::Binary | Radix::Hexadecimal => literal.to_u128().map(IntValue::from_u128),
-    }
+    literal.value()
 }
 
 /// Конечный binary64 литерала `whole.fraction[e±exponent]`; экспонента любой

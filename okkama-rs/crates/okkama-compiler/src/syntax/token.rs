@@ -357,9 +357,8 @@ impl Radix {
 }
 
 /// An integer literal: its radix and its digits without prefix and without
-/// `_` separators. The digits are kept as text; whether the value fits a
-/// runtime `int` is decided later (the lexer only enforces the based-literal
-/// limit that the grammar states explicitly).
+/// `_` separators. The digits are kept as text; every literal is an exact
+/// `int` of any width, based ones too (#1433).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IntLiteral {
     pub radix: Radix,
@@ -367,14 +366,10 @@ pub struct IntLiteral {
 }
 
 impl IntLiteral {
-    /// The exact value, or `None` when it exceeds `u128`.
-    pub fn to_u128(&self) -> Option<u128> {
-        let radix = self.radix.value();
-        self.digits.chars().try_fold(0u128, |acc, ch| {
-            let digit = ch.to_digit(radix)?;
-            acc.checked_mul(u128::from(radix))?
-                .checked_add(u128::from(digit))
-        })
+    /// The exact value, of any width in every radix (#1433); `None` only for
+    /// digits the radix does not have, which the lexer has already reported.
+    pub fn value(&self) -> Option<okkama_runtime_core::IntValue> {
+        okkama_runtime_core::IntValue::from_radix_digits(&self.digits, self.radix.value())
     }
 }
 
@@ -518,16 +513,25 @@ mod tests {
     }
 
     #[test]
-    fn integer_values_are_exact_and_overflow_aware() {
-        let hex = IntLiteral {
-            radix: Radix::Hexadecimal,
-            digits: "7FFFFFFFFFFFFFFF".into(),
+    fn integer_values_are_exact_in_every_radix() {
+        let value = |radix, digits: &str| {
+            IntLiteral { radix, digits: digits.into() }
+                .value()
+                .map(|value| value.to_string())
         };
-        assert_eq!(hex.to_u128(), Some(i64::MAX as u128));
-        let huge = IntLiteral {
-            radix: Radix::Decimal,
-            digits: "9".repeat(60),
-        };
-        assert_eq!(huge.to_u128(), Option::None);
+        assert_eq!(value(Radix::Hexadecimal, "7FFFFFFFFFFFFFFF").as_deref(), Some("9223372036854775807"));
+        assert_eq!(value(Radix::Hexadecimal, "8000000000000000").as_deref(), Some("9223372036854775808"));
+        assert_eq!(value(Radix::Hexadecimal, "fF").as_deref(), Some("255"));
+        // 2^128 and 2^129: past u128 (#1433).
+        assert_eq!(
+            value(Radix::Hexadecimal, &format!("1{}", "0".repeat(32))).as_deref(),
+            Some("340282366920938463463374607431768211456")
+        );
+        assert_eq!(
+            value(Radix::Binary, &format!("1{}", "0".repeat(129))).as_deref(),
+            Some("680564733841876926926749214863536422912")
+        );
+        assert_eq!(value(Radix::Decimal, &"9".repeat(60)).as_deref(), Some(&*"9".repeat(60)));
+        assert_eq!(value(Radix::Binary, "102"), None);
     }
 }

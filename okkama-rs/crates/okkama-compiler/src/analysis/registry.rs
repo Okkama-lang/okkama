@@ -2303,7 +2303,7 @@ impl<'a> Registry<'a> {
     }
 
     /// Первый `hidden` тип внутри типа (с аргументами и элементами).
-    fn hidden_in(&self, ty: &Ty) -> Option<String> {
+    pub(super) fn hidden_in(&self, ty: &Ty) -> Option<String> {
         let own = |module: usize, name: &String| self.is_hidden(module, name).then(|| name.clone());
         match ty {
             Ty::Object(id, args) | Ty::Cap(id, args, _) => {

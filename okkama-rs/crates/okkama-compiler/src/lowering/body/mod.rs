@@ -2526,7 +2526,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::Try(body) => self.try_body(body, want, span),
             ExprKind::Block(block) => self.block(block, want),
             ExprKind::Panic(message) => self.panic(message, span),
-            ExprKind::Call { callee, args } => self.call(callee, args, expr, span),
+            ExprKind::Call { callee, args, order } => self.call(callee, args, order.as_deref(), expr, span),
             ExprKind::Array(parts) => self.array_literal(parts, expr, span),
             ExprKind::Map(entries) => self.map_literal(entries, expr, span),
             ExprKind::Index {
@@ -2863,6 +2863,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         receiver, method, ..
                     },
                 args,
+                order,
             } => {
                 let ExprKind::Call {
                     callee:
@@ -2873,6 +2874,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             given,
                         },
                     args: ctor_args,
+                    order: ctor_order,
                 } = &receiver.kind
                 else {
                     return Err(unsupported(span, "spawn of this receiver"));
@@ -2884,10 +2886,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if info.successor {
                     return Err(unsupported(span, "spawn of successor actions"));
                 }
-                let Some(mut values) = self.arguments(ctor_args, span)? else {
+                let Some(mut values) = self.arguments_in(ctor_args, ctor_order.as_deref(), span)? else {
                     return Ok(Out::Diverged);
                 };
-                let Some(rest) = self.arguments(args, span)? else {
+                let Some(rest) = self.arguments_in(args, order.as_deref(), span)? else {
                     return Ok(Out::Diverged);
                 };
                 values.extend(rest);

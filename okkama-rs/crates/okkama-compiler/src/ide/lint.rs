@@ -682,7 +682,7 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
                 walk_block(&catch.body, visit);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             match callee {
                 Callee::Method { receiver, .. }
                 | Callee::Role { receiver, .. }
@@ -896,7 +896,7 @@ fn children_of<'b>(
                 blocks.push(&catch.body);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             if let Callee::Method { receiver, .. }
             | Callee::Role { receiver, .. }
             | Callee::Builtin { receiver, .. } = callee

@@ -911,6 +911,7 @@ impl Checker<'_, '_> {
                     op,
                 },
                 args: values,
+                order: None,
             },
             ty: result,
             diverges,

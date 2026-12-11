@@ -649,9 +649,10 @@ still signed for `int`: `-1 >>> 0` is `-1`, and `1 << 63` is
 `-9223372036854775808`. `~0` is `int(-1)`; `~byte(0)` is `byte(255)`.
 
 Literals `0b1010_0011` and `0xFF` have type `int`; either prefix accepts
-uppercase letters too. They are nonnegative and limited to INT64_MAX;
-`_` is allowed only between digits. Bitwise `int` operands must fit signed
-64-bit range. These rules do not redefine overflow for ordinary arithmetic.
+uppercase letters too. They are nonnegative exact values of any width, like
+decimal literals (`0x8000_0000_0000_0000` is 2^63); `_` is allowed only
+between digits. Bitwise `int` operands must fit signed 64-bit range, so
+`0x8000_0000_0000_0000 & 1` fails at run time. These rules do not redefine overflow for ordinary arithmetic.
 
 ```okkama
 let enabled = 0b1010 | (1 << 2);        // 14
@@ -1116,8 +1117,9 @@ cash.add_bonus(bonus: 10);
 - Positional and named arguments must not be mixed in one call.
 - Duplicate named arguments, wrong arity, and unknown action names are
   errors.
-- Receiver and arguments evaluate exactly once, left to right, in the
-  *caller's* scope.
+- Receiver and arguments evaluate exactly once, left to right as written
+  (named ones in the order the call writes them), in the *caller's* scope;
+  left-out defaults evaluate after them, in declaration order.
 - **Default values.** Trailing parameters of an object's action or
   constructor may declare one: `greet(name is string, mark is string = "!")`.
   A call may leave them out — positionally from the end, or by name in any
@@ -3849,8 +3851,9 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 - A public declaration cannot name a hidden type where other modules see it:
   parameters and results of public actions (including collections, `Maybe`,
   successors, async and action types), constructor parameters, role
-  signatures, enum payloads, generic arguments and bounds, cap fields.
-  Hidden actions, fields and bodies may use hidden types.
+  signatures, enum payloads, generic arguments and bounds, cap fields, and
+  the type of a public constant, inferred or written (a hidden one needs
+  `hidden const`). Hidden actions, fields and bodies may use hidden types.
 - A public object cannot do a hidden role — the `does` list is part of its
   public contract. A hidden object may do public and hidden roles; that is how
   an implementation is hidden behind a contract.

@@ -372,9 +372,13 @@ pub enum ExprKind {
     Try(Box<Try>),
     Block(Block),
     Panic(Box<Expr>),
+    /// `args` are in parameter order. `order`, when present, is the order
+    /// they are evaluated in (#1434): named arguments as written, then
+    /// left-out defaults in declaration order; `None` is parameter order.
     Call {
         callee: Callee,
         args: Vec<Expr>,
+        order: Option<Box<[usize]>>,
     },
     Array(Vec<ArrayPart>),
     Map(Vec<(Expr, Expr)>),
@@ -777,7 +781,7 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         ExprKind::Try(found) => {
             block_uses_receiver(&found.body) || found.catches.iter().any(|catch| block_uses_receiver(&catch.body))
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             any(args)
                 || match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
@@ -875,6 +879,16 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
     }
 }
 
+/// A call's arguments in the order they are evaluated (#1434): `order`
+/// of [`ExprKind::Call`], or as listed.
+pub fn evaluation_order<'a>(args: &'a [Expr], order: Option<&'a [usize]>) -> impl Iterator<Item = (usize, &'a Expr)> + 'a {
+    let indices: Box<dyn Iterator<Item = usize> + 'a> = match order {
+        Some(order) => Box::new(order.iter().copied()),
+        None => Box::new(0..args.len()),
+    };
+    indices.map(move |index| (index, &args[index]))
+}
+
 /// How many times `body` names `local`: reads, rebinds and captures by an
 /// anonymous action. Lowering keeps a `reduce` accumulator in a builder only
 /// when every mention is one it can rewrite (#243). The walk names every
@@ -955,7 +969,7 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
         ExprKind::For { source, body, .. } => source_mentions(source, local) + block(body),
         ExprKind::Try(found) => block(&found.body) + found.catches.iter().map(|catch| block(&catch.body)).sum::<usize>(),
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             all(args)
                 + match callee {
                     Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
@@ -1135,7 +1149,7 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
                 each_block_expr(&catch.body, visit);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, .. } => {
             match callee {
                 Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
                     visit(receiver)

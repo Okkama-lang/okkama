@@ -1,35 +1,32 @@
 {
   "schema": "ocs-case/2",
   "id": "L01.lex.based.above-int64-max",
-  "title": "a based literal above INT64_MAX is rejected",
-  "purpose": "Invalid source is rejected before execution.",
+  "title": "based literals above INT64_MAX are exact values of any width",
+  "purpose": "Accept the construct and observe its result.",
   "level": "L01",
   "contracts": [
     {
       "contract": "LEX.BASED-LITERALS",
       "aspects": [
-        "invalid"
+        "boundary"
       ]
     }
   ],
-  "mode": "check",
+  "mode": "run",
   "sources": [
     "main.ok"
   ],
   "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
   "expect": {
-    "outcome": "reject",
-    "rejection": {
-      "stages": [
-        "parse"
-      ],
-      "categories": [
-        "syntax"
-      ],
-      "line": {
-        "file": "main.ok",
-        "line": 4
-      }
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "9223372036854775807\n9223372036854775808\ntrue\n-9223372036854775808\n-9223372036854775809\n340282366920938463463374607431768211456\n680564733841876926926749214863536422912\n5444517870735015415413993718908291383295\n340282366920938463463374607431768211456\n680564733841876926926749214863536422912\n18446744073709551615\n"
     }
   },
   "spec_refs": [
@@ -41,8 +38,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "bitwise guide: based literals are nonnegative and limited to INT64_MAX (0x8000000000000000 = 2^63). Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
+    "origin": "authored for OCS 0.1.0 from the cited contract text; converted to acceptance by #1433",
+    "expected_basis": "owner 2026-12-07 (#1400 row A05, #1433): 0x and 0b literals are exact arbitrary-precision int values like decimal ones, no INT64_MAX cap; values by exact calculation (2^63-1, 2^63, -2^63, -2^63-1, 2^128, 2^129, 2^132-1, 2^128, 2^129, 2^64-1)."
   },
   "status": "mandatory"
 }

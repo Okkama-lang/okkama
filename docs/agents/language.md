@@ -87,7 +87,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 
 | Literal | Examples | Notes |
 |---|---|---|
-| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | unbounded; `_` only between digits; no octal |
+| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | exact and unbounded in every base (`0x8000_0000_0000_0000` is 2^63); `_` only between digits; no octal |
 | `float` | `3.14`, `6.022e23`, `1.5E-3` | digits on both sides of `.`: no `.5`, no `1.` |
 | `string` | `"a\tb\n"`, `"caf\u{e9}"` | escapes `\n \r \t \\ \" \u{H…}`; may span lines; no interpolation |
 | raw `string` | ` ```C:\new "q"``` ` | no escapes; the first ` ``` ` closes it |
@@ -162,7 +162,8 @@ no import needed
 
 **Visibility.** A module-level declaration is public unless `hidden`
 (before `object`, `role`, `enum` or `const`). A public signature cannot name
-a hidden type. A hidden object may do a public role: a public role, a hidden
+a hidden type, and a public constant's type, inferred or written, cannot hold
+one: `const D = [Secret.a];` with a hidden `Secret` needs `hidden const`. A hidden object may do a public role: a public role, a hidden
 implementation and a public action returning the role is the usual way to
 hide an implementation.
 
@@ -271,7 +272,9 @@ for an action called for its effect. The value is the last expression.
 
 - `a, b is int` shares a type. Trailing parameters may have defaults,
   evaluated at each call in the declaring module.
-- Calls are positional or named (any order), never mixed.
+- Calls are positional or named (any order), never mixed. Arguments run as
+  written, named ones too; the defaults a call leaves out run after them, in
+  declaration order.
 - Overloads differ by parameter count, parameter types or variadic shape;
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;
@@ -1071,7 +1074,8 @@ block may shadow it.
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
 `...`. Bitwise operators bind tighter than comparisons. Conditions must be
-`bool`. Operands and arguments are evaluated left to right, once; only `&&`
+`bool`. Operands and arguments are evaluated left to right as written (named
+arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
 
 **`if`** has mandatory braces. As a value it needs `else` and one type in
@@ -1553,6 +1557,10 @@ end of main
 
 - The entry point is `main() is int` or `async main() is int` in the module
   that is run. It takes no parameters; its result is the exit status.
+  `okkama run` of a module without one is refused before anything runs
+  (`semantic error: Program requires main() declaration`); `okkama check`
+  accepts such a module, which is only imported, and `okkama run -t` runs its
+  tests.
 - Arguments: `cli/arguments`'s `ProcessArguments().strings()` (without the
   program name); `cli/command` parses options.
 - Output: `io/stdout` has `Stdout` and `Stderr`, whose `write(…)` and
