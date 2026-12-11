@@ -7,6 +7,17 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Working protocol: local fast checks, batch CI, two workers, In Testing (owner, 2026-12-12)
+
+- Whatever runs faster locally than in CI runs locally and is mandatory before a change goes into the pool
+  (release) branch: clippy and the tests of the touched crates (`-p <crate>`), the OCS cases and families of the
+  change on both engines. The test hook allows `-p` runs; workspace-wide runs, GC stress and the full-suite scripts
+  stay in CI. This replaces the 2026-11-17 narrow-only rule.
+- CI runs batches: about 7–10 tickets in the pool branch, then one CI/Wave run. No per-ticket CI before merge.
+- Two workers at most: the coordinator and one helper.
+- Board: a ticket done, verified locally and merged into the pool moves to In Testing; Done only after the batch
+  run is green. Never close a ticket to tidy the board.
+
 ## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
 
 - A private role behind a public value with a documented `==` gets a hidden closed form in
