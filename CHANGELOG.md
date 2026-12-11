@@ -6,8 +6,29 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+Okkama 0.7.9 makes equality a static rule. A role no longer compares structurally: a consumer that receives a
+`Pricing` cannot observe the implementation's fields through `==`, at any depth, in any container or at any
+comparison entry point (#1348). Against an explicit enum constructor, `==` compares the tag and only that case's
+fields. The release also brings literal subpatterns and guards in `match`, variants as map keys, `...` stubs,
+Unicode property classes in regexes, and the first executable coverage gate of the language rules (#1400).
+
+### Breaking
+
+- Language: values of a role type do not compare with `==`/`!=`, nor anything that holds a role (an object field,
+  an array, a map value, a variant payload, a generic argument). The same holds for `contains`, `index_of`, array
+  `-`, `test.is`/`test.isnt`, value patterns and `Atomic.compare_and_replace`. Compare what the role declares
+  instead (`a.price() == b.price()`). This supersedes the role equality of #299 (#1348, #1352).
+- Language: `any`, caps and opaque handles are refused at every statically visible depth, with the path to the
+  leaf in the message (`Cannot compare Order and Order: Order.pricing → Pricing is a role`) (#1349).
+- Language: a generic parameter that a body compares requires comparable arguments at every instantiation;
+  `Atomic<T>.compare_and_replace` requires a comparable `T` at the call, and `Atomic<T>` without it stays legal
+  (#1350).
+
 ### Added
 
+- Language: against an explicit enum constructor, `==` and `!=` are directed by it: a payload-free case
+  (`x == Payment.pending`, `m == Maybe.none`, either side) compares the tag only, and a case with a payload compares
+  the tag and then that case's fields. A binding, a constant or a call is not a constructor (#1349, #1348).
 - Language: `...` is a statement stub (#1402). An action whose body or branch is `...` still has its declaration
   and its other paths checked. Every launch writes `unimplemented at "file.ok" line N` to stderr for each stub site
   of the program it loads, before any user code runs, and `run -t` also covers test and fake bodies. Reaching a stub
@@ -41,6 +62,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- std: `os/port` waits on a private flag with `compare_and_replace` instead of comparing the outcome, which held an
+  opaque JSON node; `url/value`, `html/events` and `xml/parse` no longer rely on role equality. No public change
+  (#1351).
+- Language: a refused search's `else` fallback no longer adds `Optional fallback requires Maybe<T>` (#1439).
+- Conformance: the OCS endpoint's check mode analyses test and fake bodies, as `okkama check` does (#1440).
 - Language: a variant pattern on a value of a role type is refused with a message that names the role and the
   variant (`Variant pattern Coded.coded(code) cannot take apart a value of role type Error; …`) instead of
   `Undefined variable` (#1438).
