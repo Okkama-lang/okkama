@@ -1,5 +1,29 @@
 # State (update at the end of every task)
 
+## #1402 `...` stubs — feature/1402-stubs on release/079 2e916cd81 (2026-12-12)
+
+Worktree okkama-work/p-0790-1402, not pushed, not merged. Commits bc89d08f0 (implementation), 78e9f5cf3 (language
+reference §6.1), 606bc92b1 (VS Code 0.13.0), 8ff368004 (conformance CTRL.STUB + okkama-cli `stubs`), 19df87fc6
+(Bible 10.4 and appendix A, EN/RU).
+- Parser `StmtKind::Unimplemented` (`;` as an expression statement's); formatter keeps the written `;`; analysis
+  turns a stub into a panic whose message is `okkama_runtime_core::failure::unimplemented_message` (file as
+  diagnostics name it, one-based line) and keeps every site in `Registry::unimplemented` (bodies never lowered
+  too; `SourceModule::source` names the file); `ir::Module::unimplemented` → `Program::unimplemented`.
+- SPB 20: the site table after the tests (codec, assembler `unimplemented "FILE" N`); every `sparrow 19` header in
+  tests, fuzz, sparrow-wasm and the Sparrow book moved to 20 (book rebuilt, `build.py --check` passes).
+- Sparrow: `execute` and the test profile write one line per site to stderr (`stdout::write_error`, so captures,
+  the playground's sink and the conformance adapter see it) before any code; workers do not.
+- Verified: okkama-sparrow `--test codec` and `--lib codec|asm`; okkama-compiler `--test parser_statements`,
+  `--test analysis` (stub), `--test codegen` (an imported unused action leaves only its site), `--lib` formatter;
+  sparrow-core `--lib embedding` (order before the first write); okkama-cli `--test stubs` (run and exec of a
+  built `.spb`, JIT and `SPARROW_CORE_INTERPRET=1`, exact stderr); mutants red (checker without divergence, no
+  warning call). OCS in Docker (okkama-dev, Linux): `--case L03.stub` 8/8 PASS on the JIT and with
+  `SPARROW_CORE_INTERPRET=1`; L07.panic/L03.variadic neighbours 14/14. The run cases also built with `okkama
+  build` and run by `okkama exec` and `sparrow`, both engines (in the cage). docs/agents/check.py 36/36; Bible
+  `--check` of chapter 10; VS Code `perl t/grammar.t` and `node t/tokenization.cjs` (104/104).
+- Open for the owner: a stub that runs is a panic (bug class, no catch sees it), not a catchable error; see the
+  report of #1402. The CHANGELOG lines (root and vscode-okkama) are left to the merge.
+
 ## Release 0.7.8 — release/078 (2026-12-11)
 
 Board v0.7.8 complete. The packages #1272–#1279 live in their own repos and are not in the CHANGELOG: Telegram Bot

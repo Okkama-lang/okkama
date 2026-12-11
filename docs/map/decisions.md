@@ -7,6 +7,27 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## `...` stubs: how the sites are named, kept and warned of (#1402, 2026-12-12)
+
+Choices the owner's specification left open, settled in the implementation:
+- **The text is made in one place** (`okkama_runtime_core::failure::unimplemented_message`): the checker writes it
+  into the panic, Sparrow into each warning. A site is named as diagnostics name its file (the root as the user
+  gave it, an import relative to the current directory when under it, otherwise as found); a built `.spb` keeps
+  the name it was built with.
+- **One warning per site, not per line or message**: two stubs on one line warn twice. Order: modules as loaded
+  (imports first, the root's files last), then source order. The specification orders the warnings only before
+  user code, so conformance cases assert them as a partial order.
+- **The sites are a table of the artifact, SPB 20**, not code: an imported action nothing calls is never lowered,
+  and its site must still warn. A new table is an incompatible format change, so the version grows (the #1061
+  rule) and every assembly header moves with it; an optional trailing section was rejected because a 0.7.8
+  runtime would refuse such a file only by "trailing bytes".
+- **Who warns**: every launch that runs the program's code (`okkama run`, `okkama exec`, `sparrow`, `okkama run -t`
+  once per run, the playground, the conformance adapter), through the runtime's stderr writer, before any code.
+  Not `okkama check`, `lint` or the LSP (no lint rule, per the specification), and not a worker process (the
+  launch that started it already warned).
+- **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
+  expression an unpack. Variadic parameters and ranges are unchanged.
+
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
 - Owner, 2026-12-11: #1431 is fixed in 0.7.8. `ParsedPrivateKey.pkcs8()` accepts an `RSA PRIVATE KEY` block and
