@@ -1,0 +1,31 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum InvalidCash is Error = (invalid_cash(digit is int));
+
+object Cash {
+    has digit is int;
+    has cents is int = 0;
+
+    Cash(digit is int, cents is int) {
+        digit = digit;
+        cents = cents;
+        confirm self.digit >= 0 else throw InvalidCash.invalid_cash(self.digit);
+    }
+
+    Cash(:digit) {
+        confirm self.digit >= 0 else throw InvalidCash.invalid_cash(self.digit);
+    }
+
+    total() is int { digit * 100 + cents; }
+    touch() is Cash { self; }
+    same_as(other is Cash) is bool { self == other; }
+}
+
+main() is int {
+    let out = Stdout();
+    let same = Cash(1, 0) == Cash(1, 0);
+    out.writeln("unreachable");
+    0;
+}

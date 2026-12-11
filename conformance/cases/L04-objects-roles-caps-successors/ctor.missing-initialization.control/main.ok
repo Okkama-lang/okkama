@@ -1,0 +1,19 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Pair {
+    has a is int;
+    has b is int;
+    Pair(a is int) {
+        a = a;
+        b = 0;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Pair(1);
+    out.writeln("unreachable");
+    0;
+}

@@ -44,5 +44,6 @@
     "origin": "Authored for compact choices; migrated to compact match cases (#893)",
     "expected_basis": "One evaluation of the subject, only the chosen case runs, exhaustive enum cases, nesting allowed like any match; ?? and !! are no longer syntax."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.choice.mixed.control"
 }

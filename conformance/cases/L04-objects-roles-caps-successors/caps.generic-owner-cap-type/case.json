@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.generic-owner-cap-type",
+  "title": "a cap type of a specialized owner",
+  "purpose": "MECH-19 (Caps x generics): Box<int>::Tag names the cap of one specialization.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.DECL",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "X.CAP-TRANSPORT",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "box\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.13 and Bible A.5: a type reference ends with `::Name` for a cap, after type arguments."
+  },
+  "status": "mandatory"
+}

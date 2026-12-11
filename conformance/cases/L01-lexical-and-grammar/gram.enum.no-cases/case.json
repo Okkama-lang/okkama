@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.enum.no-cases",
+  "title": "an enum needs at least one case",
+  "purpose": "MECH-13 n.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.ENUM-DECL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2: an enum lists one or more cases."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.enum.no-cases.control"
+}

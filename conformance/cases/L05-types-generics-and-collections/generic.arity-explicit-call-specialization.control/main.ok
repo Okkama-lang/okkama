@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box<T> {
+    has value is T;
+    Box(:value);
+    get() is T { value; }
+}
+
+main() is int {
+    let out = Stdout();
+    let b = Box(value: 1);
+    out.writeln("unreachable");
+    0;
+}

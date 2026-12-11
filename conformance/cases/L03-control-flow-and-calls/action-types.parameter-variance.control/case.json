@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.action-types.parameter-variance.control",
+  "title": "positive control of L03.action-types.parameter-variance",
+  "purpose": "The fixture of L03.action-types.parameter-variance with its one offending expression repaired (`(v is int) is int { 1; }` for `(v is float) is int { 1; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.ACTION-TYPES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.action-types.parameter-variance",
+    "expected_basis": "The program of L03.action-types.parameter-variance with `(v is int) is int { 1; }` in place of `(v is float) is int { 1; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

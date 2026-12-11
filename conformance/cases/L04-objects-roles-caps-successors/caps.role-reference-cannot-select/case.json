@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.role-reference-cannot-select",
+  "title": "a role reference cannot acquire the implementation's cap",
+  "purpose": "MECH-19 (Caps x roles).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.ACQUIRE-READ",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ROLE.RESTRICTED-REFERENCE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 22
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.13: cap selection needs the full object; through Named the concrete Card is not reachable."
+  },
+  "status": "mandatory",
+  "control_of": "L04.caps.role-reference-cannot-select.control"
+}

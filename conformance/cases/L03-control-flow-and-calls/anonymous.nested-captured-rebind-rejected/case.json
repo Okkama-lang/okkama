@@ -53,5 +53,6 @@
     "origin": "authored for #321",
     "expected_basis": "spec 9.12: the rule holds for nested anonymous actions; `own` belongs to the enclosing action, so it is a capture in `inner` (#321). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.anonymous.nested-captured-rebind-rejected.control"
 }

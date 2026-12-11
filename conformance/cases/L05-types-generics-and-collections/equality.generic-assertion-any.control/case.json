@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.equality.generic-assertion-any.control",
+  "title": "positive control of L05.equality.generic-assertion-any",
+  "purpose": "The fixture of L05.equality.generic-assertion-any with its one offending expression repaired (`Value(item: 1)` for `Value(item: opaque)`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "EQ.GENERIC-OBLIGATION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "test",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": "ignore",
+    "justification": "the embedded test runner's report format is not normative; its exit status is"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.equality.generic-assertion-any",
+    "expected_basis": "The program of L05.equality.generic-assertion-any with `Value(item: 1)` in place of `Value(item: opaque)`; the cited reference accepts it, as test mode observes."
+  },
+  "status": "mandatory"
+}

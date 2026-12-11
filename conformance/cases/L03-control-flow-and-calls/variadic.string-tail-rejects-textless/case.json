@@ -48,5 +48,6 @@
     "origin": "authored for the text conversion of ...string tails",
     "expected_basis": "Book 18.4: the conversion needs string() is string on the value's type."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.variadic.string-tail-rejects-textless.control"
 }

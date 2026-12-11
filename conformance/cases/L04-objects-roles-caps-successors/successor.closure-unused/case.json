@@ -51,5 +51,6 @@
     "origin": "authored for #322",
     "expected_basis": "spec 11.1: creating an anonymous action does not consume captured values; a dead closure does not hide a dead successor. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.closure-unused.control"
 }

@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Quiet {
+    hush() is int;
+}
+
+enum Slot<T> = (empty, held(value is T));
+
+main() is int {
+    0;
+}

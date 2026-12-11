@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Resizer {
+    Resizer();
+    size(width is int) is int { width * 10; }
+    size(height is float) is int { 100; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln("unreachable");
+    0;
+}

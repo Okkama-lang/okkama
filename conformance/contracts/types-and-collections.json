@@ -214,7 +214,7 @@
         "invalid": "required",
         "interaction": "required"
       },
-      "notes": "The accepted #1348 contract: `[m].contains(Maybe.none)` for `m is Maybe<Pricing>` is a check error; the pin comes with #1352 (MECH-17, slice 8).",
+      "notes": "The accepted #1348 contract: searches have no constructor exception and refuse elements that cannot compare (#1349-#1352, 0.7.9).",
       "family": "Types, generics and collections"
     },
     {
@@ -432,6 +432,23 @@
         "boundary": "required",
         "invalid": "required",
         "interaction": "n/a: a cursor feeds the iteration protocol, which is COLL.ITERABLE; sorting objects goes through their Comparing role (VAL.ORDER-ACTION)"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "TYPE.SYSTEM-NAMES",
+      "title": "The six system type names (Error, Maybe, Presence, Future, NativeFailure, Cancelled) cannot name an object, role, enum, native object or type parameter; they stay usable as binding names",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+        "docs/agents/language.md#4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: the six names are a fixed list; each is refused the same way",
+        "invalid": "required",
+        "interaction": "n/a: the refusal happens at the declaration, before the name meets any other feature"
       },
       "family": "Types, generics and collections"
     }

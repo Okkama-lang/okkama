@@ -378,7 +378,7 @@
         "invalid": "required",
         "interaction": "required"
       },
-      "notes": "The accepted #1348 contract; the role-typed pins come with #1352 (MECH-17, slice 8).",
+      "notes": "The accepted #1348 contract, implemented by #1349-#1352 (0.7.9); see the EQ family.",
       "family": "Values and operators"
     },
     {

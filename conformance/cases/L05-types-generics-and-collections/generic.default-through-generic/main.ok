@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Show<T> {
+    has item is T;
+    Show(:item);
+    pick(c is Maybe<T> = Maybe<T>.none) is T { c else item; }
+}
+
+main() is int {
+    let out = Stdout();
+    let s = Show(item: "base");
+    out.writeln(s.pick(), " ", s.pick(Maybe.some("given")));
+    0;
+}

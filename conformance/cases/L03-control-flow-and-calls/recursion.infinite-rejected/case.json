@@ -48,5 +48,6 @@
     "origin": "authored for OCS from the cited contract text",
     "expected_basis": "§11.6.1: spin has no path to completion that avoids the recursive call (integer + and - cannot fail)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.recursion.infinite-rejected.control"
 }

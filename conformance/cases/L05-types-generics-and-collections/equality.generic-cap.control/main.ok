@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } object Owner { Owner(); cap View { number is int { 1; } } } main() is int { Box(value: Owner()::View::number); 0; }

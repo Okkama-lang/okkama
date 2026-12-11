@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.role-bound-rejected.control",
+  "title": "positive control of L05.generic.role-bound-rejected",
+  "purpose": "The fixture of L05.generic.role-bound-rejected with its one offending expression repaired (`role Holder<T>` for `role Holder<T: Quiet>`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.BOUNDS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#generic-parameters"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.generic.role-bound-rejected",
+    "expected_basis": "The program of L05.generic.role-bound-rejected with `role Holder<T>` in place of `role Holder<T: Quiet>`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

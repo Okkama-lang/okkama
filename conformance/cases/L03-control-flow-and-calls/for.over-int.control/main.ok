@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let n = 3;
+    for 0..n -> i {
+        out.writeln("x");
+    }
+    out.writeln("unreachable");
+    0;
+}

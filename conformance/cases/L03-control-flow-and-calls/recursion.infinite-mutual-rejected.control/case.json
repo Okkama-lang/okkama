@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.recursion.infinite-mutual-rejected.control",
+  "title": "positive control of L03.recursion.infinite-mutual-rejected",
+  "purpose": "The fixture of L03.recursion.infinite-mutual-rejected with its one offending expression repaired (`n * 2` for `self.pong(n + 1) * 2`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.RECURSION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.1"
+  ],
+  "budget": {
+    "timeout_s": 60
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.recursion.infinite-mutual-rejected",
+    "expected_basis": "The program of L03.recursion.infinite-mutual-rejected with `n * 2` in place of `self.pong(n + 1) * 2`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -215,7 +215,7 @@
         "invalid": "required",
         "interaction": "required"
       },
-      "notes": "The accepted #1348 contract; v0.7.8 still compares role-typed values structurally (IMPL-04). L04.roles.contextual-wrap, L04.once.computed-once and L04.roles.compare-implementer-rejected get new oracles with #1352 (MECH-17, slice 8).",
+      "notes": "The accepted #1348 contract, implemented by #1349-#1352 (0.7.9). The cross-feature pins live in the EQ family (contracts/equality.json).",
       "family": "Objects, roles, caps and successors"
     },
     {

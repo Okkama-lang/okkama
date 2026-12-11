@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.spawn.bound-action-typed",
+  "title": "spawn of a typed bound action",
+  "purpose": "MECH-13 q.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SPAWN-TASK",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ran\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.10: to spawn an action of an existing object, bind it to an async action type and spawn the call."
+  },
+  "status": "mandatory"
+}

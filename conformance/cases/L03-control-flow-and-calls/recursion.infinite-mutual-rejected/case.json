@@ -48,5 +48,6 @@
     "origin": "authored for OCS from the cited contract text",
     "expected_basis": "§11.6.1: neither action reaches completion without first calling an action of the same recursion."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.recursion.infinite-mutual-rejected.control"
 }

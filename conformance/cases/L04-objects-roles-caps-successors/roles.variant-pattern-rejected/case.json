@@ -52,5 +52,6 @@
     "origin": "Authored for #1438 (role subjects of variant patterns)",
     "expected_basis": "A role reference limits its holder to the role's actions and never becomes an implementation (language.md 3.5, Bible 14.3); a variant pattern takes apart a value of its enum type only (language.md 3.6). Stage check: patterns are checked before execution."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.roles.variant-pattern-rejected.control"
 }

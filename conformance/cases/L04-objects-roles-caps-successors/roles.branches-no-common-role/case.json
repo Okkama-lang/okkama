@@ -44,5 +44,6 @@
     "origin": "#299",
     "expected_basis": "Owner decision on #299: equality keeps exact static operand types; unconstrained branches do not infer a common role."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.roles.branches-no-common-role.control"
 }

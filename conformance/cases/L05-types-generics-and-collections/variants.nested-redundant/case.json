@@ -44,5 +44,6 @@
     "origin": "Authored for nested variant patterns (#288)",
     "expected_basis": "Nested variant patterns: the first arm whose whole pattern matches runs; usefulness checks exhaustiveness and redundancy."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.variants.nested-redundant.control"
 }

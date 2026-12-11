@@ -47,5 +47,6 @@
     "origin": "hidden declarations (docs/POC/private-objects.md)",
     "expected_basis": "spec 5.1.1: hidden declarations are visible only inside their module; take and namespace access reject them; public signatures and does lists cannot name hidden types."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L06.hidden.namespace-rejected.control"
 }

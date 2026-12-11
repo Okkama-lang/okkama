@@ -12,6 +12,19 @@
         "boundary",
         "interaction"
       ]
+    },
+    {
+      "contract": "EQ.CONSTRUCTOR-TAG",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "EQ.CONSTRUCTOR-PAYLOAD",
+      "aspects": [
+        "boundary",
+        "interaction"
+      ]
     }
   ],
   "mode": "run",
@@ -33,7 +46,8 @@
   },
   "spec_refs": [
     "docs/agents/language.md#4",
-    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30

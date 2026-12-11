@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.equality.generic-cas-bound.control",
+  "title": "positive control of L05.equality.generic-cas-bound",
+  "purpose": "The fixture of L05.equality.generic-cas-bound with its one offending expression repaired (`let a is Atomic<int> = Atomic(1); let swap is (int, int) is bool` for `let a is Atomic<any> = Atomic(opaque); let swap is (any, any) is bool`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "EQ.GENERIC-OBLIGATION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.equality.generic-cas-bound",
+    "expected_basis": "The program of L05.equality.generic-cas-bound with `let a is Atomic<int> = Atomic(1); let swap is (int, int) is bool` in place of `let a is Atomic<any> = Atomic(opaque); let swap is (any, any) is bool`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

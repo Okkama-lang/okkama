@@ -311,6 +311,15 @@ Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-d
   interaction for slice 8), 138 negatives without control_of (OBJ, CALL, CTRL, SUCC, ROLE, CAP, GEN, TYPE.*,
   ENUM: slice 7). Both engines pass 1348 of 1349 language cases; the exception is DEF-013 (the OCS check
   mode skips test bodies), reported for a ticket.
+- Slices 7 and 8 (2026-12-12, after release/079 3c4c7f9c4 brought #1349-#1352, #1439, #1440, `case _ if`):
+  TYPE.SYSTEM-NAMES; action identity; generic limits; bound actions through written types; named-argument
+  order (#1434, DEC-03); constants as whole cases; defaults through generics; caps x roles/generics/keys; the EQ
+  family (contracts/equality.json: CONSTRUCTOR-TAG, CONSTRUCTOR-PAYLOAD, EXPLICIT-CONSTRUCTOR, NOT-COMPARABLE,
+  GENERIC-OBLIGATION) mapped onto the lane's 87 equality cases; lines and controls for every negative.
+  The language-core gate PASSES on release/079 + this branch, on sparrow-jit and sparrow-interpreter:
+  234 contracts, 671 required aspects, 0 missing mappings, 1658 language cases PASS on each engine, 594
+  negatives each with a line and a control. Left: slice 10 (Wave job, incremental check, residual limits,
+  the 97 stale references outside the language scope).
 - Language scope after slice 3: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
   cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
   PASSED by design until slices 4-9 fill these.

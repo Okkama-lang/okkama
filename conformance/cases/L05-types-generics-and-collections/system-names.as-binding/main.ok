@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let Maybe = 1;
+    let Future = 2;
+    Stdout().writeln((Maybe + Future).string());
+    0;
+}

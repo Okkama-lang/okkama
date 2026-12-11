@@ -52,5 +52,6 @@
     "origin": "authored for #1005: one overload identity for actions and constructors",
     "expected_basis": "spec 11.3 (#1005): constructors follow the overload identity of actions; names and the shorthand form do not distinguish them. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.ctor.shorthand-full-duplicate.control"
 }

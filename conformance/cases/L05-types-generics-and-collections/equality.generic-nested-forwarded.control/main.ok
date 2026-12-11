@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } object Holder<V> { has value is V; Holder(:value); } object Wrap<U> { has inner is Box<@Holder<U>>; Wrap(:inner); } main() is int { let w is Wrap<int> = panic "unused"; 0; }

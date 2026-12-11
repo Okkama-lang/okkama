@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.equality.object-vs-int.control",
+  "title": "positive control of L04.equality.object-vs-int",
+  "purpose": "The fixture of L04.equality.object-vs-int with its one offending expression repaired (`Cash(1, 0) == Cash(1, 0)` for `Cash(1, 0) == 1`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.EQUALITY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "#1348",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.equality.object-vs-int",
+    "expected_basis": "The program of L04.equality.object-vs-int with `Cash(1, 0) == Cash(1, 0)` in place of `Cash(1, 0) == 1`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

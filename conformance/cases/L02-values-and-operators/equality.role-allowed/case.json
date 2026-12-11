@@ -11,6 +11,18 @@
         "normal",
         "boundary"
       ]
+    },
+    {
+      "contract": "EQ.CONSTRUCTOR-TAG",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "boundary"
+      ]
     }
   ],
   "mode": "run",
@@ -32,7 +44,8 @@
   },
   "spec_refs": [
     "docs/agents/language.md#4",
-    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30

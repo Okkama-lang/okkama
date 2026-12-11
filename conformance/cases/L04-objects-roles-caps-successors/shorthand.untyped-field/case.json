@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "#967 (owner decision 2026-11-22): a field's type is inferred from its initializer; with no initializer an explicit type stays mandatory, and shorthand applies the normal field rules. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.shorthand.untyped-field.control"
 }

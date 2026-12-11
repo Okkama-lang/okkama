@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.spawn.existing-object-call-rejected",
+  "title": "spawn of an existing object's action call is refused",
+  "purpose": "MECH-13 q.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SPAWN-TASK",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 14
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.10: spawn takes a direct object action or a typed bound action value; `spawn batch.run()` on a binding is a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L08.spawn.existing-object-call-rejected.control"
+}

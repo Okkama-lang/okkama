@@ -11,6 +11,12 @@
         "invalid",
         "interaction"
       ]
+    },
+    {
+      "contract": "EQ.GENERIC-OBLIGATION",
+      "aspects": [
+        "invalid"
+      ]
     }
   ],
   "mode": "check",
@@ -26,13 +32,18 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [
     "docs/agents/language.md#4",
     "docs/OkkamaBible/chapters/en/04-types.md#4.7",
-    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6",
+    "#1348"
   ],
   "budget": {
     "timeout_s": 30
@@ -41,5 +52,6 @@
     "origin": "#1350 accepted declaration-level design",
     "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.equality.generic-constructor-body.control"
 }
