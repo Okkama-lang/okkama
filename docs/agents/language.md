@@ -162,7 +162,8 @@ no import needed
 
 **Visibility.** A module-level declaration is public unless `hidden`
 (before `object`, `role`, `enum` or `const`). A public signature cannot name
-a hidden type. A hidden object may do a public role: a public role, a hidden
+a hidden type, and a public constant's type, inferred or written, cannot hold
+one: `const D = [Secret.a];` with a hidden `Secret` needs `hidden const`. A hidden object may do a public role: a public role, a hidden
 implementation and a public action returning the role is the usual way to
 hide an implementation.
 

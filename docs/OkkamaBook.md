@@ -3851,8 +3851,9 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 - A public declaration cannot name a hidden type where other modules see it:
   parameters and results of public actions (including collections, `Maybe`,
   successors, async and action types), constructor parameters, role
-  signatures, enum payloads, generic arguments and bounds, cap fields.
-  Hidden actions, fields and bodies may use hidden types.
+  signatures, enum payloads, generic arguments and bounds, cap fields, and
+  the type of a public constant, inferred or written (a hidden one needs
+  `hidden const`). Hidden actions, fields and bodies may use hidden types.
 - A public object cannot do a hidden role — the `does` list is part of its
   public contract. A hidden object may do public and hidden roles; that is how
   an implementation is hidden behind a contract.

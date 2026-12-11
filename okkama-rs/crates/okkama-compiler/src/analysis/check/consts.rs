@@ -74,6 +74,15 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
             _ => value,
         };
         let ty = Checker::ty_of(&value).taken();
+        // A public constant is a public position: its type, inferred or
+        // declared, may not reach a hidden type (#1435, Bible 19.5).
+        if !info.decl.hidden
+            && !ty.is_error()
+            && let Some(hidden) = checker.reg.hidden_in(&ty)
+        {
+            let message = format!("Public constant \"{}\" exposes hidden type \"{hidden}\"", info.name);
+            checker.error(info.decl.name.span, message);
+        }
         if ty.is_error() || value.diverges {
             None
         } else {
