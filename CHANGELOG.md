@@ -10741,7 +10741,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/Okkama-lang/okkama/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/Okkama-lang/okkama/compare/v0.7.4...v0.7.5
