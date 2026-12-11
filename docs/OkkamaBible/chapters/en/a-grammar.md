@@ -271,11 +271,11 @@ block     = "{" { statement } "}" ;
 statement = let_stmt | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
-          | defer_stmt | confirm_stmt | block | expr_stmt ;
+          | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
 ```
 
 The final statement of a block may omit its `;` when it is an expression
-statement or a compact `if`. `if`, `match`, `loop` and `try` statements take
+statement, a compact `if` or a stub `...`. `if`, `match`, `loop` and `try` statements take
 one optional `;`.
 
 ```text
@@ -334,6 +334,7 @@ return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
 throw_stmt   = "throw" [ expression ] [ "if" expression ] ";" ;   (* bare: rethrow *)
 defer_stmt   = "defer" expression ";" ;                           (* an expression, not a block *)
 confirm_stmt = "confirm" expression [ "else" ( "throw" expression | "panic" expression ) ] ";" ;
+stub_stmt    = "..." ";" ;                                        (* code not written yet, §10.4 *)
 expr_stmt    = expression [ "if" expression ] ";" ;
 ```
 
@@ -342,6 +343,7 @@ expr_stmt    = expression [ "if" expression ] ";" ;
 - In a `confirm` condition, an index's `else` belongs to the `confirm`; in
   `(xs[i] else 0)` it is a fallback.
 - `panic;` is a syntax error: use `throw;`.
+- `...` is a statement only: `let x = ...;` and `f(...)` are syntax errors.
 
 ```text
 try_stmt     = "try" block catch_clause { catch_clause } ;

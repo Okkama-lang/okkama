@@ -6606,6 +6606,104 @@ service that must survive its own bugs does what Erlang does: it runs the
 risky work in a separate unit (a task or a worker process) and lets the
 supervising code react to the unit's death, not to the bug inside it.
 
+### Stubs: code not written yet
+
+A model is often sketched before it works: the objects, their actions and
+their result types first, the bodies later. Okkama has a statement for the
+bodies not written yet, three dots:
+
+```okkama
+book() is void {
+    ...
+}
+
+available() is bool {
+    ...;
+}
+```
+
+`...` stands alone. It is not a value and not an argument, so `let x = ...;`
+and `book(...);` are syntax errors, and its `;` follows the rule of an
+expression statement: it may be left out before the block's `}` and is needed
+before another statement. A path that ends in `...` never completes, as one
+that ends in `throw` does, so the action may declare any result without
+returning a dummy value. Only that path is excused. The other paths, the
+declaration and the rest of the program are checked as usual:
+
+```okkama
+module booking;
+
+import "io/stdout" take Stdout;
+
+object Desk {
+    has seats is int;
+
+    Desk(:seats);
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    left(wanted is int) is int {
+        if wanted <= seats {
+            return seats - wanted;
+        }
+        ...
+    }
+}
+
+main() is int {
+    let desk = Desk(seats: 3);
+    Stdout().writeln(desk.left(2).string());
+    Stdout().writeln(desk.left(5).string());
+    0;
+}
+```
+
+Output:
+
+```text
+1
+exit 1
+```
+
+A stub is never silent. Every launch of the program first writes one line to
+standard error for each stub in it, before any of the program's own code runs:
+in imported modules too, in actions nothing calls, and on branches that will
+not be taken. The line names the file and the line:
+
+```text
+unimplemented at "10-stub.ok" line 11
+unimplemented at "10-stub.ok" line 15
+unimplemented at "10-stub.ok" line 22
+```
+
+The warnings change nothing else: a run that never reaches a stub ends as it
+would without them. A run that does reach one panics with the same text at
+that site. Here `left(2)` takes the branch that is written and prints `1`, and
+`left(5)` reaches the stub on line 22:
+
+```text
+Panic: unimplemented at "10-stub.ok" line 22
+  --> 10-stub.ok:22:9
+   |
+22 |         ...
+   |         ^^^
+Stack trace (most recent call first):
+  at Desk.left (10-stub.ok:22:9)
+  at main (10-stub.ok:29:22)
+```
+
+The three dots come from Perl, whose "yada yada" statement (5.12, 2010) dies
+with "Unimplemented" when it runs. Python's `...` is a value, often written as
+a placeholder body that does nothing, and Rust's `todo!()` panics. Okkama adds
+the warning at every start, so a program that still has gaps says so before it
+does anything else, and a built program keeps the list of its gaps.
+
 ## 10.5 Error enums
 
 An expected failure is a value, and its type is an **error enum**: an enum
@@ -26725,11 +26823,11 @@ block     = "{" { statement } "}" ;
 statement = let_stmt | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
-          | defer_stmt | confirm_stmt | block | expr_stmt ;
+          | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
 ```
 
 The final statement of a block may omit its `;` when it is an expression
-statement or a compact `if`. `if`, `match`, `loop` and `try` statements take
+statement, a compact `if` or a stub `...`. `if`, `match`, `loop` and `try` statements take
 one optional `;`.
 
 ```text
@@ -26788,6 +26886,7 @@ return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
 throw_stmt   = "throw" [ expression ] [ "if" expression ] ";" ;   (* bare: rethrow *)
 defer_stmt   = "defer" expression ";" ;                           (* an expression, not a block *)
 confirm_stmt = "confirm" expression [ "else" ( "throw" expression | "panic" expression ) ] ";" ;
+stub_stmt    = "..." ";" ;                                        (* code not written yet, §10.4 *)
 expr_stmt    = expression [ "if" expression ] ";" ;
 ```
 
@@ -26796,6 +26895,7 @@ expr_stmt    = expression [ "if" expression ] ";" ;
 - In a `confirm` condition, an index's `else` belongs to the `confirm`; in
   `(xs[i] else 0)` it is a fallback.
 - `panic;` is a syntax error: use `throw;`.
+- `...` is a statement only: `let x = ...;` and `f(...)` are syntax errors.
 
 ```text
 try_stmt     = "try" block catch_clause { catch_clause } ;

@@ -6680,6 +6680,106 @@ Stack trace (most recent call first):
 процессе-воркере) и даёт надзирающему коду реагировать на гибель единицы, а
 не на ошибку внутри неё.
 
+### Заглушки: код, который ещё не написан
+
+Модель часто набрасывают раньше, чем она работает: сначала объекты, их
+действия и типы результатов, тела потом. Для ещё не написанных тел в Okkama
+есть инструкция — три точки:
+
+```okkama
+book() is void {
+    ...
+}
+
+available() is bool {
+    ...;
+}
+```
+
+`...` стоит отдельно. Это не значение и не аргумент, поэтому `let x = ...;` и
+`book(...);` — синтаксические ошибки, а её `;` подчиняется правилу
+инструкции-выражения: перед `}` блока её можно опустить, перед другой
+инструкцией она нужна. Путь, который кончается на `...`, никогда не
+завершается, как путь, который кончается на `throw`, поэтому действие может
+объявить любой результат и не возвращать фиктивное значение. Освобождён только
+этот путь. Остальные пути, объявление и вся остальная программа проверяются
+как обычно:
+
+```okkama
+module booking;
+
+import "io/stdout" take Stdout;
+
+object Desk {
+    has seats is int;
+
+    Desk(:seats);
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    left(wanted is int) is int {
+        if wanted <= seats {
+            return seats - wanted;
+        }
+        ...
+    }
+}
+
+main() is int {
+    let desk = Desk(seats: 3);
+    Stdout().writeln(desk.left(2).string());
+    Stdout().writeln(desk.left(5).string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+1
+exit 1
+```
+
+Заглушка никогда не молчит. Каждый запуск программы сначала пишет в
+стандартный поток ошибок по строке на каждую её заглушку, раньше любого кода
+самой программы: и в импортированных модулях, и в действиях, которые никто не
+вызывает, и в ветках, которые не выполнятся. Строка называет файл и строку:
+
+```text
+unimplemented at "10-stub.ok" line 11
+unimplemented at "10-stub.ok" line 15
+unimplemented at "10-stub.ok" line 22
+```
+
+Больше предупреждения ничего не меняют: запуск, который не дошёл до
+заглушки, завершается так же, как без них. Запуск, который дошёл, паникует с
+тем же текстом в этом месте. Здесь `left(2)` идёт по написанной ветке и
+печатает `1`, а `left(5)` доходит до заглушки в строке 22:
+
+```text
+Panic: unimplemented at "10-stub.ok" line 22
+  --> 10-stub.ok:22:9
+   |
+22 |         ...
+   |         ^^^
+Stack trace (most recent call first):
+  at Desk.left (10-stub.ok:22:9)
+  at main (10-stub.ok:29:22)
+```
+
+Три точки пришли из Perl: его инструкция «yada yada» (5.12, 2010) при
+выполнении умирает с «Unimplemented». В Python `...` — значение, его часто
+пишут телом-заглушкой, которое ничего не делает, а `todo!()` в Rust паникует.
+Okkama добавляет предупреждение при каждом старте: программа, в которой ещё
+есть пробелы, говорит об этом раньше, чем сделает что-нибудь ещё, а собранная
+программа хранит список своих пробелов.
+
 ## 10.5 Перечисления ошибок
 
 Ожидаемый отказ — значение, и его тип — **перечисление ошибок**:
@@ -26981,11 +27081,11 @@ block     = "{" { statement } "}" ;
 statement = let_stmt | once_let | rebind | self_bind | successor_bind
           | if_stmt | match_stmt | for_stmt | loop_stmt | try_stmt
           | next_stmt | last_stmt | return_stmt | throw_stmt
-          | defer_stmt | confirm_stmt | block | expr_stmt ;
+          | defer_stmt | confirm_stmt | stub_stmt | block | expr_stmt ;
 ```
 
-Последняя инструкция блока может опустить `;`, если это инструкция-выражение
-или компактный `if`. Инструкции `if`, `match`, `loop` и `try` принимают одну
+Последняя инструкция блока может опустить `;`, если это инструкция-выражение,
+компактный `if` или заглушка `...`. Инструкции `if`, `match`, `loop` и `try` принимают одну
 необязательную `;`.
 
 ```text
@@ -27046,6 +27146,7 @@ return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
 throw_stmt   = "throw" [ expression ] [ "if" expression ] ";" ;   (* bare: rethrow *)
 defer_stmt   = "defer" expression ";" ;                           (* an expression, not a block *)
 confirm_stmt = "confirm" expression [ "else" ( "throw" expression | "panic" expression ) ] ";" ;
+stub_stmt    = "..." ";" ;                                        (* code not written yet, §10.4 *)
 expr_stmt    = expression [ "if" expression ] ";" ;
 ```
 
@@ -27054,6 +27155,7 @@ expr_stmt    = expression [ "if" expression ] ";" ;
 - В условии `confirm` `else` у индекса принадлежит `confirm`; в
   `(xs[i] else 0)` это запасное значение.
 - `panic;` — синтаксическая ошибка: пишите `throw;`.
+- `...` — только инструкция: `let x = ...;` и `f(...)` — синтаксические ошибки.
 
 ```text
 try_stmt     = "try" block catch_clause { catch_clause } ;
