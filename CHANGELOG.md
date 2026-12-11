@@ -19,7 +19,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   and `false` needs no `else` (#1241).
 - Language: case guards, `case P if cond`, in variant and scalar matches. A false guard goes on to the next case; a
   guarded case never counts for exhaustiveness; the bindings are borrowed during the guard; a guard cannot `await`,
-  and a `catch` takes none (#1242).
+  and a `catch` takes none. `case _ if cond` is a guarded remainder, so a scalar guard reads the subject:
+  `case _ if n < 0` (#1242).
 - Language: a variant is a map key when every payload of every case is a key type, recursively:
   `[Reading.value(1): "one"]`, `%Maybe<int>:V`. Keys compare by case and payloads and sort by case declaration
   order, then payloads (#289).
@@ -39,6 +40,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   failure (#1436).
 
 ### Fixed
+
+- Language: a variant pattern on a value of a role type is refused with a message that names the role and the
+  variant (`Variant pattern Coded.coded(code) cannot take apart a value of role type Error; …`) instead of
+  `Undefined variable` (#1438).
 
 - Language: a public `const` whose type reaches a hidden type is an error: `Public constant "N" exposes hidden type
   "T"`; `hidden const` stays allowed (#1435).
