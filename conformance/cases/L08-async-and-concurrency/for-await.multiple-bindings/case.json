@@ -30,7 +30,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [

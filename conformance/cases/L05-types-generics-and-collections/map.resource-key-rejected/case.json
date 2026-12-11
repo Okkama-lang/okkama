@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The key category may be rejected statically or when the literal is evaluated."
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     },
     "stdout": {
       "text": ""
@@ -50,7 +51,7 @@
   },
   "provenance": {
     "origin": "authored for OCS with issue #212",
-    "expected_basis": "map keys are scalars, enums or value objects; a resource (destroy) has an identity and lifetime, not a value."
+    "expected_basis": "map keys are scalars, enums or value objects; a resource (destroy) has an identity and lifetime, not a value. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory",
   "defects": [

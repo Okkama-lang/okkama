@@ -7,6 +7,44 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## The 0.8.0 language gate: scopes, anchors, report, gate and oracles (#1400 slices 1-3; owner 2026-12-12)
+
+- Owner, 2026-12-12: Fable's recommendations on DEC-01 to DEC-11 are accepted (okkama-docs
+  `docs/design/1400-fable-review.md`). DEC-01: owner rulings (issue texts, this file, the OCS ledger), then
+  `docs/agents/language.md`, then Bible appendices A and B, then the Bible chapters; the Book is narrative
+  only; the compiler is evidence, never an oracle. `conformance/release.json` names language.md and the Bible
+  of the release tree. DEC-09: a language case may import only io/stdout, operators, compare,
+  collections/iteration, cell, async/atomic and async/event; anything else makes it cross-surface.
+- Every OCS inventory and contract has a `scope` (language, tooling, native-abi, stdlib, application,
+  cross-surface); a contract whose scope differs from its inventory's gives a `scope_rationale`. The language
+  gate counts only `scope: language`. OUT set: TEST.RUNNER tooling; NATIVE.* native-abi; X.EXACT-TRANSPORT,
+  X.CONCURRENT-WRITERS cross-surface; X.MALFORMED-BOUNDARY, LEX.DECIMAL-LITERALS, VAL.DECIMAL-SPELLING stdlib.
+- A language contract cites only authorities, each Markdown one with an anchor: the heading's section number
+  (`docs/agents/language.md#3.4`, `.../a-grammar.md#A.2`) or its GitHub slug (`.../16-enums.md#exhaustiveness`);
+  `#NNNN` cites an issue. A case mapped to a language contract inherits its contracts' anchors. `ocs validate`
+  fails on a dead path or anchor in the language scope and on the two blanket N/A sentences; elsewhere stale
+  references are counted, not gated.
+- Evidence is per engine: the gate profile `profiles/language-core.json` names `sparrow-jit` and
+  `sparrow-interpreter`; the adapter reports the engine in `--info` (SPARROW_CORE_INTERPRET by the env_switch
+  rule), the run summary records it, and the gate requires one run per engine of one suite tree and one
+  implementation revision. Verdicts: missing-mapping, not-run, skipped, unsupported, failing, passing.
+- Stage tightening (MECH-03) settles each stage by running `okkama check`/`run` and the OCS endpoint; the
+  reference decides (Bible 4.9: types before execution, value-dependent failures at run time). The one
+  exception is `L00.entry.missing-main-fails`: DEC-07 makes it a rejection, `okkama run` still reports a
+  RuntimeError (#1436), so it keeps both stages until #1436 lands.
+- MECH-16: `expect.rejection.line` (file and one-based line, no column) and `control_of` (the passing twin).
+  The gate requires both for every language negative; the lines are recorded only after reading each
+  diagnostic against its source line, and a negative whose first diagnostic is an unrelated error is repaired,
+  never relined.
+- MECH-06/07/10: `L02.int.overflow-wraps` is retired for `L02.int.exact-beyond-int64` (D-016 superseded by
+  R01); CTRL.MATCH-EXHAUSTIVENESS is mandatory and D-024 closed; the projection contracts fold into
+  GRAM.REMOVED-SYNTAX (D-001), with the hollow positive and four duplicate `#projected` cases retired.
+- Contracts whose accepted rule the implementation does not meet yet keep their old cases with a note naming
+  the ticket (LEX.BASED-LITERALS #1433; OBJ.EQUALITY, VAL.COMPOSITE-EQUALITY, COLL.ARRAY-SEARCH-SHAPE
+  #1349-#1352); the cases change with those tickets (slices 4 and 8), never to bless current behaviour.
+
+
+
 ## Release 0.7.8: std reads PKCS#1 RSA keys; the board is a real release (2026-12-11)
 
 - Owner, 2026-12-11: #1431 is fixed in 0.7.8. `ParsedPrivateKey.pkcs8()` accepts an `RSA PRIVATE KEY` block and

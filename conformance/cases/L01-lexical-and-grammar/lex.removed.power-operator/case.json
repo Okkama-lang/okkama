@@ -21,14 +21,15 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
-        "check"
+        "parse"
       ],
       "categories": [
-        "syntax",
-        "semantic"
+        "syntax"
       ],
-      "justification": "The contract requires rejection but the grammar marks this rule as context-sensitive (checked after parsing); detection while parsing is equally conforming."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
@@ -40,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 4.3 / 22 and the LLM context 'never generate' list: power-operator is not Okkama 1.0 syntax."
+    "expected_basis": "spec 4.3 / 22 and the LLM context 'never generate' list: power-operator is not Okkama 1.0 syntax. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

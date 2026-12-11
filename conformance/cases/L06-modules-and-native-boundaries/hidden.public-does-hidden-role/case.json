@@ -28,7 +28,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "lib/payments.ok",
+        "line": 7
+      }
     }
   },
   "spec_refs": [

@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 17
+      }
     },
     "stdout": {
       "text": ""
@@ -50,7 +51,7 @@
   },
   "provenance": {
     "origin": "authored for #321",
-    "expected_basis": "spec 9.12: the rule holds for nested anonymous actions; `own` belongs to the enclosing action, so it is a capture in `inner` (#321)."
+    "expected_basis": "spec 9.12: the rule holds for nested anonymous actions; `own` belongs to the enclosing action, so it is a capture in `inner` (#321). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

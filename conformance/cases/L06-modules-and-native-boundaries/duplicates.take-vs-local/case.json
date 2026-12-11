@@ -27,18 +27,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "resolution",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The rule is stated without a detection stage; static analysis, import loading or execution may report it. The program must not complete. spec 5.2 calls these semantic errors."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     },
     "stdout": {
       "text": ""
@@ -53,7 +53,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.2: duplicate bare names introduced by take or local declarations are semantic errors."
+    "expected_basis": "spec 5.2: duplicate bare names introduced by take or local declarations are semantic errors. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

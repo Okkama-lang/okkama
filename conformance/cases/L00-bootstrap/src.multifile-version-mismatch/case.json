@@ -33,7 +33,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "spec 5.1: every file declares the same version, or every file no version."
+      "line": {
+        "file": "second.ok",
+        "line": 1
+      }
     }
   },
   "spec_refs": [

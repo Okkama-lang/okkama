@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage (spec 6.3: a static pass may diagnose boundary mismatches before execution). The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
@@ -48,7 +49,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 6.2: any as a map key is rejected; any never narrows implicitly."
+    "expected_basis": "spec 6.2: any as a map key is rejected; any never narrows implicitly. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

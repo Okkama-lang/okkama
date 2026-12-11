@@ -23,15 +23,14 @@
     ]
   },
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
         "runtime"
       ],
       "categories": [
         "runtime"
-      ],
-      "justification": "The constructor failed after its receiver escaped into an Atomic; the escaped value never completes construction, and only execution can see it."
+      ]
     },
     "stdout": {
       "text": "Refused.empty\n"
@@ -47,7 +46,7 @@
   },
   "provenance": {
     "origin": "authored for #271 from the cited contract text",
-    "expected_basis": "spec 11.4: a failed constructor does not return an object; runtime rejects every action dispatch on a receiver whose construction is pending."
+    "expected_basis": "spec 11.4: a failed constructor does not return an object; runtime rejects every action dispatch on a receiver whose construction is pending. Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

@@ -26,7 +26,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "A cycle has no value."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [

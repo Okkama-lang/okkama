@@ -18,17 +18,14 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
+    "outcome": "failure",
     "failure": {
       "stages": [
-        "check",
         "runtime"
       ],
       "categories": [
-        "semantic",
         "runtime"
-      ],
-      "justification": "Spec 3 requires the out-of-range result to fail without fixing the stage; a constant result may be diagnosed statically, otherwise the entry boundary check fails at runtime. Either way no status is produced."
+      ]
     },
     "stdout": {
       "text": ""
@@ -43,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3: oversized results MUST fail; the implementation MUST NOT truncate (no 256 -> 0)."
+    "expected_basis": "spec 3: oversized results MUST fail; the implementation MUST NOT truncate (no 256 -> 0). Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

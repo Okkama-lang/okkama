@@ -8,8 +8,7 @@
     {
       "contract": "X.ROLE-ASYNC",
       "aspects": [
-        "normal",
-        "invalid"
+        "normal"
       ]
     }
   ],
@@ -42,5 +41,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 12.1: restrictions survive aliases, returns and local async results."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "The invalid credit for X.ROLE-ASYNC was removed: a passing program rejects nothing (#1400, MECH-04)."
 }

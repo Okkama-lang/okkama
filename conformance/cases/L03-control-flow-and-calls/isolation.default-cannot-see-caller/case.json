@@ -29,17 +29,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
     },
     "stdout": {
       "text": ""
@@ -57,7 +58,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 10: field defaults execute in declaration scope and do not see caller locals, so `limit` is undefined there."
+    "expected_basis": "spec 10: field defaults execute in declaration scope and do not see caller locals, so `limit` is undefined there. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

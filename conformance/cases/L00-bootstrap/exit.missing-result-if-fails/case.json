@@ -18,17 +18,18 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract requires failure but does not fix the detection stage: spec 6.3 allows a static pass to diagnose result-type mismatches before execution, otherwise the runtime boundary check fails."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     },
     "stdout": {
       "text": ""
@@ -43,7 +44,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3 + 7.2: `if false { 1; }` yields no value; missing results MUST fail rather than default to 0."
+    "expected_basis": "spec 3 + 7.2: `if false { 1; }` yields no value; missing results MUST fail rather than default to 0. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

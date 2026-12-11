@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The key category may be rejected statically or when the literal is evaluated."
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     },
     "stdout": {
       "text": ""
@@ -50,7 +51,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "language owner decision, 19.10.2026 (D-007): byte values are not map keys (as the book already states); spec 6.3 must drop byte from the key list."
+    "expected_basis": "language owner decision, 19.10.2026 (D-007): byte values are not map keys (as the book already states); spec 6.3 must drop byte from the key list. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory",
   "defects": [

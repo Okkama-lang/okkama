@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
     },
     "stdout": {
       "text": ""
@@ -50,7 +51,7 @@
   },
   "provenance": {
     "origin": "authored for #318",
-    "expected_basis": "spec 9.2: a local binding becomes visible only after its initializer has been checked; an anonymous action cannot refer to the let that will hold it (#318). The program would print, so empty stdout also shows it did not run."
+    "expected_basis": "spec 9.2: a local binding becomes visible only after its initializer has been checked; an anonymous action cannot refer to the let that will hold it (#318). The program would print, so empty stdout also shows it did not run. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

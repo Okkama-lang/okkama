@@ -31,7 +31,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "Blank has no string() action, so no writeln signature accepts it; the checker rejects the call, and the first line never prints."
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     }
   },
   "spec_refs": [

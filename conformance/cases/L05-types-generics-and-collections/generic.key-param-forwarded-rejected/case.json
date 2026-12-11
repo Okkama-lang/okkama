@@ -24,17 +24,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage (spec 6.3: a static pass may diagnose boundary mismatches before execution). The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 22
+      }
     },
     "stdout": {
       "text": ""
@@ -49,7 +50,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0; generic map keys checked by #242",
-    "expected_basis": "Wrap<U> holds Index<U>, so U is a key parameter too and @string is rejected."
+    "expected_basis": "Wrap<U> holds Index<U>, so U is a key parameter too and @string is rejected. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

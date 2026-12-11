@@ -25,7 +25,11 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 1
+      }
     }
   },
   "spec_refs": [

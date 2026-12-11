@@ -31,7 +31,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "§11.6.1: an action that cannot complete without recursing is a semantic error."
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [

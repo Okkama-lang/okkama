@@ -23,17 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 17
+      }
     },
     "stdout": {
       "text": ""
@@ -48,7 +49,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.6: using an absent void result as a value (an operator operand) is a semantic error when statically known and guarded at runtime."
+    "expected_basis": "spec 11.6: using an absent void result as a value (an operator operand) is a semantic error when statically known and guarded at runtime. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

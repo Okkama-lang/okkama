@@ -24,19 +24,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "spec 5.1: a mismatch is a semantic error; the reference implementation detects it while combining parsed files."
+      "line": {
+        "file": "part.ok",
+        "line": 1
+      }
     },
     "stdout": {
       "text": ""
@@ -51,7 +50,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.1: every file MUST declare the exact same version."
+    "expected_basis": "spec 5.1: every file MUST declare the exact same version. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

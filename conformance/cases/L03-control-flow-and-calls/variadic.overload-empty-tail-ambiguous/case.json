@@ -29,19 +29,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The call has no single most specific candidate; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 13
+      }
     },
     "stdout": {
       "text": ""
@@ -57,7 +56,7 @@
   },
   "provenance": {
     "origin": "authored for typed and variadic overloads",
-    "expected_basis": "spec 11.8: equally specific candidates are ambiguous; declaration order is never a tie-breaker."
+    "expected_basis": "spec 11.8: equally specific candidates are ambiguous; declaration order is never a tie-breaker. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

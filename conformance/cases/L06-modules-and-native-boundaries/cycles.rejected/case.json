@@ -27,17 +27,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "resolution",
-        "semantic"
+        "resolution"
       ],
-      "justification": "spec 5.2 makes this a module-resolution error without fixing whether it is reported by static analysis or when imports are loaded at run start; either way no program code runs."
+      "line": {
+        "file": "lib/b.ok",
+        "line": 3
+      }
     },
     "stdout": {
       "text": ""
@@ -52,7 +53,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.2: cyclic imports are rejected."
+    "expected_basis": "spec 5.2: cyclic imports are rejected. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

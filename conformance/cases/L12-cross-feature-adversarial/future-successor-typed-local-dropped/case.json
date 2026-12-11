@@ -18,17 +18,18 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "Statically visible loss is a semantic error; runtime discard checks remain defensive."
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     },
     "stdout": {
       "text": ""
@@ -44,7 +45,7 @@
   },
   "provenance": {
     "origin": "authored for #790 from the owner's decision of 2026-11-21",
-    "expected_basis": "spec 11.1: a typed local declaration is not a handoff boundary; the local keeps Future<^T> and its obligation."
+    "expected_basis": "spec 11.1: a typed local declaration is not a handoff boundary; the local keeps Future<^T> and its obligation. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

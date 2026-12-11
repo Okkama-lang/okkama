@@ -1,5 +1,32 @@
 # State (update at the end of every task)
 
+## #1400 language gate, slices 1-3 — feature/1400-gate on release/079 (2026-12-12)
+
+Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-docs
+`docs/design/1400-fable-review.md` section 9; owner rulings on DEC-01..DEC-11 of 2026-12-12 (decisions.md).
+- Slice 1 (registry): every contract has a scope; 222 language contracts (from 232 core: 2 projection
+  contracts retired, 8 moved out by the OUT set), all mandatory, 634 required aspects; every language
+  reference resolves to language.md, the Bible, the ledger, decisions.md or an issue; the 210 blanket N/As
+  are gone. MECH-06 (exact int, D-016), MECH-07 (exhaustiveness, D-024), MECH-10 (projections, D-001),
+  MECH-11 (titles) done.
+- Slice 2 (report and gate): `ocs report`, `ocs gate --profile language-core` (engines sparrow-jit and
+  sparrow-interpreter), `ocs run --profile language-core`; runner-tests LanguageGateBehaviour holds the
+  fixtures. How to run: conformance/README.md.
+- Slice 3 (oracles): 321 multi-stage language negatives settled to one stage and category by running
+  `okkama check`/`run` and the OCS endpoint (only L00.entry.missing-main-fails keeps two, #1436); every
+  language negative names its diagnostic line (458); 4 negatives that failed on an unrelated shared error
+  were repaired (L03.variadic.missing-prefix, .named-call, .tail-type; L04.hidden-actions.external-call);
+  5 unearned invalid credits removed (MECH-04); MECH-05 role-typed negative and an X.ALIAS-NOMINAL
+  same-shape pair added.
+- Language scope now: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
+  cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
+  PASSED by design until slices 4-9 fill these.
+- Remaining: slices 4-10 of the review (grammar/source, modules/constants/entry, values/builtins,
+  control/calls/objects/generics, equality after #1349-#1352, errors/cleanup/async, CI job and the
+  incremental check). Known tickets: #1433 based literals, #1434 named-argument order, #1435 public const of
+  a hidden type, #1436 no main under run, #1437 const array difference. Stale references outside the
+  language scope (97, std and application inventories) are counted by `ocs validate`, not gated.
+
 ## Release 0.7.8 — release/078 (2026-12-11)
 
 Board v0.7.8 complete. The packages #1272–#1279 live in their own repos and are not in the CHANGELOG: Telegram Bot

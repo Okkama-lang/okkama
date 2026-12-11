@@ -26,7 +26,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "1e400 is a well-formed float literal whose value is not a finite binary64; the checker rejects it, as it rejects a literal that is not zero but rounds to 0.0."
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [

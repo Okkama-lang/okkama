@@ -29,17 +29,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The operand types are known before execution, so the reference compiler rejects the program in check; the contract only requires that the program does not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
     },
     "stdout": {
       "text": ""
@@ -58,7 +59,7 @@
   },
   "provenance": {
     "origin": "authored for issue #145 (collection operators)",
-    "expected_basis": "Issue #145: + and - need two collections of the same type."
+    "expected_basis": "Issue #145: + and - need two collections of the same type. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

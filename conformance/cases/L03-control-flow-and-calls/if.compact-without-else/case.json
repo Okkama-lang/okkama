@@ -23,15 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "parse"
       ],
       "categories": [
         "syntax"
       ],
-      "justification": "grammar: the compact if_expr is \":\" expr \"else\" \":\" expr; the else is not optional."
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     },
     "stdout": {
       "text": ""
@@ -47,7 +50,7 @@
   },
   "provenance": {
     "origin": "authored for #921 (owner's specification)",
-    "expected_basis": "grammar: compact if requires else."
+    "expected_basis": "grammar: compact if requires else. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

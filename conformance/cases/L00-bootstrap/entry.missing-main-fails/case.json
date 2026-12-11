@@ -45,5 +45,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 3: executable modules MUST declare exactly one entry point; a run without one cannot complete."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "Owner ruling DEC-07 (#1400, 2026-12-12): run on a module without main is a rejection before execution. `okkama run` still reports a RuntimeError (#1436), while the OCS endpoint already rejects at check; the oracle keeps both stages until #1436 lands."
 }

@@ -30,7 +30,11 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     }
   },
   "spec_refs": [

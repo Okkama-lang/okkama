@@ -8,8 +8,7 @@
     {
       "contract": "X.GENERIC-ROLE-SUCCESSOR",
       "aspects": [
-        "normal",
-        "invalid"
+        "normal"
       ]
     }
   ],
@@ -43,5 +42,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 6.5: specialization is identity across successors; ^Cell<int> satisfies ^Versioned<int>; chained successors on Cell<string> keep T = string (v2 after two revisions)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "The invalid credit for X.GENERIC-ROLE-SUCCESSOR was removed: a passing program rejects nothing (#1400, MECH-04)."
 }

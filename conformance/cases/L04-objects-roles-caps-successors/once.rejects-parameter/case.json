@@ -23,15 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "check"
       ],
       "categories": [
         "semantic"
       ],
-      "justification": "#491: the value may read only fields, self, constants and other once lets."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
@@ -46,7 +49,7 @@
   },
   "provenance": {
     "origin": "authored for #491",
-    "expected_basis": "#491: `once let x = max * n` with a parameter n is refused."
+    "expected_basis": "#491: `once let x = max * n` with a parameter n is refused. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

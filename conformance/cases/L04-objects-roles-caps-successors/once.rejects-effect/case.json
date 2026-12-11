@@ -23,15 +23,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "check"
       ],
       "categories": [
         "semantic"
       ],
-      "justification": "#491: the value must not reach natives with effects, async or shared state."
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     },
     "stdout": {
       "text": ""
@@ -46,7 +49,7 @@
   },
   "provenance": {
     "origin": "authored for #491",
-    "expected_basis": "#491: the clock is an effect; SystemClock.instant reaches the native wall clock."
+    "expected_basis": "#491: the clock is an effect; SystemClock.instant reaches the native wall clock. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

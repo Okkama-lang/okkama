@@ -21,14 +21,15 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
-        "check"
+        "parse"
       ],
       "categories": [
-        "syntax",
-        "semantic"
+        "syntax"
       ],
-      "justification": "spec 3 requires rejection before executing the entry body without fixing parse vs static stage; the grammar lists the entry restriction among context-sensitive (post-parse) rules."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
@@ -40,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 3: exactly one parameterless entry point."
+    "expected_basis": "spec 3: exactly one parameterless entry point. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

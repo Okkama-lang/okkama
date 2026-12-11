@@ -27,7 +27,10 @@
       "categories": [
         "semantic"
       ],
-      "justification": "The compiler computes the value and reports its failure."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [

@@ -31,7 +31,10 @@
       "categories": [
         "syntax"
       ],
-      "justification": "The anonymous action grammar has no async modifier; the parser rejects `async` in front of an anonymous action signature (#323)."
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     }
   },
   "spec_refs": [

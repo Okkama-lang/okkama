@@ -30,17 +30,18 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The rule is stated without a detection stage; static analysis, import loading or execution may report it. The program must not complete."
+      "line": {
+        "file": "part.ok",
+        "line": 7
+      }
     },
     "stdout": {
       "text": ""
@@ -56,7 +57,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.1/11.1: files share one declaration space, so two objects named Greeter collide."
+    "expected_basis": "spec 5.1/11.1: files share one declaration space, so two objects named Greeter collide. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

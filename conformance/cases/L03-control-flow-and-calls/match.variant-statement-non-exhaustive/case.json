@@ -25,7 +25,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     }
   },
   "spec_refs": [
@@ -39,5 +43,6 @@
     "origin": "authored for #1400 (MECH-07) from the cited reference",
     "expected_basis": "Bible 16.3 Exhaustiveness and language.md 5: a match over a variant must cover every case; Stage.paid has no arm. The diagnostic points at the match (line 10)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.match.exhaustive-variant-statement"
 }

@@ -29,10 +29,8 @@
         "runtime"
       ],
       "categories": [
-        "runtime",
-        "panic"
-      ],
-      "justification": "The failing destroy uses a bare confirm, whose category is runtime or panic (D-004)."
+        "runtime"
+      ]
     },
     "stdout": {
       "text": "inside\n"
@@ -47,7 +45,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.5: if a destroy block fails, the runtime reports the failure."
+    "expected_basis": "spec 11.5: if a destroy block fails, the runtime reports the failure. Stage runtime: the failure depends on a value the compiler does not know (Bible 4.9); okkama check accepts the program and okkama run fails (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

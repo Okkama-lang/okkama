@@ -5,7 +5,6 @@ import "io/stdout" take Stdout;
 object Vault {
     Vault();
     open() is int { self.secret(); }
-    peek(other is Vault) is int { other.secret(); }
     hidden secret() is int { 7; }
 }
 

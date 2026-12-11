@@ -18,17 +18,18 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The hidden action may be rejected statically from the declared role result or at dispatch."
+      "line": {
+        "file": "main.ok",
+        "line": 20
+      }
     },
     "stdout": {
       "text": ""
@@ -44,7 +45,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 12.1: only declared role actions are accessible through the restricted reference, including after await."
+    "expected_basis": "spec 12.1: only declared role actions are accessible through the restricted reference, including after await. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory"
 }

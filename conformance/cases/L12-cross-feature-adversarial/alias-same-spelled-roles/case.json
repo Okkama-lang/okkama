@@ -8,8 +8,7 @@
     {
       "contract": "X.ALIAS-NOMINAL",
       "aspects": [
-        "normal",
-        "invalid"
+        "normal"
       ]
     }
   ],
@@ -45,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 5.2: aliases select declarations; identity is module + ABI major + name, so billing/money.Amount and inventory/money.Amount are unrelated."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "The invalid credit for X.ALIAS-NOMINAL was removed: a passing program rejects nothing (#1400, MECH-04)."
 }
