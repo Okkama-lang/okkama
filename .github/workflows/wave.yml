@@ -217,6 +217,64 @@ jobs:
         if: always()
         run: test "${ocs_status:-1}" = 0 || { echo "::error::conformance cases failed (see the annotations)"; exit 1; }
 
+  language-gate:
+    # #1400: the 0.8.0 language gate. It judges the two conformance runs above (sparrow-jit and
+    # sparrow-interpreter, one suite tree, one implementation) by contract scope: every case that is
+    # evidence for a `scope: language` contract must PASS on both engines, every required aspect must have
+    # evidence and every language negative its line and positive control. Blocking (owner, 2026-12-12).
+    # It runs even when the conformance jobs failed on other cases, and fails when an engine's results are
+    # missing. The report (JSON and Markdown, per contract, aspect and engine) is the artifact language-report.
+    name: Language gate
+    needs: conformance
+    if: always() && inputs.suites != 'tests'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: conformance-*
+          path: ${{ runner.temp }}/runs
+      - name: Report and gate
+        working-directory: conformance
+        run: |
+          runs="$RUNNER_TEMP/runs"
+          out="$RUNNER_TEMP/language"
+          results=()
+          for engine in sparrow sparrow-interp; do
+            if [ -f "$runs/conformance-$engine/summary.json" ]; then
+              results+=(--results "$runs/conformance-$engine")
+            else
+              echo "::error title=Language gate::no conformance results for $engine"
+            fi
+          done
+          set +e
+          ./ocs validate > "$RUNNER_TEMP/validate.log"
+          valid=$?
+          ./ocs report "${results[@]}" --out "$out" > "$RUNNER_TEMP/report.log"
+          ./ocs gate --profile language-core "${results[@]}" --out "$out/gate.json" > "$RUNNER_TEMP/gate.log"
+          gate=$?
+          set -e
+          cat "$RUNNER_TEMP/validate.log" "$RUNNER_TEMP/report.log" "$RUNNER_TEMP/gate.log"
+          {
+            echo '### Language gate (#1400)'
+            echo '```'
+            cat "$RUNNER_TEMP/gate.log" "$RUNNER_TEMP/report.log"
+            grep 'language scope' "$RUNNER_TEMP/validate.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep '^  - ' "$RUNNER_TEMP/gate.log" | while IFS= read -r line; do
+            echo "::error title=Language gate::${line#  - }"
+          done
+          test "$valid" = 0 && test "$gate" = 0
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: language-report
+          path: ${{ runner.temp }}/language/
+          if-no-files-found: ignore
+
   sdk:
     # #1238: the Rust extension SDK as crates.io consumers will get it. tools/sdk/check.py packages okkama-ext-abi,
     # okkama-ext-macros and okkama-ext from the commit (file lists as tools/sdk/package-files.txt), serves them and

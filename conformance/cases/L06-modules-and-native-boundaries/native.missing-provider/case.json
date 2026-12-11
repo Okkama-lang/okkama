@@ -39,8 +39,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.3",
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/OkkamaBible/chapters/en/21-processes.md#21.1",
+    "docs/OkkamaBible/chapters/en/21-processes.md#21.5.4"
   ],
   "budget": {
     "timeout_s": 30

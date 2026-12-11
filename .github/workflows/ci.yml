@@ -201,6 +201,25 @@ jobs:
           path: conformance/reports/runs/
           if-no-files-found: ignore
 
+  # #1400: a new or changed core language rule comes with its tests in the same pull request. Compares the
+  # suite with the base branch: a new or changed `scope: language` contract needs evidence for every required
+  # aspect, a new or changed language negative its rejection.line and control_of, and a removed case or
+  # language contract an explanation in the ledger or a successor case. Runs nothing; the cases themselves
+  # run in the conformance job above and in the Wave's language gate.
+  language-changes:
+    name: Language rules changed with their tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Incremental check against the base branch
+        working-directory: conformance
+        run: |
+          base="$(git merge-base HEAD "origin/${{ github.base_ref }}")"
+          ./ocs changed --base "$base"
+
   # Every tracked test_*.py of the tooling (fuzz orchestration, t/ generator,
   # ownership oracle, micro harness, conformance runner): dry, no toolchain (#1092).
   tools:

@@ -10,6 +10,8 @@ A reference is one of:
 * `path` or `path#anchor` -- a file of the repository (`docs/...`, `std/...`, `conformance/...`) or of the
   suite (`contracts/...`). An anchor of a Markdown file names one of its headings: the heading's leading
   section number (`3.4`, `16.3`, `A.1`, `D-016`) or its GitHub slug (`exhaustiveness`);
+* `okkama-docs:path` -- a document of the sibling documents repository (`../okkama-docs`), checked when that
+  checkout is present and not an authority of the language;
 * anything else -- free text naming an external standard (`RFC 8259`), allowed outside the language scope only.
 
 A language-scope contract cites authorities only, each Markdown one with an anchor. A case that gives evidence
@@ -67,8 +69,13 @@ def heading_anchors(path):
     return keys
 
 
+DOCS_PREFIX = "okkama-docs:"
+
+
 def looks_like_path(ref):
     head = ref.split("#", 1)[0]
+    if ref.startswith(DOCS_PREFIX) or any(ch.isspace() for ch in head):
+        return False
     return "/" in head or head.endswith(PATH_SUFFIXES)
 
 
@@ -96,6 +103,13 @@ def resolve(ref, suite_root):
         return Ref(ref, "text", error="empty reference")
     if ISSUE_RE.match(ref):
         return Ref(ref, "issue")
+    if ref.startswith(DOCS_PREFIX):
+        docs = os.environ.get("OCS_DOCS_ROOT") or os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(suite_root))), "okkama-docs")
+        head = ref[len(DOCS_PREFIX):].split("#", 1)[0]
+        if os.path.isdir(docs) and not os.path.exists(os.path.join(docs, head)):
+            return Ref(ref, "external", error="unknown okkama-docs path %s" % head)
+        return Ref(ref, "external")
     if not looks_like_path(ref):
         return Ref(ref, "text")
     repo_root = os.path.dirname(os.path.abspath(suite_root))
@@ -149,5 +163,6 @@ def check_language_case_refs(refs, suite_root):
 
 
 def stale_refs(refs, suite_root):
-    """Path-like references that do not resolve (reported outside the language scope)."""
-    return [raw for raw in refs if looks_like_path(raw) and resolve(raw, suite_root).error]
+    """Path-like or okkama-docs references that do not resolve (outside the language scope)."""
+    return [raw for raw in refs if (looks_like_path(raw) or raw.startswith(DOCS_PREFIX))
+            and resolve(raw, suite_root).error]

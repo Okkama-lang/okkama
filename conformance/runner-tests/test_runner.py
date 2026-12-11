@@ -674,6 +674,19 @@ class LanguageGateBehaviour(unittest.TestCase):
         finally:
             s.close()
 
+    def test_source_fingerprint_identifies_the_implementation(self):
+        # Runners may restore adapter probes cached at different commits of the same sources (CI caches).
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            env = {"OCS_FAKE_FINGERPRINT": "f1"}
+            rc, out = self.gate(s, self.both(s, env=env, interp_env={"OCS_FAKE_REVISION": "r2"}))
+            self.assertEqual(rc, 0, out)
+            rc, out = self.gate(s, self.both(s, env=env, interp_env={"OCS_FAKE_FINGERPRINT": "f2"}))
+            self.assertIn("different implementation revisions", out)
+        finally:
+            s.close()
+
     def test_cross_surface_case_is_not_evidence(self):
         s = MiniSuite()
         try:
@@ -738,6 +751,64 @@ class LanguageGateBehaviour(unittest.TestCase):
             self.assertEqual(doc["engines_reported"], [])
         finally:
             s.close()
+
+
+class IncrementalCheck(unittest.TestCase):
+    """#1400 slice 10: `ocs changed --base REF` fails when a changed core rule comes without its tests."""
+
+    def setUp(self):
+        self.s = MiniSuite()
+        self.s.add("one", base_case("one"))
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+
+    def tearDown(self):
+        self.s.close()
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.s.base] + list(args), check=True, stdout=subprocess.PIPE)
+
+    def changed(self):
+        p = self.s.ocs("changed", "--base", "HEAD")
+        return p.returncode, p.stdout
+
+    def test_unchanged_suite_passes(self):
+        rc, out = self.changed()
+        self.assertEqual(rc, 0, out)
+
+    def test_new_rule_without_case_fails(self):
+        self.s.contracts([contract("T.ONE"), contract("T.TWO")])
+        rc, out = self.changed()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("new contract T.TWO: required aspect normal has no evidence case", out)
+        # Positive control: the rule with its case in the same change.
+        self.s.add("two", base_case("two", contracts=[{"contract": "T.TWO", "aspects": ["normal"]}]))
+        rc, out = self.changed()
+        self.assertEqual(rc, 0, out)
+
+    def test_new_negative_needs_line_and_control(self):
+        self.s.contracts([contract("T.ONE", invalid="required")])
+        neg = base_case("neg", mode="check", contracts=[{"contract": "T.ONE", "aspects": ["invalid"]}],
+                        expect={"outcome": "reject", "rejection": {"stages": ["check"], "categories": ["semantic"]}})
+        self.s.add("neg", neg)
+        rc, out = self.changed()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("language negative L00.neg has no rejection.line", out)
+        self.assertIn("language negative L00.neg has no control_of", out)
+
+    def test_unexplained_removal_fails(self):
+        self.s.add("two", base_case("two"))
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "two")
+        shutil.rmtree(os.path.join(self.s.root, "cases", LEVEL_DIR, "two"))
+        rc, out = self.changed()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("case L00.two was removed and nothing explains it", out)
+        # Explained in a successor's notes, the removal passes.
+        self.s.add("one", base_case("one", notes="L00.two was folded into this case"))
+        rc, out = self.changed()
+        self.assertEqual(rc, 0, out)
 
 
 class LocationJudging(unittest.TestCase):

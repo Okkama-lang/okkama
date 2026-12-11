@@ -38,8 +38,7 @@
     }
   },
   "spec_refs": [
-    "improvements-roadmap/results/COMPLETION.md",
-    "docs/refund-reconciliation.md"
+    "okkama-docs:docs/refund-reconciliation.md"
   ],
   "budget": {
     "timeout_s": 90

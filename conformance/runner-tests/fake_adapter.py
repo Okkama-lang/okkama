@@ -25,8 +25,10 @@ def main(argv):
     if argv == ["--info"]:
         # The engine label and revision model an implementation with two engine modes (#1400): the
         # language gate groups runs by engine and requires one revision across them.
-        info = {"implementation": "fake", "revision": {"revision": os.environ.get("OCS_FAKE_REVISION", "r1")},
-                "modes": ["parse", "check", "run", "test"]}
+        revision = {"revision": os.environ.get("OCS_FAKE_REVISION", "r1")}
+        if os.environ.get("OCS_FAKE_FINGERPRINT"):
+            revision["source_fingerprint"] = os.environ["OCS_FAKE_FINGERPRINT"]
+        info = {"implementation": "fake", "revision": revision, "modes": ["parse", "check", "run", "test"]}
         if os.environ.get("OCS_FAKE_ENGINE"):
             info["engine"] = os.environ["OCS_FAKE_ENGINE"]
         print(json.dumps(info))

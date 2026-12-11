@@ -31,7 +31,8 @@
     }
   },
   "spec_refs": [
-    "docs/std/db-sqlite.md"
+    "okkama-docs:docs/std/db-sqlite.md",
+    "std/db/sqlite.ok"
   ],
   "budget": {
     "timeout_s": 60

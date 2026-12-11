@@ -37,9 +37,9 @@
     }
   },
   "spec_refs": [
-    "docs/std/db-sqlite.md",
+    "okkama-docs:docs/std/db-sqlite.md",
     "std/db/read.ok",
-    "docs/sql-numeric-transport.md"
+    "okkama-docs:docs/sql-numeric-transport.md"
   ],
   "budget": {
     "timeout_s": 60

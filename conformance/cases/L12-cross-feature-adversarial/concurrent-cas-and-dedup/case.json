@@ -37,8 +37,6 @@
     }
   },
   "spec_refs": [
-    "improvements-roadmap/results/IMP-08/RESULT.md",
-    "improvements-roadmap/results/IMP-10/RESULT.md",
     "std/async/atomic.ok"
   ],
   "budget": {
