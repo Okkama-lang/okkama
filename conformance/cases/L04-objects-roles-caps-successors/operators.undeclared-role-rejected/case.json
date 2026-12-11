@@ -57,5 +57,6 @@
     "origin": "authored for #215",
     "expected_basis": "spec 12.2: an action with the right name is not enough; the type must declare the role. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.operators.undeclared-role-rejected.control"
 }

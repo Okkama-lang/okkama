@@ -44,5 +44,6 @@
     "origin": "#299",
     "expected_basis": "Owner decision on #299: equality keeps exact static operand types; unconstrained branches do not infer a common role. #1351: role values do not compare either; the rejection line is unchanged."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.roles.compare-implementer-rejected.control"
 }

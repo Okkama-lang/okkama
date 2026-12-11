@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.13 / 11.9: successor assignment is valid only inside successor actions and the field must exist (^field naming a field that does not exist). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.assign-unknown-field.control"
 }

@@ -53,5 +53,6 @@
     "origin": "authored for #318",
     "expected_basis": "spec 9.2: names declared later are not visible to an anonymous action (#318). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.anonymous.later-local-rejected.control"
 }

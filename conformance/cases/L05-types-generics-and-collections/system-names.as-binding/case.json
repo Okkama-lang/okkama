@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.system-names.as-binding",
+  "title": "a system type name may name a local binding",
+  "purpose": "MECH-13 b.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.SYSTEM-NAMES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2: the system names are refused only as names of declarations; `let Maybe = 1;` binds a local."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,25 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Unit = (celsius, kelvin);
+
+const DEFAULT = Unit.kelvin;
+const LIMIT = 3;
+
+main() is int {
+    let out = Stdout();
+    for [Unit.celsius, Unit.kelvin] -> u {
+        match u {
+            case DEFAULT { out.writeln("default"); }
+            else { out.writeln("other"); }
+        }
+    }
+    for [3, 4] -> n {
+        match n {
+            case LIMIT { out.writeln("limit"); }
+            else { out.writeln(n.string()); }
+        }
+    }
+    0;
+}

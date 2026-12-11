@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.anon.action-value-identity",
+  "title": "action values are equal only when they are the same value",
+  "purpose": "MECH-13 c.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.ANON-ACTIONS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true false true\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.9: an action value equals itself and its aliases; two literals with the same text are different values."
+  },
+  "status": "mandatory"
+}

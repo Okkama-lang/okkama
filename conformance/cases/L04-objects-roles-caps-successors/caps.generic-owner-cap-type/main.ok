@@ -1,0 +1,22 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box<T> {
+    has item is T;
+    Box(:item);
+    cap Tag {
+        label is string { "box"; }
+    }
+}
+
+object Printer {
+    Printer();
+    text(tag is Box<int>::Tag) is string { tag::label; }
+}
+
+main() is int {
+    let b = Box(item: 1);
+    Stdout().writeln(Printer().text(b::Tag));
+    0;
+}

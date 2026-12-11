@@ -43,5 +43,6 @@
     "origin": "role-oriented typestate research (docs/research/role-oriented-typestate.md)",
     "expected_basis": "spec 11.9: a final expression whose type is the successor's own type is rejected as a replacement value, like `return value;`."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.tail-replacement.control"
 }

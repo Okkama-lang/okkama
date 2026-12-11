@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Named {
+    name() is string;
+}
+
+object Customer does Named {
+    has given is string;
+    Customer(:given);
+    name() is string { given; }
+    cap Card {
+        title is string { "card of " + given; }
+    }
+}
+
+main() is int {
+    let c = Customer(given: "Ada");
+    Stdout().writeln(c::Card::title);
+    let n is Named = c;
+    Stdout().writeln(n.name());
+    0;
+}

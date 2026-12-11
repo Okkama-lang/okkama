@@ -51,5 +51,6 @@
     "origin": "migrated by #1005: one overload identity for actions and constructors",
     "expected_basis": "spec 11.8 (#1005): parameter names and result types do not distinguish overloads. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.overloads.named-shape.control"
 }

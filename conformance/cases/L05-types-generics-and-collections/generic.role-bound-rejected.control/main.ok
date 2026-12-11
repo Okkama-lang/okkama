@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Quiet {
+    hush() is int;
+}
+
+role Holder<T> {
+    held() is T;
+}
+
+main() is int {
+    0;
+}

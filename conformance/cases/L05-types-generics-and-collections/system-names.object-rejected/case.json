@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.system-names.object-rejected",
+  "title": "an object cannot be named Maybe",
+  "purpose": "MECH-13 b.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.SYSTEM-NAMES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2: \"Maybe\" is the name of a system enum."
+  },
+  "status": "mandatory",
+  "control_of": "L05.system-names.object-rejected.control"
+}

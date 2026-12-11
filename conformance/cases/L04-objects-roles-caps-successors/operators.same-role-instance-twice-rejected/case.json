@@ -51,5 +51,6 @@
     "origin": "authored for #215",
     "expected_basis": "spec 12.2: a generic role may be declared again with other arguments, never with the same ones. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.operators.same-role-instance-twice-rejected.control"
 }

@@ -58,5 +58,6 @@
     "origin": "authored for typed and variadic overloads",
     "expected_basis": "spec 11.8: equally specific candidates are ambiguous; declaration order is never a tie-breaker. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.variadic.overload-empty-tail-ambiguous.control"
 }

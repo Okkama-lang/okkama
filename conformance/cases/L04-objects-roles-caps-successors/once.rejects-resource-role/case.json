@@ -51,5 +51,6 @@
     "origin": "authored for #520",
     "expected_basis": "An object with destroy does the role, so role values may reach a resource (#520). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.once.rejects-resource-role.control"
 }

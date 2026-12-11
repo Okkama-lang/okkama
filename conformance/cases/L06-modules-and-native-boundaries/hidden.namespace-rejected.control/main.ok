@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+import "lib/payments";
+
+main() is int {
+    let forged = payments.Payments().open("forged");
+    0;
+}

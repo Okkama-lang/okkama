@@ -43,5 +43,6 @@
     "origin": "role-oriented typestate research (docs/research/role-oriented-typestate.md)",
     "expected_basis": "spec 11.9: on an object a successor action declares `is ^Self`; `^Role` results are declared in role signatures and implemented as `^Self`."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.object-role-result.control"
 }

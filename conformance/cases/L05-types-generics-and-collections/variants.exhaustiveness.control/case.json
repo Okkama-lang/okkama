@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.variants.exhaustiveness.control",
+  "title": "positive control of L05.variants.exhaustiveness",
+  "purpose": "The fixture of L05.variants.exhaustiveness with its one offending expression repaired (`case Maybe.some(n) { n; } case Maybe.none { 0; } }` for `case Maybe.some(n) { n; } }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.2",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.variants.exhaustiveness",
+    "expected_basis": "The program of L05.variants.exhaustiveness with `case Maybe.some(n) { n; } case Maybe.none { 0; } }` in place of `case Maybe.some(n) { n; } }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

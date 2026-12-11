@@ -1,0 +1,18 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Batch {
+    Batch();
+    async run() is void {
+        Stdout().writeln("ran");
+    }
+}
+
+async main() is int {
+    let batch = Batch();
+    let run is async () is void = batch.run;
+    let task = spawn run();
+    await task;
+    0;
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.duplicate-signature.control",
+  "title": "positive control of L04.variadic-ctor.duplicate-signature",
+  "purpose": "The fixture of L04.variadic-ctor.duplicate-signature with its one offending expression repaired (`Bag(others is ...string) { n = 2; }` for `Bag(others is ...int) { n = 2; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.VARIADIC-CONSTRUCTOR",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.5",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.variadic-ctor.duplicate-signature",
+    "expected_basis": "The program of L04.variadic-ctor.duplicate-signature with `Bag(others is ...string) { n = 2; }` in place of `Bag(others is ...int) { n = 2; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

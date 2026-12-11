@@ -50,5 +50,6 @@
     "origin": "authored for #323",
     "expected_basis": "spec: async anonymous actions are not supported; the body would print, so empty stdout also shows it did not run."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.anonymous.async-rejected.control"
 }

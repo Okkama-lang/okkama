@@ -51,5 +51,6 @@
     "origin": "authored for #324",
     "expected_basis": "spec 11.1: a dead bound action does not hide a dead successor; before #324 creating it consumed the receiver and the program ran. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.bound-action-unused.control"
 }

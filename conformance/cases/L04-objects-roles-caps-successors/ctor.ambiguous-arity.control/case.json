@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.ctor.ambiguous-arity.control",
+  "title": "positive control of L04.ctor.ambiguous-arity",
+  "purpose": "The fixture of L04.ctor.ambiguous-arity with its one offending expression repaired (`Box(b is string) {` for `Box(b is int) {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.CONSTRUCTORS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.ctor.ambiguous-arity",
+    "expected_basis": "The program of L04.ctor.ambiguous-arity with `Box(b is string) {` in place of `Box(b is int) {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

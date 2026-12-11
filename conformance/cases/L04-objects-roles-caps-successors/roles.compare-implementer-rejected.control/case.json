@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.roles.compare-implementer-rejected.control",
+  "title": "positive control of L04.roles.compare-implementer-rejected",
+  "purpose": "The fixture of L04.roles.compare-implementer-rejected with its one offending expression repaired (`s.area() == Square(side: 2).area()` for `s == Square(side: 2)`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.CONFORMANCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.1",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.roles.compare-implementer-rejected",
+    "expected_basis": "The program of L04.roles.compare-implementer-rejected with `s.area() == Square(side: 2).area()` in place of `s == Square(side: 2)`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

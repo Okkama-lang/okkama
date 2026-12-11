@@ -44,5 +44,6 @@
     "origin": "Authored for variant enums and explicit Maybe/Presence contracts",
     "expected_basis": "Explicit nominal types, exhaustive payload patterns, and lazy Maybe fallback."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.variants.recursive.control"
 }

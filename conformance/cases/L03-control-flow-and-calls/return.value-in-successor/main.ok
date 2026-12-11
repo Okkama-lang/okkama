@@ -7,9 +7,10 @@ object Box {
         ^v = v + 1;
         return Box();
     }
+    v() is int { v; }
 }
 
 main() is int {
     let b = Box().bumped();
-    0;
+    b.v() - 1;
 }

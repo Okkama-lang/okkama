@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 6.5: an unresolved parameter of an enclosing call is not evidence for a nested construction; EchoBox() has no evidence when it is constructed. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.generic.unresolved-enclosing-not-evidence.control"
 }

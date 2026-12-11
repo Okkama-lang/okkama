@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.constant-value-pattern",
+  "title": "a constant as a whole case compares by value",
+  "purpose": "MECH-19 (Constants x patterns): a whole case is a value compared by ==; a constant's name inside a variant pattern is refused (L03.match.constant-subpattern-rejected).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "MOD.CONST",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "other\ndefault\nlimit\n4\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 16.3 (#1244) and language.md 5: `case DEFAULT` compares the subject with the constant; only a pattern position would bind, and a constant is never rebound."
+  },
+  "status": "mandatory"
+}
