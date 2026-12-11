@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+
+## Release 0.7.6: the micro A/B passes; the image is published by version, not by pin (2026-12-11)
+
+- No cell past the band (17 reliable pairs in the noise, geomean +1.02%); the runtime's hot path did not change.
+- #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
+  exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
+  version the read-only builds check.
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
