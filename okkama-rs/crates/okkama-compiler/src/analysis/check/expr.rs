@@ -1652,9 +1652,7 @@ impl Checker<'_, '_> {
             }
         };
         // A literal keyed by a parameter bounds its argument like `%T:V` (#242).
-        if let Ty::Param(param) = key_type {
-            self.reg.params[param.0].key = true;
-        }
+        self.reg.mark_key_params(&key_type);
         if let Some(message) = self.reg.key_problem(&key_type) {
             let at = entries.first().map_or(span, |entry| entry.key.span);
             self.error(at, message);

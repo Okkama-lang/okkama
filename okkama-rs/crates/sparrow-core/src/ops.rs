@@ -445,7 +445,7 @@ impl Runtime {
     fn is_key(&self, word: Word, kind: Kind, ty: Option<&Type>) -> bool {
         match (kind, ty) {
             (Kind::Int | Kind::Float | Kind::Raw | Kind::Byte, _) | (_, Some(Type::Str | Type::Rat)) => true,
-            (_, Some(Type::Object(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.is_object_key(word),
+            (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.is_object_key(word),
             _ => false,
         }
     }
@@ -469,7 +469,7 @@ impl Runtime {
                     return false;
                 }
                 match (kind, program.ty(field)) {
-                    (_, Some(Type::Object(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => pending.push(value),
+                    (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => pending.push(value),
                     (kind, ty) => {
                         if !self.is_key(value, kind, ty) {
                             return false;
@@ -488,7 +488,7 @@ impl Runtime {
             (Kind::Raw | Kind::Byte, _) => Key::Raw(word),
             (_, Some(Type::Str)) => Key::text(Rc::from(self.heap.text(word))),
             (_, Some(Type::Rat)) => Key::Rat(Rc::new(self.rational(word).clone())),
-            (_, Some(Type::Object(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.object_key(word),
+            (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.object_key(word),
             _ => Key::Raw(word),
         }
     }
@@ -514,7 +514,7 @@ impl Runtime {
                     let (value, kind, ty) = (self.heap.field(*object, *next), self.kind_of(field), program.ty(field));
                     *next += 1;
                     match (kind, ty) {
-                        (_, Some(Type::Object(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => {
+                        (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => {
                             open.push(open_object(value));
                         }
                         (kind, ty) => keys.push(self.key(value, kind, ty)),
@@ -2080,8 +2080,8 @@ fn key_text(runtime: &Runtime, word: Word, kind: Kind, ty: Option<&Type>) -> Str
         (_, Some(Type::Bool)) => if word != 0 { "true" } else { "false" }.to_string(),
         (_, Some(Type::Rat)) => runtime.rational(word).to_string(),
         // An object key is named by its type, not printed (#954): its fields
-        // need not have a text.
-        (_, Some(Type::Object(_))) => {
+        // need not have a text. A variant key is named by its case's layout (#289).
+        (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(runtime.heap.header_of(word)) == heap::OBJECT => {
             let descriptor = heap::payload(runtime.heap.header_of(word)) as usize;
             let name = runtime.loaded.program.objects.get(descriptor).map_or("?", |object| object.name.as_str());
             format!("a {name} key")

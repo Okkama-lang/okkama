@@ -1016,9 +1016,11 @@ type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
 **Maps `%K:V`:** `size()`, `has(key)`, `keys()`, `values()`, `m[key]` (fails
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
 by key. Keys are expressions: `[name: 1]` uses the variable `name`. A key is
-a scalar (not `byte` or `any`), a payload-free enum or a value object (only
-scalar, enum or value-object fields, no `destroy`, no caps). A repeated key
-in a literal is an error.
+a scalar (not `byte` or `any`), a payload-free enum, a value object (only
+scalar, enum, value-object or key-variant fields, no `destroy`, no caps) or a
+variant whose every payload of every case is a key type, recursively (#289):
+`[Reading.value(1): "one"]`. Variant keys order by case declaration, then by
+payloads. A repeated key in a literal is an error.
 
 **Roles as types:** `@Shape` holds any objects that `does Shape`. A role
 reference narrows to another role its object does whose actions it already

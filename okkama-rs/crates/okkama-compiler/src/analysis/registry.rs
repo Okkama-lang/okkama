@@ -541,11 +541,67 @@ impl<'a> Registry<'a> {
         if ty.is_map_key() || matches!(ty, Ty::Param(_)) || ty.is_error() {
             return None;
         }
-        let Ty::Object(..) = ty else {
-            return Some(format!("Map key type {} is not a scalar key type", self.type_name(ty)));
+        let reason = match ty {
+            Ty::Object(..) => self.object_key_problem(ty, &mut Vec::new()),
+            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            _ => return Some(format!("Map key type {} is not a scalar key type", self.type_name(ty))),
         };
-        self.object_key_problem(ty, &mut Vec::new())
-            .map(|reason| format!("Map key type {} cannot be a key: {reason}", self.type_name(ty)))
+        reason.map(|reason| format!("Map key type {} cannot be a key: {reason}", self.type_name(ty)))
+    }
+
+    /// Marks the type parameters a key type stands on as key parameters (#242): the key itself, or the type
+    /// arguments of a key variant (#289), whose payloads the variant's own key check leaves to them.
+    pub fn mark_key_params(&mut self, key: &Ty) {
+        match key {
+            Ty::Param(param) => self.params[param.0].key = true,
+            Ty::Variant(_, args) => {
+                for arg in args {
+                    self.mark_key_params(arg);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Why a key object's field or a key variant's payload of type `ty` cannot be part of a key (#289).
+    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+        if ty.is_map_key() || matches!(ty, Ty::Byte | Ty::Error) {
+            return None;
+        }
+        match ty {
+            Ty::Object(..) => self.object_key_problem(ty, visiting),
+            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            other => Some(format!("{} is not a key type", self.type_name(other))),
+        }
+    }
+
+    /// Why the variant `ty` cannot be a map key (#289): it can when every payload of every case is a key type.
+    /// A variant that holds itself is a key like any other: its values are finite trees, and `visiting` ends the
+    /// walk at a declaration already being checked with the same arguments. A payload that is a type parameter
+    /// is left to the parameter's own key check (#242).
+    fn variant_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
+        let Ty::Variant(id, args) = ty else {
+            return self.key_part_problem(ty, &mut Vec::new());
+        };
+        if visiting.contains(ty) {
+            return None;
+        }
+        visiting.push(ty.clone());
+        let info = &self.enums[id.0];
+        let env: Vec<(ParamId, Ty)> = info.params.iter().copied().zip(args.iter().cloned()).collect();
+        let problem = info.cases.iter().zip(&info.payloads).find_map(|(case, fields)| {
+            fields.iter().find_map(|(name, field)| {
+                let field_ty = field.subst(&env);
+                let inner = match &field_ty {
+                    Ty::Param(_) => None,
+                    Ty::Variant(..) => self.variant_key_problem(&field_ty, visiting),
+                    other => self.key_part_problem(other, &mut Vec::new()),
+                };
+                inner.map(|inner| format!("case \"{case}\" field \"{name}\" ({}): {inner}", self.type_name(&field_ty)))
+            })
+        });
+        visiting.pop();
+        problem
     }
 
     /// The argument of a parameter used as a map key must be a key type (#242).
@@ -756,6 +812,9 @@ impl<'a> Registry<'a> {
             match &field_ty {
                 Ty::Object(..) => self
                     .object_key_problem(&field_ty, visiting)
+                    .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
+                Ty::Variant(..) => self
+                    .variant_key_problem(&field_ty, &mut Vec::new())
                     .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
                 other => Some(format!("field \"{}\" is {}", field.name, self.type_name(other))),
             }
@@ -1531,11 +1590,10 @@ impl<'a> Registry<'a> {
             ast::TypeKind::Map { key, value } => {
                 let key_type = self.resolve(key, params);
                 let value_type = self.resolve(value, params);
-                // A parameter used as a key bounds its argument to key types (#242).
-                if let Ty::Param(param) = key_type {
-                    self.params[param.0].key = true;
-                }
-                if matches!(key_type, Ty::Object(..)) {
+                // A parameter used as a key bounds its argument to key types (#242), also as a key variant's
+                // argument (#289): `%Maybe<T>:V` keys on a `T`.
+                self.mark_key_params(&key_type);
+                if matches!(key_type, Ty::Object(..) | Ty::Variant(..)) {
                     // Поля объекта ещё могут быть не собраны: проверка в конце.
                     self.pending_keys.push((self.current, key_type.clone(), key.span));
                 } else if !key_type.is_error()

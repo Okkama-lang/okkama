@@ -270,6 +270,7 @@ impl Type {
                 | Type::Str
                 | Type::Enum(_)
                 | Type::Object(_)
+                | Type::Variant(_)
         )
     }
 }

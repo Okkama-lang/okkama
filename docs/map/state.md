@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #289 variants as map keys — feature/289-variant-keys on release/079 (2026-12-12)
+
+Analysis (`registry.rs` key_problem / variant_key_problem / mark_key_params), IR `is_map_key`, Sparrow `ops.rs` key
+building. Tests: analysis `variants_are_map_keys_when_their_payloads_are`, `parameters_under_a_key_variant_are_key_parameters`;
+OCS `L05.map.variant-keys`, `L05.map.variant-key-rejected` (22 L05.map/generic.key cases pass on JIT and interpreter).
+Docs: language.md maps, Bible 16 (EN/RU), road-ahead entry removed, Book 24.1.
+
 ## Release 0.7.8 — release/078 (2026-12-11)
 
 Board v0.7.8 complete. The packages #1272–#1279 live in their own repos and are not in the CHANGELOG: Telegram Bot
