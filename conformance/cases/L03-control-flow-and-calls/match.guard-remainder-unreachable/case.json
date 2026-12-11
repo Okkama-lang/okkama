@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.guard-remainder-unreachable",
+  "title": "match.guard-remainder-unreachable",
+  "purpose": "Verify a guarded remainder after cases that cover every value is rejected.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 12
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for the guarded remainder `case _ if` (#1242, owner's ruling 2026-12-12)",
+    "expected_basis": "language.md 5 and Bible 16.3: a guarded remainder is unreachable, an error, when earlier unguarded cases cover every value; true and false cover a bool. The diagnostic points at the remainder (line 12)."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.guard-remainder-control"
+}

@@ -187,6 +187,11 @@ impl Checker<'_, '_> {
             let mut bindings = Vec::new();
             let alternatives = arm.patterns.len() > 1;
             for pattern in &arm.patterns {
+                // `case _ if cond` (#1242, owner 2026-12-12): a guarded remainder.
+                if arm.guard.is_some() && !alternatives && Self::is_wildcard(pattern) {
+                    pats.push(Pat { kind: PatKind::Wild, ty: subject_ty.clone(), span: pattern.span });
+                    continue;
+                }
                 if let Some(pat) = self.case_pattern(pattern, &subject_ty, &subject, alternatives, &mut bindings) {
                     pats.push(pat);
                 }
@@ -451,6 +456,12 @@ impl Checker<'_, '_> {
                     self.error(span, "Expected a binding or _ in variant pattern");
                     break 'checked None;
                 }
+                // A role is never taken apart into an implementation (#1438).
+                (Ty::Role(..), Some((other, _))) => {
+                    let message = self.role_pattern_message(pattern, ty, other);
+                    self.error(span, message);
+                    break 'checked None;
+                }
                 _ => {
                     let message = format!(
                         "Pattern {} cannot match payload \"{field}\" of type {}",
@@ -516,6 +527,52 @@ impl Checker<'_, '_> {
                 pat(PatKind::Error)
             }
         }
+    }
+
+    /// Is the pattern `_`?
+    pub(super) fn is_wildcard(pattern: &ast::Expr) -> bool {
+        matches!(&pattern.kind, ast::ExprKind::Name(name) if name.text == "_")
+    }
+
+    /// The variant enum a pattern names (`Enum.case(…)` or `Enum.case` of a
+    /// variant), whatever the subject: a pattern that takes a variant apart.
+    pub(super) fn variant_pattern_enum(&mut self, pattern: &ast::Expr) -> Option<EnumId> {
+        let callee = match &strip_grouping(pattern).kind {
+            ast::ExprKind::Call { callee, .. } => &**callee,
+            _ => pattern,
+        };
+        let ast::ExprKind::Get { object, .. } = &strip_grouping(callee).kind else {
+            return None;
+        };
+        self.variant_receiver(object).map(|(id, _)| id)
+    }
+
+    /// Why a variant pattern on a value of role type `role` is refused
+    /// (#1438): a role is never taken apart into one of its implementations.
+    fn role_pattern_message(&mut self, pattern: &ast::Expr, role: &Ty, id: EnumId) -> String {
+        format!(
+            "Variant pattern {} cannot take apart a value of role type {}; match on a value of the enum type {}",
+            self.pattern_text(pattern),
+            self.type_name(role),
+            self.reg.enums[id.0].name
+        )
+    }
+
+    /// A variant pattern in a scalar `match` over a role (#1438): reported
+    /// at the pattern instead of being read as a value whose names are
+    /// undefined. Its names exist, with an error type, as `let`s in
+    /// `bindings`. `false` when the pattern is an ordinary value.
+    pub(super) fn role_variant_pattern(&mut self, pattern: &ast::Expr, subject: &Ty, bindings: &mut Vec<Stmt>) -> bool {
+        if !matches!(subject, Ty::Role(..)) {
+            return false;
+        }
+        let Some(id) = self.variant_pattern_enum(pattern) else {
+            return false;
+        };
+        let message = self.role_pattern_message(pattern, subject, id);
+        self.error(pattern.span, message);
+        self.poison_pattern(strip_grouping(pattern), bindings);
+        true
     }
 
     /// `let`s of the names inside a refused payload pattern, with an error type.
@@ -763,7 +820,12 @@ impl Checker<'_, '_> {
         let mut pats = Vec::new();
         for arm in arms {
             for pat in &arm.pats {
-                let row = Self::scalar_pattern(pat);
+                // A guarded remainder (`case _ if`) is a wildcard: it covers
+                // nothing, and earlier cases covering every value make it unreachable.
+                let row = match pat.kind {
+                    PatKind::Wild => Some(Pattern::Wild),
+                    _ => Self::scalar_pattern(pat),
+                };
                 opaque.push(row.is_none());
                 guarded.push(arm.guard.is_some() || row.is_none());
                 rows.push(row.unwrap_or(Pattern::Wild));

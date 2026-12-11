@@ -487,6 +487,23 @@ fn guards_fall_through_borrow_and_throw() {
     );
 }
 
+/// #1242, owner 2026-12-12: `case _ if cond` tries its guard on any value
+/// and goes on with the next cases when it is false, in a variant and a
+/// scalar match.
+#[test]
+fn a_guarded_remainder_falls_through() {
+    check(
+        "enum S = (c(r is int), d); object M { M(); \
+         f(s is S, wide is bool) is int { match s { case S.c(r) if r > 10 { 1; } case _ if wide { 2; } case S.c(_) { 3; } case _ { 4; } } } \
+         g(n is int) is int { match n { case 0 { 10; } case _ if n < 0 { 20; } case _ if n > 100 { 30; } else { 40; } } } } \
+         main() is int { let m = M(); \
+         m.f(S.c(20), true) + m.f(S.c(2), true) + m.f(S.c(2), false) + m.f(S.d, false) \
+         + m.g(0) + m.g(-1) + m.g(500) + m.g(5); }",
+        // 1 + 2 + 3 + 4 + 10 + 20 + 30 + 40
+        "110",
+    );
+}
+
 /// #288 review: an arm with several alternatives (the one flat shape whose
 /// bytecode changed) runs once its body for each alternative, and a subtree
 /// several paths reach with the same cases left is lowered once and reads

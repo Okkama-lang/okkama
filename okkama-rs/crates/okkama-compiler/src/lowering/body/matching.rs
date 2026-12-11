@@ -531,7 +531,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // Only a variant match takes a payload apart, and only through its
         // tree: a case pattern here would lose its payload tests (the last
         // arm of a covering match below is not tested at all).
-        if let Some(pat) = body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_))) {
+        if let Some(pat) =
+            body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_) | thir::PatKind::Wild))
+        {
             return Err(LoweringError::internal(pat.span, "a variant pattern in a match without a decision tree"));
         }
         let Some(subject) = self.value(&body.subject)? else {
@@ -547,27 +549,36 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 arms.extend(self.arm(out));
                 return self.join(arms, base, want, span);
             }
-            let Some(hit) = self.case_matches(&subject, &arm.pats, span)? else {
-                // Образец ушёл (`return` в нём): дальше case недостижимы.
-                return self.join(arms, base, want, span);
+            // A guarded remainder (`case _ if`) tests no pattern: only its guard.
+            let next = if arm.pats.iter().any(|pat| matches!(pat.kind, thir::PatKind::Wild)) {
+                None
+            } else {
+                let Some(hit) = self.case_matches(&subject, &arm.pats, span)? else {
+                    // Образец ушёл (`return` в нём): дальше case недостижимы.
+                    return self.join(arms, base, want, span);
+                };
+                let taken = self.b.new_block();
+                let next = self.b.new_block();
+                self.b.terminate(
+                    TermKind::Cond {
+                        condition: hit.value,
+                        then_target: Target::new(taken),
+                        else_target: Target::new(next),
+                    },
+                    block.span,
+                );
+                self.b.switch_to(taken);
+                Some(next)
             };
-            let taken = self.b.new_block();
-            let next = self.b.new_block();
-            self.b.terminate(
-                TermKind::Cond {
-                    condition: hit.value,
-                    then_target: Target::new(taken),
-                    else_target: Target::new(next),
-                },
-                block.span,
-            );
             let env = self.snapshot();
-            self.b.switch_to(taken);
             // A guard (#1242) runs after the patterns matched; when false the
             // next case is tried, from the variables as the guard left them.
             let mut misses = Vec::new();
             if let Some(guard) = &arm.guard {
                 let Out::Value(holds) = self.branch(guard, true)? else {
+                    let Some(next) = next else {
+                        return self.join(arms, base, want, span);
+                    };
                     self.restore(&env);
                     self.b.switch_to(next);
                     continue;
@@ -591,11 +602,17 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             let out = self.branch(block, want)?;
             arms.extend(self.arm(out));
             self.restore(&env);
-            self.b.switch_to(next);
-            if !misses.is_empty() {
+            if let Some(next) = next {
+                self.b.switch_to(next);
+                if misses.is_empty() {
+                    continue;
+                }
                 misses.extend(self.arm(Out::Unit));
-                self.join(misses, base, false, block.span)?;
             }
+            if misses.is_empty() {
+                return Err(LoweringError::internal(block.span, "a remainder case without a guard"));
+            }
+            self.join(misses, base, false, block.span)?;
         }
         let out = match &body.else_block {
             Some(block) => self.branch(block, want)?,

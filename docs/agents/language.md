@@ -1097,8 +1097,13 @@ when it is false, matching goes on with the next cases. A guard may call
 actions and throw (the throw leaves the `match` like one in a case body), but
 not await (`Guards cannot await; await before the match`). A guarded case
 never counts toward covering, and like any case it is an error when earlier
-cases cover it. A `match` used as a value, or over a variant, must cover
-every case or have a remainder; `true` and `false` cover a bool.
+cases cover it. `case _ if cond` is a guarded remainder: it takes any value
+that reaches it when `cond` holds, may stand before other cases, and is an
+error only when earlier unguarded cases already cover every value. In a
+scalar `match` a name is a value compared by `==`, never a binding, so a
+guard reads the subject itself: `case _ if n < 0`. A `match` used as a value,
+or over a variant, must cover every case or have a remainder; `true` and
+`false` cover a bool.
 
 ```okkama,run
 module choosing;
@@ -1115,6 +1120,7 @@ object Grade {
         match self.letter() {
             case "A", "B" { "pass"; }
             case "C" if score >= 45 { "resit"; }
+            case _ if score < 10 { "absent"; }
             else { "retake"; }
         }
     }
@@ -1672,7 +1678,7 @@ primary     = literal | NAME | "self" | "(" expression ")"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" | expression { "," expression } [ "if" expression ] )
+match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
 try         = "try" block catch { catch } ;                   (* at least one catch *)
 catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;

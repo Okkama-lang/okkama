@@ -2811,6 +2811,77 @@ fn case_guards_check_bool_conditions_over_the_bindings() {
     }
 }
 
+/// #1242, owner 2026-12-12: `case _ if cond` is a guarded remainder in
+/// variant and scalar matches. It never covers; it is unreachable only when
+/// earlier unguarded cases cover every value. A scalar guard reads the subject.
+#[test]
+fn a_guarded_remainder_covers_nothing() {
+    let program = |body: &str| {
+        format!(
+            "enum Op = (plus, minus); object Q {{ Q(); g(v is int) is bool {{ v > 0; }} \
+             f(m is Maybe<int>, n is int, b is bool, o is Op) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        ("match m { case Maybe.some(x) if x > 0: x; case _ if self.g(n): 1; case Maybe.some(_): 2; case Maybe.none: 3; }", vec![]),
+        ("match n { case 0: 0; case _ if n < 0: -1; else { 1; } }", vec![]),
+        ("let k = match b { case true: 1; case _ if b: 2; case false: 3; }; k;", vec![]),
+        ("match m { case _ if self.g(n): 1; case Maybe.none: 0; }", vec!["Non-exhaustive match: missing some"]),
+        ("let k = match n { case 1: 1; case _ if n > 0: 2; }; k;", vec!["match over int cannot cover every value, so it has no value here; add an `else` branch (or `case _`)"]),
+        ("let k = match o { case _ if self.g(n): 1; case Op.plus: 2; }; k;", vec!["match over enum `Op` does not cover minus, so it has no value here; add the cases or an `else` branch"]),
+        ("match m { case Maybe.some(_): 1; case Maybe.none: 0; case _ if b: 2; }", vec!["Unreachable case: earlier cases already cover _"]),
+        ("match b { case true: 1; case false: 2; case _ if b: 3; }", vec!["Unreachable case: earlier cases already cover _"]),
+        ("match o { case Op.plus, Op.minus: 1; case _ if b: 2; }", vec!["Unreachable case: earlier cases already cover _"]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
+/// #1438: a value of a role type is never taken apart by a variant pattern,
+/// at the top of a `match` (scalar path) or in a payload; the error names the
+/// pattern, the role and the enum, at the pattern, with no undefined names
+/// and no second error about the match's value.
+#[test]
+fn a_variant_pattern_on_a_role_names_the_role() {
+    let program = |body: &str| {
+        format!(
+            "role Shape {{ area() is int; }} enum Sq = (sq(s is int), dot); enum Coded is Error = (coded(code is int), plain); \
+             enum Wrap = (w(inner is Error), s(shape is Shape)); \
+             object Q {{ Q(); f(e is Error, sh is Shape, wr is Wrap) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    let error = |pattern: &str, role: &str, enumeration: &str| {
+        format!(
+            "Variant pattern {pattern} cannot take apart a value of role type {role}; match on a value of the enum type {enumeration}"
+        )
+    };
+    for (body, expected) in [
+        ("match e { case Coded.coded(code) { code; } else { 0; } }", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("let n = match e { case Coded.coded(code) { code; } }; n;", vec![error("Coded.coded(code)", "Error", "Coded")]),
+        ("match e { case Coded.plain { 1; } else { 0; } }", vec![error("Coded.plain", "Error", "Coded")]),
+        ("match sh { case Sq.sq(n) if n > 0 { n; } else { 0; } }", vec![error("Sq.sq(n)", "Shape", "Sq")]),
+        (
+            "match e { case Coded.coded(code), Coded.plain { 1; } else { 0; } }",
+            vec![error("Coded.coded(code)", "Error", "Coded"), error("Coded.plain", "Error", "Coded")],
+        ),
+        // Nested: a payload of a role type.
+        (
+            "match wr { case Wrap.w(Coded.coded(c)) { c; } case Wrap.s(Sq.sq(n)) { n; } else { 0; } }",
+            vec![error("Coded.coded(c)", "Error", "Coded"), error("Sq.sq(n)", "Shape", "Sq")],
+        ),
+        ("match e { case Coded.coded(Maybe.some(x)) { x; } else { 0; } }", vec![error("Coded.coded(Maybe.some(x))", "Error", "Coded")]),
+        // A role is still matched by value and bound whole.
+        ("match wr { case Wrap.w(inner) { 0; } case Wrap.s(shape) { shape.area(); } }", vec![]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    // At the pattern.
+    let text = format!("module app v1.0.0; {}", program("match sh { case Sq.sq(n) { n; } else { 0; } }"));
+    let found = errors(&text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].span.start as usize, text.find("Sq.sq(n)").unwrap());
+}
+
 /// #288: a match whose decision tree would grow past its budget is a semantic
 /// error naming the way out, not a hang or a crash. Each arm tests field `i`
 /// for `none` and field `i + 16` for `some`: no two paths share a subtree, so

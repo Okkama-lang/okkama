@@ -7,6 +7,17 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
+
+- A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant
+  pattern (`Enum.case(…)` or `Enum.case` of a variant, error enums included) on a role-typed subject is rejected.
+  Wording, at the pattern: `Variant pattern Coded.coded(code) cannot take apart a value of role type Error; match on
+  a value of the enum type Coded`. The same text for a plain role and `Error`, at the top of a `match` (the scalar
+  path, which used to read the pattern as a value: `Undefined variable "code"`) and in a payload of role type
+  (which said `Pattern … cannot match payload "f" of type R`).
+- The refused pattern's names exist with the error type (no cascade), and a `match` used as a value reports nothing
+  more about coverage. A payload-free enum case or any other value against a role keeps `Cannot compare R and E`.
+
 ## Compiler findings of the #1400 review (#1433–#1437, 2026-12-12)
 
 - **Based literals** (owner 2026-12-07, #1400 A05; #1433): `0x`/`0b` literals are exact `int`s of any width, like
@@ -49,11 +60,13 @@ the session's memory; older rulings live in the commits and tickets named.
   no unguarded row names is `_` in the flat path too (the walk's answer).
 - Settled messages: `Guard must be bool, got T` (the `expect` wording), `Catch patterns take no guard; test the
   error inside the catch.` (parse error at `if`).
-- Not decided (owner): `case _ if cond` is refused today (variant: `Expected an enum variant pattern`; scalar:
-  `Undefined variable "_"`); options: a guarded remainder row that never covers, or a dedicated refusal. The
-  sketch's scalar `case n if n < 0` does not bind: in a scalar `match` a name is a value compared by `==` (a local,
-  #992 constants); options: keep (write `case _ if …` once allowed), bind an unknown name, or bind every name
-  (breaking).
+- Owner, 2026-12-12 (the two open questions): `case _ if cond` is allowed in variant and scalar matches as a
+  guarded remainder: it never covers and is an error (`Unreachable case: earlier cases already cover _`) only when
+  earlier unguarded rows cover every value; it may stand before other cases. Names in a scalar `match` keep their
+  meaning (a value compared by `==`, no binding), so a scalar guard reads the subject: `case _ if n < 0`.
+- Settled: only `_` alone takes a guard (`case _, 1 if c` stays `Undefined variable "_"`); unguarded `case _` is
+  still the `else`. THIR `PatKind::Wild` at the top: a guarded wildcard row in the tree, and the scalar lowering
+  tests no pattern for it, only the guard.
 
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 
