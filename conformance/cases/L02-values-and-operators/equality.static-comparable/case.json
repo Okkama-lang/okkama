@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L02.equality.static-comparable",
   "title": "Permitted structural and identity equality",
-  "purpose": "Comparable recursion, role policy, empty values and map key removal remain permitted.",
+  "purpose": "Comparable recursion, comparable nested containers and Maybe, action and Future identity, empty values and map key removal remain permitted.",
   "level": "L02",
   "contracts": [
     {
@@ -34,5 +34,5 @@
     "expected_basis": "Accepted #1349: comparable recursive declarations terminate; roles remain Allowed, action/Future compare identity, map subtraction compares keys."
   },
   "status": "mandatory",
-  "notes": "Run with both Sparrow adapters; no constructor exception for collections. #1352: main.ok's role rows (lines 10-11: Order.pricing holds %string:Pricing, and Maybe<Pricing>) assert RolePolicy Allowed; with Refused they are rejected. #1352 moves the role rows to a reject case when it flips the policy (#1351 leaves them)."
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections. Role rows moved to L02.equality.role-refused.* (#1352)."
 }

@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
-  "id": "L05.equality.generic-role-allowed",
-  "title": "Generic equality: role-allowed",
-  "purpose": "Check declaration equality obligations and the Atomic CAS call exception.",
+  "id": "L05.equality.generic-role-refused",
+  "title": "A role argument of a compared generic parameter is refused",
+  "purpose": "Box<T> compares T in a body; instantiating it with a role is a semantic error at the instantiation (#1350, #1352).",
   "level": "L05",
   "contracts": [
     {
@@ -19,10 +19,18 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "success",
-    "exit_status": 0,
-    "stdout": {
-      "text": ""
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
     }
   },
   "spec_refs": [
@@ -37,6 +45,5 @@
     "origin": "#1350 accepted declaration-level design",
     "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
   },
-  "status": "mandatory",
-  "notes": "#1352: asserts RolePolicy Allowed (Box<R>.equal compares a role). With Refused this case becomes a reject (semantic, line 2: R is a role); #1352 flips it with the policy (#1351 leaves it)."
+  "status": "mandatory"
 }

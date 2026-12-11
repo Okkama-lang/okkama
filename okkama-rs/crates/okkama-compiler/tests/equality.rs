@@ -40,8 +40,46 @@ fn adt_boundary_and_unchanged_role_policy() {
     }
     refuses("enum Grow<T> = (end, more(tail is Grow<@T>)); main() is int { 0; }", "grows its type arguments without bound");
     accepts("enum Expr = (num(n is int), add(children is @Expr)); main() is int { let e = Expr.num(1); e == e; 0; }");
-    // #1352 flips the single role policy; roles stay allowed for #1349.
-    accepts("role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } object Q { Q(); equal(a is Pricing, b is Pricing) is bool { a == b; } } main() is int { 0; }");
+    // Since #1352 a role never compares structurally.
+    refuses("role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } object Q { Q(); equal(a is Pricing, b is Pricing) is bool { a == b; } } main() is int { 0; }", "Pricing is a role");
+}
+
+const PRICING: &str = "role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } \
+    enum Payment = (pending, accepted(payment is Pricing), rejected(reason is string)); \
+    object Order { has pricing is Pricing; Order(:pricing); }";
+
+/// The owner's #1348 table with a role payload, and every comparison entry point (#1352): a role is refused at any
+/// depth, through containers, fields, variants and generic arguments; tag tests and explicit public comparisons stay.
+#[test]
+fn roles_are_refused_at_every_depth_and_entry_point() {
+    let setup = "let r is Pricing = P(); let x = Payment.pending; let y = Payment.pending; let o = Order(pricing: r);";
+    for allowed in ["x == Payment.pending", "x != Payment.pending", "Payment.pending == x", "x == Payment.rejected(\"e\")",
+        "Payment.pending == Payment.accepted(r)", "r.price() == r.price()", "let m is Maybe<Pricing> = Maybe.some(r); m == Maybe.none",
+        "let m is Maybe<Pricing> = Maybe.some(r); m != Maybe<Pricing>.none"] {
+        accepts(&format!("{PRICING} main() is int {{ {setup} {allowed}; 0; }}"));
+    }
+    for (refused, part) in [
+        ("x == Payment.accepted(r)", "Payment.accepted(payment) → Pricing is a role"),
+        ("x == y", "Pricing is a role"),
+        ("let m is Maybe<Pricing> = Maybe.some(r); let absent is Maybe<Pricing> = Maybe.none; m == absent", "Pricing is a role"),
+        ("let m is Maybe<Pricing> = Maybe.some(r); m == Maybe.some(r)", "Pricing is a role"),
+        ("r == r", "Pricing is a role"),
+        ("[r] == [r]", "Pricing is a role"),
+        ("let m is Maybe<Pricing> = Maybe.some(r); [m] == [m]", "Pricing is a role"),
+        ("o == o", "Order.pricing → Pricing is a role"),
+        ("[\"k\": r] == [\"k\": r]", "Pricing is a role"),
+        ("[o].contains(o)", "Pricing is a role"),
+        ("[o].index_of(o)", "Pricing is a role"),
+        ("[r] - [r]", "Pricing is a role"),
+    ] {
+        refuses(&format!("{PRICING} main() is int {{ {setup} {refused}; 0; }}"), part);
+    }
+    refuses(&format!("{PRICING} test \"roles\" {{ let r is Pricing = P(); test.is(r, r); }} main() is int {{ 0; }}"), "Pricing is a role");
+    refuses(&format!("{PRICING} {BOX} object Same<T> {{ has a is T; Same(:a); same(b is T) is bool {{ a == b; }} }} main() is int {{ let r is Pricing = P(); let s = Same(a: r); 0; }}"), "Pricing is a role");
+    let cas = format!("{PRICING} main() is int {{ let r is Pricing = P(); let a = Atomic(r); a.compare_and_replace(r, r); 0; }}");
+    assert!(linked_messages(&cas).iter().any(|e| e.contains("compare_and_replace") && e.contains("Pricing is a role")), "{:?}", linked_messages(&cas));
+    // Destructuring a role payload without comparing it stays legal.
+    accepts(&format!("{PRICING} main() is int {{ let r is Pricing = P(); match Payment.accepted(r) {{ case Payment.accepted(p): p.price(); case _: 0; }} }}"));
 }
 
 #[test]
@@ -226,8 +264,10 @@ fn permitted_objects_roles_and_containers_remain_comparable() {
     for expr in ["b == b", "b != b", "[b] == [b]", "[b].contains(b)", "[b].index_of(b)", "[b] - [b]", "[\"k\": b] == [\"k\": b]"] {
         accepts(&format!("{BOX} main() is int {{ let b = Box(value: 1); {expr}; 0; }}"));
     }
-    // #1352 changes the policy, including roles nested in objects/containers/ADTs.
-    accepts("role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } } object Order { has pricing is @%string:Pricing; Order(:pricing); } main() is int { let r is Pricing = P(); let o = Order(pricing: [[\"k\": r]]); o == o; [o].contains(o); [o].index_of(o); [o] - [o]; let m is Maybe<Pricing> = Maybe.some(r); m == m; 0; }");
+    // Since #1352 a role nested in objects, containers and ADTs is refused at each entry point.
+    for expr in ["o == o", "[o].contains(o)", "[o].index_of(o)", "[o] - [o]", "m == m"] {
+        refuses(&format!("role Pricing {{ price() is int; }} object P does Pricing {{ P(); price() is int {{ 1; }} }} object Order {{ has pricing is @%string:Pricing; Order(:pricing); }} main() is int {{ let r is Pricing = P(); let o = Order(pricing: [[\"k\": r]]); let m is Maybe<Pricing> = Maybe.some(r); {expr}; 0; }}"), "Pricing is a role");
+    }
     accepts("main() is int { [] == []; [:] == [:]; [[]] == [[1]]; 1 == 1; byte(1) != byte(2); 1.0 == 1.0; (1 / 2) == (1 / 2); 0; }");
     refuses("main() is int { 1 == 1.0; 0; }", "Cannot compare int and float");
 }
@@ -380,7 +420,8 @@ fn generic_direct_obligations_are_checked_at_written_and_inferred_instances() {
     refuses(&format!("{COMPARED} object Holder {{ has hidden is any; Holder(:hidden); }} main() is int {{ let b = Box(value: Holder(hidden: 1)); 0; }}"), "Holder.hidden → any");
     refuses(&format!("{COMPARED} object Owner {{ Owner(); cap View {{ number is int {{ 1; }} }} }} main() is int {{ let b = Box(value: Owner()::View); 0; }}"), "Owner::View");
     accepts(&format!("{COMPARED} object Value {{ has n is int; Value(:n); }} main() is int {{ Box(value: 1); Box(value: Maybe.some(1)); Box(value: Value(n: 1)); 0; }}"));
-    accepts(&format!("{COMPARED} role R {{ n() is int; }} object V does R {{ V(); n() is int {{ 1; }} }} main() is int {{ let r is R = V(); Box(value: r); 0; }}"));
+    // A role argument of a compared parameter is refused since #1352.
+    refuses(&format!("{COMPARED} role R {{ n() is int; }} object V does R {{ V(); n() is int {{ 1; }} }} main() is int {{ let r is R = V(); Box(value: r); 0; }}"), "R is a role");
 }
 
 #[test]
@@ -537,4 +578,10 @@ fn generic_std_consumers_and_cas_run_on_both_engines() {
 #[test]
 fn generic_selected_payload_obligation_retains_the_variant_path() {
     refuses("object Values<T> { Values(); eq(a is Maybe<T>, b is T) is bool { a == Maybe.some(b); } } main() is int { let c is Values<any> = Values(); 0; }", "Maybe.some(value) → any");
+}
+
+/// A refused search reports one error: its `else` fallback does not cascade (#1439).
+#[test]
+fn a_refused_search_does_not_cascade_into_its_fallback() {
+    assert_eq!(messages("main() is int { let xs is @any = [1]; let at = xs.index_of(1) else -1; 0; }"), ["Cannot compare any and any: any is opaque"]);
 }

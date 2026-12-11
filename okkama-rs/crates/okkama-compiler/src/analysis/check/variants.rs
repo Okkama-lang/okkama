@@ -1104,7 +1104,10 @@ impl Checker<'_, '_> {
         let mut value = self.value(source, optional_expected.as_ref());
         self.open_try = false;
         let Ty::Variant(id, mut args) = Self::ty_of(&value) else {
-            self.error(span, "Optional fallback requires Maybe<T>");
+            // A source that already failed has its error; the fallback adds none (#1439).
+            if !Self::ty_of(&value).is_error() {
+                self.error(span, "Optional fallback requires Maybe<T>");
+            }
             return Self::poisoned(span);
         };
         if id != EnumId(0) || args.len() != 1 {

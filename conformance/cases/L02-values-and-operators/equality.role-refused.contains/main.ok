@@ -1,0 +1,19 @@
+module ocs/role_equality v1.0.0;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+role Pricing { price() is int; }
+object P does Pricing { P(); price() is int { 7; } }
+enum Payment = (pending, accepted(payment is Pricing), rejected(reason is string));
+object Order { has pricing is Pricing; Order(:pricing); }
+object Same<T> { has a is T; Same(:a); same(b is T) is bool { a == b; } }
+main() is int {
+    let r is Pricing = P();
+    let x = Payment.accepted(r);
+    let y = Payment.pending;
+    let o = Order(pricing: r);
+    let m is Maybe<Pricing> = Maybe.some(r);
+    let absent is Maybe<Pricing> = Maybe.none;
+    let refused = [o].contains(o);
+    Stdout().writeln("unreachable");
+    0;
+}

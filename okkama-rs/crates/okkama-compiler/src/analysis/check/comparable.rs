@@ -5,15 +5,6 @@ use super::Checker;
 use crate::analysis::{registry::CompareUse, ty::{ParamId, Ty}};
 use crate::source::Span;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum RolePolicy {
-    Allowed,
-    Refused,
-}
-
-// #1352 changes this one policy after the role migration.
-const ROLE_POLICY: RolePolicy = RolePolicy::Allowed;
-
 #[derive(Clone, Debug)]
 pub(super) struct Refusal {
     leaf: Ty,
@@ -83,11 +74,12 @@ impl Checker<'_, '_> {
             Ty::Any => self.equality_leaf(ty, "opaque"),
             Ty::Cap(..) => self.equality_leaf(ty, "a cap"),
             Ty::Handle(_) => self.equality_leaf(ty, "an opaque handle"),
-            Ty::Role(..) if ROLE_POLICY == RolePolicy::Refused => self.equality_leaf(ty, "a role"),
+            // A consumer never gets an implementation's structural equality by receiving a role (#1348, #1352).
+            Ty::Role(..) => self.equality_leaf(ty, "a role"),
             Ty::Test | Ty::Varargs(_) | Ty::Successor(_) | Ty::Void => self.equality_leaf(ty, "not comparable"),
             // Actions and futures compare identity, never their arguments/results.
             Ty::Int | Ty::Byte | Ty::Float | Ty::Rat | Ty::Bool | Ty::Char | Ty::Str
-            | Ty::Enum(_) | Ty::Role(..) | Ty::Range | Ty::Action(_) | Ty::Future(_)
+            | Ty::Enum(_) | Ty::Range | Ty::Action(_) | Ty::Future(_)
             | Ty::Never | Ty::Error => Summary::default(),
         }
     }
@@ -323,7 +315,7 @@ mod tests {
         let mut checker = Checker::new(&mut reg, super::super::Kind::Entry, None, None);
         let instance = |ty| Ty::Variant(crate::analysis::ty::EnumId(id), vec![ty]);
         assert!(checker.comparable(&instance(Ty::Int)).is_ok());
-        let refusal = checker.comparable(&instance(Ty::Any)).err().expect("parameter is required");
+        let refusal = checker.comparable(&instance(Ty::Any)).expect_err("parameter is required");
         assert!(checker.comparison_error(&instance(Ty::Any), &refusal).contains("Grow.value(item) → any"));
         // The same cached summary serves another specialization.
         assert!(checker.comparable(&instance(Ty::Str)).is_ok());
