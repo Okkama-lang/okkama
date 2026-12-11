@@ -246,10 +246,11 @@ def render_report_md(doc):
         doc["gate_profile"], ", ".join(doc["engines_required"]) or "none",
         ", ".join(doc["engines_reported"]) or "none"))
     for e, runs in sorted(doc["runs"].items()):
-        for r in runs:
-            out.append("- Run `%s`: implementation %s, suite tree `%s`, profile %s, started %s" % (
-                e, json.dumps(r["implementation"], sort_keys=True), (r["suite_tree_sha256"] or "")[:16],
-                r["profile"], r["started_utc"]))
+        impls = sorted({json.dumps(r["implementation"], sort_keys=True) for r in runs})
+        trees = sorted({(r["suite_tree_sha256"] or "")[:16] for r in runs})
+        out.append("- Engine `%s`: %d run(s), implementation %s, suite tree %s, started %s to %s" % (
+            e, len(runs), " / ".join(impls), ", ".join("`%s`" % t for t in trees),
+            min(r["started_utc"] or "" for r in runs), max(r["started_utc"] or "" for r in runs)))
     out.append("- Contracts in scope: %d; required aspects: %d; missing mappings: %d" % (
         doc["contracts_in_scope"], doc["required_aspects"], len(doc["missing_mappings"])))
     out.append("- Language negatives: %d; without `rejection.line`: %d; without `control_of`: %d" % (

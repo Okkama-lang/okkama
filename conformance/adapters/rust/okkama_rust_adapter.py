@@ -256,7 +256,10 @@ def main(argv):
             "adapter": {"name": "okkama-rust", "version": "1"},
             "engine": engine_mode(),
             "implementation": "okkama-rs (Rust implementation, in development)",
-            "revision": {"git_head": ev.get("git_head"), "status_entries": ev.get("git_status_entries")},
+            # The probe is cached per source fingerprint, so git_head is the first commit that built these
+            # sources; the fingerprint identifies the implementation itself (#1400: one revision per gate).
+            "revision": {"git_head": ev.get("git_head"), "status_entries": ev.get("git_status_entries"),
+                         "source_fingerprint": ev.get("fingerprint")},
             "configuration": {k: ev.get(k) for k in ("root", "cargo", "binary", "rust_sources", "build_exit", "engine",
                                                     "build_command", "target_dir")},
             "modes": ev.get("modes", []),
