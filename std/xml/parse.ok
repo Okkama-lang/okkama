@@ -271,7 +271,10 @@ test "namespaces resolve and what the tree writes reads back" {
     );
     let again = ParsedXml(atom.xml()).document();
     test.is(again.xml(), atom.xml());
-    test.ok(again.root() == atom.root());
+    // An element's children are XmlNode roles, which do not compare (#1351):
+    // the root reads back as the same name and the same text.
+    test.is(again.root().name().lexical(), atom.root().name().lexical());
+    test.is(again.root().xml(), atom.root().xml());
 }
 
 test "documents that are not well formed are refused at their offset" {
