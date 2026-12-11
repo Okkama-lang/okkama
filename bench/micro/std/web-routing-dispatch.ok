@@ -1,7 +1,7 @@
 // #244: web-routing-dispatch; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "http/request_context" take HttpRequestContext;
+import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/exchange" take ExchangeDetails;
 import "http/version" take HttpVersion;
 import "net/stream" take ConnectionEndpoints;
@@ -41,6 +41,8 @@ object Bench {
             let result = await routes.handling(request,context);
             let log = Log();
             let reply = await AccessLog(log,FixedClock()).around(WebRequest(request,context),Endpoint().answer);
+            // The server's report writes the line (#1281).
+            context.report(ExchangeEnd.answered(reply.response()::Head::status));
             let socket = WebSocket("/ws"+x,SocketApp()).routes("",[]);
             let problem = ProblemReply(Status.other(499),x);
             let contribution = result.response()::Head::code+reply.response()::Head::code+log.size()+socket.size()+problem.title().length()+(if StatusCode(Status.ok).class()==StatusClass.successful { 1; } else { 0; });

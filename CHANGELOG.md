@@ -42,7 +42,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Request logs (`WebApplication(logger:)`, `AccessLog`) are written from the server's report, not predicted from
   what the handler returned (#1281): a handler its deadline cancelled is 503, a response whose body broke keeps its
   status with `end: "cut"`, and an exchange with nothing written is `-` with `end: "dropped"` (or `"reset"` over
-  HTTP/2). The time taken now runs until the response was written.
+  HTTP/2). The time taken now runs until the response was written. Called without a server or `WebTestClient`
+  (a handler run by hand), they write nothing until the context is told `report(end)`.
 
 - `okkama exec` no longer shows instruction numbers, opcodes and registers in a failure's stack by default: without
   a matching map it names the functions only; `OKKAMA_TRACE=vm` asks for the stack in Sparrow terms (#1403).
