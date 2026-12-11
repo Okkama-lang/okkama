@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.8] — 2026-12-11
+
+Okkama 0.7.8 is a small std release. `crypto/key_format` reads RSA private keys in the PKCS#1 form GitHub and older
+OpenSSL give them in (#1431).
+
 ### Changed
 
 - std: `ParsedPrivateKey` (`crypto/key_format`) also reads a PKCS#1 `RSA PRIVATE KEY` PEM block, the form GitHub
