@@ -199,6 +199,19 @@ It may call actions and throw, and the throw leaves the `match` as a throw
 in a branch would; it may not wait (`Guards cannot await; await before the
 match`).
 
+`case _ if cond` is a guarded remainder: any value that reaches it is taken
+when the guard holds, and the cases after it are tried when it does not. In a
+`match` over a scalar a name is a value compared with `==`, not a binding, so
+the guard reads the subject itself:
+
+```okkama
+let sign = match n {
+    case 0 { "zero"; }
+    case _ if n < 0 { "negative"; }
+    else { "positive"; }
+};
+```
+
 All branches of a `match` that produces a value must produce one type:
 
 ```text
@@ -265,7 +278,8 @@ field, and the gap is named with `_` (`Non-exhaustive match: missing
 Maybe.some(_)`); `true` and `false` cover a `bool`, and the cases of an enum
 cover it. A guard may be false, so a guarded case never counts toward
 covering. It can still be unreachable, and that is an error like any other
-covered case. A `match` over a scalar is checked the same way, and a `match`
+covered case: a guarded remainder is unreachable only when the unguarded
+cases before it cover every value. A `match` over a scalar is checked the same way, and a `match`
 over a `bool` with both `true` and `false` produces a value without `else`.
 
 ### Nested patterns

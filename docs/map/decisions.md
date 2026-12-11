@@ -60,11 +60,13 @@ the session's memory; older rulings live in the commits and tickets named.
   no unguarded row names is `_` in the flat path too (the walk's answer).
 - Settled messages: `Guard must be bool, got T` (the `expect` wording), `Catch patterns take no guard; test the
   error inside the catch.` (parse error at `if`).
-- Not decided (owner): `case _ if cond` is refused today (variant: `Expected an enum variant pattern`; scalar:
-  `Undefined variable "_"`); options: a guarded remainder row that never covers, or a dedicated refusal. The
-  sketch's scalar `case n if n < 0` does not bind: in a scalar `match` a name is a value compared by `==` (a local,
-  #992 constants); options: keep (write `case _ if …` once allowed), bind an unknown name, or bind every name
-  (breaking).
+- Owner, 2026-12-12 (the two open questions): `case _ if cond` is allowed in variant and scalar matches as a
+  guarded remainder: it never covers and is an error (`Unreachable case: earlier cases already cover _`) only when
+  earlier unguarded rows cover every value; it may stand before other cases. Names in a scalar `match` keep their
+  meaning (a value compared by `==`, no binding), so a scalar guard reads the subject: `case _ if n < 0`.
+- Settled: only `_` alone takes a guard (`case _, 1 if c` stays `Undefined variable "_"`); unguarded `case _` is
+  still the `else`. THIR `PatKind::Wild` at the top: a guarded wildcard row in the tree, and the scalar lowering
+  tests no pattern for it, only the guard.
 
 ## Unicode property classes in Regex Dialect 1 (#1220; owner's contract 2026-12-12, details settled by me)
 

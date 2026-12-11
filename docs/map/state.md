@@ -10,7 +10,14 @@ poisoned names, no absent-value join and no `uncovered_message` after a refusal)
   role, alternatives, a guard, nested in a payload, message at the pattern). OCS: new
   `L04.roles.variant-pattern-rejected` (check/semantic at line 20); `L07.catch.error-role-hides-fields` unchanged
   (line 12); L07.catch, L04.roles, L03.match, L05.variants 55/55 PASS on JIT and interpreter; `./ocs validate` OK.
-  Mutants red (4): role subject not detected, nested role not detected, cascade kept, names not poisoned.
+  Mutants red (4): role subject not detected, nested role not detected, cascade kept, names not poisoned. SPB of
+  2547 programs against release/079: identical but the two rejection messages.
+- Same branch, owner's ruling 2026-12-12: guarded remainder `case _ if cond` (#1242 follow-up; decisions.md).
+  `check/variants.rs` (variant arms, `is_wildcard`, `scalar_coverage` maps a top `Wild`), `check/expr.rs` (scalar
+  arms), `lowering/body/matching.rs` (no pattern test, guard only). Tests: analysis
+  `a_guarded_remainder_covers_nothing`, parser `case _ if`, sparrow_variants `a_guarded_remainder_falls_through`;
+  OCS `L03.match.guard-remainder`, `…-unreachable` (control_of `…-control`): with L03.match, L04.roles, L07.catch,
+  L05.variants 58/58 PASS on JIT and interpreter. Mutants red (3). language.md 5 and grammar, Bible 16 EN/RU.
 
 ## #1433–#1437 compiler findings — feature/1433-1437-findings on release/079 (2026-12-12)
 

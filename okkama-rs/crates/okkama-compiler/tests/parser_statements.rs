@@ -137,6 +137,10 @@ fn a_case_guard_follows_the_patterns() {
             "(MatchStatement subject=m cases=[(MatchCase patterns=[(call (. Maybe some) x)] guard=(> x 0) body={x})] else={0})",
         ),
         (
+            "match n { case _ if n < 0: 1; case _: 0; }",
+            "(MatchStatement subject=n cases=[(MatchCase patterns=[_] guard=(< n 0) body={1})] else={0})",
+        ),
+        (
             "match n { case 1, 2 if f(n): 1; }",
             "(MatchStatement subject=n cases=[(MatchCase patterns=[1 2] guard=(call f n) body={1})] else=_)",
         ),

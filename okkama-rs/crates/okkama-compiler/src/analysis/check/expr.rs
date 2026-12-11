@@ -977,6 +977,11 @@ impl Checker<'_, '_> {
                     refused = true;
                     continue;
                 }
+                // `case _ if cond` (#1242, owner 2026-12-12): a guarded remainder; the guard reads the subject.
+                if case.guard.is_some() && case.patterns.len() == 1 && Self::is_wildcard(pattern) {
+                    patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
+                    continue;
+                }
                 let value = self.value(pattern, Some(&subject_ty));
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
