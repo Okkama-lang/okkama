@@ -460,6 +460,32 @@ fn literal_and_enum_subpatterns_run() {
     );
 }
 
+/// #1242: a false guard goes on with the next rows, a guarded arm reached
+/// by several alternatives runs once per value, a guard reads the payload
+/// without moving it (the arm after a false guard still has it), a
+/// throwing guard leaves the match like a throw in a body, and a scalar
+/// match's guard covers every value of its case.
+#[test]
+fn guards_fall_through_borrow_and_throw() {
+    check(
+        "enum E = (a, b, text(s is string), pair(x is Maybe<int>, y is int)); enum Oops is Error = (bad(code is int)); \
+         object M { M(); long(s is string) is bool { s.length() > 3; } boom(v is int) is bool { throw Oops.bad(v); } \
+         f(e is E, gate is bool) is int { match e { case E.a, E.b if gate { 1; } case E.a { 2; } case E.b { 3; } \
+         case E.text(s) if self.long(s) { 10; } case E.text(s) { s.length(); } \
+         case E.pair(Maybe.some(x), y) if x == y { 20; } case E.pair(Maybe.some(x), y) if y < 0 && self.boom(y) { 0; } \
+         case E.pair(Maybe.some(x), _) { x; } case E.pair(Maybe.none, y) { y; } } } \
+         g(e is E) is int { try { self.f(e, false); } catch Oops.bad(code) { 100 - code; } } \
+         s(n is int, gate is bool) is int { match n { case 1, 7 if gate { 40; } case 7 { 5; } else { 0; } } } } \
+         main() is int { let m = M(); \
+         m.f(E.a, true) + m.f(E.b, true) + m.f(E.a, false) + m.f(E.b, false) \
+         + m.f(E.text(\"long text\"), false) + m.f(E.text(\"ab\"), false) \
+         + m.f(E.pair(Maybe.some(4), 4), false) + m.f(E.pair(Maybe.some(4), 5), false) + m.f(E.pair(Maybe.none, 6), false) \
+         + m.g(E.pair(Maybe.some(1), -30)) + m.s(7, false) + m.s(1, true) + m.s(1, false); }",
+        // 1 + 1 + 2 + 3 + 10 + 2 + 20 + 4 + 6 + 130 + 5 + 40 + 0
+        "224",
+    );
+}
+
 /// #288 review: an arm with several alternatives (the one flat shape whose
 /// bytecode changed) runs once its body for each alternative, and a subtree
 /// several paths reach with the same cases left is lowered once and reads

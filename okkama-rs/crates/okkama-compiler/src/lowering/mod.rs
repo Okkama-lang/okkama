@@ -1303,6 +1303,9 @@ mod internal_error_tests {
                     ExprKind::Match(found) => {
                         *stripped += usize::from(found.tree.take().is_some());
                         for arm in &mut found.arms {
+                            if let Some(guard) = &mut arm.guard {
+                                strip(guard, stripped);
+                            }
                             strip(&mut arm.body, stripped);
                         }
                     }

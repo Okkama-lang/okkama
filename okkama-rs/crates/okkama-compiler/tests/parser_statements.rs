@@ -127,17 +127,30 @@ fn match_statements() {
     );
 }
 
-/// #288: a case guard is not part of the language; the parser says so at
-/// `if` instead of expecting the case's block.
+/// #1242: `case P [, P…] if cond` before a block or `: value;` is a guarded
+/// case; the guard covers every pattern of the case. A `catch` takes none.
 #[test]
-fn a_case_guard_is_refused_by_name() {
-    for body in ["match m { case Maybe.some(x) if x > 0 { x; } else { 0; } }", "match n { case 1, 2 if true: 1; }"] {
-        let (message, found, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
-        assert_eq!(
-            (message.as_str(), found.as_str()),
-            ("Case guards are not supported; test the binding inside the case.", "if"),
-            "{body}"
-        );
+fn a_case_guard_follows_the_patterns() {
+    for (body, expected) in [
+        (
+            "match m { case Maybe.some(x) if x > 0 { x; } else { 0; } }",
+            "(MatchStatement subject=m cases=[(MatchCase patterns=[(call (. Maybe some) x)] guard=(> x 0) body={x})] else={0})",
+        ),
+        (
+            "match n { case 1, 2 if f(n): 1; }",
+            "(MatchStatement subject=n cases=[(MatchCase patterns=[1 2] guard=(call f n) body={1})] else=_)",
+        ),
+    ] {
+        assert_eq!(body_sexpr(body), expected, "{body}");
+    }
+    for (body, expected) in [
+        ("match n { case 1 if { 1; } }", "Expect expression."),
+        ("match n { case 1 if : 1; }", "Expect expression."),
+        ("try { f(); } catch E.bad(x) if x > 0 { 0; }", "Catch patterns take no guard; test the error inside the catch."),
+        ("try { f(); } catch e is Error if true { 0; }", "Catch patterns take no guard; test the error inside the catch."),
+    ] {
+        let (message, _, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
+        assert_eq!(message, expected, "{body}");
     }
 }
 

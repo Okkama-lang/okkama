@@ -252,13 +252,14 @@ impl Checker<'_, '_> {
                 cases: vec![
                     ast::MatchCase {
                         patterns: vec![variant("none")],
+                        guard: None,
                         body: ast::Block { stmts: vec![ast::Stmt {
                             kind: ast::StmtKind::Last { value: None, condition: None }, span,
                         }], span },
                         compact: false,
                         span,
                     },
-                    ast::MatchCase { patterns: vec![some], body: body.clone(), compact: false, span: body.span },
+                    ast::MatchCase { patterns: vec![some], guard: None, body: body.clone(), compact: false, span: body.span },
                 ],
                 else_block: None,
                 else_compact: false,

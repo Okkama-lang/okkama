@@ -191,12 +191,13 @@ impl Checker<'_, '_> {
                     pats.push(pat);
                 }
             }
+            let guard = arm.guard.as_ref().map(|condition| self.case_guard(condition, &bindings));
             let out = self.block(&arm.body, want, expected);
             outs.push(out.clone());
             let mut block = self.block_of(out);
             bindings.append(&mut block.stmts);
             block.stmts = bindings;
-            arms.push(MatchArm { pats, body: block });
+            arms.push(MatchArm { pats, guard, body: block });
             self.pop_scope();
         }
         let (exhaustive, tree) = self.variant_coverage(&decl, &subject_ty, &arms, body, span);
@@ -297,6 +298,22 @@ impl Checker<'_, '_> {
             ty: ty.clone(),
             span: pattern.span,
         })
+    }
+
+    /// The guard of a case, `if condition` (#1242): a `bool` over the case's
+    /// bindings. The guard block reads them again before the condition; they
+    /// only read payloads, so nothing moves before the guard holds. It may
+    /// call actions and throw, but not await: the decision tree has no
+    /// suspension points.
+    pub(super) fn case_guard(&mut self, condition: &ast::Expr, bindings: &[Stmt]) -> Block {
+        let value = self.value(condition, Some(&Ty::Bool));
+        self.expect(&value, &Ty::Bool, condition.span, "Guard");
+        if let Some(at) = crate::analysis::thir::first_in(&value, &|expr| matches!(expr.kind, ExprKind::Await(_))) {
+            self.error(at, "Guards cannot await; await before the match");
+        }
+        let mut stmts = bindings.to_vec();
+        stmts.push(Stmt { kind: StmtKind::Expr(value), span: condition.span });
+        Block { stmts, span: condition.span }
     }
 
     /// The payload field names and types of `case` of the variant `ty`.
@@ -616,19 +633,21 @@ impl Checker<'_, '_> {
         let mut rows = Vec::new();
         let mut owners = Vec::new();
         let mut reported = Vec::new();
+        let mut guarded = Vec::new();
         let mut pats = Vec::new();
         for (arm, found) in arms.iter().enumerate() {
             for pat in &found.pats {
                 rows.push(Self::pattern(pat));
                 owners.push(arm);
                 reported.push(Self::reported(pat));
+                guarded.push(found.guard.is_some());
                 pats.push(pat);
             }
         }
         let sig = Variants { reg: self.reg };
         let mut budget = Budget::new();
-        let checked = patterns::check(&sig, ty, &rows, &reported, body.else_block.is_none(), &mut budget)
-            .and_then(|report| Ok((report, patterns::decide(&sig, ty, &rows, &mut budget)?)));
+        let checked = patterns::check(&sig, ty, &rows, &reported, &guarded, body.else_block.is_none(), &mut budget)
+            .and_then(|report| Ok((report, patterns::decide(&sig, ty, &rows, &guarded, &mut budget)?)));
         let Ok((report, tree)) = checked else {
             self.error(span, "Match is too complex to check; split it into nested matches");
             return (true, None);
@@ -639,11 +658,14 @@ impl Checker<'_, '_> {
             let mut closed = rows.clone();
             closed.extend(report.missing.iter().cloned());
             let flags = vec![false; closed.len()];
-            !patterns::check(&sig, ty, &closed, &flags, false, &mut Budget::new()).is_ok_and(|again| again.exhaustive)
+            let mut closed_guarded = guarded.clone();
+            closed_guarded.resize(closed.len(), false);
+            !patterns::check(&sig, ty, &closed, &flags, &closed_guarded, false, &mut Budget::new())
+                .is_ok_and(|again| again.exhaustive)
         });
         let nested = rows.iter().any(Pattern::nested);
         for &row in &report.redundant {
-            let message = self.redundant_message(&rows, row, pats[row]);
+            let message = self.redundant_message(&rows, &guarded, row, pats[row]);
             self.error(pats[row].span, message);
         }
         let exhaustive = report.exhaustive;
@@ -660,10 +682,15 @@ impl Checker<'_, '_> {
                 }
                 named
             } else {
+                // A guarded row covers nothing (#1242).
                 decl.cases
                     .iter()
                     .enumerate()
-                    .filter(|(case, _)| !rows.iter().any(|row| matches!(row, Pattern::Case { case: seen, .. } if seen == case)))
+                    .filter(|(case, _)| {
+                        !rows.iter().zip(&guarded).any(|(row, guarded)| {
+                            !guarded && matches!(row, Pattern::Case { case: seen, .. } if seen == case)
+                        })
+                    })
                     .map(|(_, name)| name.clone())
                     .collect()
             };
@@ -706,17 +733,18 @@ impl Checker<'_, '_> {
     }
 
     /// Why row `row` is redundant: a repeat of the case or literal an earlier
-    /// row tests and nothing below it is a duplicate (#286), any other cover
-    /// makes it unreachable (#288). One wording for variant and scalar
-    /// matches (#1241).
-    fn redundant_message(&self, rows: &[Pattern], row: usize, pat: &Pat) -> String {
+    /// unguarded row tests and nothing below it is a duplicate (#286), any
+    /// other cover makes it unreachable (#288). One wording for variant and
+    /// scalar matches (#1241).
+    fn redundant_message(&self, rows: &[Pattern], guarded: &[bool], row: usize, pat: &Pat) -> String {
         let head = |pattern: &Pattern| match pattern {
             Pattern::Case { case, .. } if !pattern.nested() => Some(Head::Case(*case)),
             Pattern::Lit { value, .. } => Some(Head::Lit(value.clone())),
             _ => None,
         };
         let found = head(&rows[row]);
-        let duplicate = found.is_some() && rows[..row].iter().any(|earlier| head(earlier) == found);
+        let duplicate =
+            found.is_some() && rows[..row].iter().zip(guarded).any(|(earlier, guarded)| !guarded && head(earlier) == found);
         match found {
             Some(Head::Case(_)) if duplicate && !matches!(pat.ty, Ty::Bool) => "Duplicate variant pattern".to_string(),
             Some(_) if duplicate => "Duplicate case pattern".to_string(),
@@ -726,32 +754,32 @@ impl Checker<'_, '_> {
 
     /// Redundancy and coverage of a scalar `match` by the variant checker
     /// (#1241): its rows are flat, so the check takes no budget. A value
-    /// pattern the algorithms cannot see into covers nothing, like a row
-    /// already reported, and is never reported itself. Whether the patterns
-    /// cover every value.
+    /// pattern the algorithms cannot see into is checked like a guarded `_`
+    /// and never reported. Whether the unguarded rows cover every value.
     pub(super) fn scalar_coverage(&mut self, ty: &Ty, arms: &[MatchArm]) -> bool {
         let mut rows = Vec::new();
+        let mut guarded = Vec::new();
         let mut opaque = Vec::new();
         let mut pats = Vec::new();
         for arm in arms {
             for pat in &arm.pats {
                 let row = Self::scalar_pattern(pat);
                 opaque.push(row.is_none());
-                rows.push(row);
+                guarded.push(arm.guard.is_some() || row.is_none());
+                rows.push(row.unwrap_or(Pattern::Wild));
                 pats.push(pat);
             }
         }
-        // An opaque row is left out: it covers nothing and hides nothing.
-        let seen: Vec<usize> = (0..rows.len()).filter(|row| !opaque[*row]).collect();
-        let clean: Vec<Pattern> = seen.iter().map(|row| rows[*row].clone().expect("not opaque")).collect();
         let sig = Variants { reg: self.reg };
-        let reported = vec![false; clean.len()];
-        let Ok(report) = patterns::check(&sig, ty, &clean, &reported, false, &mut Budget::new()) else {
+        let reported = vec![false; rows.len()];
+        let Ok(report) = patterns::check(&sig, ty, &rows, &reported, &guarded, false, &mut Budget::new()) else {
             unreachable!("a flat match is checked outside the budget")
         };
         for &row in &report.redundant {
-            let message = self.redundant_message(&clean, row, pats[seen[row]]);
-            self.error(pats[seen[row]].span, message);
+            if !opaque[row] {
+                let message = self.redundant_message(&rows, &guarded, row, pats[row]);
+                self.error(pats[row].span, message);
+            }
         }
         report.covered
     }
@@ -770,6 +798,7 @@ impl Checker<'_, '_> {
         let value = Self::typed(ExprKind::Constant(Constant::Int(case.to_string())), Ty::Int, span);
         MatchArm {
             pats: vec![Pat { kind: PatKind::Value(value), ty: Ty::Int, span }],
+            guard: None,
             body,
         }
     }

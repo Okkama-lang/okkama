@@ -32,6 +32,12 @@ struct TreeWalk<'r> {
     subtrees: Vec<Option<ir::BlockId>>,
     pending: Vec<usize>,
     arms: Vec<Arm>,
+    /// A match with a guard (#1242): code that may rebind variables runs
+    /// before shared arms and subtrees, so they start from the join of the
+    /// paths reaching them (`incoming`, `entering`) instead of the entry.
+    guarded: bool,
+    incoming: Vec<Vec<Arm>>,
+    entering: Vec<Vec<Arm>>,
 }
 
 /// Сравнение двух значений одной категории `kind`.
@@ -536,7 +542,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut arms: Vec<Arm> = Vec::new();
         for (index, arm) in body.arms.iter().enumerate() {
             let block = &arm.body;
-            if body.exhaustive && index + 1 == body.arms.len() {
+            if body.exhaustive && index + 1 == body.arms.len() && arm.guard.is_none() {
                 let out = self.branch(block, want)?;
                 arms.extend(self.arm(out));
                 return self.join(arms, base, want, span);
@@ -557,10 +563,39 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             );
             let env = self.snapshot();
             self.b.switch_to(taken);
+            // A guard (#1242) runs after the patterns matched; when false the
+            // next case is tried, from the variables as the guard left them.
+            let mut misses = Vec::new();
+            if let Some(guard) = &arm.guard {
+                let Out::Value(holds) = self.branch(guard, true)? else {
+                    self.restore(&env);
+                    self.b.switch_to(next);
+                    continue;
+                };
+                let run = self.b.new_block();
+                let fail = self.b.new_block();
+                self.b.terminate(
+                    TermKind::Cond {
+                        condition: holds.value,
+                        then_target: Target::new(run),
+                        else_target: Target::new(fail),
+                    },
+                    guard.span,
+                );
+                let guarded = self.snapshot();
+                self.b.switch_to(fail);
+                misses.extend(self.arm(Out::Unit));
+                self.restore(&guarded);
+                self.b.switch_to(run);
+            }
             let out = self.branch(block, want)?;
             arms.extend(self.arm(out));
             self.restore(&env);
             self.b.switch_to(next);
+            if !misses.is_empty() {
+                misses.extend(self.arm(Out::Unit));
+                self.join(misses, base, false, block.span)?;
+            }
         }
         let out = match &body.else_block {
             Some(block) => self.branch(block, want)?,
@@ -654,12 +689,43 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             subtrees: vec![None; tree.tree.shared.len()],
             pending: Vec::new(),
             arms: Vec::new(),
+            guarded: body.arms.iter().any(|arm| arm.guard.is_some()),
+            incoming: (0..=body.arms.len()).map(|_| Vec::new()).collect(),
+            entering: (0..tree.tree.shared.len()).map(|_| Vec::new()).collect(),
         };
         walk.values[0] = Some(subject.clone());
         walk.tags[0] = Some(tag.clone());
         let proven = self.proven.len();
         self.decision(&tree.tree.decision, &mut walk)?;
         self.proven.truncate(proven);
+        if walk.guarded {
+            // A shared subtree only reaches subtrees built before it, so
+            // the last one first: every path into each is known by then.
+            for index in (0..tree.tree.shared.len()).rev() {
+                let paths = std::mem::take(&mut walk.entering[index]);
+                if paths.is_empty() {
+                    continue;
+                }
+                self.join(paths, base, false, body.subject.span)?;
+                walk.values.iter_mut().for_each(|value| *value = None);
+                walk.tags.iter_mut().for_each(|tag| *tag = None);
+                walk.values[0] = Some(subject.clone());
+                walk.tags[0] = Some(tag.clone());
+                self.decision(&tree.tree.shared[index], &mut walk)?;
+                self.proven.truncate(proven);
+            }
+            for index in 0..walk.incoming.len() {
+                let paths = std::mem::take(&mut walk.incoming[index]);
+                if paths.is_empty() {
+                    continue;
+                }
+                let span = walk.body.arms.get(index).map_or(walk.body.subject.span, |arm| arm.body.span);
+                self.join(paths, base, false, span)?;
+                let out = self.arm_body(index, &walk)?;
+                walk.arms.extend(self.arm(out));
+            }
+            return self.join(walk.arms, base, want, span);
+        }
         // A shared subtree starts from the subject alone: what the paths to
         // it read is not available on all of them, so it reads again what it
         // needs (the cases it reads under are proven on every path).
@@ -701,6 +767,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let (occurrence, branches, default) = match node {
             Decision::Leaf(row) => return self.leaf(walk.tree.rows[*row], walk),
             Decision::Fail => return self.leaf(walk.body.arms.len(), walk),
+            Decision::Shared(index) if walk.guarded => {
+                walk.entering[*index].extend(self.arm(Out::Unit));
+                self.b.close();
+                return Ok(());
+            }
+            Decision::Guard { row, fail } => return self.guard(*row, fail, walk),
             Decision::Shared(index) => {
                 let block = match walk.subtrees[*index] {
                     Some(block) => block,
@@ -792,6 +864,37 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         })
     }
 
+    /// Row `row` matched and has a guard (#1242): its binding `let`s and its
+    /// condition run outside the tree's pure code, under the match's unwind
+    /// target; the arm runs when it holds, `fail` decides otherwise.
+    fn guard(&mut self, row: usize, fail: &'r Decision, walk: &mut TreeWalk<'r>) -> Result<()> {
+        let arm = walk.tree.rows[row];
+        let body: &'r thir::Match = walk.body;
+        let guard = body.arms[arm]
+            .guard
+            .as_ref()
+            .ok_or_else(|| LoweringError::internal(body.arms[arm].body.span, "a guarded row without a guard"))?;
+        let Out::Value(holds) = self.branch(guard, true)? else {
+            return Ok(());
+        };
+        let taken = self.b.new_block();
+        let next = self.b.new_block();
+        self.b.terminate(
+            TermKind::Cond {
+                condition: holds.value,
+                then_target: Target::new(taken),
+                else_target: Target::new(next),
+            },
+            guard.span,
+        );
+        let env = self.snapshot();
+        self.b.switch_to(taken);
+        self.leaf(arm, walk)?;
+        self.restore(&env);
+        self.b.switch_to(next);
+        self.decision(fail, walk)
+    }
+
     /// Read payload `occurrence`, and first its parents not read on this
     /// path (in a shared subtree). Every parent's case is proven on the path,
     /// and an arm's binding of the same payload reuses the value. `read`
@@ -817,6 +920,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// A leaf: arm `index` (or the `else`, one past the last arm) runs here,
     /// or, when other leaves reach it too, in its own block.
     fn leaf(&mut self, index: usize, walk: &mut TreeWalk<'r>) -> Result<()> {
+        if walk.leaves[index] > 1 && walk.guarded {
+            walk.incoming[index].extend(self.arm(Out::Unit));
+            self.b.close();
+            return Ok(());
+        }
         if walk.leaves[index] > 1 {
             let span = walk.body.arms.get(index).map_or(walk.body.subject.span, |arm| arm.body.span);
             let block = match walk.shared[index] {

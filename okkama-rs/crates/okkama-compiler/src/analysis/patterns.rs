@@ -13,7 +13,9 @@
 //!
 //! #1241: a column whose type has no finite set of cases (int, string, char)
 //! takes literals; only a wildcard covers it, and its witness is `_`. A bool or
-//! a payload-free enum is a column of cases without fields.
+//! a payload-free enum is a column of cases without fields. #1242: a guarded
+//! row may fail after its patterns matched, so it covers nothing; the tree
+//! tries its guard and goes on with the rows after it ([`Decision::Guard`]).
 
 use crate::analysis::thir::Constant;
 use crate::source::Span;
@@ -292,6 +294,10 @@ fn missing<S: Signature>(
 /// covers nothing for redundancy or `covered`, so it hides no later row and
 /// makes no `else` look unreachable.
 ///
+/// A guarded row (`guarded[i]`, #1242) may fail after its patterns matched:
+/// it is redundant when earlier rows cover it, but it covers nothing, for
+/// exhaustiveness either.
+///
 /// `witnesses`: name the missing values (a match without `else`); they are
 /// searched only when the rows do not cover every value. A flat match (no
 /// row tests below its case) is checked by its cases alone, in linear time
@@ -301,13 +307,14 @@ pub fn check<S: Signature>(
     ty: &S::Ty,
     rows: &[Pattern],
     reported: &[bool],
+    guarded: &[bool],
     witnesses: bool,
     budget: &mut Budget,
 ) -> Result<Report, TooComplex> {
     if !rows.iter().any(Pattern::nested) {
-        return Ok(check_flat(sig, ty, rows, reported, witnesses));
+        return Ok(check_flat(sig, ty, rows, reported, guarded, witnesses));
     }
-    check_rows(sig, ty, rows, reported, witnesses, budget)
+    check_rows(sig, ty, rows, reported, guarded, witnesses, budget)
 }
 
 /// [`check`] by the usefulness walk, flat or not.
@@ -316,6 +323,7 @@ fn check_rows<S: Signature>(
     ty: &S::Ty,
     rows: &[Pattern],
     reported: &[bool],
+    guarded: &[bool],
     witnesses: bool,
     budget: &mut Budget,
 ) -> Result<Report, TooComplex> {
@@ -329,10 +337,12 @@ fn check_rows<S: Signature>(
         if !useful(sig, &clean, &tys, &[row], budget)? {
             redundant.push(index);
         }
-        clean.push(vec![row]);
+        if !guarded[index] {
+            clean.push(vec![row]);
+        }
     }
     let covered = !useful(sig, &clean, &tys, &[&WILD], budget)?;
-    let all: Vec<Row> = rows.iter().map(|row| vec![row]).collect();
+    let all: Vec<Row> = rows.iter().zip(guarded).filter(|(_, guarded)| !**guarded).map(|(row, _)| vec![row]).collect();
     let exhaustive = covered || !useful(sig, &all, &tys, &[&WILD], budget)?;
     let missing = if exhaustive || !witnesses {
         Vec::new()
@@ -343,9 +353,16 @@ fn check_rows<S: Signature>(
 }
 
 /// [`check`] of rows that test their case or literal only: a row is
-/// redundant when an earlier clean row named its case or literal (or was
-/// `_`).
-fn check_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], reported: &[bool], witnesses: bool) -> Report {
+/// redundant when an earlier clean unguarded row named its case or literal
+/// (or was `_`).
+fn check_flat<S: Signature>(
+    sig: &S,
+    ty: &S::Ty,
+    rows: &[Pattern],
+    reported: &[bool],
+    guarded: &[bool],
+    witnesses: bool,
+) -> Report {
     let count = sig.cases(ty).unwrap_or(0);
     let mut clean = vec![false; count];
     let mut all = vec![false; count];
@@ -370,18 +387,22 @@ fn check_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], reported: &[b
             if clean_wild || seen {
                 redundant.push(index);
             }
-            match (case, literal) {
-                (Some(case), _) => clean[case] = true,
-                (None, Some(value)) => {
-                    literals.insert(value);
+            if !guarded[index] {
+                match (case, literal) {
+                    (Some(case), _) => clean[case] = true,
+                    (None, Some(value)) => {
+                        literals.insert(value);
+                    }
+                    (None, None) => clean_wild = true,
                 }
-                (None, None) => clean_wild = true,
             }
         }
-        match (case, literal) {
-            (Some(case), _) => all[case] = true,
-            (None, Some(_)) => {}
-            (None, None) => all_wild = true,
+        if !guarded[index] {
+            match (case, literal) {
+                (Some(case), _) => all[case] = true,
+                (None, Some(_)) => {}
+                (None, None) => all_wild = true,
+            }
         }
     }
     let covered = clean_wild || (count > 0 && clean.iter().all(|seen| *seen));
@@ -389,7 +410,7 @@ fn check_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], reported: &[b
     let missing = if exhaustive || !witnesses {
         Vec::new()
     } else if !all.iter().any(|seen| *seen) {
-        // No row names a case: the walk's witness is `_`.
+        // No unguarded row names a case: the walk's witness is `_`.
         vec![Pattern::Wild]
     } else {
         (0..count)
@@ -425,6 +446,9 @@ pub enum Decision {
     /// occurrences no path to it tested, and the cases of their parents are
     /// proven on every such path.
     Shared(usize),
+    /// Row `row` matched and has a guard (#1242): its arm runs when the guard
+    /// holds; otherwise `fail` decides among the rows after it.
+    Guard { row: usize, fail: Box<Decision> },
 }
 
 /// One case or literal of a [`Decision::Switch`].
@@ -465,6 +489,10 @@ impl<T> Tree<T> {
                 Decision::Leaf(row) => counts[*row] += 1,
                 Decision::Fail => *counts.last_mut().expect("a slot for the else") += 1,
                 Decision::Shared(_) => {}
+                Decision::Guard { row, fail } => {
+                    counts[*row] += 1;
+                    walk(fail, counts);
+                }
                 Decision::Switch { branches, default, .. } => {
                     for branch in branches {
                         walk(&branch.then, counts);
@@ -498,6 +526,10 @@ enum Node {
         branches: Vec<(Head, Span, usize, usize)>,
         default: Option<usize>,
     },
+    Guard {
+        row: usize,
+        fail: usize,
+    },
 }
 
 /// The rows and tests left at a node, by row and pattern identity.
@@ -505,6 +537,7 @@ type Key = Vec<(usize, Vec<(usize, usize)>)>;
 
 struct Builder<'s, S: Signature> {
     sig: &'s S,
+    guarded: &'s [bool],
     occurrences: Vec<Occurrence<S::Ty>>,
     budget: &'s mut Budget,
     nodes: Vec<Node>,
@@ -546,6 +579,11 @@ impl<S: Signature> Builder<'_, S> {
             return Ok(Node::Fail);
         };
         let Some(&(occurrence, _)) = first.first() else {
+            if self.guarded[*row] {
+                let row = *row;
+                let fail = self.compile(rows[1..].to_vec())?;
+                return Ok(Node::Guard { row, fail });
+            }
             return Ok(Node::Leaf(*row));
         };
         let mut heads: Vec<(Head, Span, usize)> = Vec::new();
@@ -607,19 +645,23 @@ impl<S: Signature> Builder<'_, S> {
     fn tree(&self, root: usize) -> (Decision, Vec<Decision>) {
         let mut uses = vec![0usize; self.nodes.len()];
         for node in &self.nodes {
-            if let Node::Switch { branches, default, .. } = node {
-                for &(_, _, _, then) in branches {
-                    uses[then] += 1;
+            match node {
+                Node::Switch { branches, default, .. } => {
+                    for &(_, _, _, then) in branches {
+                        uses[then] += 1;
+                    }
+                    if let Some(default) = default {
+                        uses[*default] += 1;
+                    }
                 }
-                if let Some(default) = default {
-                    uses[*default] += 1;
-                }
+                Node::Guard { fail, .. } => uses[*fail] += 1,
+                Node::Leaf(_) | Node::Fail => {}
             }
         }
         let mut slots = vec![None; self.nodes.len()];
         let mut shared = Vec::new();
         for (id, node) in self.nodes.iter().enumerate() {
-            if uses[id] > 1 && matches!(node, Node::Switch { .. }) {
+            if uses[id] > 1 && matches!(node, Node::Switch { .. } | Node::Guard { .. }) {
                 slots[id] = Some(shared.len());
                 shared.push(Decision::Fail);
             }
@@ -653,49 +695,91 @@ impl<S: Signature> Builder<'_, S> {
                     .collect(),
                 default: default.map(|default| Box::new(self.decision(default, slots, false))),
             },
+            Node::Guard { row, fail } => Decision::Guard { row: *row, fail: Box::new(self.decision(*fail, slots, false)) },
         }
     }
 }
 
-/// The decision tree of a one-column match over `ty`; row `i` is `rows[i]`.
+/// The decision tree of a one-column match over `ty`; row `i` is `rows[i]`,
+/// guarded when `guarded[i]`.
 ///
 /// A flat match of cases gets its one switch directly, outside the budget:
 /// each case in order of first appearance goes to the first row naming it or
-/// `_`.
-pub fn decide<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], budget: &mut Budget) -> Result<Tree<S::Ty>, TooComplex> {
+/// `_`, through the guards of the rows before that one.
+pub fn decide<S: Signature>(
+    sig: &S,
+    ty: &S::Ty,
+    rows: &[Pattern],
+    guarded: &[bool],
+    budget: &mut Budget,
+) -> Result<Tree<S::Ty>, TooComplex> {
     if !rows.iter().any(|row| row.nested() || matches!(row, Pattern::Lit { .. })) {
         let occurrences = vec![Occurrence { parent: None, ty: ty.clone() }];
-        return Ok(Tree { decision: decide_flat(sig, ty, rows), occurrences, shared: Vec::new() });
+        return Ok(Tree { decision: decide_flat(sig, ty, rows, guarded), occurrences, shared: Vec::new() });
     }
-    decide_rows(sig, ty, rows, budget)
+    decide_rows(sig, ty, rows, guarded, budget)
 }
 
-fn decide_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern]) -> Decision {
-    let wild = rows.iter().position(|row| matches!(row, Pattern::Wild));
+fn decide_flat<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], guarded: &[bool]) -> Decision {
+    // The rows `case` (or any case, when `None`) reaches in order, through
+    // their guards, up to the first without one.
+    let chain = |case: Option<usize>| {
+        let mut reached = Vec::new();
+        for (row, pattern) in rows.iter().enumerate() {
+            let named = match pattern {
+                Pattern::Wild => true,
+                Pattern::Case { case: seen, .. } => Some(*seen) == case,
+                Pattern::Lit { .. } => unreachable!("a flat tree of cases"),
+            };
+            if named {
+                reached.push(row);
+                if !guarded[row] {
+                    break;
+                }
+            }
+        }
+        let last = reached.last().copied().filter(|row| !guarded[*row]);
+        let mut decision = last.map_or(Decision::Fail, Decision::Leaf);
+        for &row in reached.iter().rev().skip(usize::from(last.is_some())) {
+            decision = Decision::Guard { row, fail: Box::new(decision) };
+        }
+        decision
+    };
+    let wild = rows.iter().enumerate().position(|(row, pattern)| matches!(pattern, Pattern::Wild) && !guarded[row]);
     if wild == Some(0) || rows.is_empty() {
-        return wild.map_or(Decision::Fail, Decision::Leaf);
+        return chain(None);
     }
     let count = sig.cases(ty).unwrap_or(0);
     let mut named = vec![false; count];
     let mut branches = Vec::new();
     for (row, pattern) in rows[..wild.unwrap_or(rows.len())].iter().enumerate() {
         let Pattern::Case { case, span, .. } = pattern else {
-            unreachable!("rows before the first `_` name a case")
+            continue;
         };
         if !named[*case] {
             named[*case] = true;
-            branches.push(Branch { head: Head::Case(*case), span: *span, row, then: Decision::Leaf(row) });
+            branches.push(Branch { head: Head::Case(*case), span: *span, row, then: chain(Some(*case)) });
         }
     }
+    if branches.is_empty() {
+        return chain(None);
+    }
     let complete = named.iter().all(|seen| *seen);
-    let default = (!complete).then(|| Box::new(wild.map_or(Decision::Fail, Decision::Leaf)));
+    let default = (!complete).then(|| Box::new(chain(None)));
     Decision::Switch { occurrence: 0, branches, default }
 }
 
 /// The decision tree by the general construction, flat or not.
-fn decide_rows<S: Signature>(sig: &S, ty: &S::Ty, rows: &[Pattern], budget: &mut Budget) -> Result<Tree<S::Ty>, TooComplex> {
+fn decide_rows<S: Signature>(
+    sig: &S,
+    ty: &S::Ty,
+    rows: &[Pattern],
+    guarded: &[bool],
+    budget: &mut Budget,
+) -> Result<Tree<S::Ty>, TooComplex> {
     let mut builder = Builder {
         sig,
+        guarded,
         occurrences: vec![Occurrence { parent: None, ty: ty.clone() }],
         budget,
         nodes: Vec::new(),
@@ -795,7 +879,7 @@ mod tests {
     }
 
     fn report(ty: &T, rows: &[Pattern]) -> Report {
-        check(&Toy, ty, rows, &vec![false; rows.len()], true, &mut Budget::new()).expect("within budget")
+        check(&Toy, ty, rows, &vec![false; rows.len()], &vec![false; rows.len()], true, &mut Budget::new()).expect("within budget")
     }
 
     #[test]
@@ -842,9 +926,9 @@ mod tests {
     fn a_match_past_the_budget_is_too_complex() {
         let ty = pair(opt(T::Bool), opt(T::Bool));
         let rows = [both(some(yes()), w()), both(w(), none())];
-        assert_eq!(check(&Toy, &ty, &rows, &[false; 2], true, &mut Budget::with(3, 100)), Err(TooComplex));
-        assert_eq!(decide(&Toy, &ty, &rows, &mut Budget::with(100, 2)).map(|_| ()), Err(TooComplex));
-        assert!(check(&Toy, &ty, &rows, &[false; 2], true, &mut Budget::with(1000, 100)).is_ok());
+        assert_eq!(check(&Toy, &ty, &rows, &[false; 2], &vec![false; rows.len()], true, &mut Budget::with(3, 100)), Err(TooComplex));
+        assert_eq!(decide(&Toy, &ty, &rows, &vec![false; rows.len()], &mut Budget::with(100, 2)).map(|_| ()), Err(TooComplex));
+        assert!(check(&Toy, &ty, &rows, &[false; 2], &vec![false; rows.len()], true, &mut Budget::with(1000, 100)).is_ok());
     }
 
     /// A reported row closes no gap for `else` and hides no later row, but
@@ -853,14 +937,18 @@ mod tests {
     fn a_reported_row_neither_covers_nor_leaves_a_gap() {
         let ty = opt(T::Bool);
         let rows = [some(w()), some(yes()), none()];
-        let found = check(&Toy, &ty, &rows, &[true, false, false], true, &mut Budget::new()).unwrap();
+        let found = check(&Toy, &ty, &rows, &[true, false, false], &vec![false; rows.len()], true, &mut Budget::new()).unwrap();
         assert_eq!(found, Report { redundant: vec![], missing: vec![], covered: false, exhaustive: true });
-        let found = check(&Toy, &ty, &rows, &[false; 3], true, &mut Budget::new()).unwrap();
+        let found = check(&Toy, &ty, &rows, &[false; 3], &vec![false; rows.len()], true, &mut Budget::new()).unwrap();
         assert_eq!(found, Report { redundant: vec![1], missing: vec![], covered: true, exhaustive: true });
     }
 
     fn lit(n: usize) -> Pattern {
         Pattern::Lit { value: int(n), span: Span::empty(0) }
+    }
+
+    fn report_guarded(ty: &T, rows: &[Pattern], guarded: &[bool]) -> Report {
+        check(&Toy, ty, rows, &vec![false; rows.len()], guarded, true, &mut Budget::new()).expect("within budget")
     }
 
     /// #1241: an int column has no finite set of cases: only a wildcard
@@ -884,6 +972,24 @@ mod tests {
         // A flat column of cases, as a bool: both values cover it.
         assert!(report(&T::Bool, &[yes(), no()]).exhaustive);
         assert_eq!(report(&T::Bool, &[yes()]).missing, vec![no()]);
+    }
+
+    /// #1242: a guarded row may fail, so it covers nothing, but it can be
+    /// unreachable itself.
+    #[test]
+    fn a_guarded_row_covers_nothing_but_can_be_unreachable() {
+        let ty = opt(T::Bool);
+        let found = report_guarded(&ty, &[some(w()), none()], &[true, false]);
+        assert_eq!(found, Report { redundant: vec![], missing: vec![some(w())], covered: false, exhaustive: false });
+        let found = report_guarded(&ty, &[some(w()), some(yes()), none()], &[false, true, false]);
+        assert_eq!(found.redundant, vec![1], "covered by an unguarded row before it");
+        let found = report_guarded(&ty, &[some(yes()), some(yes()), some(no()), none()], &[true, false, false, false]);
+        assert_eq!(found, Report { redundant: vec![], missing: vec![], covered: true, exhaustive: true });
+        // Nested: the guarded row's cover does not hide a later row.
+        let found = report_guarded(&ty, &[some(w()), some(yes()), some(no()), none()], &[true, false, false, false]);
+        assert!(found.redundant.is_empty() && found.exhaustive);
+        let found = report_guarded(&T::Int, &[lit(0), lit(0), w()], &[true, false, true]);
+        assert_eq!((found.redundant, found.exhaustive), (vec![], false));
     }
 
     // ----- decision trees -----
@@ -934,9 +1040,19 @@ mod tests {
         Constant::Int(n.to_string())
     }
 
+    /// The outcome of row `row`'s guard on `value`: some hold, some fail.
+    fn holds(row: usize, value: &V) -> bool {
+        fn weight(value: &V) -> usize {
+            value.0 + value.1.iter().map(weight).sum::<usize>()
+        }
+        (row + weight(value)) % 2 == 0
+    }
+
     /// Runs the tree on `value`: the row it picks and the occurrences it
-    /// tested, each at most once and only under its parent's proven case.
+    /// tested, each at most once and only under its parent's proven case;
+    /// a guard is tried once per row.
     fn run(tree: &Tree<T>, value: &V) -> Option<usize> {
+        let mut tried = Vec::new();
         let mut known: Vec<Option<V>> = vec![None; tree.occurrences.len()];
         known[0] = Some(value.clone());
         let mut tested = vec![false; tree.occurrences.len()];
@@ -946,6 +1062,14 @@ mod tests {
                 Decision::Leaf(row) => return Some(*row),
                 Decision::Fail => return None,
                 Decision::Shared(index) => node = &tree.shared[*index],
+                Decision::Guard { row, fail } => {
+                    assert!(!tried.contains(row), "row {row}'s guard tried twice");
+                    tried.push(*row);
+                    if holds(*row, value) {
+                        return Some(*row);
+                    }
+                    node = fail;
+                }
                 Decision::Switch { occurrence, branches, default } => {
                     assert!(!tested[*occurrence], "occurrence {occurrence} tested twice on one path");
                     tested[*occurrence] = true;
@@ -976,16 +1100,21 @@ mod tests {
     }
 
     fn agrees(ty: &T, rows: &[Pattern], depth: usize) {
-        let tree = decide(&Toy, ty, rows, &mut Budget::new()).expect("within budget");
+        agrees_guarded(ty, rows, &vec![false; rows.len()], depth);
+    }
+
+    /// The tree picks the first row that matches and whose guard, if any, holds.
+    fn agrees_guarded(ty: &T, rows: &[Pattern], guarded: &[bool], depth: usize) {
+        let tree = decide(&Toy, ty, rows, guarded, &mut Budget::new()).expect("within budget");
         for value in values(ty, depth) {
-            let expected = rows.iter().position(|row| matches(row, &value));
-            assert_eq!(run(&tree, &value), expected, "{value:?} with {rows:?}");
+            let expected = (0..rows.len()).find(|&row| matches(&rows[row], &value) && (!guarded[row] || holds(row, &value)));
+            assert_eq!(run(&tree, &value), expected, "{value:?} with {rows:?} guarded {guarded:?}");
         }
     }
 
     #[test]
     fn a_flat_tree_tests_cases_in_row_order_and_skips_the_last_test() {
-        let tree = decide(&Toy, &opt(T::Int), &[some(w()), none()], &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &opt(T::Int), &[some(w()), none()], &[false; 2], &mut Budget::new()).unwrap();
         let Decision::Switch { occurrence: 0, branches, default: None } = &tree.decision else {
             panic!("{tree:?}")
         };
@@ -993,7 +1122,7 @@ mod tests {
         assert_eq!(cases, vec![(Head::Case(1), 0, Decision::Leaf(0)), (Head::Case(0), 1, Decision::Leaf(1))]);
         assert_eq!(tree.occurrences.len(), 1, "a flat tree reads no payload");
         // Not complete: the rest goes to the else.
-        let tree = decide(&Toy, &opt(T::Int), &[some(w())], &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &opt(T::Int), &[some(w())], &vec![false; 1], &mut Budget::new()).unwrap();
         let Decision::Switch { default: Some(default), .. } = &tree.decision else { panic!("{tree:?}") };
         assert_eq!(**default, Decision::Fail);
     }
@@ -1016,10 +1145,33 @@ mod tests {
         let ty = pair(opt(T::Int), T::Int);
         agrees(&ty, &[both(some(lit(0)), lit(1)), both(w(), lit(0)), both(none(), w()), both(some(lit(1)), w())], 2);
         agrees(&ty, &[both(some(w()), lit(1)), both(some(lit(0)), w()), both(w(), w())], 2);
-        let tree = decide(&Toy, &T::Int, &[lit(0), lit(1)], &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &T::Int, &[lit(0), lit(1)], &[false; 2], &mut Budget::new()).unwrap();
         let Decision::Switch { branches, default: Some(default), .. } = &tree.decision else { panic!("{tree:?}") };
         assert_eq!(branches.iter().map(|branch| branch.head.clone()).collect::<Vec<_>>(), vec![Head::Lit(int(0)), Head::Lit(int(1))]);
         assert_eq!(**default, Decision::Fail);
+    }
+
+    /// #1242: a guard is tried after its row's patterns matched; when it
+    /// fails the tree goes on with the rows after it, flat or nested.
+    #[test]
+    fn a_failed_guard_goes_on_with_the_next_rows() {
+        let ty = opt(T::Bool);
+        for guarded in [[true, false, false], [false, true, false], [true, true, false], [true, true, true]] {
+            agrees_guarded(&ty, &[some(yes()), some(w()), none()], &guarded, 2);
+            agrees_guarded(&ty, &[some(w()), some(yes()), w()], &guarded, 2);
+        }
+        let ty = pair(opt(T::Bool), T::Int);
+        let rows = [both(some(yes()), lit(0)), both(w(), lit(0)), both(none(), w()), both(w(), w())];
+        for mask in 0..16usize {
+            let guarded: Vec<bool> = (0..4).map(|row| mask >> row & 1 == 1).collect();
+            agrees_guarded(&ty, &rows, &guarded, 2);
+        }
+        // Flat: the guards of the rows before the one a case reaches, in order.
+        let tree = decide(&Toy, &T::Many(2), &[c(0, vec![]), c(0, vec![]), c(1, vec![])], &[true, false, true], &mut Budget::new()).unwrap();
+        let Decision::Switch { branches, default: None, .. } = &tree.decision else { panic!("{tree:?}") };
+        assert_eq!(branches[0].then, Decision::Guard { row: 0, fail: Box::new(Decision::Leaf(1)) });
+        assert_eq!(branches[1].then, Decision::Guard { row: 2, fail: Box::new(Decision::Fail) }, "its failure is the else");
+        assert_eq!(tree.leaves(3), vec![1, 1, 1, 1]);
     }
 
     /// Rows testing two adjacent fields of a wide case: `w(none, none, _, …)`,
@@ -1045,22 +1197,26 @@ mod tests {
             (vec![0, 1, 0, 2], vec![false; 4]),
         ] {
             let rows = flat(&cases);
-            for witnesses in [true, false] {
-                let fast = check(&Toy, &ty, &rows, &reported, witnesses, &mut Budget::with(0, 0)).unwrap();
-                let slow = check_rows(&Toy, &ty, &rows, &reported, witnesses, &mut Budget::new()).unwrap();
-                assert_eq!(fast, slow, "{cases:?} {reported:?}");
+            // Unguarded, every other row guarded (#1242), every row guarded.
+            for guard in [|_: usize| false, |row: usize| row % 2 == 0, |_: usize| true] {
+                let guarded: Vec<bool> = (0..rows.len()).map(guard).collect();
+                for witnesses in [true, false] {
+                    let fast = check(&Toy, &ty, &rows, &reported, &guarded, witnesses, &mut Budget::with(0, 0)).unwrap();
+                    let slow = check_rows(&Toy, &ty, &rows, &reported, &guarded, witnesses, &mut Budget::new()).unwrap();
+                    assert_eq!(fast, slow, "{cases:?} {reported:?} {guarded:?}");
+                }
+                let fast = decide(&Toy, &ty, &rows, &guarded, &mut Budget::with(0, 0)).unwrap();
+                assert_eq!(fast, decide_rows(&Toy, &ty, &rows, &guarded, &mut Budget::new()).unwrap(), "{cases:?} {guarded:?}");
             }
-            let fast = decide(&Toy, &ty, &rows, &mut Budget::with(0, 0)).unwrap();
-            assert_eq!(fast, decide_rows(&Toy, &ty, &rows, &mut Budget::new()).unwrap(), "{cases:?}");
         }
         let many: Vec<usize> = (0..20_001).collect();
         let rows = flat(&many);
-        let found = check(&Toy, &T::Many(20_001), &rows, &vec![false; rows.len()], true, &mut Budget::with(0, 0)).unwrap();
+        let found = check(&Toy, &T::Many(20_001), &rows, &vec![false; rows.len()], &vec![false; rows.len()], true, &mut Budget::with(0, 0)).unwrap();
         assert!(found.exhaustive && found.redundant.is_empty());
-        let tree = decide(&Toy, &T::Many(20_001), &rows, &mut Budget::with(0, 0)).unwrap();
+        let tree = decide(&Toy, &T::Many(20_001), &rows, &vec![false; rows.len()], &mut Budget::with(0, 0)).unwrap();
         let Decision::Switch { branches, default: None, .. } = &tree.decision else { panic!("one complete switch") };
         assert_eq!(branches.len(), 20_001);
-        let found = check(&Toy, &T::Many(20_001), &rows[1..], &vec![false; rows.len() - 1], true, &mut Budget::with(0, 0)).unwrap();
+        let found = check(&Toy, &T::Many(20_001), &rows[1..], &vec![false; rows.len() - 1], &vec![false; rows.len() - 1], true, &mut Budget::with(0, 0)).unwrap();
         assert_eq!(found.missing, vec![c(0, vec![])]);
     }
 
@@ -1079,7 +1235,7 @@ mod tests {
         let ty = T::Wide(n);
         for witnesses in [false, true] {
             let mut budget = Budget::with(10_000, 1_000);
-            let found = check(&Toy, &ty, &rows, &vec![false; rows.len()], witnesses, &mut budget).unwrap();
+            let found = check(&Toy, &ty, &rows, &vec![false; rows.len()], &vec![false; rows.len()], witnesses, &mut budget).unwrap();
             assert!(found.redundant.is_empty() && !found.exhaustive);
             assert_eq!(found.missing.is_empty(), !witnesses);
         }
@@ -1095,7 +1251,7 @@ mod tests {
     fn equal_subtrees_are_built_once() {
         for n in [16, 20, 28] {
             let mut budget = Budget::with(Budget::STEPS, usize::MAX);
-            let tree = decide(&Toy, &T::Wide(n), &adjacent(n), &mut budget).unwrap();
+            let tree = decide(&Toy, &T::Wide(n), &adjacent(n), &vec![false; n - 1], &mut budget).unwrap();
             let nodes = usize::MAX - budget.nodes;
             assert!(nodes <= 3 * n + 4, "n={n}: {nodes} nodes");
             assert!(!tree.shared.is_empty(), "n={n}: nothing shared");
@@ -1111,13 +1267,13 @@ mod tests {
     fn leaves_count_rows_reached_from_several_paths() {
         let ty = pair(opt(T::Bool), opt(T::Bool));
         let rows = [both(some(yes()), w()), both(w(), none()), both(w(), w())];
-        let tree = decide(&Toy, &ty, &rows, &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &ty, &rows, &vec![false; rows.len()], &mut Budget::new()).unwrap();
         // The test of `second` is reached under `first = some(no)` and under
         // `first = none` with the same rows left: one shared subtree.
         assert_eq!(tree.shared.len(), 1, "{tree:?}");
         assert_eq!(tree.leaves(rows.len()), vec![1, 1, 1, 0], "exhaustive: no path to the else");
         let rows = [both(some(yes()), none()), both(w(), some(w())), both(w(), w())];
-        let tree = decide(&Toy, &ty, &rows, &mut Budget::new()).unwrap();
+        let tree = decide(&Toy, &ty, &rows, &vec![false; rows.len()], &mut Budget::new()).unwrap();
         let leaves = tree.leaves(rows.len());
         assert!(leaves[1] >= 2, "a row several different paths reach: {leaves:?}");
     }

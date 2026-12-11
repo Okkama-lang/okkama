@@ -3511,6 +3511,9 @@ fn assigned_in_expr(expr: &thir::Expr, locals: &mut Vec<LocalId>, fields: &mut V
         ExprKind::Match(body) => {
             assigned_in_expr(&body.subject, locals, fields);
             for arm in &body.arms {
+                if let Some(guard) = &arm.guard {
+                    assigned_in_block(guard, locals, fields);
+                }
                 assigned_in_block(&arm.body, locals, fields);
             }
             if let Some(block) = &body.else_block {

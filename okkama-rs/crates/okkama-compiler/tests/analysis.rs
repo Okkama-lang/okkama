@@ -2732,6 +2732,48 @@ fn a_scalar_match_shares_the_variant_checker() {
     }
 }
 
+/// #1242: `case P if cond`: `cond` is a bool over the case's bindings; a
+/// guarded row covers nothing but can be unreachable; a guard may not await.
+#[test]
+fn case_guards_check_bool_conditions_over_the_bindings() {
+    let program = |body: &str| {
+        format!(
+            "enum Pair = (both(first is Maybe<int>, second is int), none); \
+             object Q {{ Q(); g(v is int) is bool {{ v > 0; }} async later(v is int) is bool {{ v > 0; }} \
+             async f(p is Pair, m is Maybe<int>, n is int, b is bool) is int {{ {body} }} }} main() is int {{ 0; }}"
+        )
+    };
+    for (body, expected) in [
+        // Valid: a guard over the bindings, alternatives under one guard, a scalar guard.
+        ("match m { case Maybe.some(x) if x > 0 && self.g(x): x; case Maybe.some(y): -y; case Maybe.none: 0; }", vec![]),
+        ("match p { case Pair.both(Maybe.some(x), y) if x == y { x; } case Pair.both(_, y): y; case Pair.none: 0; }", vec![]),
+        ("match n { case 1, 2 if self.g(n): 0; case 1: 1; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(_): 1; case Maybe.none if self.g(n): 0; else { 2; } }", vec![]),
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.some(_): 1; case Maybe.none: 0; else { 2; } }", vec!["Unreachable else: the cases already cover every value"]),
+        // A guarded row covers nothing.
+        ("match m { case Maybe.some(x) if x > 0: x; case Maybe.none: 0; }", vec!["Non-exhaustive match: missing some"]),
+        (
+            "match p { case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.both(Maybe.none, _): 0; case Pair.none: 1; }",
+            vec!["Non-exhaustive match: missing Pair.both(Maybe.some(_), _)"],
+        ),
+        ("let k = match b { case true if self.g(n): 0; case false: 1; }; k;", vec!["match over bool does not cover true, so it has no value here; add the case or an `else` branch"]),
+        // ... but can be unreachable.
+        ("match m { case Maybe.some(_): 0; case Maybe.some(x) if x > 0: x; case Maybe.none: 1; }", vec!["Duplicate variant pattern"]),
+        (
+            "match p { case Pair.both(_, _): 0; case Pair.both(Maybe.some(x), _) if x > 0: x; case Pair.none: 1; }",
+            vec!["Unreachable case: earlier cases already cover Pair.both(Maybe.some(x), _)"],
+        ),
+        ("match n { case 1: 0; case 1 if self.g(n): 1; else { 2; } }", vec!["Duplicate case pattern"]),
+        // The condition.
+        ("match m { case Maybe.some(x) if x: x; else { 0; } }", vec!["Guard must be bool, got int"]),
+        ("match m { case Maybe.some(x) if y > 0: x; else { 0; } }", vec!["Undefined variable \"y\""]),
+        ("match m { case Maybe.some(x) if await self.later(x): x; else { 0; } }", vec!["Guards cannot await; await before the match"]),
+        ("match n { case 1 if await self.later(n): 0; else { 1; } }", vec!["Guards cannot await; await before the match"]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+}
+
 /// #288: a match whose decision tree would grow past its budget is a semantic
 /// error naming the way out, not a hang or a crash. Each arm tests field `i`
 /// for `none` and field `i + 16` for `some`: no two paths share a subtree, so

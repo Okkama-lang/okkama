@@ -120,10 +120,12 @@ pub struct MatchBody {
     pub span: Span,
 }
 
-/// `case p1, p2 { }`
+/// `case p1, p2 { }`, `case p if cond { }` (#1242).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchCase {
     pub patterns: Vec<Expr>,
+    /// The guard after the patterns: the case runs only when it holds.
+    pub guard: Option<Expr>,
     pub body: Block,
     /// Written `case p: value;` (#893): `body` is that one expression statement.
     pub compact: bool,
