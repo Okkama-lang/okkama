@@ -41,6 +41,17 @@ Tests: blade `--lib project` 12 (4 new), `--test apps` 5 (real CLI: own builds, 
 web-only file, build-all, run-all failure/stop, SIGINT reap, legacy). Mutants red: leaf selection, no digest check
 in the map stamp, no stop on failure, start despite a failed build. LSP tests not run locally (hook: no --bin).
 
+## Release 0.7.6 — release/076 (2026-12-11)
+
+Owner 2026-12-11: release 0.7.6 as is (#1424, #1223), and the Debian slim image to GHCR with the nearest release
+(#1237). Version 0.7.6 (c5c983f3f), Image `version` input (05b1d9948; dispatch on wave/076-image with version=0.7.5
+built and smoked it, run 48754651538), CHANGELOG [0.7.6], the Bible rebuilt with okkama 0.7.6 (native release build).
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.6/micro.html): v0.7.5 (tc-0750-1421, 198fc342a) against
+  tc-0760-rc (a5d65e367), A1 B1 B2 A2, 66 cells: 17 reliable pairs, all noise, geomean +1.02%; 49 inconclusive (series
+  spread), large medians are layout (constructor-defaults −12.2%, baseline-async +8.9%, array-literal +7.9%).
+- Next: PR release/076 → main, tag v0.7.6, Packages, then `gh workflow run image.yml --ref main -f version=0.7.6
+  -f publish=true`; the new GHCR package is private until the owner makes it public.
+
 ## 0.7.6 — release/076 from main cc8e4c373 (v0.7.5), 2026-12-11
 
 Worktrees okkama-work/p-0760 (release/076, fix/1424-etxtbsy) and p-0760-1223 (feature/1223-abi-contract).

@@ -22,6 +22,13 @@ the session's memory; older rulings live in the commits and tickets named.
 - A suggestion only on a unique nearest name; when two names are as near (`--portz` for `port`/`ports`) or none is,
   nothing is said. What is accepted never changes. The short-cluster refusal suggests only the exact undashed name,
   so `-pinterface` (meant as `-p interface`?) gets no `--interface`.
+
+## Release 0.7.6: the micro A/B passes; the image is published by version, not by pin (2026-12-11)
+
+- No cell past the band (17 reliable pairs in the noise, geomean +1.02%); the runtime's hot path did not change.
+- #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
+  exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
+  version the read-only builds check.
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
