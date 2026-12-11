@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## Release 0.7.8 — release/078 (2026-12-11)
+
+Board v0.7.8 complete. The packages #1272–#1279 live in their own repos and are not in the CHANGELOG: Telegram Bot
+and Mini Apps, OpenAI, Claude, Stripe, Postmark (okkama-email-api), GitHub App, Slack; each is merged to main with
+CI green. One std change came out of the GitHub App package: #1431, approved by the owner 2026-12-11.
+`ParsedPrivateKey.pkcs8()` reads PKCS#1 `RSA PRIVATE KEY` PEM as its PKCS#8 form (998e5fed3); Wave 48802393862 and
+CI 48802383959 green.
+- Version 0.7.8 (bab2591dc), CHANGELOG [0.7.8], the Bible rebuilt with okkama 0.7.8 (native build of bab2591dc;
+  build.py --pdf --check passes).
+- Micro A/B (okkama-docs/benchmarks/reports/2026-12-11-v0.7.8/micro.html): v0.7.7 (tc-0770-rc, 5f275220b) against
+  tc-0780-rc (bab2591dc), A1 B1 B2 A2, 66 cells: 24 reliable pairs, all noise, geomean −0.16%. defer +14.4%,
+  constructor-defaults −10.9% and match −8.6% are inconclusive pairs (spread 28–44%); the runtime is unchanged.
+- 0.7.7 is out: v0.7.7 = 5407eb1ab, Packages 48793903458 green (22 assets, Latest), image
+  ghcr.io/okkama-lang/okkama:0.7.7 published (48804447257); develop has main (436497d39).
+- Next: PR release/078 → main, tag v0.7.8 on the merge commit (explicit SHA, checked before push), Packages, the
+  image, main into develop.
+
+
 ## Release 0.7.7 — release/077 (2026-12-11)
 
 Board v0.7.7 complete: #1403, #1406, #1281, #1426 (language and std) and the packages #1285–#1287 (their own repos,
