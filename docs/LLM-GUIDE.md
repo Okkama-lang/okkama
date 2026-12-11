@@ -799,9 +799,13 @@ Steps:
    (`vscode.yml`, #1398) and the GitHub Release. After publication, download
    `okkama-vscode-X.Y.Z.vsix` and its `.sha256` from the release and check them
    (`shasum -a 256 -c`); record it on the release ticket.
-6. Merge `main` into `develop` so the sandbox carries the release.
-7. Install locally: `./install.sh` (or `make install-pgo`).
-8. Delete merged branches locally and on GitHub.
+6. Once Packages has published the release, publish its CLI image (#1237):
+   `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
+   check the run's summary (digest, pulled and smoked). This is a release step,
+   not a ticket: the board is clean before the tag.
+7. Merge `main` into `develop` so the sandbox carries the release.
+8. Install locally: `./install.sh` (or `make install-pgo`).
+9. Delete merged branches locally and on GitHub.
 
 ## Documents outside the repository
 
