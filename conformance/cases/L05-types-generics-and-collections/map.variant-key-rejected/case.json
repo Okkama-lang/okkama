@@ -26,7 +26,10 @@
       "categories": [
         "semantic"
       ],
-      "line": 6
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
     }
   },
   "spec_refs": [
