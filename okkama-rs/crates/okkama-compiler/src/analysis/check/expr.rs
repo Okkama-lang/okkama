@@ -162,9 +162,9 @@ impl Checker<'_, '_> {
                     self.value(right, None)
                 };
                 let selected = if matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual) {
-                    self.explicit_variant_case(right, &rhs).or_else(|| self.explicit_variant_case(left, &lhs))
+                    [self.explicit_variant_case(left, &lhs), self.explicit_variant_case(right, &rhs)]
                 } else {
-                    None
+                    [None; 2]
                 };
                 self.binary_values_selected(*op, lhs, rhs, span, selected)
             }
@@ -475,17 +475,17 @@ impl Checker<'_, '_> {
         rhs: Expr,
         span: Span,
     ) -> Expr {
-        self.binary_values_selected(op, lhs, rhs, span, None)
+        self.binary_values_selected(op, lhs, rhs, span, [None; 2])
     }
 
-    /// Only the binary AST boundary supplies a selected constructor case.
+    /// Only the binary AST boundary supplies explicit constructor cases.
     fn binary_values_selected(
         &mut self,
         op: ast::BinaryOp,
         lhs: Expr,
         rhs: Expr,
         span: Span,
-        selected: Option<usize>,
+        selected: [Option<usize>; 2],
     ) -> Expr {
         use ast::BinaryOp as B;
         if lhs.diverges || rhs.diverges {
@@ -505,14 +505,27 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         }
         if left == right && matches!(op, B::Equal | B::NotEqual) {
-            let comparison = match selected {
-                Some(case) => self.comparable_case(&left, case, span),
-                None => self.comparable_at(&left, span),
+            // DEC-04: a payload-free constructor on either side makes this
+            // tag-only. Otherwise each explicit constructor owes its own fields.
+            let selected = if let Ty::Variant(id, _) = &left {
+                selected.into_iter().flatten()
+                    .find(|case| self.reg.enums[id.0].payloads[*case].is_empty())
+                    .map_or(selected, |case| [Some(case), None])
+            } else {
+                selected
+            };
+            let comparison = if selected.iter().any(Option::is_some) {
+                selected.into_iter().flatten().try_for_each(|case| self.comparable_case(&left, case, span))
+            } else {
+                self.comparable_at(&left, span)
             };
             if let Err(refusal) = comparison {
                 self.error(span, self.comparison_error(&left, &refusal));
                 return Self::poisoned(span);
             }
+            // On equal tags either selected case is sufficient; unequal tags
+            // short-circuit before any payload read. Both were checked above.
+            let selected = selected[0].or(selected[1]);
             if let Ty::Variant(id, types) = &left
                 && (selected.is_some() || !self.reg.enums[id.0].recursive)
             {

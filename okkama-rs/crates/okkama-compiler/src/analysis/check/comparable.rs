@@ -313,7 +313,7 @@ mod tests {
     fn growing_comparability_summary_is_finite_without_registry_guard() {
         let source = SourceFile::new("grow.ok", "module app v1.0.0; enum Grow<T> = (end, more(child is Grow<T>), value(item is T)); main() is int { 0; }").unwrap();
         let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
-        let mut reg = Registry::build(vec![SourceModule { path: "app".into(), program: &program, imports: vec![] }]);
+        let mut reg = Registry::build(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]);
         assert!(reg.errors.is_empty(), "{:?}", reg.errors);
         let id = reg.enums.iter().position(|decl| decl.name == "Grow").unwrap();
         let param = reg.enums[id].params[0];

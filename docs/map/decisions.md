@@ -19,6 +19,24 @@ the session's memory; older rulings live in the commits and tickets named.
   key_uses misses annotations without construction and enum/role specializations.
   Preserve the first action/span and structural path as the diagnostic witness.
 
+## DEC-04: symmetric explicit ADT equality (#1349; owner comment in #1348, 2026-12-12)
+
+- For binary `==`/`!=`, an explicit payload-free constructor on either side selects
+  tag-only comparison, without any payload comparability obligation. This supersedes
+  the original right-first selection.
+- Otherwise every explicit payload constructor requires comparability of the fields
+  of its own case, including when the other constructor names a different case.
+  Equal tags compare that case's fields; unequal tags are unequal. With just one
+  explicit payload constructor, only its case is required, as before.
+- Explicit type arguments (`Maybe<Pricing>.none`, `Reading<int>.missing`) and grouping
+  (`(Maybe.none)`, `(PaymentResult.rejected("x"))`) preserve constructor recognition;
+  `explicit_variant_case` already covers both through `variant_receiver` and grouping
+  removal. Bindings, constants and action calls do not gain constructor status.
+- Operands still execute exactly once, left to right, including their constructor
+  arguments on unequal tags. Runtime lowering can select either checked payload case:
+  matching tags imply the same case; differing tags short-circuit before payload reads.
+  RolePolicy stays Allowed; the #1350 generic obligations follow both selected cases.
+
 ## Static equality boundary for 0.7.9 (#1349; owner contract #1348, 2026-12-12)
 
 - One compositional query rejects statically reachable any, caps and handles, through object
@@ -27,9 +45,9 @@ the session's memory; older rulings live in the commits and tickets named.
   parameters, cached on the registry (rebuilt only when declarations were added). Witnesses are retained on first discovery so recursive
   paths cannot grow on later rounds. Growing variants remain refused at declaration; the
   query terminates independently of that registry guard.
-- Only binary `==`/`!=` recognize explicit resolved constructors from AST: right operand
-  first, then left. They compare tags and the selected payload, with once-only left-to-right
-  operand evaluation. General comparisons, assertions, searches and value patterns gain no
+- Only binary `==`/`!=` recognize explicit resolved constructors from AST (symmetric
+  selection per DEC-04 above). They compare tags and the required payload, with once-only
+  left-to-right operand evaluation. General comparisons, assertions, searches and value patterns gain no
   constructor exception. No constant propagation or call inlining grants it.
 - Per the #1349 staging instruction, RolePolicy is Allowed until #1352; Param remains
   allowed pending #1350. Numeric/action/Future identity and runtime ValCompare stay unchanged.

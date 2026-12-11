@@ -1,0 +1,39 @@
+module ocs/equality v1.0.0;
+import "io/stdout" take Stdout;
+enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string), cancelled(reason is string));
+role Pricing { price() is int; }
+object P does Pricing { P(); price() is int { 1; } }
+enum Reading<T> = (missing, value(item is T), opaque(item is any));
+main() is int {
+    let price is Pricing = P();
+    let pricing is Maybe<Pricing> = Maybe.some(price);
+    let reading is Reading<int> = Reading.opaque(1);
+    let raw is any = 1;
+    let opaque is Maybe<any> = Maybe.some(raw);
+    let p = PaymentResult.rejected("x");
+    Stdout().writeln((Maybe<Pricing>.none == pricing).string());
+    Stdout().writeln((pricing == Maybe<Pricing>.none).string());
+    Stdout().writeln((Reading<int>.missing == reading).string());
+    Stdout().writeln((reading == Reading<int>.missing).string());
+    Stdout().writeln(((Maybe<any>.none) == opaque).string());
+    Stdout().writeln((opaque == (Maybe.none)).string());
+    Stdout().writeln(((PaymentResult.rejected("x")) == p).string());
+    Stdout().writeln((p == (PaymentResult.rejected("x"))).string());
+    Stdout().writeln(((PaymentResult.pending) == (PaymentResult.accepted(1))).string());
+    Stdout().writeln(((PaymentResult.accepted(1)) == (PaymentResult.pending)).string());
+    Stdout().writeln(((Maybe<any>.none) == (Maybe<any>.some(raw))).string());
+    Stdout().writeln(((Maybe<any>.some(raw)) == (Maybe<any>.none)).string());
+    Stdout().writeln((Maybe<Pricing>.none != pricing).string());
+    Stdout().writeln((pricing != Maybe<Pricing>.none).string());
+    Stdout().writeln((Reading<int>.missing != reading).string());
+    Stdout().writeln((reading != Reading<int>.missing).string());
+    Stdout().writeln(((Maybe<any>.none) != opaque).string());
+    Stdout().writeln((opaque != (Maybe.none)).string());
+    Stdout().writeln(((PaymentResult.rejected("x")) != p).string());
+    Stdout().writeln((p != (PaymentResult.rejected("x"))).string());
+    Stdout().writeln(((PaymentResult.pending) != (PaymentResult.accepted(1))).string());
+    Stdout().writeln(((PaymentResult.accepted(1)) != (PaymentResult.pending)).string());
+    Stdout().writeln(((Maybe<any>.none) != (Maybe<any>.some(raw))).string());
+    Stdout().writeln(((Maybe<any>.some(raw)) != (Maybe<any>.none)).string());
+    0;
+}

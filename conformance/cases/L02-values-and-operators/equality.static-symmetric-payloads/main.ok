@@ -1,0 +1,22 @@
+module ocs/equality v1.0.0;
+import "io/stdout" take Stdout;
+enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string), cancelled(reason is string));
+object Effects {
+    Effects();
+    text(label is string) is string { Stdout().writeln(label); label; }
+}
+main() is int {
+    Stdout().writeln((PaymentResult.rejected("x") == PaymentResult.cancelled("x")).string());
+    Stdout().writeln((PaymentResult.cancelled("x") == PaymentResult.rejected("x")).string());
+    Stdout().writeln((PaymentResult.rejected("x") == PaymentResult.rejected("x")).string());
+    Stdout().writeln((PaymentResult.rejected("x") == PaymentResult.rejected("y")).string());
+    Stdout().writeln((PaymentResult.rejected("y") == PaymentResult.rejected("x")).string());
+    Stdout().writeln((PaymentResult.rejected("x") != PaymentResult.cancelled("x")).string());
+    Stdout().writeln((PaymentResult.cancelled("x") != PaymentResult.rejected("x")).string());
+    Stdout().writeln((PaymentResult.rejected("x") != PaymentResult.rejected("x")).string());
+    Stdout().writeln((PaymentResult.rejected("x") != PaymentResult.rejected("y")).string());
+    Stdout().writeln((PaymentResult.rejected("y") != PaymentResult.rejected("x")).string());
+    confirm PaymentResult.rejected(Effects().text("left")) != PaymentResult.cancelled(Effects().text("right"));
+    confirm !(PaymentResult.cancelled(Effects().text("left")) == PaymentResult.rejected(Effects().text("right")));
+    0;
+}
