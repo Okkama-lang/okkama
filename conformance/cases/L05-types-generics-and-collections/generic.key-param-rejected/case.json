@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0; generic map keys checked by #242",
     "expected_basis": "spec 6.5/8.8: T is a map key in %T:int, so its argument must be a key type; @int is not. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.generic.key-param-rejected.control"
 }

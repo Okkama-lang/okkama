@@ -48,5 +48,6 @@
     "origin": "authored for #250",
     "expected_basis": "spec 6.6 and #250: value meets the element type by the boundary rules of a parameter; no other conversion."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.replaced-type-rejected.control"
 }

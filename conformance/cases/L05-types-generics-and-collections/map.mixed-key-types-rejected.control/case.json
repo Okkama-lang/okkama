@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.mixed-key-types-rejected.control",
+  "title": "positive control of L05.map.mixed-key-types-rejected",
+  "purpose": "The fixture of L05.map.mixed-key-types-rejected with its one offending expression repaired (`2: \"string\"` for `\"1\": \"string\"`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.map.mixed-key-types-rejected",
+    "expected_basis": "The program of L05.map.mixed-key-types-rejected with `2: \"string\"` in place of `\"1\": \"string\"`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

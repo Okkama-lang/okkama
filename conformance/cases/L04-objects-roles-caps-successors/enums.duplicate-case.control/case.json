@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.enums.duplicate-case.control",
+  "title": "positive control of L04.enums.duplicate-case",
+  "purpose": "The fixture of L04.enums.duplicate-case with its one offending expression repaired (`(red, green)` for `(red, red)`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ENUM.VALUES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.enums.duplicate-case",
+    "expected_basis": "The program of L04.enums.duplicate-case with `(red, green)` in place of `(red, red)`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

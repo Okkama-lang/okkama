@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.actions.result-type-checked.control",
+  "title": "positive control of L04.actions.result-type-checked",
+  "purpose": "The fixture of L04.actions.result-type-checked with its one offending expression repaired (`{ 1; }` for `{ self.echo(); }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.ACTIONS",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.BOUNDARIES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.3",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.actions.result-type-checked",
+    "expected_basis": "The program of L04.actions.result-type-checked with `{ 1; }` in place of `{ self.echo(); }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.range.float-bound.control",
+  "title": "positive control of L02.range.float-bound",
+  "purpose": "The fixture of L02.range.float-bound with its one offending expression repaired (`1..3` for `1.5..3`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.RANGES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.range.float-bound",
+    "expected_basis": "The program of L02.range.float-bound with `1..3` in place of `1.5..3`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

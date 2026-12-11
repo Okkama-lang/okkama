@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let xs is @float = [1.0, 2.5];
+    out.writeln("unreachable");
+    0;
+}

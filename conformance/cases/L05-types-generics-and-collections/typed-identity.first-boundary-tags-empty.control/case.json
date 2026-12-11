@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.typed-identity.first-boundary-tags-empty.control",
+  "title": "positive control of L05.typed-identity.first-boundary-tags-empty",
+  "purpose": "The fixture of L05.typed-identity.first-boundary-tags-empty with its one offending expression repaired (`let words is @int = ints;` for `let words is @string = ints;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.TYPED-IDENTITY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.typed-identity.first-boundary-tags-empty",
+    "expected_basis": "The program of L05.typed-identity.first-boundary-tags-empty with `let words is @int = ints;` in place of `let words is @string = ints;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

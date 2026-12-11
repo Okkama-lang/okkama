@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.bool.if-string.control",
+  "title": "positive control of L02.bool.if-string",
+  "purpose": "The fixture of L02.bool.if-string with its one offending expression repaired (`if \"yes\" == \"yes\" {` for `if \"yes\" {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.BOOL-STRICT",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.bool.if-string",
+    "expected_basis": "The program of L02.bool.if-string with `if \"yes\" == \"yes\" {` in place of `if \"yes\" {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

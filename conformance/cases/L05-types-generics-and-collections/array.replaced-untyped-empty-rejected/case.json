@@ -48,5 +48,6 @@
     "origin": "authored for #250",
     "expected_basis": "spec 6.6 and #250: an untyped [] has no element type and is rejected at compile time."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.replaced-untyped-empty-rejected.control"
 }

@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.number.int-pow-negative-fails",
+  "title": "int pow with a negative exponent fails at run time",
+  "purpose": "int pow takes a non-negative int.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.NUMBER-ACTIONS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ]
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1: for int, n is a non-negative int (a rat base takes a negative one); the exponent is a value, so the failure is at run time."
+  },
+  "status": "mandatory"
+}

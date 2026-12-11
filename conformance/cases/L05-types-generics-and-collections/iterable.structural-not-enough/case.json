@@ -62,5 +62,6 @@
     "expected_basis": "spec 9.9: matching action names alone do not make an object iterable; it must explicitly implement the std role. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory",
-  "notes": "D-036"
+  "notes": "D-036",
+  "control_of": "L05.iterable.structural-not-enough.control"
 }

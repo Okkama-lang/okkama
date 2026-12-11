@@ -56,5 +56,6 @@
   "status": "mandatory",
   "defects": [
     "DEF-004"
-  ]
+  ],
+  "control_of": "L05.map.resource-key-rejected.control"
 }

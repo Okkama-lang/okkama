@@ -416,6 +416,24 @@
         "interaction": "required"
       },
       "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ARRAY-ACCESS",
+      "title": "item, first, last and slice read an array by position and fail out of range or on an empty array; ordering() sorts ascending and stably through Comparing and cursor() gives a Cursor<T>, each with its role imported",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: a cursor feeds the iteration protocol, which is COLL.ITERABLE; sorting objects goes through their Comparing role (VAL.ORDER-ACTION)"
+      },
+      "family": "Types, generics and collections"
     }
   ]
 }

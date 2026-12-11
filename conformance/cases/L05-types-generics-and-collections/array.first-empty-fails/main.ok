@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln("before");
+    let e is @int = [];
+    let x = e.first();
+    out.writeln(x.string());
+    0;
+}

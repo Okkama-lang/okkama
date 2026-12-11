@@ -44,5 +44,6 @@
     "origin": "authored for #465 from the cited contract text",
     "expected_basis": "#465: Batching is nominal, like Iterating: a matching batch() action is not enough. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.batching.nominal-only.control"
 }

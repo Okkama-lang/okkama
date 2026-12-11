@@ -48,5 +48,6 @@
     "origin": "authored for #251",
     "expected_basis": "spec 6.6 and #251: removed_at(index is int)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.array.removed-at-type-rejected.control"
 }

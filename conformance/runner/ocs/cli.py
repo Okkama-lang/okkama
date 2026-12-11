@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from . import coverage as cov
+from . import builtins as bi
 from . import language as lang
 from . import refs as refs_mod
 from .discovery import discover
@@ -132,6 +133,9 @@ def cmd_validate(args):
         errors.append("contracts/discrepancy-ledger.json is missing")
     ref_errors, stale_outside = reference_problems(contracts, rep.cases)
     errors.extend(ref_errors)
+    registry = bi.load_registry(SUITE_ROOT)
+    if registry is not None:
+        errors.extend(bi.registry_problems(registry, contracts, bi.table_names(SUITE_ROOT, registry)))
     by_id = {c.id: c for c in rep.cases}
     for case in rep.cases:
         twin = case.get("control_of")
@@ -159,6 +163,9 @@ def cmd_validate(args):
                                                     if a == "required"),
                   len(scope.gaps()), len(scope.required_cases()), len(scope.cross_surface), len(scope.negatives()),
                   len(no_line), len(no_control)))
+        if registry is not None:
+            print("builtin registry: %d rows, %d without a calling language case" % (
+                len(registry.get("rows", [])), len(scope.builtin_gaps(registry))))
     if stale_outside:
         print("stale references outside the language scope (reported, not gated): %d" % len(stale_outside))
     if errors:
@@ -422,7 +429,7 @@ def cmd_report(args):
     stdlib = os.path.abspath(args.stdlib_root) if args.stdlib_root else default_stdlib_root()
     scope = lang.Scope(profile, contracts, rep.cases, stdlib)
     engines = lang.group_runs(load_runs(args.results or []))
-    doc = lang.build_report(scope, engines, suite_tree_hash(), git_info(SUITE_ROOT))
+    doc = lang.build_report(scope, engines, suite_tree_hash(), git_info(SUITE_ROOT), bi.load_registry(SUITE_ROOT))
     out = os.path.abspath(args.out or os.path.join(SUITE_ROOT, "reports", "language"))
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "language-report.json"), "w") as fh:
@@ -449,7 +456,10 @@ def cmd_language_gate(args, profiles):
     loaded = load_runs(args.results)
     engines = lang.group_runs(loaded)
     current = suite_tree_hash()
-    reasons = lang.gate_reasons(scope, engines, current, lang_errors + rep.errors)
+    registry = bi.load_registry(SUITE_ROOT)
+    if registry is not None:
+        lang_errors = lang_errors + bi.registry_problems(registry, contracts, bi.table_names(SUITE_ROOT, registry))
+    reasons = lang.gate_reasons(scope, engines, current, lang_errors + rep.errors, registry)
     doc = {"schema": "ocs-gate/2", "gate": profile.name, "kind": "language-gate",
            "verdict": "PASSED" if not reasons else "NOT PASSED", "reasons": reasons,
            "claim": {"suite_version": release_meta()["suite_version"], "suite_tree_sha256": current,

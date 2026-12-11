@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.builtin.unknown-action.control",
+  "title": "positive control of L02.builtin.unknown-action",
+  "purpose": "The fixture of L02.builtin.unknown-action with its one offending expression repaired (`\"abc\".length()` for `\"abc\".reverse()`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.BUILTIN-CALLS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.builtin.unknown-action",
+    "expected_basis": "The program of L02.builtin.unknown-action with `\"abc\".length()` in place of `\"abc\".reverse()`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.on-any.control",
+  "title": "positive control of L03.match.on-any",
+  "purpose": "The fixture of L03.match.on-any with its one offending expression repaired (`let value = 1;` for `let value is any = 1;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#match",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.match.on-any",
+    "expected_basis": "The program of L03.match.on-any with `let value = 1;` in place of `let value is any = 1;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

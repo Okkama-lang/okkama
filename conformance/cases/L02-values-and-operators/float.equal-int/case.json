@@ -59,5 +59,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 8.4 / LLM context rule 7: `1 == 1.0` is a runtime error, not false. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L02.float.equal-int.control"
 }
