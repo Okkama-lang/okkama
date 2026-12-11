@@ -5,8 +5,10 @@ import "../support/harness" take Measurement;
 import "encoding/utf" take Utf8Encoded;
 import "plist/parse" take ParsedPlist, PlistXmlText;
 import "plist/value" take PlistArray, PlistDictionary, PlistMember, PlistString, PlistInteger, PlistUid;
+import "plist/write" take EncodedPlist, PlistFormat;
 
-// Plist text whitespace helpers; two parses of a small plist compared; values built in code.
+// Plist text whitespace helpers; two parses of a small plist compared by their XML
+// encoding (a role value does not compare, #1351); values built in code.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -16,7 +18,8 @@ object Bench {
         let small = "<plist version=\"1.0\"><array><integer>" + x + "</integer><true/></array></plist>";
         let total = PlistXmlText(" a \n b" + x + " ").compact().length() + PlistXmlText(" a" + x + " ").stripped().length()
             + (if PlistXmlText("a b").whitespace(1) { 1; } else { 0; })
-            + (if ParsedPlist(Utf8Encoded(small).bytes()).root() == ParsedPlist(Utf8Encoded(small).bytes()).root() { 1; } else { 0; })
+            + (if EncodedPlist(ParsedPlist(Utf8Encoded(small).bytes()).root(), PlistFormat.xml).bytes()
+                == EncodedPlist(ParsedPlist(Utf8Encoded(small).bytes()).root(), PlistFormat.xml).bytes() { 1; } else { 0; })
             + PlistArray(PlistString(x), PlistInteger(v)).values().size()
             + PlistDictionary(PlistMember("a", PlistInteger(v)), PlistMember("u", PlistUid(v))).int("a");
         self.run(i + 1, n, acc + total % 7);
