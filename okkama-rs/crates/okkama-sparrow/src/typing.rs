@@ -1282,7 +1282,7 @@ pub(crate) fn tables(program: &Program) -> Result<(), String> {
         let Some(native) = function.native.as_deref().and_then(crate::abi::Native::resolve) else {
             continue;
         };
-        if !native_signature_matches(program, function, &native.signature(), HandleNames::Full) {
+        if !native_signature_matches(program, function, native.signature(), HandleNames::Full) {
             return Err(format!("@{} does not match the signature of native {}", function.symbol, native.symbol()));
         }
     }
