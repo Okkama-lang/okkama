@@ -1,0 +1,35 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Customer {
+    has given_name, family_name is string;
+    has balance is int;
+    Customer(:given_name, :family_name, :balance);
+
+    renamed(name is string) is ^Customer {
+        ^given_name = name;
+    }
+
+    cap Card {
+        full_name is string { given_name + " " + family_name; }
+        initials is string { given_name.slice(0, 1) + family_name.slice(0, 1); }
+    }
+}
+
+cap Customer::Billing {
+    owed is int { Customer::balance; }
+}
+
+object Printer {
+    Printer();
+    text(card is Customer::Card) is string { card::full_name; }
+}
+
+main() is int {
+    let out = Stdout();
+    let c = Customer(given_name: "A", family_name: "B", balance: 0)::Card;
+    let n = c::full_name;
+    out.writeln("unreachable");
+    0;
+}

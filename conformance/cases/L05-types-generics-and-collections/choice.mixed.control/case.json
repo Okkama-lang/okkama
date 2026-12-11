@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.choice.mixed.control",
+  "title": "positive control of L05.choice.mixed",
+  "purpose": "The fixture of L05.choice.mixed with its one offending expression repaired (`match Maybe.some(1) { case Maybe.some(v): v; case _: 0; };` for `Maybe.some(1) ?? .some(v): v !! _: 0;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.COMPACT-CHOICE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.6",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.4",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#compact-cases"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.choice.mixed",
+    "expected_basis": "The program of L05.choice.mixed with `match Maybe.some(1) { case Maybe.some(v): v; case _: 0; };` in place of `Maybe.some(1) ?? .some(v): v !! _: 0;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Compared<T> { Compared(); equal(a is T, b is T) is bool { match a { case b { true; } else { false; } }; } } main() is int { let instance is Compared<any> = Compared(); 0; }

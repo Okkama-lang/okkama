@@ -31,9 +31,9 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.4",
-    "docs/resource-lifetimes.md",
-    "improvements-roadmap/results/IMP-09/RESULT.md"
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.11",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.7"
   ],
   "budget": {
     "timeout_s": 30

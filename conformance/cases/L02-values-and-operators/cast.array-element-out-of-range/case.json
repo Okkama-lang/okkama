@@ -30,14 +30,16 @@
       ],
       "categories": [
         "runtime"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.6.1"
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.7"
   ],
   "budget": {
     "timeout_s": 30

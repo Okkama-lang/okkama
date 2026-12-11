@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.harness.discarded-check-is-error.control",
+  "title": "positive control of L04.harness.discarded-check-is-error",
+  "purpose": "The fixture of L04.harness.discarded-check-is-error with its one offending expression repaired (`c = c.same_int(\"dropped\", 1, 2);` for `c.same_int(\"dropped\", 1, 2);`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "SUCC.MUST-USE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "harness": true,
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.6",
+    "conformance/harness/okkama/conformance/check.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.harness.discarded-check-is-error",
+    "expected_basis": "The program of L04.harness.discarded-check-is-error with `c = c.same_int(\"dropped\", 1, 2);` in place of `c.same_int(\"dropped\", 1, 2);`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

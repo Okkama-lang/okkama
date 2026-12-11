@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.guard-does-not-cover.control",
+  "title": "positive control of L03.match.guard-does-not-cover",
+  "purpose": "The fixture of L03.match.guard-does-not-cover with its one offending expression repaired (`case Maybe.some(v): 0;` for `case Maybe.some(v) if v <= 0: 0;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.match.guard-does-not-cover",
+    "expected_basis": "The program of L03.match.guard-does-not-cover with `case Maybe.some(v): 0;` in place of `case Maybe.some(v) if v <= 0: 0;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.panic.non-string.control",
+  "title": "positive control of L07.panic.non-string",
+  "purpose": "The fixture of L07.panic.non-string with its one offending expression repaired (`panic \"5\";` for `panic 5;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.PANIC",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.panic.non-string",
+    "expected_basis": "The program of L07.panic.non-string with `panic \"5\";` in place of `panic 5;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,43 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Tracer {
+    Tracer();
+    mark(label is string, value is int) is int {
+        Stdout().writeln(label);
+        value;
+    }
+}
+
+object Calc {
+    Calc();
+    pair(a is int, b is int) is int { a * 10 + b; }
+    three(
+        a is int = Tracer().mark("default a", 1),
+        b is int = Tracer().mark("default b", 2),
+        c is int = Tracer().mark("default c", 3)
+    ) is int {
+        a * 100 + b * 10 + c;
+    }
+}
+
+object Cash {
+    has units is int;
+    has currency is string;
+    Cash(:units, :currency);
+    text() is string { units.string() + " " + currency; }
+}
+
+main() is int {
+    let out = Stdout();
+    let t = Tracer();
+    let c = Calc();
+    out.writeln(c.pair(a: t.mark("a", 1), b: t.mark("b", 2)).string());
+    out.writeln(c.pair(b: t.mark("b", 2), a: t.mark("a", 1)).string());
+    out.writeln(c.pair(t.mark("first", 1), t.mark("second", 2)).string());
+    out.writeln(c.three(c: t.mark("c", 7), a: t.mark("a", 9)).string());
+    out.writeln(Cash(currency: t.mark("currency", 0).string() + "EUR", units: t.mark("units", 5)).text());
+    out.writeln(Cash(units: t.mark("units", 6), currency: t.mark("currency", 0).string() + "USD").text());
+    0;
+}

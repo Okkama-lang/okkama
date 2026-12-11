@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.int.double-underscore.control",
+  "title": "positive control of L01.lex.int.double-underscore",
+  "purpose": "The fixture of L01.lex.int.double-underscore with its one offending expression repaired (`1_0` for `1__0`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.INT-LITERALS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.lex.int.double-underscore",
+    "expected_basis": "The program of L01.lex.int.double-underscore with `1_0` in place of `1__0`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

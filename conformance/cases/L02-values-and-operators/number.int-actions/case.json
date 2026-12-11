@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.number.int-actions",
+  "title": "abs, sign, pow, sqrt, min, max and clamp on int and rat",
+  "purpose": "MECH-12: the numeric builtins no case called.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.NUMBER-ACTIONS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "7 -1 0 1\n1024 4 3 5\n10 0 4\n1/3 -1 4/9\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1: abs and sign keep the category (sign of a rat is an int), int pow is exact, int sqrt is a float (4), clamp bounds the receiver; rat(2,3)^2 = 4/9."
+  },
+  "status": "mandatory"
+}

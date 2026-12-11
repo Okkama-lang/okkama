@@ -298,7 +298,7 @@ fn source_runtime(ty: &str, body: &str) -> Box<Runtime> {
     Box::new(Runtime::with_limits(Loaded::new(p), limits(ty)).unwrap())
 }
 fn runtime() -> Box<Runtime> {
-    let p = okkama_sparrow::assemble(r#"sparrow 19
+    let p = okkama_sparrow::assemble(r#"sparrow 20
 module "async_ext" "1"
 type t0 int
 function f0 "echo" async native "async_ext@0::echo/1" {
@@ -563,7 +563,7 @@ fn ext_async_cancel_completed_execute_before_publication() {
 /// #1302: `runtime()`'s echo and an async function whose frame stands in for
 /// a task awaiting it.
 fn awaiting_runtime() -> Box<Runtime> {
-    let p = okkama_sparrow::assemble(r#"sparrow 19
+    let p = okkama_sparrow::assemble(r#"sparrow 20
 module "async_ext" "1"
 type t0 int
 function f0 "echo" async native "async_ext@0::echo/1" {
@@ -743,7 +743,7 @@ fn ext_async_void_result_and_successful_null_job() {
         params: c"".as_ptr(), sync: None, r#async: &CALLBACKS };
     static DESCRIPTOR: okk_extension = okk_extension { abi: OKKAMA_EXT_ABI, size: std::mem::size_of::<okk_extension>() as u32,
         name: c"async_ext".as_ptr(), exports: &EXPORT, export_count: 1, states: ptr::null(), state_count: 0 };
-    let p = okkama_sparrow::assemble(r#"sparrow 19
+    let p = okkama_sparrow::assemble(r#"sparrow 20
 module "async_ext" "1"
 function f0 "nothing" async native "async_ext@0::nothing/0" {
  registers []

@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+enum Oops is Error = (bad(code is int));
+
+object Probe {
+    Probe();
+    boom() is int { throw Oops.bad(1); }
+}
+
+main() is int {
+    try {
+        Probe().boom();
+    } catch Oops.bad(code) {
+        1;
+    }
+}

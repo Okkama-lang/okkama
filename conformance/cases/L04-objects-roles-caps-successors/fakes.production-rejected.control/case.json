@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.fakes.production-rejected.control",
+  "title": "positive control of L04.fakes.production-rejected",
+  "purpose": "The fixture of L04.fakes.production-rejected with its one offending expression repaired (`let b = 0;` for `let b is Books = Books.fake();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.FAKES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.3",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.fakes.production-rejected",
+    "expected_basis": "The program of L04.fakes.production-rejected with `let b = 0;` in place of `let b is Books = Books.fake();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

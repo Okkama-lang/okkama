@@ -23,30 +23,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
         "check"
       ],
       "categories": [
         "semantic"
       ],
-      "justification": "An object with an async destroy can be owned only where the end of its scope can be awaited; a synchronous main cannot."
+      "line": {
+        "file": "main.ok",
+        "line": 27
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#19",
-    "docs/okkama-spec-11072026.md#18"
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+    "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0; async destroy by #154",
-    "expected_basis": "Conn has an async destroy; constructing it in a synchronous main is a compile-time error."
+    "expected_basis": "Conn has an async destroy; constructing it in a synchronous main is a compile-time error. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.destroy.async-in-sync-rejected.control"
 }

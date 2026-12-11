@@ -36,15 +36,17 @@
       ],
       "categories": [
         "runtime"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#8.3",
-    "docs/okkama-llm-context-1.0.md#6"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.3",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.4"
   ],
   "budget": {
     "timeout_s": 30

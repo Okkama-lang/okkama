@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+main() is int {
+    let m = Maybe.some(16);
+    match m {
+        case Maybe.some(16): 0;
+        case Maybe.some(0x10): 1;
+        case Maybe.some(_): 2;
+        case Maybe.none: 3;
+    }
+}

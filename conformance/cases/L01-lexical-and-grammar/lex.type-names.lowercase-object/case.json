@@ -21,25 +21,28 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
-        "check"
+        "parse"
       ],
       "categories": [
-        "syntax",
-        "semantic"
+        "syntax"
       ],
-      "justification": "The contract requires rejection but the grammar marks this rule as context-sensitive (checked after parsing); detection while parsing is equally conforming."
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.1"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.1: object names are type names and MUST start with an uppercase letter."
+    "expected_basis": "spec 11.1: object names are type names and MUST start with an uppercase letter. Stage parse: a lexical or grammatical refusal (Bible appendix A); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.lex.type-names.lowercase-object.control"
 }

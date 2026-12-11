@@ -30,10 +30,11 @@ main() is int {
     let out = Stdout();
     let shapes is @Shape = [Square(side: 2), Rect(w: 1, h: 2)];
     // A builtin parameter of a role type wraps an implementer, as an action parameter does.
-    out.writeln(shapes.contains(Square(side: 2)).string() + " " + shapes.contains(Square(side: 3)).string()
-        + " " + shapes.contains(Rect(w: 1, h: 2)).string());
-    out.writeln((shapes.index_of(Rect(w: 1, h: 2)) else -1).string() + " "
-        + (shapes.index_of(Rect(w: 2, h: 1)) else -1).string());
+    // (contains and index_of compare, and roles do not compare: #1351.)
+    let swapped = shapes.replaced(1, Square(side: 3));
+    out.writeln(swapped[0].area().string() + " " + swapped[1].area().string() + " " + shapes[1].area().string());
+    let both = swapped.replaced(0, Rect(w: 5, h: 1));
+    out.writeln(both[0].area().string() + " " + both[1].area().string());
     // The fallback of a Maybe<Shape> or a find() has the expected type Shape.
     let empty is Maybe<Shape> = Maybe<Shape>.none;
     let full is Maybe<Shape> = Maybe.some(Square(side: 3));
@@ -49,9 +50,9 @@ main() is int {
     let g is Shape = if wide { Square(side: 6); } else { Rect(w: 1, h: 1); };
     let h = Shop().pick(false);
     out.writeln(e.area().string() + " " + f.area().string() + " " + g.area().string() + " " + h.area().string());
-    // Comparing through the role: both operands are Shape.
+    // Roles do not compare (#1351): compare what the role answers.
     let s is Shape = Square(side: 2);
     let t is Shape = Square(side: 2);
-    out.writeln((s == t).string() + " " + (s == shapes[1]).string());
+    out.writeln((s.area() == t.area()).string() + " " + (s.area() == shapes[1].area()).string());
     0;
 }

@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+object Number {
+    has origin is int;
+    Number(:origin);
+    value() is int { origin; }
+}
+
+main() is int {
+    Number(origin: 1).value();
+}

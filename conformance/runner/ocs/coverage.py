@@ -1,10 +1,23 @@
 """Contract inventory loading and contract -> tests -> results traceability."""
 
 import os
+import re
 
-from .model import ASPECTS, CONTRACT_RE, CONTRACTS_SCHEMA, CaseError, load_json
+from .model import ASPECTS, CONTRACT_RE, CONTRACTS_SCHEMA, SCOPES, CaseError, load_json
 
 CONTRACT_STATUSES = ("mandatory", "unresolved", "deferred", "informative")
+
+# N/A justifications that say nothing about the rule they excuse (#1400, MECH-14). Each N/A names a reason
+# specific to its contract, or the aspect is required.
+BLANKET_NA = (
+    re.compile(r"no fragile cross-feature interaction", re.I),
+    re.compile(r"defines no boundary values distinct from its normal behaviou?r", re.I),
+    re.compile(r"^n/a:\s*(none|n/?a|not applicable|nothing|no interaction|no boundary|-)\.?$", re.I),
+)
+
+
+def blanket_na(text):
+    return any(p.search(text) for p in BLANKET_NA)
 
 
 def load_contracts(suite_root):
@@ -18,6 +31,9 @@ def load_contracts(suite_root):
         data = load_json(path)
         if data.get("schema") != CONTRACTS_SCHEMA:
             continue  # other inventories (stdlib API listing, ledger) live here too
+        inventory_scope = data.get("scope")
+        if inventory_scope not in SCOPES:
+            errors.append("%s: the inventory needs a scope, one of %s" % (fname, SCOPES))
         for c in data.get("contracts", []):
             cid = c.get("id")
             where = "%s: contract %r" % (fname, cid)
@@ -36,6 +52,19 @@ def load_contracts(suite_root):
                 for k, v in aspects.items():
                     if v != "required" and not (isinstance(v, str) and v.startswith("n/a:") and len(v) > 8):
                         errors.append("%s: aspect %s must be 'required' or 'n/a: <justification>'" % (where, k))
+            scope = c.get("scope")
+            if scope not in SCOPES:
+                errors.append("%s: scope %r is unknown; use one of %s" % (where, scope, SCOPES))
+            elif scope != inventory_scope:
+                why = c.get("scope_rationale")
+                if not (isinstance(why, str) and len(why.strip()) >= 12):
+                    errors.append("%s: scope %s differs from its inventory's %s and needs a scope_rationale"
+                                  % (where, scope, inventory_scope))
+            if isinstance(aspects, dict):
+                for k, v in sorted(aspects.items()):
+                    if isinstance(v, str) and v.startswith("n/a:") and blanket_na(v):
+                        errors.append("%s: aspect %s has a blanket N/A (%r); give a reason specific to the rule "
+                                      "or require the aspect" % (where, k, v))
             if c.get("status") == "unresolved" and not c.get("discrepancies"):
                 errors.append("%s: unresolved contracts must cite discrepancy-ledger entries" % where)
             if not c.get("title"):
@@ -68,7 +97,7 @@ def compute(contracts, cases, results=None):
     for cid in sorted(contracts):
         c = contracts[cid]
         row = {"contract": cid, "title": c.get("title"), "status": c.get("status"),
-               "family": c.get("family"), "spec_refs": c.get("spec_refs", []),
+               "family": c.get("family"), "scope": c.get("scope"), "spec_refs": c.get("spec_refs", []),
                "discrepancies": c.get("discrepancies", []), "aspects": {}}
         any_case = False
         for aspect in ASPECTS:

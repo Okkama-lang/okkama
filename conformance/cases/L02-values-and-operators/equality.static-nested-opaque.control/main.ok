@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+object Leaf { has secret is int; Leaf(:secret); } object Order { has items is @%string:Leaf; Order(:items); } main() is int { let o = Order(items: [["k": Leaf(secret: 1)]]); o == o; 0; }

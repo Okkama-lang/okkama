@@ -25,11 +25,17 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +44,6 @@
     "origin": "Authored for optional tail expression terminators",
     "expected_basis": "Only an expression immediately before } may omit its semicolon."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.tail-expression.separator.control"
 }

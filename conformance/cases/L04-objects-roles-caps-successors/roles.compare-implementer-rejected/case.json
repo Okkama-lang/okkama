@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.roles.compare-implementer-rejected",
   "title": "== does not wrap an implementer to meet a role operand",
-  "purpose": "Shape == Square keeps the exact static types and is rejected; compare through a role-typed binding.",
+  "purpose": "Shape == Square keeps the exact static types and is rejected; roles do not compare at all (#1351), so compare what the role answers.",
   "level": "L04",
   "contracts": [
     {
@@ -25,18 +25,25 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 16
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#12.1"
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.1",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.2"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "#299",
-    "expected_basis": "Owner decision on #299: equality keeps exact static operand types; unconstrained branches do not infer a common role."
+    "expected_basis": "Owner decision on #299: equality keeps exact static operand types; unconstrained branches do not infer a common role. #1351: role values do not compare either; the rejection line is unchanged."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.roles.compare-implementer-rejected.control"
 }

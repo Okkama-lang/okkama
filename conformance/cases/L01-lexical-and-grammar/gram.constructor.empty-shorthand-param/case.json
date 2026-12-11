@@ -25,11 +25,17 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#objects",
+    "docs/agents/language.md#3.2"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "grammar constructor_decl: `:` needs a field name."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.constructor.empty-shorthand-param.control"
 }

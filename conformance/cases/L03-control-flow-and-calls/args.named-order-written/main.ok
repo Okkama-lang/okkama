@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Trace {
+    Trace();
+    tr(label is string, value is int) is int {
+        Stdout().writeln(label);
+        value;
+    }
+    def(label is string, value is int) is int {
+        Stdout().writeln("default ", label);
+        value;
+    }
+}
+
+object Calc {
+    Calc();
+    f(a is int, b is int) is int { a * 10 + b; }
+    d(a is int = Trace().def("a", 1), b is int = Trace().def("b", 2), c is int = Trace().def("c", 3)) is int { a * 100 + b * 10 + c; }
+}
+
+main() is int {
+    let out = Stdout();
+    let t = Trace();
+    out.writeln(Calc().f(a: t.tr("a", 1), b: t.tr("b", 2)).string());
+    out.writeln(Calc().f(b: t.tr("b", 2), a: t.tr("a", 1)).string());
+    out.writeln(Calc().d(c: t.tr("c", 7), a: t.tr("a", 9)).string());
+    0;
+}

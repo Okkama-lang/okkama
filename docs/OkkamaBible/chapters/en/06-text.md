@@ -355,9 +355,11 @@ Expression Complexity [@cwe], and a history of outages.
 Okkama's dialect makes the same choice those engines made. It has
 literals, classes, groups, alternation and the usual quantifiers, but no
 backreferences, lookaround, conditionals or recursion, so a bounded
-Thompson automaton can run every pattern in linear time. Its limits are
-explicit, typed failures: 4,096 code points of expression, 256 nested
-groups, 1,024 captures and 16,384 states. Its Unicode data is pinned to
+Thompson automaton can run every pattern in linear time. Its classes know
+Unicode: `\p{L}+` is a word in any script, `\p{Script=Greek}` a Greek
+letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
+4,096 code points of expression, 256 nested groups, 1,024 captures and
+16,384 states. Its Unicode data is pinned to
 version 17.0, the same as the string type's. A program that needs a
 backreference writes the check as code after the match. The cost of that
 is a few lines. The cost of a catastrophic pattern is an outage.

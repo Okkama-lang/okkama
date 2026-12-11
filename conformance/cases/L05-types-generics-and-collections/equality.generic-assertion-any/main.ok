@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Value<T> { has item is T; Value(:item); } test "opaque generic" { let opaque is any = 1; let b = Value(item: opaque); test.is(b, b); }

@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Lease {
+    Lease();
+    destroy { Stdout().writeln("first"); }
+    destroy { Stdout().writeln("second"); }
+}
+
+main() is int {
+    let lease = Lease();
+    0;
+}

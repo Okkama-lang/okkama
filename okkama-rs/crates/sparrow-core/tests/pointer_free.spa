@@ -1,5 +1,5 @@
 ; #535: later heap definitions, captured parameters, parallel edges and unwind.
-sparrow 19
+sparrow 20
 module "pointer-free" "1.0.0"
 type t0 int
 type t1 bool

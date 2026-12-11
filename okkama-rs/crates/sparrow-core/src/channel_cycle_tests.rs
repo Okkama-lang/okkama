@@ -5,7 +5,7 @@
 use super::*;
 use crate::primitives::{Channel, State};
 
-const PROGRAM: &str = "sparrow 19\nmodule \"channels\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
+const PROGRAM: &str = "sparrow 20\nmodule \"channels\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
     type t3 future t0\n\
     object obj0 \"Res\" {\n field \"n\" t0\n destroy f1\n}\n\
     object obj1 \"Cap\" {\n destroy f2\n}\n\

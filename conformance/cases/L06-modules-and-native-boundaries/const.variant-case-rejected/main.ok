@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+enum Result = (pending, accepted(amount is int));
+
+const P = Result.accepted(5);
+
+main() is int {
+    0;
+}

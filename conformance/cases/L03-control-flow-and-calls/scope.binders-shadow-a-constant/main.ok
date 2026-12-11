@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+const limit = 1;
+
+enum Oops is Error = (bad);
+
+object Echo {
+    Echo();
+    of(limit is int) is int { limit; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(limit.string());
+    let shadowed = () is int {
+        let limit = 2;
+        limit;
+    };
+    out.writeln(shadowed().string(), " ", Echo().of(3).string(), " ", limit.string());
+    for [4] -> limit {
+        out.writeln(limit.string());
+    }
+    let sum = [5, 6].reduce(0) -> limit, x { limit + x; };
+    out.writeln(sum.string());
+    let code = try { throw Oops.bad; } catch limit is Oops { limit.text(); };
+    out.writeln(code, " ", limit.string());
+    0;
+}

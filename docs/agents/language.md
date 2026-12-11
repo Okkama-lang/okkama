@@ -87,7 +87,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 
 | Literal | Examples | Notes |
 |---|---|---|
-| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | unbounded; `_` only between digits; no octal |
+| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | exact and unbounded in every base (`0x8000_0000_0000_0000` is 2^63); `_` only between digits; no octal |
 | `float` | `3.14`, `6.022e23`, `1.5E-3` | digits on both sides of `.`: no `.5`, no `1.` |
 | `string` | `"a\tb\n"`, `"caf\u{e9}"` | escapes `\n \r \t \\ \" \u{H…}`; may span lines; no interpolation |
 | raw `string` | ` ```C:\new "q"``` ` | no escapes; the first ` ``` ` closes it |
@@ -162,7 +162,8 @@ no import needed
 
 **Visibility.** A module-level declaration is public unless `hidden`
 (before `object`, `role`, `enum` or `const`). A public signature cannot name
-a hidden type. A hidden object may do a public role: a public role, a hidden
+a hidden type, and a public constant's type, inferred or written, cannot hold
+one: `const D = [Secret.a];` with a hidden `Secret` needs `hidden const`. A hidden object may do a public role: a public role, a hidden
 implementation and a public action returning the role is the usual way to
 hide an implementation.
 
@@ -271,7 +272,9 @@ for an action called for its effect. The value is the last expression.
 
 - `a, b is int` shares a type. Trailing parameters may have defaults,
   evaluated at each call in the declaring module.
-- Calls are positional or named (any order), never mixed.
+- Calls are positional or named (any order), never mixed. Arguments run as
+  written, named ones too; the defaults a call leaves out run after them, in
+  declaration order.
 - Overloads differ by parameter count, parameter types or variadic shape;
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;
@@ -393,7 +396,12 @@ enough. Parameter types must match exactly, and `^Object` satisfies
 actions are reachable and nothing casts it back. A value becomes one only
 where the role is the declared type (a typed `let`, field, parameter, result
 or `@Role` element). A role may have `async` actions (implementations repeat
-`async`), type parameters, successors and one `fake` block (3.12).
+`async`), type parameters, successors and one `fake` block (3.12). A role
+value does not compare (#1351): `==`, `!=`, `contains`, `index_of`, array
+`-` and `test.is` refuse a role, and so do objects, collections and enum
+payloads that hold one. Compare what the role answers (`a.area() ==
+b.area()`) or a canonical value chosen for the purpose. A payload-free
+constructor on either side stays a tag test: `found == Maybe<Shape>.none`.
 
 ```okkama,run
 module roles;
@@ -421,7 +429,7 @@ main() is int {
     let total = shapes.reduce(0.rat()) -> sum, shape { sum + shape.area(); };
     let first is Shape = Square(side: 2);
     let second is Shape = Square(side: 2);
-    Stdout().writeln(total.string(), " ", (first == second).string());
+    Stdout().writeln(total.string(), " ", (first.area() == second.area()).string());
     0;
 }
 ```
@@ -505,14 +513,18 @@ A variant may carry itself, directly or through an array, `Maybe`, an
 object or another variant; it needs a case that ends the recursion, an
 error enum cannot contain itself, and a generic one cannot grow its type
 arguments. `==` compares such values at any depth. A payload pattern is a
-name, `_` or a variant pattern (nested up to the parser's depth limit); the
-first case whose whole pattern matches runs. Refused inside a variant
-pattern: literals (`Literal patterns are not supported inside a variant
-pattern`), payload-free enum cases, guards (`case p if c`), grouping
-(`(x)`), and a constant's name (`Constant "zero" cannot be rebound by a
-pattern; bind another name`: a pattern never rebinds a constant); a `catch`
-pattern binds names and `_` only. A gap is named by a
-witness, and a case earlier cases cover is an error:
+name, `_`, a variant pattern (nested up to the parser's depth limit), a
+payload-free enum case (`Op.add`) or a literal: an int (decimal, hex or
+binary, with a leading `-`), a string, a char, `true` or `false`, matched by
+the scalar `==`. The first case whose whole pattern matches, and whose guard
+holds (below), runs. Refused inside a variant pattern: a float (`Float
+patterns are not supported; compare in the case body`), grouping (`(x)`),
+and a constant's name (`Constant "zero" cannot be rebound by a pattern; bind
+another name`: a name in a pattern always binds); a `catch` pattern binds
+names and `_` only and takes no guard. An int, string or char payload is
+covered only by `_` or a name, a bool by `true` and `false`, an enum by its
+cases. A gap is named by a witness (`_` for an uncovered int, string or
+char), and a case earlier cases cover is an error:
 
 ```okkama,run
 module eval;
@@ -526,7 +538,8 @@ object Calc {
     eval(e is Expr) is int {
         match e {
             case Expr.neg(Expr.neg(inner)) { self.eval(inner); }
-            case Expr.add(Expr.num(a), Expr.num(b)) { a + b; }
+            case Expr.add(Expr.num(0), right) { self.eval(right); }
+            case Expr.add(Expr.num(a), Expr.num(b)) if a > 0 { a + b; }
             case Expr.add(left, right) { self.eval(left) + self.eval(right); }
             case Expr.neg(inner) { 0 - self.eval(inner); }
             case Expr.num(value) { value; }
@@ -1016,15 +1029,18 @@ type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
 **Maps `%K:V`:** `size()`, `has(key)`, `keys()`, `values()`, `m[key]` (fails
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
 by key. Keys are expressions: `[name: 1]` uses the variable `name`. A key is
-a scalar (not `byte` or `any`), a payload-free enum or a value object (only
-scalar, enum or value-object fields, no `destroy`, no caps). A repeated key
-in a literal is an error.
+a scalar (not `byte` or `any`), a payload-free enum, a value object (only
+scalar, enum, value-object or key-variant fields, no `destroy`, no caps) or a
+variant whose every payload of every case is a key type, recursively (#289):
+`[Reading.value(1): "one"]`. Variant keys order by case declaration, then by
+payloads. A repeated key in a literal is an error.
 
 **Roles as types:** `@Shape` holds any objects that `does Shape`. A role
 reference narrows to another role its object does whose actions it already
 offers; it never widens or casts back. **Equality** is by value everywhere:
 `1 / 2 == 2 / 4`, collections element by element, objects field by field.
 Comparing two different concrete types is a compile error, not `false`.
+Roles do not compare, nor does anything that holds one (3.5).
 
 ```okkama,fail
 module types;
@@ -1069,7 +1085,8 @@ block may shadow it.
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
 `...`. Bitwise operators bind tighter than comparisons. Conditions must be
-`bool`. Operands and arguments are evaluated left to right, once; only `&&`
+`bool`. Operands and arguments are evaluated left to right as written (named
+arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
 
 **`if`** has mandatory braces. As a value it needs `else` and one type in
@@ -1078,10 +1095,21 @@ every branch; `else if` chains work everywhere. The compact form
 blocks.
 
 **`match`** compares the subject with each case by `==`, or takes a variant
-apart with `Enum.case(name, _)` (one level deep; no ranges). There is no
-fall-through. `case a, b` lists values; `case _` or `else { … }` takes the
-rest; `case p: value;` is a compact case. A `match` used as a value, or over
-a variant, must cover every case or have a remainder.
+apart with patterns (3.6; a `catch` pattern is one level deep; no ranges). There is no fall-through. `case a, b`
+lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
+compact case. `case p, q if cond` adds a guard to the case: a `bool` checked
+after a pattern matched, which sees the case's bindings (read, never moved);
+when it is false, matching goes on with the next cases. A guard may call
+actions and throw (the throw leaves the `match` like one in a case body), but
+not await (`Guards cannot await; await before the match`). A guarded case
+never counts toward covering, and like any case it is an error when earlier
+cases cover it. `case _ if cond` is a guarded remainder: it takes any value
+that reaches it when `cond` holds, may stand before other cases, and is an
+error only when earlier unguarded cases already cover every value. In a
+scalar `match` a name is a value compared by `==`, never a binding, so a
+guard reads the subject itself: `case _ if n < 0`. A `match` used as a value,
+or over a variant, must cover every case or have a remainder; `true` and
+`false` cover a bool.
 
 ```okkama,run
 module choosing;
@@ -1097,6 +1125,8 @@ object Grade {
     verdict() is string {
         match self.letter() {
             case "A", "B" { "pass"; }
+            case "C" if score >= 45 { "resit"; }
+            case _ if score < 10 { "absent"; }
             else { "retake"; }
         }
     }
@@ -1276,7 +1306,7 @@ the current block ends (7).
 | Failure | Raised by | Catchable |
 |---|---|---|
 | expected | `throw`, `confirm … else throw`, std operations | yes, by type |
-| bug | `panic "…"`, a bare `confirm` that fails, a runtime error (index out of range, division by zero, missing key) | no: the run unwinds, reports, exits 1 |
+| bug | `panic "…"`, a bare `confirm` that fails, a `...` stub that runs, a runtime error (index out of range, division by zero, missing key) | no: the run unwinds, reports, exits 1 |
 | budget | `--max-steps`, `--max-memory`, `--max-output`, `--timeout` | no |
 | cancellation | `Cancelled`, thrown by `await` | yes |
 
@@ -1376,6 +1406,95 @@ example.ok:4:24: syntax error at "{": Expect "is" after catch error name.
   |                        ^
 ```
 
+### 6.1 Stubs: `...`
+
+`...` is a statement that stands for code not written yet, so a model and its
+contracts can be sketched before every action is implemented. It stands
+wherever a statement does: an action, `main`, a constructor, `destroy`, a
+successor action, an anonymous action, a test or a fake. It is not a value
+and not an argument, so where an expression is required it is a syntax
+error: `let x = ...;`, `book(...);`, `defer ...;`, a compact `if` branch
+(`if c: ... else: 1`) and a compact `case p: ...;`. Its `;` follows the rule
+of an expression statement: it may be left out before the block's `}` and is
+needed before another statement.
+
+```okkama,run
+module shop;
+
+import "io/stdout" take Stdout;
+
+object Shop {
+    Shop();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}
+
+main() is int {
+    Stdout().writeln(Shop().price(true).string());
+    0;
+}
+```
+```output
+10
+```
+
+- **Checking.** A path ending in `...` never completes normally, as one ending
+  in `throw` does, so the action may declare any result. The other paths, the
+  declaration and the rest of the program are checked as usual: a `return
+  "ten";` in `price` above is still an error.
+- **Startup warnings.** Every launch of a program (`okkama run`, `okkama
+  exec`, `sparrow`) first writes one line to stderr for each distinct stub of
+  the production code it loads, imported modules included, whether or not it
+  can run: `unimplemented at "shop.ok" line 9`, with the file spelled as
+  diagnostics spell it and the one-based line. `okkama run -t` also warns of
+  the stubs in test and fake bodies. The lines follow the modules' load order
+  (imports first, the program's own files last), lines ascending within a
+  file. The warnings do not change the exit status.
+  A built `.spb` keeps the list, so a stub whose code the compiler left out
+  (an imported action nothing calls) still warns.
+- **Reaching one.** Control that arrives at a stub panics with the same text,
+  `Panic: unimplemented at "shop.ok" line 20`, at that site. Entering an action
+  whose stub is on a branch not taken does not. As any panic, it passes every
+  `catch`, runs the `defer`s and destroys of the scopes it leaves, and the run
+  exits 1.
+
+Run as `shop.ok`, the program above prints `10` and exits 0; before that, its
+stderr gets:
+
+```text
+unimplemented at "shop.ok" line 9
+unimplemented at "shop.ok" line 13
+unimplemented at "shop.ok" line 20
+```
+
+```okkama,fail
+module stub;
+
+main() is int {
+    let x = ...;
+    0;
+}
+```
+```error
+example.ok:4:13: syntax error at "...": Expect expression.
+  |
+4 |     let x = ...;
+  |             ^^^
+```
+
 ## 7. Ownership and resources
 
 Memory is automatic. *Resources*, objects with a `destroy`, are released
@@ -1462,6 +1581,10 @@ end of main
 
 - The entry point is `main() is int` or `async main() is int` in the module
   that is run. It takes no parameters; its result is the exit status.
+  `okkama run` of a module without one is refused before anything runs
+  (`semantic error: Program requires main() declaration`); `okkama check`
+  accepts such a module, which is only imported, and `okkama run -t` runs its
+  tests.
 - Arguments: `cli/arguments`'s `ProcessArguments().strings()` (without the
   program name); `cli/command` parses options.
 - Output: `io/stdout` has `Stdout` and `Stderr`, whose `write(…)` and
@@ -1509,8 +1632,9 @@ rules of the sections above.
 ```okkama,ignore
 program     = "module" path [ "v" INT "." INT "." INT ] ";" { import } { item } ;
 import      = "import" STRING [ "as" name ] [ "take" NAME { "," NAME } ] ";" ;
-item        = [ "hidden" ] ( object | role | enum | const ) | test | main
+item        = [ "hidden" ] ( object | role | enum | const ) | test | main | native
             | "cap" Name "::" Name "{" { NAME "is" type block } "}" ;
+native      = "native" "object" Name ";" | "native" [ "async" ] name params "is" result ";" ;
 main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
 
@@ -1523,7 +1647,8 @@ constructor = Name params block | Name "(" ")" ";"
 action      = [ "async" ] name params "is" result block ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
-group       = name { "," name } "is" type | name "is" [ "..." ] type [ "=" expression ] ;
+group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)
+            | name "is" "..." type ;
 role        = "role" Name [ generics ] "{" { [ "async" ] name params "is" result ";"
                                          | "fake" "{" { member } "}" | test } "}" ;
 enum        = "enum" Name [ generics ] [ "is" "Error" ] "=" "(" name [ params ]
@@ -1542,12 +1667,14 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
               | "throw" [ expression ] ) [ "if" expression ] ";"
             | "defer" expression ";"
             | "confirm" expression [ "else" ( "throw" | "panic" ) expression ] ";"
+            | "..." ";"                            (* a stub, §6.1 *)
             | expression [ "if" expression ] ";" ;
 
-expression  = binary [ "else" ( "throw" expression | expression ) ] ;
+expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: the loosest *)
+fallback    = "throw" expression | expression ;
 binary      = unary { operator unary } ;
-unary       = ( "!" | "-" | "~" | "await" | "spawn" | "panic" ) unary | postfix ;
-postfix     = primary { "." name | "::" name | "[" expression "]" | "..."
+unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
+postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
 primary     = literal | NAME | "self" | "(" expression ")"
@@ -1557,9 +1684,10 @@ primary     = literal | NAME | "self" | "(" expression ")"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" | expression { "," expression } )
+match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
-try         = "try" block { "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block } ;
+try         = "try" block catch { catch } ;                   (* at least one catch *)
+catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;
 type        = "@" type | "%" type ":" type
             | [ "async" ] "(" [ type { "," type } ] ")" "is" ( "void" | type )
             | NAME { "." NAME } [ "<" type { "," type } ">" ] [ "::" Name ] ;

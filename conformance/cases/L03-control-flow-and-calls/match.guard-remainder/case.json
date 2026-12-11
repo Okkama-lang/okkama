@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.guard-remainder",
+  "title": "match.guard-remainder",
+  "purpose": "Observe case _ if cond as a guarded remainder in a variant and a scalar match: a false guard falls through to the later cases.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "big circle\ncheck wide\nwide\ncheck wide\ncircle\ncheck wide\nother\nzero\nnegative\ncheck big\nbig\ncheck big\npositive\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for the guarded remainder `case _ if` (#1242, owner's ruling 2026-12-12)",
+    "expected_basis": "language.md 5 and Bible 16.3: case _ if cond tries its guard on any value that reaches it; when false, matching goes on with the next cases, here a later case _; in a scalar match the guard reads the subject."
+  },
+  "status": "mandatory"
+}

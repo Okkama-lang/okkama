@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+object Logger {
+    Logger();
+    async log() is void { 1; }
+}
+
+async main() is int {
+    await Logger().log();
+    0;
+}

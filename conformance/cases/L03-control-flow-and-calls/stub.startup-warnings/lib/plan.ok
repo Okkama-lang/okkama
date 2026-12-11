@@ -1,0 +1,12 @@
+module lib/plan v1.0.0;
+
+object Plan {
+    Plan();
+
+    later(count is int) is string {
+        for 0..count -> step {
+            ...;
+        }
+        ...
+    }
+}

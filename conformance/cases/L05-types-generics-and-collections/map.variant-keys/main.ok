@@ -1,0 +1,44 @@
+module ocs/variant_keys v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Reading = (empty, value(item is int), pair(a is string, b is char));
+enum Expr = (num(n is int), add(l is Expr, r is Expr));
+
+object Point {
+    has x is int;
+    has y is int;
+    Point(:x, :y);
+}
+
+enum Shape = (dot(at is Point), none);
+
+main() is int {
+    let out = Stdout();
+    let keyed = [Reading.value(2): "two", Reading.empty: "none", Reading.value(1): "one", Reading.pair("a", 'z'): "pair"];
+    out.writeln(keyed[Reading.value(1)] else "missing");
+    out.writeln(keyed[Reading.value(3)] else "missing");
+    out.writeln(keyed[Reading.empty] else "missing");
+    out.writeln(keyed[Reading.pair("a", 'z')] else "missing");
+    out.writeln(keyed.size().string());
+    for keyed.keys() -> k {
+        match k {
+            case Reading.empty: out.writeln("key empty");
+            case Reading.value(i): out.writeln("key value " + i.string());
+            case Reading.pair(a, b): out.writeln("key pair " + a + b.string());
+        }
+    }
+    let replaced = keyed + [Reading.value(1): "uno"];
+    out.writeln(replaced[Reading.value(1)] else "missing");
+    out.writeln(keyed[Reading.value(1)] else "missing");
+    let exprs = [Expr.add(Expr.num(1), Expr.num(2)): 3, Expr.num(5): 5];
+    out.writeln((exprs[Expr.add(Expr.num(1), Expr.num(2))] else 0).string());
+    out.writeln((exprs[Expr.add(Expr.num(2), Expr.num(1))] else 0).string());
+    let maybes = [Maybe.some(4): "four", Maybe<int>.none: "nothing"];
+    out.writeln(maybes[Maybe.some(4)] else "missing");
+    out.writeln(maybes[Maybe<int>.none] else "missing");
+    let shapes = [Shape.dot(Point(x: 1, y: 2)): "dot", Shape.none: "none"];
+    out.writeln(shapes[Shape.dot(Point(x: 1, y: 2))] else "missing");
+    out.writeln(shapes[Shape.dot(Point(x: 2, y: 1))] else "missing");
+    0;
+}

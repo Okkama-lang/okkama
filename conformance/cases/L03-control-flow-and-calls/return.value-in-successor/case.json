@@ -24,33 +24,36 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.6"
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.6",
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.6: in a successor action an explicit replacement expression is forbidden."
+    "expected_basis": "spec 11.6: in a successor action an explicit replacement expression is forbidden. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.return.value-in-successor.control"
 }

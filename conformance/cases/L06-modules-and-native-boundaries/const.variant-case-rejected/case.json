@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.const.variant-case-rejected",
+  "title": "a constant cannot hold a case of a variant",
+  "purpose": "A11 (#1400 review: a constant is computed from literals, enum cases of plain enums, operators, arrays, maps and constants).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.CONST",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.7 and Bible 19.6: a constant is made by the compiler from literals, plain enum cases, operators, arrays, maps and other constants; a variant case is none of these."
+  },
+  "status": "mandatory",
+  "control_of": "L06.const.variant-case-rejected.control"
+}

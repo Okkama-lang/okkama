@@ -20,6 +20,8 @@ pub struct SourceModule<'a> {
     pub program: &'a ast::Program,
     /// Импорты: индекс импортированного модуля и объявление.
     pub imports: Vec<(usize, &'a ast::ImportDecl)>,
+    /// The file's text and name, when the caller has them: a `...` stub names its site by them (#1402).
+    pub source: Option<&'a crate::source::SourceFile>,
 }
 
 /// Имя типа в области модуля.
@@ -88,6 +90,18 @@ pub struct ModuleInfo<'a> {
     pub imports: Vec<(usize, &'a ast::ImportDecl)>,
     /// `hidden` объявления: видны только внутри модуля.
     pub hidden: HashSet<String>,
+    /// [`SourceModule::source`].
+    pub source: Option<&'a crate::source::SourceFile>,
+}
+
+/// The first equality use, retained while obligations propagate (#1350).
+#[derive(Clone, Debug)]
+pub struct CompareUse {
+    pub module: usize,
+    pub span: Span,
+    pub action: String,
+    pub text: String,
+    pub path: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +111,8 @@ pub struct ParamInfo {
     pub bound: Option<Ty>,
     /// `%T:V` в объявлении: аргумент должен быть типом ключа (#242).
     pub key: bool,
+    /// Equality required by this declaration, including transitive instantiations (#1350).
+    pub compared: Option<CompareUse>,
     /// The first use of the parameter as a value (#1295), said when `void`
     /// is inferred for it; `None`: it stands only for a result and may be
     /// `void`.
@@ -349,6 +365,9 @@ pub struct Operators {
 
 #[derive(Debug)]
 pub struct Registry<'a> {
+    /// Static equality summaries of every object and enum (#1349), built on the first comparison and rebuilt
+    /// only when declarations were added since.
+    pub comparability: Option<crate::analysis::check::ComparabilitySummaries>,
     pub modules: Vec<ModuleInfo<'a>>,
     pub objects: Vec<ObjectInfo<'a>>,
     pub roles: Vec<RoleInfo<'a>>,
@@ -385,6 +404,9 @@ pub struct Registry<'a> {
     pub worker_actions: bool,
     pub errors: Vec<SemanticError>,
     pub warnings: Vec<SemanticError>,
+    /// Every `...` stub the bodies hold (#1402): module and span, as checked (a body may be checked more than
+    /// once); [`Registry::unimplemented_sites`] gives the program's sites.
+    pub unimplemented: Vec<(usize, Span)>,
     /// Calls whose default value checks where it is declared but not at the
     /// call (#1294): reported after the bodies, when nothing else is.
     pub default_failures: Vec<SemanticError>,
@@ -397,6 +419,8 @@ pub struct Registry<'a> {
     pending_keys: Vec<(usize, Ty, Span)>,
     /// Specializations whose key parameters are checked after the bodies (#242).
     pub key_uses: Vec<(usize, ObjectId, Vec<Ty>, Span)>,
+    /// Written and inferred nominal specializations, including body annotations (#1350).
+    pub equality_uses: Vec<(usize, Ty, Span)>,
     /// Names two or more nominal declarations of the program share: their
     /// types are qualified in diagnostics (#338).
     shared_names: HashSet<String>,
@@ -423,6 +447,26 @@ impl<'a> Registry<'a> {
     }
 
     /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
+    /// Where the `...` stub at `span` of `module` is (#1402): the file as diagnostics name it and the one-based
+    /// line. Without the module's text (a caller that lowers a bare tree) the module path stands for the file and
+    /// the line is 0.
+    pub fn unimplemented_site(&self, module: usize, span: Span) -> (String, u32) {
+        let info = &self.modules[module];
+        match info.source {
+            Some(source) => (source.name().to_string(), source.location(span.start).line),
+            None => (info.path.clone(), 0),
+        }
+    }
+
+    /// The program's distinct `...` stub sites (#1402), by module (imports first, as loaded) and then in source
+    /// order.
+    pub fn unimplemented_sites(&self) -> Vec<(String, u32)> {
+        let mut found = self.unimplemented.clone();
+        found.sort_by_key(|(module, span)| (*module, span.start, span.end));
+        found.dedup();
+        found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
+    }
+
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,
@@ -441,6 +485,7 @@ impl<'a> Registry<'a> {
                     namespaces: HashMap::new(),
                     imports: source.imports,
                     hidden: hidden_names(source.program),
+                    source: source.source,
                 })
                 .collect(),
             objects: Vec::new(),
@@ -467,12 +512,15 @@ impl<'a> Registry<'a> {
             test_mode,
             tests: Vec::new(),
             errors: Vec::new(),
+            unimplemented: Vec::new(),
             default_failures: Vec::new(),
             warnings: Vec::new(),
             current: 0,
             pending_bounds: Vec::new(),
             pending_keys: Vec::new(),
+            comparability: None,
             key_uses: Vec::new(),
+            equality_uses: Vec::new(),
             shared_names: HashSet::new(),
         };
         registry.entry_module = registry.root();
@@ -541,11 +589,67 @@ impl<'a> Registry<'a> {
         if ty.is_map_key() || matches!(ty, Ty::Param(_)) || ty.is_error() {
             return None;
         }
-        let Ty::Object(..) = ty else {
-            return Some(format!("Map key type {} is not a scalar key type", self.type_name(ty)));
+        let reason = match ty {
+            Ty::Object(..) => self.object_key_problem(ty, &mut Vec::new()),
+            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            _ => return Some(format!("Map key type {} is not a scalar key type", self.type_name(ty))),
         };
-        self.object_key_problem(ty, &mut Vec::new())
-            .map(|reason| format!("Map key type {} cannot be a key: {reason}", self.type_name(ty)))
+        reason.map(|reason| format!("Map key type {} cannot be a key: {reason}", self.type_name(ty)))
+    }
+
+    /// Marks the type parameters a key type stands on as key parameters (#242): the key itself, or the type
+    /// arguments of a key variant (#289), whose payloads the variant's own key check leaves to them.
+    pub fn mark_key_params(&mut self, key: &Ty) {
+        match key {
+            Ty::Param(param) => self.params[param.0].key = true,
+            Ty::Variant(_, args) => {
+                for arg in args {
+                    self.mark_key_params(arg);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Why a key object's field or a key variant's payload of type `ty` cannot be part of a key (#289).
+    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+        if ty.is_map_key() || matches!(ty, Ty::Byte | Ty::Error) {
+            return None;
+        }
+        match ty {
+            Ty::Object(..) => self.object_key_problem(ty, visiting),
+            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            other => Some(format!("{} is not a key type", self.type_name(other))),
+        }
+    }
+
+    /// Why the variant `ty` cannot be a map key (#289): it can when every payload of every case is a key type.
+    /// A variant that holds itself is a key like any other: its values are finite trees, and `visiting` ends the
+    /// walk at a declaration already being checked with the same arguments. A payload that is a type parameter
+    /// is left to the parameter's own key check (#242).
+    fn variant_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
+        let Ty::Variant(id, args) = ty else {
+            return self.key_part_problem(ty, &mut Vec::new());
+        };
+        if visiting.contains(ty) {
+            return None;
+        }
+        visiting.push(ty.clone());
+        let info = &self.enums[id.0];
+        let env: Vec<(ParamId, Ty)> = info.params.iter().copied().zip(args.iter().cloned()).collect();
+        let problem = info.cases.iter().zip(&info.payloads).find_map(|(case, fields)| {
+            fields.iter().find_map(|(name, field)| {
+                let field_ty = field.subst(&env);
+                let inner = match &field_ty {
+                    Ty::Param(_) => None,
+                    Ty::Variant(..) => self.variant_key_problem(&field_ty, visiting),
+                    other => self.key_part_problem(other, &mut Vec::new()),
+                };
+                inner.map(|inner| format!("case \"{case}\" field \"{name}\" ({}): {inner}", self.type_name(&field_ty)))
+            })
+        });
+        visiting.pop();
+        problem
     }
 
     /// The argument of a parameter used as a map key must be a key type (#242).
@@ -757,6 +861,9 @@ impl<'a> Registry<'a> {
                 Ty::Object(..) => self
                     .object_key_problem(&field_ty, visiting)
                     .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
+                Ty::Variant(..) => self
+                    .variant_key_problem(&field_ty, &mut Vec::new())
+                    .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
                 other => Some(format!("field \"{}\" is {}", field.name, self.type_name(other))),
             }
         });
@@ -903,6 +1010,7 @@ impl<'a> Registry<'a> {
                 name: "T".into(),
                 bound: None,
                 key: false,
+                compared: None,
                 value: None,
             });
             let mut payloads = vec![Vec::new(); cases.len()];
@@ -1002,6 +1110,7 @@ impl<'a> Registry<'a> {
                     name: param.name.text.clone(),
                     bound: None,
                     key: false,
+                    compared: None,
                     value: None,
                 });
                 ParamId(self.params.len() - 1)
@@ -1531,11 +1640,10 @@ impl<'a> Registry<'a> {
             ast::TypeKind::Map { key, value } => {
                 let key_type = self.resolve(key, params);
                 let value_type = self.resolve(value, params);
-                // A parameter used as a key bounds its argument to key types (#242).
-                if let Ty::Param(param) = key_type {
-                    self.params[param.0].key = true;
-                }
-                if matches!(key_type, Ty::Object(..)) {
+                // A parameter used as a key bounds its argument to key types (#242), also as a key variant's
+                // argument (#289): `%Maybe<T>:V` keys on a `T`.
+                self.mark_key_params(&key_type);
+                if matches!(key_type, Ty::Object(..) | Ty::Variant(..)) {
                     // Поля объекта ещё могут быть не собраны: проверка в конце.
                     self.pending_keys.push((self.current, key_type.clone(), key.span));
                 } else if !key_type.is_error()
@@ -1749,10 +1857,18 @@ impl<'a> Registry<'a> {
             TypeRef::Handle(id) => Ty::Handle(id),
         };
         if arity > 0 {
+            self.note_equality_instance(&result, ty.span);
             self.pending_bounds
                 .push((self.current, result.clone(), ty.span));
         }
         result
+    }
+
+    /// Equality needs every nominal specialization, even an annotation whose initializer diverges.
+    pub fn note_equality_instance(&mut self, ty: &Ty, span: Span) {
+        if matches!(ty, Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) if !args.is_empty()) {
+            self.equality_uses.push((self.current, ty.clone(), span));
+        }
     }
 
     /// Ограничения параметров применённого generic-типа.
@@ -2216,7 +2332,7 @@ impl<'a> Registry<'a> {
     }
 
     /// Первый `hidden` тип внутри типа (с аргументами и элементами).
-    fn hidden_in(&self, ty: &Ty) -> Option<String> {
+    pub(super) fn hidden_in(&self, ty: &Ty) -> Option<String> {
         let own = |module: usize, name: &String| self.is_hidden(module, name).then(|| name.clone());
         match ty {
             Ty::Object(id, args) | Ty::Cap(id, args, _) => {
@@ -3209,6 +3325,7 @@ impl<'a> Registry<'a> {
                 name: name.to_string(),
                 bound: None,
                 key: false,
+                compared: None,
                 value: None,
             });
             ParamId(registry.params.len() - 1)

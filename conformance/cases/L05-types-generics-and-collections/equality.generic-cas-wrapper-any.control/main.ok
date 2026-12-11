@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; object Cache<T> { has a is Atomic<T>; Cache(:a); swap(expected is T, revised is T) is bool { a.compare_and_replace(expected, revised); } } main() is int { let opaque is any = 1; Cache(a: Atomic(1)); 0; }

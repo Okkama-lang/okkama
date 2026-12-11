@@ -2,131 +2,140 @@
   "schema": "ocs-contracts/2",
   "family": "Application scenarios",
   "description": "L13 bounded application scenarios modelled on the billing research application.",
+  "scope": "application",
   "contracts": [
     {
       "id": "APP.INVOICE",
       "title": "Subscription invoices with proration, half-even rounding and tax",
+      "scope": "application",
       "spec_refs": [
-        "improvements-roadmap/workspace/billing/app",
-        "docs/billing-schema-phases.md"
+        "okkama-docs:docs/billing-schema-phases.md",
+        "conformance/cases/L13-application-scenarios/invoice-calculation/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: the scenario's failure paths are part of its normal outcome matrix",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.TENANCY",
       "title": "Tenant isolation and permissions return 404 for foreign resources and 403 for forbidden writes",
+      "scope": "application",
       "spec_refs": [
-        "improvements-roadmap/results/IMP-23/RESULT.md"
+        "conformance/cases/L13-application-scenarios/tenant-isolation-and-permissions/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "required",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.OPTIMISTIC-LOCKING",
       "title": "Versioned compare-and-set rejects stale writers",
+      "scope": "application",
       "spec_refs": [
-        "improvements-roadmap/results/IMP-08/RESULT.md"
+        "conformance/cases/L13-application-scenarios/optimistic-locking/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "required",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.DURABLE-COMMANDS",
       "title": "Idempotency keys replay stored results and reject changed payloads",
+      "scope": "application",
       "spec_refs": [
-        "docs/durable-commands.md",
-        "improvements-roadmap/results/IMP-10/RESULT.md"
+        "okkama-docs:docs/durable-commands.md",
+        "conformance/cases/L13-application-scenarios/durable-command-replay/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "required",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.AMBIGUOUS-OUTCOME",
       "title": "Lost provider responses are reconciled by key without duplicate effects",
+      "scope": "application",
       "spec_refs": [
-        "docs/refund-reconciliation.md",
-        "improvements-roadmap/results/IMP-32/RESULT.md"
+        "okkama-docs:docs/refund-reconciliation.md",
+        "conformance/cases/L13-application-scenarios/ambiguous-outcome-reconciliation/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "n/a: the scenario's failure paths are part of its normal outcome matrix",
         "interaction": "required"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.RECONCILIATION",
       "title": "Refunds, adjustments and duplicate events reconcile to exact totals",
+      "scope": "application",
       "spec_refs": [
-        "docs/refund-reconciliation.md",
-        "improvements-roadmap/results/COMPLETION.md"
+        "okkama-docs:docs/refund-reconciliation.md",
+        "conformance/cases/L13-application-scenarios/refund-reconciliation-totals/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "required",
         "invalid": "n/a: the scenario's failure paths are part of its normal outcome matrix",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.ANALYTICS-REBUILD",
       "title": "A full rebuild of a projection equals its incremental form",
+      "scope": "application",
       "spec_refs": [
-        "improvements-roadmap/results/COMPLETION.md"
+        "conformance/cases/L13-application-scenarios/refund-reconciliation-totals/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "n/a: the scenario's failure paths are part of its normal outcome matrix",
         "interaction": "n/a: the scenario is itself an integration of several contracts"
-      }
+      },
+      "family": "Application scenarios"
     },
     {
       "id": "APP.MIGRATIONS",
       "title": "Migrations apply once across restarts and preserve data",
+      "scope": "application",
       "spec_refs": [
-        "docs/sql-dialects-and-migrations.md",
-        "improvements-roadmap/results/IMP-30/RESULT.md"
+        "okkama-docs:docs/sql-dialects-and-migrations.md",
+        "conformance/cases/L13-application-scenarios/migration-and-restart/main.ok"
       ],
       "status": "mandatory",
-      "family": "Application scenarios",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: scenario boundaries are covered by the member library/language contracts",
         "invalid": "n/a: the scenario's failure paths are part of its normal outcome matrix",
         "interaction": "required"
-      }
+      },
+      "family": "Application scenarios"
     }
   ]
 }

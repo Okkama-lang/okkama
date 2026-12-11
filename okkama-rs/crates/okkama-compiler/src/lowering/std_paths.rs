@@ -314,6 +314,7 @@ impl Rewrite {
                 }
                 self.block(body);
             }
+            S::Unimplemented => {}
             S::Next { condition } => {
                 if let Some(condition) = condition {
                     self.expr(condition, false);
@@ -348,6 +349,9 @@ impl Rewrite {
         for case in &mut body.cases {
             for pattern in &mut case.patterns {
                 self.expr(pattern, false);
+            }
+            if let Some(guard) = &mut case.guard {
+                self.expr(guard, false);
             }
             self.block(&mut case.body);
         }

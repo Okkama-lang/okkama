@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "compare" take Comparing;
+
+main() is int {
+    let out = Stdout();
+    out.writeln([3, 1, 2].ordering().map() -> v { v.string(); }.join(","));
+    0;
+}

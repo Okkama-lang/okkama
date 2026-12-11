@@ -23,33 +23,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "spec 6.5 states the arity rule without fixing whether the parser or the type resolver reports it; the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.5"
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 6.5: a non-generic type cannot receive arguments."
+    "expected_basis": "spec 6.5: a non-generic type cannot receive arguments. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.generic.arity-non-generic-applied.control"
 }

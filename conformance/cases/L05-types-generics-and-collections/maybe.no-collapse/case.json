@@ -25,11 +25,18 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#15"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.7"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +45,6 @@
     "origin": "Authored for variant enums and explicit Maybe/Presence contracts",
     "expected_basis": "Explicit nominal types, exhaustive payload patterns, and lazy Maybe fallback."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L05.maybe.no-collapse.control"
 }

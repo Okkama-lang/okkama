@@ -361,7 +361,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `parallel/map` | parallel-map, parallel-workers |
 | `plist/parse` | plist-parse, plist-xml-source, plist-xml-text |
 | `plist/value` | plist-parse, plist-integer, plist-write, plist-xml-text, plist-dictionary-reads, plist-dictionary-maybe, plist-maybe-more |
-| `plist/write` | plist-write |
+| `plist/write` | plist-write, plist-xml-text |
 | `random/distribution` | seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-list-removal |
 | `random/source` | pcg-bytes, seeded-uniform, websocket-output-message, random-pcg-integer |
 | `regex/escape` | regex-escape |

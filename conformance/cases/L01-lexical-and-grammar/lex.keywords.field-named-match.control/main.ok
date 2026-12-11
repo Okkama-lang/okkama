@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Box {
+    has matched is int;
+    Box(:matched);
+}
+
+main() is int {
+    0;
+}

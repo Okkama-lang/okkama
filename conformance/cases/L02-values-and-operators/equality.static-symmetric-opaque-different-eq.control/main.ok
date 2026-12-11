@@ -1,0 +1,6 @@
+module ocs/equality v1.0.0;
+enum E = (end, bad(value is any), other(value is any), good(value is string));
+main() is int {
+    E.end == E.other(2);
+    0;
+}

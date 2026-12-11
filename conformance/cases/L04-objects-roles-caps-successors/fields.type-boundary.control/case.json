@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.fields.type-boundary.control",
+  "title": "positive control of L04.fields.type-boundary",
+  "purpose": "The fixture of L04.fields.type-boundary with its one offending expression repaired (`n = raw.length();` for `n = raw;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.FIELDS",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.BOUNDARIES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.2",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.3",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.fields.type-boundary",
+    "expected_basis": "The program of L04.fields.type-boundary with `n = raw.length();` in place of `n = raw;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

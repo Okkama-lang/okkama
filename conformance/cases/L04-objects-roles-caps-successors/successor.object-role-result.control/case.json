@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.successor.object-role-result.control",
+  "title": "positive control of L04.successor.object-role-result",
+  "purpose": "The fixture of L04.successor.object-role-result with its one offending expression repaired (`opened() is ^Valve {` for `opened() is ^Opened {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "SUCC.DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.successor.object-role-result",
+    "expected_basis": "The program of L04.successor.object-role-result with `opened() is ^Valve {` in place of `opened() is ^Opened {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

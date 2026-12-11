@@ -1,0 +1,6 @@
+module lib/money;
+
+object Money {
+    Money();
+    cents() is int { 250; }
+}

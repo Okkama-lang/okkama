@@ -4,10 +4,10 @@ Generated from `contracts/discrepancy-ledger.json` by `tools/render_ledger.py`; 
 
 Material disagreements between Okkama sources, with the conformance decision for each.
 
-Implementation evidence: okkama-pl (Perl) at git f1ad6d43. The interpreter is evidence, not an oracle:
+Implementation evidence: Sparrow (okkama-rs) built from the tree under test; entries that name okkama-pl (Perl) at git f1ad6d43 record the observation of the retired reference interpreter. The interpreter is evidence, not an oracle:
 an entry is resolved only by a cited authority, never because an implementation behaves a certain way.
 
-Summary: 4 deferred, 43 resolved.
+Summary: 3 deferred, 44 resolved.
 
 | ID | Subject | Resolution |
 |---|---|---|
@@ -26,7 +26,7 @@ Summary: 4 deferred, 43 resolved.
 | [D-013](#d-013) | Specification section 22 describes async as having no futures or scheduler | resolved |
 | [D-014](#d-014) | "No cancellation, timeout, race or join" versus library support | resolved |
 | [D-015](#d-015) | Diagnostic message formats | resolved |
-| [D-016](#d-016) | Ordinary int arithmetic beyond signed 64-bit | resolved |
+| [D-016](#d-016) | Ordinary int arithmetic beyond signed 64-bit | resolved (superseded by R01) |
 | [D-017](#d-017) | Detection stage of a missing entry point | resolved |
 | [D-018](#d-018) | Anonymous action parameter annotations | resolved |
 | [D-019](#d-019) | `probe` fixture shorthand | resolved |
@@ -34,7 +34,7 @@ Summary: 4 deferred, 43 resolved.
 | [D-021](#d-021) | Residual mentions of the removed `allow` declaration | resolved |
 | [D-022](#d-022) | Experimental effects and export checking | resolved (excluded) |
 | [D-023](#d-023) | Explicit runtime import directories | resolved |
-| [D-024](#d-024) | Match exhaustiveness and branch type compatibility | deferred |
+| [D-024](#d-024) | Match exhaustiveness and branch type compatibility | resolved |
 | [D-025](#d-025) | Generic role bounds absent from the EBNF | resolved |
 | [D-026](#d-026) | Proposed backend contracts | resolved (excluded) |
 | [D-027](#d-027) | Unicode data versions | resolved |
@@ -64,13 +64,13 @@ Summary: 4 deferred, 43 resolved.
 **Projection syntax: `&action` versus `#projected`**
 
 - Sources: `docs/okkama-grammar-1.0.ebnf lines 58, 94 (`projection_action_decl = "&" action_decl`)`; `docs/okkama-spec-11072026.md section 11.3`; `docs/okkama-llm-context-1.0.md sections 2 and 14`
-- Observed: okkama-pl (Perl) at git f1ad6d43: `&doubled()` is rejected ("Object projection declarations use #projected, not &"); `#projected` and `#projected(alias)` work.
-- Intended contract: Single `&` projection syntax is removed; `#projected` / `#projected(alias)` mark projection actions.
-- Authority: Specification 11.3 (updated 18.10.2026) states the removal explicitly; the EBNF was not updated.
-- Conformance expectation: Mandatory: `&` projections are rejected, `#projected` prefixes work (GRAM.PROJECTED-DIRECTIVE, OBJ.PROJECTIONS).
+- Observed: okkama-pl (Perl) at git f1ad6d43: `&doubled()` is rejected ("Object projection declarations use #projected, not &"); `#projected` and `#projected(alias)` work. Sparrow (0.7.8) rejects `&`, `#projected` and `#projected(alias)` alike: the directive itself is removed.
+- Intended contract: Projections are removed altogether: `&action`, `#projected` and `#projected(alias)` are syntax errors; ordinary actions take their place (Bible A.1: "`#` appears only to report the removed action directives").
+- Authority: Bible A.1 and docs/agents/language.md 1 (owner rulings first, DEC-01 of #1400).
+- Conformance expectation: Mandatory under GRAM.REMOVED-SYNTAX, one rejection per removed spelling (#1400, MECH-10, 2026-12-12): `&` (L01.gram.projected.removed-ampersand), `#projected(alias)` (L01.gram.projected.uppercase-alias), bare `#projected` (L04.projection.same-type). GRAM.PROJECTED-DIRECTIVE and OBJ.PROJECTIONS are retired; L01.gram.projected.directive (an ordinary call that proved nothing about the rule) and L04.projection.duplicate-prefix, L04.projection.non-constructor-target, L04.projection.undeclared-prefix and L04.projection.with-parameter (the same `#projected` line rejected for the same reason) are retired with them.
 - Resolution: **resolved**
-- Contracts: `GRAM.PROJECTED-DIRECTIVE`, `OBJ.PROJECTIONS`
-- Cases: `L01.gram.projected.directive`, `L01.gram.projected.removed-ampersand`
+- Contracts: `GRAM.REMOVED-SYNTAX`
+- Cases: `L01.gram.projected.removed-ampersand`, `L01.gram.projected.uppercase-alias`, `L04.projection.same-type`
 
 ## D-002
 
@@ -251,12 +251,12 @@ Summary: 4 deferred, 43 resolved.
 
 - Sources: `docs/okkama-spec-11072026.md section 8.3`; `docs/bitwise-guide.md ("Это не новая общая спецификация переполнений")`; `docs/OkkamaBook.md section 5.4`
 - Observed: okkama-pl (Perl) at git f1ad6d43: `9223372036854775807 + 1` evaluates to 9223372036854775808 (arbitrary precision).
-- Intended contract: Signed 64-bit int arithmetic wraps on overflow (two's complement), as in Go; MIN % -1 is 0. Okkama has no constant declarations, so Go's compile-time rejection of overflowing constant expressions has no counterpart: every overflowing expression wraps.
-- Authority: Language owner decision (19.10.2026): "same as in Go".
-- Conformance expectation: Mandatory VAL.INT-OVERFLOW. Perl uses arbitrary precision: DEF-005.
-- Resolution: **resolved**
+- Intended contract: Superseded. Owner decision R01 (OIR-1 23, 20.10.2026) replaced the wrap of 19.10.2026: int is exact, so +, -, * and unary - never wrap and MIN % -1 is 0. The 64-bit window applies only to the bit operations (VAL.BITWISE, VAL.SHIFTS).
+- Authority: Language owner decision R01 (20.10.2026), superseding the decision of 19.10.2026 ("same as in Go"); docs/agents/language.md 4, row int.
+- Conformance expectation: Mandatory VAL.INT-OVERFLOW, retitled "int arithmetic is exact" (#1400, MECH-06). The case L02.int.overflow-wraps asserted the opposite of its name and was retired for L02.int.exact-beyond-int64 with the same oracle (SPECIFICATION 3).
+- Resolution: **resolved (superseded by R01)**
 - Contracts: `VAL.INT-OVERFLOW`
-- Cases: `L02.int.overflow-wraps`
+- Cases: `L02.int.exact-beyond-int64`
 
 ## D-017
 
@@ -349,12 +349,13 @@ Summary: 4 deferred, 43 resolved.
 **Match exhaustiveness and branch type compatibility**
 
 - Sources: `docs/okkama-spec-11072026.md section 8.12`; `docs/okkama-llm-context-1.0.md section 7`
-- Observed: Not checked.
-- Intended contract: Future semantic-analysis work.
-- Authority: Specification 8.12.
-- Conformance expectation: Contract CTRL.MATCH-EXHAUSTIVENESS is deferred.
-- Resolution: **deferred**
+- Observed: Not checked. Sparrow (0.7.8): a statement match over a variant that misses a case is a check error ("Non-exhaustive match: missing paid"); a statement match over a plain enum may leave cases out and runs no arm for them.
+- Intended contract: A match used as a value, or over a variant, covers every case or has a remainder; a statement match over a plain enum may leave cases out.
+- Authority: Bible 16.3 "Exhaustiveness"; docs/agents/language.md 5 (#1400, MECH-07).
+- Conformance expectation: Mandatory CTRL.MATCH-EXHAUSTIVENESS (2026-12-12): normal L03.match.exhaustive-variant-statement, boundary L03.match.plain-enum-statement-partial, invalid L03.match.variant-statement-non-exhaustive and L05.variants.exhaustiveness, interaction L05.variants.nested-non-exhaustive.
+- Resolution: **resolved**
 - Contracts: `CTRL.MATCH-EXHAUSTIVENESS`
+- Cases: `L03.match.exhaustive-variant-statement`, `L03.match.plain-enum-statement-partial`, `L03.match.variant-statement-non-exhaustive`, `L05.variants.exhaustiveness`, `L05.variants.nested-non-exhaustive`
 
 ## D-025
 

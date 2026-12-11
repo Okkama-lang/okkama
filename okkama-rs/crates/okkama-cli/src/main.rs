@@ -1580,6 +1580,12 @@ fn run_command(args: &[String]) -> Outcome {
         Err(outcome) => return unrun(outcome),
     };
     let _ = io::stderr().lock().write_all(warnings.as_bytes());
+    // Without `main` nothing runs: a rejection, not a run failure (#1436).
+    if !tests
+        && let Err(report) = commands::require_entry(&module, &sources[0])
+    {
+        return report_failure(report);
+    }
     let mut plan = test_report::TestPlan { seed, ..Default::default() };
     if let Some(tests) = module.tests.as_mut()
         && !filters.is_empty()

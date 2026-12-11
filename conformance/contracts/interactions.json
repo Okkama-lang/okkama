@@ -2,208 +2,240 @@
   "schema": "ocs-contracts/2",
   "family": "Cross-feature interactions",
   "description": "L12 interaction contracts derived from research and improvement findings.",
+  "scope": "language",
   "contracts": [
     {
       "id": "X.GENERIC-ROLE-SUCCESSOR",
       "title": "Generic successors keep specialization through role contracts",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#6.5",
-        "okkama-pl/t/interpreter/916-generic-successor-arguments.t"
+        "docs/agents/language.md#3.11",
+        "docs/agents/language.md#3.5",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.5",
+        "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "required",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.AWAIT-CAP",
       "title": "Cap selection on an awaited receiver suspends cooperatively (IMP-21)",
+      "scope": "language",
       "spec_refs": [
-        "improvements-roadmap/results/IMP-21/RESULT.md"
+        "docs/agents/language.md#3.13",
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.9"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.CTOR-RESOURCES",
       "title": "Constructor-owned resources in nested blocks are released on failure and owned on success (IMP-09)",
+      "scope": "language",
       "spec_refs": [
-        "improvements-roadmap/results/IMP-09/RESULT.md",
-        "docs/resource-lifetimes.md"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/12-objects.md#12.11",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.7"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.ALIAS-NOMINAL",
       "title": "Aliased modules with same-spelled nominal types keep distinct identities",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#5.2"
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "required",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.EXACT-TRANSPORT",
       "title": "Exact numbers survive JSON and database transport (IMP-24)",
+      "scope": "cross-surface",
+      "scope_rationale": "OUT-03 (#1400): the oracle is JSON and database transport of std values; exactness of the language's numbers is VAL.*",
       "spec_refs": [
-        "docs/sql-numeric-transport.md",
-        "improvements-roadmap/results/IMP-24/RESULT.md"
+        "std/json.ok",
+        "std/db/value.ok"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.PRIMARY-FAILURE",
       "title": "A primary failure survives a failing cleanup during transactions",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#19",
-        "improvements-roadmap/results/IMP-09/RESULT.md"
+        "docs/agents/language.md#6",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.14",
+        "docs/OkkamaBible/chapters/en/10-failure.md#10.15"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.CONCURRENT-WRITERS",
       "title": "Concurrent writers via compare-and-replace lose no updates; duplicate commands apply once (IMP-08, IMP-10)",
+      "scope": "cross-surface",
+      "scope_rationale": "OUT-03 (#1400): the oracle is std async collections and SQLite compare-and-replace; the scheduler rules stay in ASYNC.*",
       "spec_refs": [
-        "improvements-roadmap/results/IMP-08/RESULT.md",
-        "improvements-roadmap/results/IMP-10/RESULT.md"
+        "std/async/atomic.ok",
+        "std/async/collect.ok"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.MALFORMED-BOUNDARY",
       "title": "Malformed inputs are rejected with typed errors at decoding/resource boundaries",
+      "scope": "stdlib",
+      "scope_rationale": "OUT-03 (#1400): the oracle is std decoding (UTF, JSON) at resource boundaries, not a language rule",
       "spec_refs": [
         "std/encoding/utf.ok",
         "std/json.ok"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "required",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.CANCELLATION-CLEANUP",
       "title": "Cancelling a running task runs its cleanup and surfaces Cancelled",
+      "scope": "language",
       "spec_refs": [
-        "docs/async-guide.md#4.5"
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/20-async.md#20.5",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.9"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.ROLE-ASYNC",
       "title": "Role restrictions survive async results",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#12.1"
+        "docs/agents/language.md#3.5",
+        "docs/agents/language.md#3.10",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.9"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "required",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.CAP-TRANSPORT",
       "title": "Caps keep their type through collections, generics and closures",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.2.1"
+        "docs/agents/language.md#3.13",
+        "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.RETURN-CLEANUP",
       "title": "Return, defer and destroy ordering with a returned resource",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.6",
-        "docs/okkama-spec-11072026.md#19"
+        "docs/agents/language.md#7",
+        "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.6"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "n/a: no failing combination is specified beyond the member contracts' own invalid cases",
         "interaction": "required"
-      }
+      },
+      "family": "Cross-feature interactions"
     },
     {
       "id": "X.FUTURE-SUCCESSOR",
       "title": "Successor obligations transfer through awaited futures",
+      "scope": "language",
       "spec_refs": [
-        "docs/okkama-spec-11072026.md#11.1"
+        "docs/agents/language.md#3.4",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.14",
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.6"
       ],
       "status": "mandatory",
-      "family": "Cross-feature interactions",
       "aspects": {
         "normal": "required",
         "boundary": "n/a: interaction contracts are exercised through their combined behaviour",
         "invalid": "required",
         "interaction": "n/a: the contract itself is an interaction"
-      }
+      },
+      "family": "Cross-feature interactions"
     }
   ]
 }

@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let x = [10, 20, 30][byte(1).int()];
+    out.writeln("unreachable");
+    0;
+}

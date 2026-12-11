@@ -1,0 +1,28 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+
+object Pool {
+    has name is string;
+    Pool(:name);
+    async destroy {
+        Stdout().writeln("closing ", name);
+        await Closer().close();
+        Stdout().writeln("closed ", name);
+    }
+}
+
+object Closer {
+    Closer();
+    async close() is void {
+        Stdout().writeln("flushing");
+    }
+}
+
+async main() is int {
+    let first = Pool(name: "first");
+    let second = Pool(name: "second");
+    Stdout().writeln("main done");
+    0;
+}

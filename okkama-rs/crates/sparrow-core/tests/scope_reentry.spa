@@ -50,7 +50,7 @@
 ;         test.is(await outer.outcome(), 42);
 ;     }
 ;
-sparrow 19
+sparrow 20
 module "scope_reentry" ""
 type t0 int
 type t1 future t0

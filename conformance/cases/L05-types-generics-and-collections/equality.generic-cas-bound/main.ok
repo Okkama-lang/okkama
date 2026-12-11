@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; main() is int { let opaque is any = 1; let a is Atomic<any> = Atomic(opaque); let swap is (any, any) is bool = a.compare_and_replace; swap(opaque, opaque); 0; }

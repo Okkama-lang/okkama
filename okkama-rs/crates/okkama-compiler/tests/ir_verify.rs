@@ -58,6 +58,7 @@ fn module(values: Vec<Type>, blocks: Vec<Block>) -> Module {
             span: Span::empty(0),
         }],
         entry: Some(FuncId(0)),
+        unimplemented: Vec::new(),
         span: Span::empty(0),
         debug: Default::default(),
     }

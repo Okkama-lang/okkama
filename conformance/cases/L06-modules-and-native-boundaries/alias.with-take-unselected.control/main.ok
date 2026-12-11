@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/shapes" as geo take Square;
+
+main() is int {
+    let out = Stdout();
+    let c = geo.Square(side: 1);
+    0;
+}

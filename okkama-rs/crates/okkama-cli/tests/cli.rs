@@ -279,6 +279,38 @@ fn run_executes_source_in_process_without_java() {
     assert!(stderr(&output).contains("Array index out of bounds"));
 }
 
+/// A run without `main` is refused before anything executes (#1436, owner
+/// 2026-12-12), on Sparrow's JIT and interpreter alike; `check` of the same
+/// importable module passes and `run -t` runs its tests.
+#[test]
+fn a_run_without_main_is_a_semantic_error() {
+    let source = TempFile::new(
+        "no-main.ok",
+        b"module app v1.0.0;\nobject Marker { Marker(); }\ntest \"marker\" { Marker(); test.ok(true); }\n",
+    );
+    let expected = format!("{}: semantic error: Program requires main() declaration\n", source.path());
+    for interpret in [false, true] {
+        let mut command = okkama();
+        command.args(["run", source.path()]);
+        if interpret {
+            command.env("SPARROW_CORE_INTERPRET", "1");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(output.stdout.is_empty());
+        assert_eq!(stderr(&output), expected);
+    }
+    let checked = run(&["check", source.path()]);
+    assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
+    let tested = run(&["run", "-t", source.path()]);
+    assert_eq!(tested.status.code(), Some(0), "{}", stderr(&tested));
+    assert!(stdout(&tested).contains("--- PASS: marker"), "{}", stdout(&tested));
+    // An object's own `main` is an action, not the entry point.
+    let inner = run_stdin(&["run", "-"], b"module app v1.0.0; object M { M(); main() is int { 0; } }");
+    assert_eq!(inner.status.code(), Some(1));
+    assert!(stderr(&inner).contains("semantic error: Program requires main() declaration"), "{}", stderr(&inner));
+}
+
 #[test]
 fn skipped_and_filtered_tests_report_their_outcomes() {
     // #277: a test among hidden actions is an object test; `test.skip` ends its
@@ -1458,19 +1490,18 @@ fn check_reports_errors_that_only_lowering_finds() {
 /// itself warns about the pattern its test builds on purpose to catch the throw.
 #[test]
 fn check_warns_about_an_invalid_literal_regex_pattern() {
-    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     let output = run_stdin(&["check", "-"], source.as_bytes());
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stderr(&output),
-        "<stdin>:6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes (\\p{…}, \\P{…}) are not \
-         part of Okkama Regex Dialect 1\n"
+        "<stdin>:6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property \"Foo\"\n"
     );
     let pattern = std_dir().join("regex/pattern.ok");
     let output = run(&["check", pattern.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        stderr(&output).ends_with(":571:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        stderr(&output).ends_with(":618:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
         "{}",
         stderr(&output)
     );
@@ -2364,10 +2395,10 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
 #[test]
 fn lint_reports_what_check_reports_after_the_analysis() {
     let grow = "module grow;\n\n// A value in a box.\nobject Box<T> {\n    has value is T;\n\n    // Boxes value.\n    Box(:value);\n}\n\n// Grows its value box by box.\nobject Grow<T> {\n    has value is T;\n\n    // Starts from value.\n    Grow(:value);\n\n    // Depth of the boxes made.\n    deeper(depth is int) is int {\n        if depth == 0 { return 0; }\n        Grow(value: Box(value: value)).deeper(depth - 1) + 1;\n    }\n}\n\nmain() is int {\n    Grow(value: 1).deeper(3);\n}\n";
-    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{L}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     for (name, text, check_code, place) in [
         ("grow.ok", grow, 1, ":19:5: error: The program requests a chain of more than 256 generic specializations"),
-        ("regex.ok", regex, 0, ":6:14: warning: Regex throws InvalidRegex at offset 1: Unicode property classes"),
+        ("regex.ok", regex, 0, ":6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property"),
     ] {
         let file = TempFile::new(name, text.as_bytes());
         let checked = run(&["check", file.path()]);

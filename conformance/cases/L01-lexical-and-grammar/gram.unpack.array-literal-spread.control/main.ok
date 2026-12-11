@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+main() is int {
+    let xs = [1, 2];
+    let ys = [0] + xs;
+    0;
+}

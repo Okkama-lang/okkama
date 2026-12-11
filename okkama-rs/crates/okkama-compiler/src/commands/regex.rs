@@ -33,9 +33,9 @@ const MODULE: &str = "regex/pattern";
 
 /// `prepare()`'s message for a syntax error (std/regex/pattern.ok).
 pub const INVALID: &str = "invalid regex expression";
-/// `prepare()`'s message for a Unicode property class, the unsupported construct of kind 0 (#1197).
-pub const UNICODE_PROPERTY: &str =
-    "Unicode property classes (\\p{…}, \\P{…}) are not part of Okkama Regex Dialect 1";
+/// How `prepare()`'s message for an unknown Unicode property begins (#1220); the name as written and a closing
+/// quote follow.
+pub const UNKNOWN_PROPERTY: &str = "unknown Unicode property \"";
 /// The cases of `RegexLimit`, by the limit kind the runtime reports.
 pub const LIMITS: [&str; 4] = ["expression_size", "nesting", "groups", "states"];
 
@@ -98,7 +98,7 @@ impl Scan<'_, '_> {
         }
         match &expr.kind {
             ExprKind::Closure { body, .. } => self.block(&body.block, body.module),
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 for (argument, written) in self.defaults_from_elsewhere(module, callee, args) {
                     crate::ide::lint::walk_expr(argument, &mut |inner| {
                         self.visit(inner, written);
@@ -200,22 +200,27 @@ impl Scan<'_, '_> {
             return;
         }
         let Err(failure) = regex_dialect::compile_pattern(pattern, false) else { return };
-        let (span, message) = warning(argument.span, &scalars, failure);
+        let (span, message) = warning(argument.span, &scalars, pattern, failure);
         if self.seen.insert((module, span)) {
             self.found.push(SemanticError::warning(module, span, message));
         }
     }
 }
 
-/// Where a failure of the literal at `literal` points, and what it says: the words of `prepare()`.
-fn warning(literal: Span, scalars: &StringScalars, failure: CompileFailure) -> (Span, String) {
+/// Where a failure of the literal at `literal` (whose value is `pattern`) points, and what it says: the words of
+/// `prepare()`.
+fn warning(literal: Span, scalars: &StringScalars, pattern: &str, failure: CompileFailure) -> (Span, String) {
     match failure {
         CompileFailure::Syntax(offset) => {
             (scalar_span(literal, scalars, offset), format!("Regex throws InvalidRegex at offset {offset}: {INVALID}"))
         }
-        CompileFailure::Unsupported(offset, kind) => {
-            let message = if kind == 0 { UNICODE_PROPERTY } else { INVALID };
-            (scalar_span(literal, scalars, offset), format!("Regex throws InvalidRegex at offset {offset}: {message}"))
+        // The name, from its first scalar to its last.
+        CompileFailure::UnknownProperty(offset, length) => {
+            let name: String = pattern.chars().skip(offset as usize).take(length as usize).collect();
+            let first = scalar_span(literal, scalars, offset);
+            let last = scalar_span(literal, scalars, offset + length - 1);
+            let span = if first == literal || last == literal { literal } else { first.to(last) };
+            (span, format!("Regex throws InvalidRegex at offset {offset}: {UNKNOWN_PROPERTY}{name}\""))
         }
         CompileFailure::Limit(kind, limit) => {
             let name = usize::try_from(kind).ok().and_then(|kind| LIMITS.get(kind)).copied().unwrap_or("states");

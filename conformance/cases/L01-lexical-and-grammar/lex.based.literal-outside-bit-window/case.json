@@ -1,0 +1,60 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.based.literal-outside-bit-window",
+  "title": "a based literal can be formed where a bit operation must refuse it",
+  "purpose": "IMPL-01 rows: the literal is exact, the bit operations keep their 64-bit window.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.BASED-LITERALS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.BITWISE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "#1400",
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/agents/language.md#4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "#1400 A05: the existing 64-bit operand bounds of bitwise operations remain; 2^63 is outside the signed window, a value-dependent failure at run time after the earlier output (language.md 4)."
+  },
+  "status": "mandatory"
+}

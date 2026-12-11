@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+enum Problem is Error = (problem);
+
+main() is int {
+    try {
+        1;
+    } catch e is Problem {
+        2;
+    }
+    0;
+}

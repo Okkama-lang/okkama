@@ -180,6 +180,9 @@ impl Frame<'_, '_> {
                     for pattern in arm.values() {
                         self.expr(pattern, Some("used as a pattern"));
                     }
+                    if let Some(guard) = &arm.guard {
+                        bound |= self.block(guard, None);
+                    }
                     bound |= self.block(&arm.body, None);
                 }
                 if let Some(block) = &found.else_block {

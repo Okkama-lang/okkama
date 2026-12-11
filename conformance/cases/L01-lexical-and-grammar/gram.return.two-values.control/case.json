@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.return.two-values.control",
+  "title": "positive control of L01.gram.return.two-values",
+  "purpose": "The fixture of L01.gram.return.two-values with its one offending expression repaired (`return 1;` for `return 1, 2;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.RETURN",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.return.two-values",
+    "expected_basis": "The program of L01.gram.return.two-values with `return 1;` in place of `return 1, 2;`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

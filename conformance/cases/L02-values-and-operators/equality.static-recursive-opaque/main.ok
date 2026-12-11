@@ -1,0 +1,2 @@
+module ocs/equality v1.0.0;
+enum E = (end, more(children is @E), bad(value is any)); main() is int { let e = E.end; e == e; 0; }

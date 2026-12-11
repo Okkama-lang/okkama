@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.for-await.multiple-bindings.control",
+  "title": "positive control of L08.for-await.multiple-bindings",
+  "purpose": "The fixture of L08.for-await.multiple-bindings with its one offending expression repaired (`-> a {}` for `-> a, b {}`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.FOR-AWAIT",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.10"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L08.for-await.multiple-bindings",
+    "expected_basis": "The program of L08.for-await.multiple-bindings with `-> a {}` in place of `-> a, b {}`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

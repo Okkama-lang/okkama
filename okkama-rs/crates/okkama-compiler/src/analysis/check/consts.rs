@@ -68,12 +68,23 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
         checker.module = info.module;
         checker.reg.set_module(info.module);
         let declared = info.decl.ty.as_ref().map(|ty| checker.reg.resolve(ty, &[]));
+        // The ordinary expression checker applies static comparability and the
+        // AST constructor boundary before Eval sees any folded values (#1349).
         let value = checker.value(&info.decl.value, declared.as_ref());
         let value = match &declared {
             Some(ty) if !value.diverges => checker.coerce(value, ty, info.decl.value.span, "Constant"),
             _ => value,
         };
         let ty = Checker::ty_of(&value).taken();
+        // A public constant is a public position: its type, inferred or
+        // declared, may not reach a hidden type (#1435, Bible 19.5).
+        if !info.decl.hidden
+            && !ty.is_error()
+            && let Some(hidden) = checker.reg.hidden_in(&ty)
+        {
+            let message = format!("Public constant \"{}\" exposes hidden type \"{hidden}\"", info.name);
+            checker.error(info.decl.name.span, message);
+        }
         if ty.is_error() || value.diverges {
             None
         } else {
@@ -317,10 +328,9 @@ fn binary(op: BinaryOp, left: &Value, right: &Value) -> Outcome {
         BinaryOp::Bits { byte: true, op } => ops::byte_binary(bits(op), left, right),
         BinaryOp::Concat => ops::concat(left, right),
         BinaryOp::ArrayConcat => ops::array_concat(&[left, right]),
-        BinaryOp::ArrayDifference => {
-            let removed = ArrayHeap.elements(right).map_err(fault)?.to_vec();
-            ops::array_difference(left, &removed.iter().collect::<Vec<_>>())
-        }
+        // `ops::array_difference` takes the arrays to remove, as `map_difference`
+        // takes maps (#1437: its elements were passed).
+        BinaryOp::ArrayDifference => ops::array_difference(left, &[right]),
         BinaryOp::MapMerge => ops::map_merge(&[left, right]),
         BinaryOp::MapDifference => ops::map_difference(left, &[right]),
         BinaryOp::Compare(kind, op) => match kind {
@@ -368,5 +378,36 @@ fn tree(value: &Value) -> ConstValue {
             }
         }
         _ => ConstValue::Array(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ints(values: &[i64]) -> Value {
+        ArrayHeap.allocate(values.iter().map(|value| Value::Int(IntValue::from_i64(*value))).collect())
+    }
+
+    fn texts(value: &Value) -> Vec<String> {
+        ArrayHeap.elements(value).expect("an array").iter().map(|item| format!("{item:?}")).collect()
+    }
+
+    /// #1437: `[1, 2] - [2]` in a constant is `[1]`, as at run time; a map
+    /// difference on the same path keeps the left map's other entries.
+    #[test]
+    fn differences_of_constant_collections() {
+        let rest = binary(BinaryOp::ArrayDifference, &ints(&[1, 2, 2, 3]), &ints(&[2, 4])).expect("difference");
+        assert_eq!(texts(&rest), texts(&ints(&[1, 3])));
+        let empty = binary(BinaryOp::ArrayDifference, &ints(&[1]), &ints(&[])).expect("difference");
+        assert_eq!(texts(&empty), texts(&ints(&[1])));
+        let int = |value: i64| Value::Int(IntValue::from_i64(value));
+        let map = ops::map_new([(int(1), int(10)), (int(2), int(20))]).unwrap();
+        let removed = ops::map_new([(int(2), int(0))]).unwrap();
+        let kept = binary(BinaryOp::MapDifference, &map, &removed).expect("difference");
+        let text = |value: Option<Value>| format!("{value:?}");
+        assert_eq!(text(Some(ops::map_len(&kept).unwrap())), text(Some(int(1))));
+        assert_eq!(text(ops::map_lookup(&kept, &int(1)).unwrap()), text(Some(int(10))));
+        assert!(ops::map_lookup(&kept, &int(2)).unwrap().is_none());
     }
 }

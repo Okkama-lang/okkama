@@ -25,11 +25,17 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.4"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-002"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.4: confirm needs a condition."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.confirm.no-condition.control"
 }

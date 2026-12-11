@@ -30,8 +30,7 @@
     }
   },
   "spec_refs": [
-    "std/async/channel.ok",
-    "docs/okkama-spec-11072026.md#18.2"
+    "std/async/channel.ok"
   ],
   "budget": {
     "timeout_s": 30

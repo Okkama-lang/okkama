@@ -26,31 +26,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The rule is stated without a detection stage; static analysis, import loading or execution may report it. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2",
+    "contracts/DISCREPANCY-LEDGER.md#D-008"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.2: when combined with take, the alias namespace contains only the selected directly owned declarations."
+    "expected_basis": "spec 5.2: when combined with take, the alias namespace contains only the selected directly owned declarations. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L06.alias.with-take-unselected.control"
 }

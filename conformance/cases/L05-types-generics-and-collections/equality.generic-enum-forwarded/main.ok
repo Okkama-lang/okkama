@@ -1,0 +1,2 @@
+module app v1.0.0;
+object Box<T> { has value is T; Box(:value); equal(other is T) is bool { value == other; } } enum Choice<U> = (empty, full(b is Box<U>)); main() is int { let c is Choice<any> = Choice.empty; 0; }

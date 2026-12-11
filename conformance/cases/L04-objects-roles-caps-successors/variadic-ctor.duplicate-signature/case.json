@@ -23,33 +23,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "A declaration-level rule checked after parsing; an implementation may also detect it at registration/runtime. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.3"
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.5",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for typed and variadic overloads",
-    "expected_basis": "spec 11.3: constructors with the same parameter types and variadic tail are the same signature."
+    "expected_basis": "spec 11.3: constructors with the same parameter types and variadic tail are the same signature. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.variadic-ctor.duplicate-signature.control"
 }

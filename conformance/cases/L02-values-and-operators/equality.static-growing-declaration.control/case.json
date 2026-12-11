@@ -1,0 +1,42 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-growing-declaration.control",
+  "title": "positive control of L02.equality.static-growing-declaration",
+  "purpose": "The fixture of L02.equality.static-growing-declaration with its one offending expression repaired (`child is Grow<T>` for `child is Grow<@T>`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L02.equality.static-growing-declaration",
+    "expected_basis": "The program of L02.equality.static-growing-declaration with `child is Grow<T>` in place of `child is Grow<@T>`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

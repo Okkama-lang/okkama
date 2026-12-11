@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+const LIMIT = 3;
+
+object Greeter {
+    Greeter();
+    text() is string { "hi"; }
+}

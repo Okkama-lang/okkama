@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.privacy.peer-read.control",
+  "title": "positive control of L04.privacy.peer-read",
+  "purpose": "The fixture of L04.privacy.peer-read with its one offending expression repaired (`other.total()` for `other.digit`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.FIELD-PRIVACY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.privacy.peer-read",
+    "expected_basis": "The program of L04.privacy.peer-read with `other.total()` in place of `other.digit`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

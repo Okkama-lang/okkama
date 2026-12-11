@@ -18,31 +18,36 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The specialization mismatch is statically visible but may also be caught at the successor's parameter boundary."
+      "line": {
+        "file": "main.ok",
+        "line": 14
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.5"
+    "docs/agents/language.md#3.11",
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.5",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.6"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 6.5: one T denotes one concrete type throughout one specialization; Cell<int>.revised(\"two\") violates it."
+    "expected_basis": "spec 6.5: one T denotes one concrete type throughout one specialization; Cell<int>.revised(\"two\") violates it. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L12.generic-successor-wrong-argument.control"
 }

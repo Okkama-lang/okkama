@@ -82,6 +82,16 @@ for my $keyword (
         qq{current keyword "$keyword" is highlighted});
 }
 
+my ($stub_rule) = grep { ($_->{captures}{1}{name} // '') eq 'keyword.control.unimplemented.okkama' }
+    $repository->{keywords}{patterns}->@*;
+my $stub = qr/$stub_rule->{match}/;
+for my $statement ('...', '    ...;', '{ ... }', 'x = 1; ...', '    ... // later', 'if a { 1; } ...;') {
+    like($statement, $stub, qq{a stub statement "$statement" is highlighted (#1402)});
+}
+for my $other ('take(xs...);', 'let r = 0..3;', 'let s = 0..=3;', 'f(xs...)') {
+    unlike($other, $stub, qq{"$other" is not a stub statement});
+}
+
 ok(!section_matches('keywords', 'allow'), 'removed grant word is an ordinary identifier');
 ok(!section_matches('keywords', 'private'), 'private is an ordinary identifier (#365)');
 

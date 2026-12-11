@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.plain-enum-statement-partial",
+  "title": "A statement match over a plain enum may leave cases out; no arm runs for them",
+  "purpose": "Pin the one place a match may be partial: a statement over a payload-free enum.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "before\nafter\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-07) from the cited reference",
+    "expected_basis": "Bible 16.3 Exhaustiveness and language.md 5: only a match used as a value or over a variant must be exhaustive; Unit.rankine matches no arm, so neither arm prints."
+  },
+  "status": "mandatory"
+}

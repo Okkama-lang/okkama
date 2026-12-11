@@ -3,7 +3,3 @@ module app v1.0.0;
 object Greeter {
     Greeter();
 }
-
-object Greeter {
-    Greeter();
-}

@@ -25,12 +25,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.9",
-    "docs/okkama-spec-11072026.md#6.4"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5"
   ],
   "budget": {
     "timeout_s": 30
@@ -39,5 +43,6 @@
     "origin": "role-oriented typestate research (docs/research/role-oriented-typestate.md)",
     "expected_basis": "spec 11.9: on an object a successor action declares `is ^Self`; `^Role` results are declared in role signatures and implemented as `^Self`."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.successor.object-role-result.control"
 }

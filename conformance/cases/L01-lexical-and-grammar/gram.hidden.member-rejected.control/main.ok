@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Box {
+    Box();
+    has secret is int;
+}
+
+main() is int {
+    0;
+}

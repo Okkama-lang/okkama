@@ -23,31 +23,34 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The contract makes this an error without fixing the detection stage; static analysis may reject it, otherwise execution fails. The program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 13
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.6"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 9.6: arbitrary roles are invalid catch boundaries."
+    "expected_basis": "spec 9.6: arbitrary roles are invalid catch boundaries. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.catch.arbitrary-role.control"
 }

@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.defer.return-in-defer-rejected",
+  "title": "return cannot leave the action from a defer",
+  "purpose": "Grid E04: return through defer stays forbidden.",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "CTRL.RETURN",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 5 and #1400 E04: the deferred code runs as its block ends, so it cannot return from the action; a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L07.defer.return-in-defer-rejected.control"
+}

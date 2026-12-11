@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+object Shop {
+    Shop();
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}
+
+main() is int {
+    0;
+}

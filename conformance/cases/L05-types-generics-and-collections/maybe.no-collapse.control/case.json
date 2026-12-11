@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.maybe.no-collapse.control",
+  "title": "positive control of L05.maybe.no-collapse",
+  "purpose": "The fixture of L05.maybe.no-collapse with its one offending expression repaired (`Maybe<int>.none else 0` for `Presence<int>.missing else 0`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.MAYBE-PRESENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.maybe.no-collapse",
+    "expected_basis": "The program of L05.maybe.no-collapse with `Maybe<int>.none else 0` in place of `Presence<int>.missing else 0`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

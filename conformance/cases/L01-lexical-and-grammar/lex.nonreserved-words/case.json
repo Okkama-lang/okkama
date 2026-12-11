@@ -31,7 +31,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#4.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-005",
     "contracts/DISCREPANCY-LEDGER.md#d-005"
   ],
   "budget": {

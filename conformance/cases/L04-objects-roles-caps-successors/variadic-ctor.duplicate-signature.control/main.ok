@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Bag {
+    has n is int;
+    Bag(items is ...int) { n = 1; }
+    Bag(others is ...string) { n = 2; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln("unreachable");
+    0;
+}

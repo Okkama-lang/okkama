@@ -354,16 +354,21 @@ hidden enum PortBreach is Error = (reason(text is string));
 // One call waiting for its answer.
 hidden object PortWaiter {
     has done is Event;
+    // Claimed by the first settle; the outcome holds an opaque JSON reply,
+    // which cannot be compared, so the claim is a flag of its own (#1351).
+    has settled is Atomic<bool>;
     has outcome is Atomic<@PortOutcome>;
 
     PortWaiter() {
         done = Event();
+        settled = Atomic(false);
         outcome = Atomic([]);
     }
 
     // Gives the call its outcome; only the first counts.
     settle(given is PortOutcome) is void {
-        if outcome.compare_and_replace([], [given]) {
+        if settled.compare_and_replace(false, true) {
+            outcome.replace([given]);
             done.set();
         }
     }

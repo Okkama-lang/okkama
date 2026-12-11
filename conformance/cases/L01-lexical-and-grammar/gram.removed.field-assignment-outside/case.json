@@ -31,11 +31,19 @@
       ],
       "categories": [
         "syntax"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 10
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.12"
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "contracts/DISCREPANCY-LEDGER.md#D-021",
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.2"
   ],
   "budget": {
     "timeout_s": 30
@@ -44,5 +52,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.12: `other.field = expr` is forbidden; only constructor field binds exist."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.removed.field-assignment-outside.control"
 }

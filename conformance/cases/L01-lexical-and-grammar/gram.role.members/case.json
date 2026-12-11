@@ -27,9 +27,10 @@
     "outcome": "success"
   },
   "spec_refs": [
-    "docs/okkama-grammar-1.0.ebnf",
-    "docs/okkama-spec-11072026.md#12",
-    "docs/okkama-spec-11072026.md#13"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#roles-fakes-and-enums",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#tests-and-natives",
+    "docs/agents/language.md#3.12"
   ],
   "budget": {
     "timeout_s": 30

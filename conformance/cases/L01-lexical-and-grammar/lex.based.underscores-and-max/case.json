@@ -30,7 +30,9 @@
     }
   },
   "spec_refs": [
-    "docs/bitwise-guide.md"
+    "#1400",
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
   ],
   "budget": {
     "timeout_s": 30

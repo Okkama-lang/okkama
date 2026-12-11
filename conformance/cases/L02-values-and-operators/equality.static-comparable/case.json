@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-comparable",
+  "title": "Permitted structural and identity equality",
+  "purpose": "Comparable recursion, comparable nested containers and Maybe, action and Future identity, empty values and map key removal remain permitted.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "EQ.NOT-COMPARABLE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 accepted 0.7.9 design",
+    "expected_basis": "Accepted #1349: comparable recursive declarations terminate; roles remain Allowed, action/Future compare identity, map subtraction compares keys."
+  },
+  "status": "mandatory",
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections. Role rows moved to L02.equality.role-refused.* (#1352)."
+}

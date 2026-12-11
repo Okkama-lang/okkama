@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.capitals-generic.lower-name",
+  "title": "`<` after a mixed-case type name opens type arguments",
+  "purpose": "MECH-13 i.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.OPERATOR-TOKENS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.1 (Words): Slot<int>.empty is a type application."
+  },
+  "status": "mandatory"
+}

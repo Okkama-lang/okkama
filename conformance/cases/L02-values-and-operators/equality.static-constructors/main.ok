@@ -1,0 +1,50 @@
+module ocs/equality v1.0.0;
+import "io/stdout" take Stdout;
+enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string));
+enum Recursive = (end, text(value is string), more(children is @Recursive), bad(value is any));
+enum Generic<T> = (end, full(item is T), bad(value is any));
+enum Expr = (end, number(n is int), more(tail is @Expr));
+object Effects {
+    Effects();
+    left() is PaymentResult { Stdout().writeln("left"); PaymentResult.pending; }
+    argument() is string { Stdout().writeln("argument"); "error"; }
+}
+main() is int {
+    let p = PaymentResult.accepted(1);
+    confirm p != PaymentResult.pending;
+    confirm PaymentResult.pending != p;
+    confirm !(p == PaymentResult.pending);
+    confirm !(PaymentResult.pending == p);
+    let r = PaymentResult.rejected("error");
+    confirm r == PaymentResult.rejected("error");
+    confirm PaymentResult.rejected("error") == r;
+    confirm r != PaymentResult.rejected("other");
+    confirm PaymentResult.rejected("other") != r;
+    confirm !(p == PaymentResult.rejected("error"));
+    confirm PaymentResult.rejected("error") != p;
+    let opaque is any = 1; let m is Maybe<any> = Maybe.some(opaque);
+    confirm m != Maybe.none;
+    confirm Maybe<any>.none != m;
+    confirm !(m == Maybe.none);
+    confirm !(Maybe<any>.none == m);
+    let absent is Maybe<any> = Maybe.none;
+    confirm absent == Maybe.none;
+    confirm Maybe<any>.none == absent;
+    let a is Maybe<int> = Maybe.some(1);
+    let b is Maybe<int> = Maybe.some(1);
+    confirm a == b;
+    let e = Expr.more([Expr.number(1)]);
+    confirm e == Expr.more([Expr.number(1)]);
+    confirm e != Expr.end;
+    let recursive = Recursive.bad(1);
+    confirm recursive != Recursive.end && Recursive.end != recursive;
+    confirm recursive != Recursive.text("x");
+    let recursive_text = Recursive.text("x");
+    confirm recursive_text == Recursive.text("x");
+    let generic is Generic<string> = Generic.full("x");
+    confirm generic == Generic.full("x");
+    let effects = Effects();
+    confirm effects.left() != PaymentResult.rejected(effects.argument());
+    Stdout().writeln("done");
+    0;
+}

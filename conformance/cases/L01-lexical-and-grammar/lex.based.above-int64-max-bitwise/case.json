@@ -1,0 +1,58 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.based.above-int64-max-bitwise",
+  "title": "a based literal above INT64_MAX is outside the bitwise window",
+  "purpose": "The operation must fail instead of producing a value.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.BASED-LITERALS",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "VAL.BITWISE",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1433",
+    "expected_basis": "owner 2026-12-07 (#1400 row A05, #1433): based literals are exact values, and bitwise operations keep their signed 64-bit window, so 0x8000_0000_0000_0000 (2^63) as an operand of & is a run failure."
+  },
+  "status": "mandatory"
+}

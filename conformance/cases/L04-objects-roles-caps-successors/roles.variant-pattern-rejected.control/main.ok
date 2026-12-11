@@ -1,0 +1,23 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Shape {
+    area() is int;
+}
+
+enum Figure = (square(side is int), dot);
+
+object Square does Shape {
+    has side is int;
+    Square(:side);
+    area() is int { side * side; }
+}
+
+main() is int {
+    let out = Stdout();
+    let shape is Shape = Square(side: 3);
+    let side = match Figure.square(3) { case Figure.square(side) { side; } else { 0; } };
+    out.writeln("unreachable " + side.string());
+    0;
+}

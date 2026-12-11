@@ -18,32 +18,35 @@
   ],
   "entry": "main.ok",
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "Statically visible loss is a semantic error; runtime discard checks remain defensive."
+      "line": {
+        "file": "main.ok",
+        "line": 11
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.1 (static successor consumption)",
-    "docs/okkama-spec-11072026.md#11.9"
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.14",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.6"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #790 from the owner's decision of 2026-11-21",
-    "expected_basis": "spec 11.1: a typed local declaration is not a handoff boundary; the local keeps Future<^T> and its obligation."
+    "expected_basis": "spec 11.1: a typed local declaration is not a handoff boundary; the local keeps Future<^T> and its obligation. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L12.future-successor-typed-local-dropped.control"
 }

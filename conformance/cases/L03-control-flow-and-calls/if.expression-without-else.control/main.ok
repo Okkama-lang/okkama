@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let flag = false;
+    let v is int = if flag { 1; } else { 0; };
+    out.writeln("unreachable");
+    0;
+}

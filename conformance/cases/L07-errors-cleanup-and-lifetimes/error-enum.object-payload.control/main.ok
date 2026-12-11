@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+object Connection {
+    Connection();
+}
+
+enum DatabaseError is Error = (broken(connection is string));
+
+main() is int { 0; }

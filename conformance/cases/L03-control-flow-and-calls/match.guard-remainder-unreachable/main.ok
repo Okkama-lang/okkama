@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let flag = false;
+    let n = 5;
+    match flag {
+        case true { out.writeln("yes"); }
+        case false { out.writeln("no"); }
+        case _ if n > 0 { out.writeln("rest"); }
+    }
+    0;
+}

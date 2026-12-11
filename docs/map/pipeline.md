@@ -10,7 +10,7 @@ are relative to `okkama-rs/crates/`. `OKKAMA_DEV=lower` covers the compiler stag
 | 2 | imports, analysis | `lowering::modules::load_graph`, `analysis::analyze_mode` (okkama-compiler/src/analysis) | names, types, roles, caps, errors (THIR) | the language's static rules (semantic errors) | — |
 | 3 | lowering | `lowering::lower_linked*` → `lower_modules` (okkama-compiler/src/lowering) | OIR-2: typed SSA with unwind targets and **cleanup regions** (`region.enter/adopt/track/transfer/leave/unwind/settle`), the ownership rules of the Bible | refuses what it cannot lower | lower (`ir lowered`) |
 | 4 | IR passes | `lower_modules`: `statics`, `regions` (plainness, unused regions), `tail-calls`, `fold`, `hoist`, `dce`, `undef`, `jumps` (okkama-compiler/src/ir) | the same meaning with fewer operations | `ir::verify` after them, then the ownership linearity check in debug builds or with `OKKAMA_VERIFY_OWNERSHIP=1` (#910); `OKKAMA_IR_PASSES=none` turns them off | lower (`ir after passes`, pass timers) |
-| 5 | Sparrow codegen | `codegen::sparrow::generate` (okkama-compiler/src/codegen/sparrow) | SPB 19: registers, instructions, handlers | register allocation check (debug, gate) | — (#912) |
+| 5 | Sparrow codegen | `codegen::sparrow::generate` (okkama-compiler/src/codegen/sparrow) | SPB 20: registers, instructions, handlers | register allocation check (debug, gate) | — (#912) |
 | 6 | SPB load | `okkama_sparrow::decode`, `Program::verify`, `sparrow-core` contracts, `Program::stub_fields` | a verified program; the fields an `undef` stub may reach (#1076) | types, budgets, intrinsic contracts | — |
 | 7 | JIT | `sparrow-core/src/jit.rs` (Cranelift, whole function on first call) | machine code, stack maps, helper calls | Cranelift verifier in debug; a read of a field a stub may reach (`Emitter::bound_field`, #1076) | jit (`stub-checked field reads`) |
 | 8 | run time | `sparrow-core`: `failures.rs` (identities, regions, resource walks, destroy), `tasks.rs` (async frames, `rt_region_settle`), `heap.rs` (GC), `drivers.rs`, `intrinsics.rs` | when each resource is destroyed (reverse serial order), cancellation and settling | at-most-once destroy, `already_closed`, budgets | runtime, gc; cleanup-count / cleanup-time (#329) |
@@ -22,6 +22,21 @@ trace.
 
 Where one ownership rule lives in several rows, rules.md lists them. The aim is lowering plus the runtime, with
 one elaboration pass (#909) and one debug-only checker (#910).
+
+Static equality (#1349/#1350) belongs to `analysis/check/comparable.rs`: registry-cached
+object/variant declaration summaries reach a finite fixpoint, recording a fixed refusal
+and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.
+`expr.rs`, `builtin.rs` and `call.rs` share this query for binary operators, value patterns,
+array membership/search, array subtraction and test.is/isnt. `variants.rs` recognizes direct
+constructors from the binary AST boundary. DEC-04 selects tag-only equality for an explicit
+payload-free constructor on either side; otherwise each explicit constructor owes its own
+case, and matching tags compare that payload. Recursive payload fields use general deep equality. `consts.rs` checks the original AST
+before evaluation. The role policy stays Allowed until #1352. #1350 records first comparison witnesses on
+parameters and propagates declaration obligations over written/inferred specializations
+after all bodies. An Atomic CAS call (or bound CAS extraction) checks its payload without
+constraining Atomic itself. Written body annotations, enum/role signatures and inferred
+constructors participate, including nested structural arguments.
+Runtime ValCompare, IR opcodes and SPB do not change.
 
 Documentation (#512/#513) is a separate read-only path: `doc::document` reuses
 the module graph and declaration registry, then `doc::Documentation` resolves

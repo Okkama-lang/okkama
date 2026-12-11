@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Coin {
+    Coin();
+}
+
+main() is int {
+    let out = Stdout();
+    let c is Coin = Coin();
+    out.writeln("unreachable");
+    0;
+}

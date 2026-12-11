@@ -1,0 +1,38 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.hidden.private-field-may-hold-hidden",
+  "title": "a field may hold a hidden type",
+  "purpose": "MECH-13 o: fields are private, so they are not a public position.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.HIDDEN",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/vault.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 19.5 and 12.2: fields are private; a public object may keep a hidden type in a field."
+  },
+  "status": "mandatory"
+}

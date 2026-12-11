@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.literal-subpatterns",
+  "title": "match.literal-subpatterns",
+  "purpose": "Observe literal and payload-free enum subpatterns choosing a variant arm by the scalar ==.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "5\n7\n4\n100\n16\n3\n500\nkeyword\nword\nx-on\nx-off\nother\nadd\nsub\n2\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
+    "expected_basis": "#1241 contract: int (decimal, hex, binary, negative), string, char, bool literals and payload-free enum cases are subpatterns compared with the scalar ==; the first arm whose whole pattern matches runs; a bool match covering true and false needs no else."
+  },
+  "status": "mandatory"
+}

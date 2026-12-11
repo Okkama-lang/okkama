@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.order.actions",
+  "title": "order(same) on int, float, rat, char, string and byte",
+  "purpose": "MECH-12: order gives compare's Order for every ordered builtin type.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.ORDER-ACTION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "less equal greater\nless greater equal\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.2",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.1 and B.2: order(same) gives an Order; 1<2, 2.0=2.0, 1/2>1/3, 'a'<'b', \"b\">\"a\", byte 3 = byte 3."
+  },
+  "status": "mandatory"
+}

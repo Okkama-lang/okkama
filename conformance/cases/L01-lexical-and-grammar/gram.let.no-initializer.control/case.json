@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.let.no-initializer.control",
+  "title": "positive control of L01.gram.let.no-initializer",
+  "purpose": "The fixture of L01.gram.let.no-initializer with its one offending expression repaired (`let x = 1;` for `let x;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.LET",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "LEX.INVALID-CHARACTERS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.let.no-initializer",
+    "expected_basis": "The program of L01.gram.let.no-initializer with `let x = 1;` in place of `let x;`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

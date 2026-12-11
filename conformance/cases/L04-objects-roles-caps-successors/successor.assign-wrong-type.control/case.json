@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.successor.assign-wrong-type.control",
+  "title": "positive control of L04.successor.assign-wrong-type",
+  "purpose": "The fixture of L04.successor.assign-wrong-type with its one offending expression repaired (`^n = 1;` for `^n = v;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "SUCC.DECL",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "TYPE.BOUNDARIES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5",
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.3",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.successor.assign-wrong-type",
+    "expected_basis": "The program of L04.successor.assign-wrong-type with `^n = 1;` in place of `^n = v;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

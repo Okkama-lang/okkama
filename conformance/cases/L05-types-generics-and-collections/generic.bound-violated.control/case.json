@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.bound-violated.control",
+  "title": "positive control of L05.generic.bound-violated",
+  "purpose": "The fixture of L05.generic.bound-violated with its one offending expression repaired (`object Score does Ranked<Score> {\n    has n is int;\n    Score(:n);\n    beats(other is Score) is bool { n > 0; }\n}\n\nmain() is int {` for `main() is int {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.BOUNDS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.generic.bound-violated",
+    "expected_basis": "The program of L05.generic.bound-violated with `object Score does Ranked<Score> {\n    has n is int;\n    Score(:n);\n    beats(other is Score) is bool { n > 0; }\n}\n\nmain() is int {` in place of `main() is int {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

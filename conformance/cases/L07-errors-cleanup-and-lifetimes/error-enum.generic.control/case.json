@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.error-enum.generic.control",
+  "title": "positive control of L07.error-enum.generic",
+  "purpose": "The fixture of L07.error-enum.generic with its one offending expression repaired (`enum Failed is Error = (with_value(value is int));` for `enum Failed<T> is Error = (with_value(value is T));`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.ENUM",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.error-enum.generic",
+    "expected_basis": "The program of L07.error-enum.generic with `enum Failed is Error = (with_value(value is int));` in place of `enum Failed<T> is Error = (with_value(value is T));`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.no-action-type-parameters",
+  "title": "actions take no type parameters",
+  "purpose": "MECH-13 n.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GRAM.ACTION-DECL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#generic-parameters"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2: type parameters belong to objects, roles and enums; an action declaration has none."
+  },
+  "status": "mandatory",
+  "control_of": "L05.generic.no-action-type-parameters.control"
+}

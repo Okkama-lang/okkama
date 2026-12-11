@@ -5,7 +5,7 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it as machine code. This book teaches its text form, Sparrow assembly
 (`.spa`), well enough to read what the compiler produces and to write programs
-by hand. It describes SPB version 19, the format of Okkama 0.6.7.
+by hand. It describes SPB version 20, the format of Okkama 0.7.9.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
 run as part of writing this book; the result shown after each one is what
@@ -55,7 +55,7 @@ uncaught failure is printed on stderr and the exit status is 1.
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 19
+sparrow 20
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -97,7 +97,7 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 19                      ; format version
+sparrow 20                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
@@ -109,6 +109,7 @@ global g0 t3 f2 [data …]       ; a module constant: type, init (#153), value a
 function f0 "symbol" [async] [native "…"] [intrinsic "…" [obj…] [f…]] { … }
 entry f3                        ; the program's main
 tests { test "name" f5 … }      ; or a test profile
+unimplemented "app.ok" 12       ; a `...` stub site of the source (#1402)
 ```
 
 A module constant (`const`, #153) is a global: `global.get` reads it, and
@@ -120,13 +121,19 @@ runtime builds it there without running code (#506): a scalar is written as in
 thousands of strings costs a few bytes each in the file and no instructions;
 before format 15 each element was an instruction of the init.
 
+An `unimplemented` line (format 20, #1402) names a `...` stub of the source:
+its file and one-based line. A run prints `unimplemented at "app.ok" line 12`
+on stderr for each, before any code of the program; the code of a stub, where
+it was kept, is a `panic` with that text.
+
 Every table is indexed by position, and the index is written out: `t3`,
 `obj2`, `role0`, `f5`, `enum1`, `cap0`. The assembler checks that the indices
 are consecutive, so a declaration cannot silently move. A type may refer only
 to earlier types (`type t3 array t0`).
 
 The disassembler prints declarations in this order: types, enums, roles,
-objects, handles, caps, functions, then `entry` or `tests`; the assembler
+objects, handles, caps, functions, then `entry` or `tests`, then the
+`unimplemented` sites; the assembler
 accepts them in any order, each table numbered on its own.
 
 ## 4. Types
@@ -181,7 +188,7 @@ Integer operations never overflow: results that leave 64 bits become BigInt.
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 19
+sparrow 20
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -240,7 +247,7 @@ taken, all at once — every source is read before any destination is written.
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 19
+sparrow 20
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -289,7 +296,7 @@ scalar values. String constants use `\n`, `\t`, `\"`, `\\` and `\u{…}`.
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 19
+sparrow 20
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -379,7 +386,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 19
+sparrow 20
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -454,7 +461,7 @@ version 14).
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 19
+sparrow 20
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -500,7 +507,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 19
+sparrow 20
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -587,7 +594,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 19
+sparrow 20
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -661,7 +668,7 @@ keeps what is reachable from `rK` (a value being returned).
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 19
+sparrow 20
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -708,7 +715,7 @@ or observes one. An async function is compiled as a resumable state machine;
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 19
+sparrow 20
 module "testing" "1.0.0"
 type t0 int
 type t1 bool

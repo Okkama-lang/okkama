@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.for.over-int.control",
+  "title": "positive control of L03.for.over-int",
+  "purpose": "The fixture of L03.for.over-int with its one offending expression repaired (`for 0..n -> i {` for `for n -> i {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.FOR",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#for",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.for.over-int",
+    "expected_basis": "The program of L03.for.over-int with `for 0..n -> i {` in place of `for n -> i {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

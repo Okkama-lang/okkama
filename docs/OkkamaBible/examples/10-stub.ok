@@ -1,0 +1,31 @@
+module booking;
+
+import "io/stdout" take Stdout;
+
+object Desk {
+    has seats is int;
+
+    Desk(:seats);
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    left(wanted is int) is int {
+        if wanted <= seats {
+            return seats - wanted;
+        }
+        ...
+    }
+}
+
+main() is int {
+    let desk = Desk(seats: 3);
+    Stdout().writeln(desk.left(2).string());
+    Stdout().writeln(desk.left(5).string());
+    0;
+}

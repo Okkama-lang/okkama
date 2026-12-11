@@ -34,9 +34,7 @@
     }
   },
   "spec_refs": [
-    "docs/sql-dialects-and-migrations.md",
-    "improvements-roadmap/results/IMP-30/RESULT.md",
-    "improvements-roadmap/results/IMP-16/RESULT.md"
+    "okkama-docs:docs/sql-dialects-and-migrations.md"
   ],
   "budget": {
     "timeout_s": 90

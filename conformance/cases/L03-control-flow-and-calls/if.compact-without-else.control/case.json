@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.if.compact-without-else.control",
+  "title": "positive control of L03.if.compact-without-else",
+  "purpose": "The fixture of L03.if.compact-without-else with its one offending expression repaired (`if ready: 1 else: 0;` for `if ready: 1;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.IF",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.if.compact-without-else",
+    "expected_basis": "The program of L03.if.compact-without-else with `if ready: 1 else: 0;` in place of `if ready: 1;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

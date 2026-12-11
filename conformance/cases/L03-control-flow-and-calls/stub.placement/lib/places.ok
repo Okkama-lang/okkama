@@ -1,0 +1,38 @@
+module lib/places v1.0.0;
+
+object Ticket {
+    has seat is int;
+
+    Ticket(seat is int) {
+        if seat < 0 {
+            ...
+        }
+        self.seat = seat;
+    }
+
+    Ticket(row is string) {
+        ...
+    }
+
+    moved(by is int) is ^Ticket {
+        ...
+    }
+
+    pricing() is (int) is int {
+        (count is int) is int {
+            ...
+        };
+    }
+
+    number() is int {
+        seat;
+    }
+}
+
+object Stall {
+    Stall();
+
+    destroy {
+        ...;
+    }
+}

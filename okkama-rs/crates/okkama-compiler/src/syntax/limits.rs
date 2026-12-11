@@ -85,6 +85,9 @@ pub fn measure<'a>(
                     case.patterns
                         .iter()
                         .for_each(|pattern| push(Node::Expr(pattern)));
+                    if let Some(guard) = &case.guard {
+                        push(Node::Expr(guard));
+                    }
                     push(Node::Block(&case.body));
                 }
                 if let Some(block) = &body.else_block {
@@ -289,6 +292,7 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         | StmtKind::FieldBind { value, .. }
         | StmtKind::SelfFieldBind { value, .. } => push(Node::Expr(value)),
         StmtKind::Next { condition: value } => optional(value, push),
+        StmtKind::Unimplemented => {}
         StmtKind::Throw { value, condition }
         | StmtKind::Return { value, condition }
         | StmtKind::Last { value, condition } => {

@@ -1,0 +1,20 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+const REST = [1, 2] - [2];
+const KEPT = [1, 2, 2, 3, 4] - [2, 4] - [];
+const NONE = [1, 2] - [1, 2];
+const WORDS = ["a", "b", "c"] - ["b"];
+const LIMITS = ["upload": 10, "header": 64, "body": 8] - ["header": 0];
+
+main() is int {
+    let out = Stdout();
+    out.writeln(REST.map() -> n { n.string(); }.join(","));
+    out.writeln(KEPT.map() -> n { n.string(); }.join(","));
+    out.writeln(NONE.size().string());
+    out.writeln(WORDS.join(","));
+    out.writeln(LIMITS.size().string() + " " + LIMITS["upload"].string() + " " + LIMITS["body"].string());
+    out.writeln((REST == [1, 2] - [2]).string());
+    0;
+}

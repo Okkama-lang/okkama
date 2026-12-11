@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.int.no-octal-prefix.control",
+  "title": "positive control of L01.lex.int.no-octal-prefix",
+  "purpose": "The fixture of L01.lex.int.no-octal-prefix with its one offending expression repaired (`017` for `0o17`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.INT-LITERALS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.lex.int.no-octal-prefix",
+    "expected_basis": "The program of L01.lex.int.no-octal-prefix with `017` in place of `0o17`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

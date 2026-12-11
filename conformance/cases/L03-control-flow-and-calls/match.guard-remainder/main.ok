@@ -1,0 +1,44 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Shape = (circle(r is int), square(s is int), dot);
+
+object Probe {
+    has out is Stdout;
+    Probe() { out = Stdout(); }
+    check(label is string, value is bool) is bool {
+        out.writeln("check " + label);
+        value;
+    }
+    name(s is Shape, wide is bool) is string {
+        match s {
+            case Shape.circle(r) if r > 10: "big circle";
+            case _ if self.check("wide", wide): "wide";
+            case Shape.circle(_): "circle";
+            case _: "other";
+        }
+    }
+    sign(n is int) is string {
+        match n {
+            case 0: "zero";
+            case _ if n < 0: "negative";
+            case _ if self.check("big", n > 100): "big";
+            case _: "positive";
+        }
+    }
+}
+
+main() is int {
+    let p = Probe();
+    let out = Stdout();
+    out.writeln(p.name(Shape.circle(20), false));
+    out.writeln(p.name(Shape.square(2), true));
+    out.writeln(p.name(Shape.circle(2), false));
+    out.writeln(p.name(Shape.dot, false));
+    out.writeln(p.sign(0));
+    out.writeln(p.sign(-4));
+    out.writeln(p.sign(500));
+    out.writeln(p.sign(5));
+    0;
+}

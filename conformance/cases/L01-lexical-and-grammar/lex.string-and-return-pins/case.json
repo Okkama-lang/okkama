@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.string-and-return-pins",
+  "title": "a string spanning lines keeps its newline; return takes an if value and a postfix condition",
+  "purpose": "MECH-13 r.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.STRING-LITERALS",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "GRAM.RETURN",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "9\ntwo\nlines\n1 2 7 8\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.1: a string may span lines and keeps the newline (\"two\\nlines\" has 9 code points); Bible A.3: `return if c {\u2026} else {\u2026};` returns a value and `return 7 if c;` returns only when c holds."
+  },
+  "status": "mandatory"
+}

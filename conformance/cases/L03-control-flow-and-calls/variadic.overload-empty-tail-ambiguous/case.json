@@ -29,34 +29,35 @@
     ]
   },
   "expect": {
-    "outcome": "error",
-    "failure": {
+    "outcome": "reject",
+    "rejection": {
       "stages": [
-        "parse",
-        "check",
-        "runtime"
+        "check"
       ],
       "categories": [
-        "syntax",
-        "semantic",
-        "runtime"
+        "semantic"
       ],
-      "justification": "The call has no single most specific candidate; static analysis may reject it, otherwise execution fails. Either way the program must not complete."
+      "line": {
+        "file": "main.ok",
+        "line": 13
+      }
     },
     "stdout": {
       "text": ""
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.8",
-    "docs/okkama-spec-11072026.md#11.8.1"
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for typed and variadic overloads",
-    "expected_basis": "spec 11.8: equally specific candidates are ambiguous; declaration order is never a tie-breaker."
+    "expected_basis": "spec 11.8: equally specific candidates are ambiguous; declaration order is never a tie-breaker. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.variadic.overload-empty-tail-ambiguous.control"
 }

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.eval-order.named-arguments",
+  "title": "named arguments evaluate as written, then left-out defaults in declaration order",
+  "purpose": "Observe the values produced by the operation.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.EVAL-ORDER",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "a\nb\n12\nb\na\n12\nfirst\nsecond\n12\nc\na\ndefault b\n927\ncurrency\nunits\n5 0EUR\nunits\ncurrency\n6 0USD\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/13-actions.md"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1434 (#1400 review IMPL-02, DEC-03)",
+    "expected_basis": "owner 2026-12-12 (DEC-03 option a, #1434): explicit arguments evaluate in the order written, then omitted defaults in declaration order; this holds for action calls and shorthand constructors; positional arguments left to right."
+  },
+  "status": "mandatory"
+}

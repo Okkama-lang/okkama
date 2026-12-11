@@ -5,7 +5,7 @@ use crate::heap::{SHARED, SLICE_MIN};
 
 fn runtime() -> Box<Runtime> {
     let program = okkama_sparrow::assemble(
-        "sparrow 19\nmodule \"slices\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
+        "sparrow 20\nmodule \"slices\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
     )
     .unwrap();
     Box::new(Runtime::new(crate::program::Loaded::new(program)).unwrap())

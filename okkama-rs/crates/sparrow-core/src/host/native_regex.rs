@@ -210,6 +210,11 @@ impl Program {
                 };
                 *negate != inside
             }
+            // #1220: the property's own set; ignore_case leaves it as it is, ascii cuts it to ASCII.
+            Matcher::Property { property, negate } => {
+                let inside = (!self.ascii || point < 0x80) && property.contains(point);
+                *negate != inside
+            }
             Matcher::Ranges(ranges) => {
                 if !self.ignore_case {
                     return ranges.iter().any(|(from, to)| (*from..=*to).contains(&point));
@@ -485,6 +490,8 @@ struct Prepared {
     offset: i64,
     kind: i64,
     limit: i64,
+    /// The length in scalars of an unknown property's name (kind 0), else 0.
+    length: i64,
 }
 
 #[derive(Debug)]
@@ -524,6 +531,7 @@ impl State {
                 offset: -1,
                 kind: -1,
                 limit: 0,
+                length: 0,
             },
             Err(CompileFailure::Syntax(offset)) => Prepared {
                 program: None,
@@ -531,13 +539,16 @@ impl State {
                 offset,
                 kind: -1,
                 limit: 0,
+                length: 0,
             },
-            Err(CompileFailure::Unsupported(offset, kind)) => Prepared {
+            // #1220: kind 0 is a syntax error that names an unknown Unicode property, `length` scalars from offset.
+            Err(CompileFailure::UnknownProperty(offset, length)) => Prepared {
                 program: None,
                 status: 1,
                 offset,
-                kind,
+                kind: 0,
                 limit: 0,
+                length,
             },
             Err(CompileFailure::Limit(kind, limit)) => Prepared {
                 program: None,
@@ -545,6 +556,7 @@ impl State {
                 offset: -1,
                 kind,
                 limit,
+                length: 0,
             },
         });
         PREPARED.with(|table| {
@@ -832,6 +844,7 @@ impl Heap {
                             ("offset", prepared.offset),
                             ("kind", prepared.kind),
                             ("limit", prepared.limit),
+                            ("length", prepared.length),
                         ]
                         .map(|(k, v)| (k.into(), v)),
                     )?);
@@ -1010,20 +1023,81 @@ mod tests {
     use super::*;
     use okkama_runtime_core::regex_dialect::literal;
 
-    /// #1197: `\p{…}` and `\P{…}`, outside and inside a class, are an unsupported construct at the `p`; another
-    /// unknown escape stays a plain syntax error.
+    /// #1220: what `prepare` records of a property class's failure: an unknown name is kind 0 with the name's offset
+    /// and length; a malformed one (`^` negation, no name, no `}`) is plain syntax, kind -1; a known one compiles.
     #[test]
-    fn unicode_property_classes_are_named_as_unsupported() {
-        let failure = |pattern: &str| match compile_pattern(pattern, &[false; 5]) {
-            Err(CompileFailure::Unsupported(offset, kind)) => format!("unsupported {kind} at {offset}"),
-            Err(CompileFailure::Syntax(offset)) => format!("syntax at {offset}"),
-            Err(CompileFailure::Limit(kind, _)) => format!("limit {kind}"),
-            Ok(_) => "compiled".into(),
+    fn a_property_class_failure_names_the_property() {
+        let record = |pattern: &str| {
+            let state = State { expression: pattern.into(), flags: [false; 5], prepared: RefCell::new(None) };
+            let prepared = state.prepare();
+            (prepared.status, prepared.offset, prepared.kind, prepared.length)
         };
-        assert_eq!(failure("\\p{L}+"), "unsupported 0 at 1");
-        assert_eq!(failure("[a\\P{Lu}]"), "unsupported 0 at 3");
-        assert_eq!(failure("\\q"), "syntax at 1");
-        assert_eq!(failure("\\d\\x{41}"), "compiled");
+        assert_eq!(record("\\p{L}+"), (0, -1, -1, 0));
+        assert_eq!(record("[a\\P{Lu}]"), (0, -1, -1, 0));
+        assert_eq!(record("x\\p{Foo bar}"), (1, 4, 0, 7));
+        assert_eq!(record("[\\pX]"), (1, 3, 0, 1));
+        assert_eq!(record("\\p{^L}"), (1, 3, -1, 0));
+        assert_eq!(record("\\p{L"), (1, 4, -1, 0));
+        assert_eq!(record("\\q"), (1, 1, -1, 0));
+        assert_eq!(record("(a"), (1, 2, -1, 0));
+        assert_eq!(record(&"a".repeat(4097)), (2, -1, 0, 0));
+    }
+
+    /// #1220: a property class matches its set, alone, in a class and negated; ignore_case leaves the set as it is
+    /// (a case-folded literal beside it still folds) and ascii cuts it to ASCII, so its negation takes the rest.
+    #[test]
+    fn unicode_property_classes_match_their_sets_under_every_flag() {
+        let cases = [
+            ("\\p{L}+", "\u{395}\u{3bb}\u{3bb}\u{3ac}\u{3b4}\u{3b1}", false, false, true),
+            ("\\p{L}+", "Ab1", false, false, false),
+            ("\\pL\\pN", "\u{4e2d}\u{2163}", false, false, true),
+            ("[\\p{Lu}\\p{Nd}_]+", "A\u{411}_\u{663}9", false, false, true),
+            ("[\\p{Lu}\\p{Nd}_]+", "Ab", false, false, false),
+            ("\\P{Script=Latin}+", "\u{391}\u{411}1 ", false, false, true),
+            ("\\P{Script=Latin}", "a", false, false, false),
+            ("\\p{sc=Greek}+", "\u{3b1}\u{1f00}", false, false, true),
+            ("\\p{scx=Hira}\\p{scx=Kana}", "\u{30fc}\u{30fc}", false, false, true),
+            ("\\p{sc=Hira}", "\u{30fc}", false, false, false),
+            ("\\p{Emoji}+", "\u{1f600}#", false, false, true),
+            ("\\p{White_Space}", "\u{2028}", false, false, true),
+            ("[^\\p{L}]", "1", false, false, true),
+            ("[^\\p{L}]", "a", false, false, false),
+            ("[^\\P{L}]", "a", false, false, true),
+            ("[^\\P{L}]", "1", false, false, false),
+            // ignore_case does not widen the set.
+            ("\\p{Lu}", "A", false, true, true),
+            ("\\p{Lu}", "a", false, true, false),
+            ("\\p{Uppercase}", "\u{2170}", false, true, false),
+            ("\\p{Lowercase}", "\u{212a}", false, true, false),
+            ("\\P{Lu}", "A", false, true, false),
+            ("\\P{Lu}", "a", false, true, true),
+            ("[\\p{Lu}x]", "X", false, true, true),
+            ("[\\p{Lu}x]", "b", false, true, false),
+            ("(?:\\p{sc=Greek}|k)+", "\u{3a3}K\u{212a}", false, true, true),
+            // ascii cuts it to ASCII.
+            ("\\p{L}", "e", true, false, true),
+            ("\\p{L}", "\u{e9}", true, false, false),
+            ("\\P{L}", "\u{e9}", true, false, true),
+            ("\\P{L}", "e", true, false, false),
+            ("[^\\p{L}]", "\u{e9}", true, false, true),
+            ("\\p{sc=Greek}", "\u{3b1}", true, false, false),
+            ("\\p{White_Space}", "\u{a0}", true, false, false),
+            ("\\p{White_Space}", "\t", true, false, true),
+            ("\\p{Emoji}", "#", true, false, true),
+            ("\\p{Emoji}", "\u{1f600}", true, false, false),
+            ("\\p{Lu}", "a", true, true, false),
+            ("\\p{Lu}", "A", true, true, true),
+        ];
+        for (pattern, input, ascii, ignore_case, found) in cases {
+            let program = regex_program(pattern, ascii, ignore_case);
+            let end = input.chars().count() as i64;
+            let expected = if found { vec![(0, end)] } else { Vec::new() };
+            assert_eq!(
+                regex_spans(&program, input, 0, end, 2),
+                Ok(expected),
+                "{pattern:?}, {input:?}, ascii={ascii}, ignore_case={ignore_case}"
+            );
+        }
     }
 
     /// #1012: queries over the same text share its scalars instead of
@@ -1398,7 +1472,8 @@ mod tests {
     /// #1221: the dialect's front half moved to okkama-runtime-core unchanged. `native_regex_dialect.txt` was
     /// recorded by the code before the move over every literal pattern of the regex tests (std/regex, t/, the
     /// examples and the Bible, this module's tests) and the bounds of each limit: status, offset, kind, limit and
-    /// the compiled program are the same, with and without `verbose`.
+    /// the compiled program are the same, with and without `verbose`. #1220 rerecorded only the three property
+    /// classes #1197 refused, which compile now; every other pattern keeps its record.
     #[test]
     fn regex_dialect_matches_the_record_made_before_the_move() {
         let record = include_str!("native_regex_dialect.txt");

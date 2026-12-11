@@ -1,0 +1,26 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Ranked<T> {
+    beats(other is T) is bool;
+}
+
+object Best<T: Ranked<T>> {
+    has first is T;
+    has second is T;
+    Best(:first, :second);
+}
+
+object Score does Ranked<Score> {
+    has n is int;
+    Score(:n);
+    beats(other is Score) is bool { n > 0; }
+}
+
+main() is int {
+    let out = Stdout();
+    let best = Best(first: Score(n: 1), second: Score(n: 2));
+    out.writeln("unreachable");
+    0;
+}

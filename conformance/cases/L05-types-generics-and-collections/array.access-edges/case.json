@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.access-edges",
+  "title": "an empty slice, the whole slice, the last index and a single item",
+  "purpose": "The edges of positional access.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "0 30,10,20 20\n5 5\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible B.4 and 8.7: slice(1, 1) is empty, slice(0, size) is the array, item(size - 1) is the last item, first() and last() of a single item agree."
+  },
+  "status": "mandatory"
+}

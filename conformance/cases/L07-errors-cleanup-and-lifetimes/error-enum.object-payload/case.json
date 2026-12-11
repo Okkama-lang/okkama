@@ -25,11 +25,16 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#9.5.1"
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +43,6 @@
     "origin": "error handling phase 1 (docs/POC/error-handling.md)",
     "expected_basis": "spec 9.5.1: error enums are thrown and caught by enum type or Error; text() is Type.case(payload, ...) with quoted strings, string() numbers, true/false and Enum.case."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.error-enum.object-payload.control"
 }

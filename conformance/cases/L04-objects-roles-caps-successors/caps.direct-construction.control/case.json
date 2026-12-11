@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.direct-construction.control",
+  "title": "positive control of L04.caps.direct-construction",
+  "purpose": "The fixture of L04.caps.direct-construction with its one offending expression repaired (`let card = Customer(given_name: \"A\", family_name: \"B\", balance: 0)::Card;` for `let card = Customer::Card();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.RESTRICTIONS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.caps.direct-construction",
+    "expected_basis": "The program of L04.caps.direct-construction with `let card = Customer(given_name: \"A\", family_name: \"B\", balance: 0)::Card;` in place of `let card = Customer::Card();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

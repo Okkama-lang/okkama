@@ -1,0 +1,19 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout, Stderr;
+import "lib/shop" take Shop;
+import "lib/plan" take Plan;
+
+object Later {
+    Later();
+
+    plan() is string {
+        ...
+    }
+}
+
+main() is int {
+    Stderr().writeln("user code");
+    Stdout().writeln(Shop().price(true).string());
+    0;
+}

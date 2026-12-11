@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Box {
+    Box();
+    value() is int { 1; }
+}
+
+main() is int {
+    Box().value();
+}

@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.ordering-needs-comparing.control",
+  "title": "positive control of L05.array.ordering-needs-comparing",
+  "purpose": "The fixture of L05.array.ordering-needs-comparing with its one offending expression repaired (`import \"io/stdout\" take Stdout;\nimport \"compare\" take Comparing;` for `import \"io/stdout\" take Stdout;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-ACCESS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.array.ordering-needs-comparing",
+    "expected_basis": "The program of L05.array.ordering-needs-comparing with `import \"io/stdout\" take Stdout;\nimport \"compare\" take Comparing;` in place of `import \"io/stdout\" take Stdout;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

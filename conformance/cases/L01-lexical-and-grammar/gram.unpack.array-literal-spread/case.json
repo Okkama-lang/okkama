@@ -27,25 +27,30 @@
     "outcome": "reject",
     "rejection": {
       "stages": [
-        "parse",
         "check"
       ],
       "categories": [
-        "syntax",
         "semantic"
       ],
-      "justification": "The contract requires rejection but the grammar marks this rule as context-sensitive (checked after parsing); detection while parsing is equally conforming."
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#11.8.1"
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4",
+    "docs/agents/language.md#3.3"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.8.1: array/map literal spread remains invalid."
+    "expected_basis": "spec 11.8.1: array/map literal spread remains invalid. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L01.gram.unpack.array-literal-spread.control"
 }

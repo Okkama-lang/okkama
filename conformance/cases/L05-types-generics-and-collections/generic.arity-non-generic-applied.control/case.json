@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.arity-non-generic-applied.control",
+  "title": "positive control of L05.generic.arity-non-generic-applied",
+  "purpose": "The fixture of L05.generic.arity-non-generic-applied with its one offending expression repaired (`let c is Coin` for `let c is Coin<int>`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.ARITY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.generic.arity-non-generic-applied",
+    "expected_basis": "The program of L05.generic.arity-non-generic-applied with `let c is Coin` in place of `let c is Coin<int>`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

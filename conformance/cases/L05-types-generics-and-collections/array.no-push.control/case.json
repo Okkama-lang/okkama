@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.no-push.control",
+  "title": "positive control of L05.array.no-push",
+  "purpose": "The fixture of L05.array.no-push with its one offending expression repaired (`xs + [2]` for `xs.push(2)`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L05.array.no-push",
+    "expected_basis": "The program of L05.array.no-push with `xs + [2]` in place of `xs.push(2)`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

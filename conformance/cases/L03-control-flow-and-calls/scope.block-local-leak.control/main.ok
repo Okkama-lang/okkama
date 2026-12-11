@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    {
+        let inner = 1;
+    }
+    let x = 0;
+    out.writeln("unreachable");
+    0;
+}

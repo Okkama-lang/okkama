@@ -1,0 +1,56 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.object-with-cap-not-a-key",
+  "title": "an object that holds capabilities is not a map key",
+  "purpose": "MECH-19 (Caps x keys).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "CAP.RESTRICTIONS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 14
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 4 (Maps): value objects are keys; one that holds caps is not."
+  },
+  "status": "mandatory",
+  "control_of": "L05.map.object-with-cap-not-a-key.control"
+}

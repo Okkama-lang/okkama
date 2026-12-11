@@ -330,7 +330,8 @@ object HtmlEvents does Iterating<HtmlEvent> {
 }
 
 // Equality includes the document identity and position, as with the native
-// snapshot. Repeated walks of one document compare equal at the same position.
+// snapshot. Callers hold it as a Cursor<HtmlEvent>, a role, which does not
+// compare (#1351), so this equality is not observable outside the module.
 hidden object HtmlEventCursor does Cursor<HtmlEvent> {
     has origin is @HtmlEvent;
     has snapshot is () is string;
@@ -3428,9 +3429,19 @@ test "HTML documents retain snapshot identity while repeated cursors agree" {
     test.ok(a == a);
     test.ok(a != b);
     test.ok(HtmlEvents("") != HtmlEvents(""));
-    test.ok(a.cursor() == a.cursor());
-    test.ok(a.cursor() != b.cursor());
-    test.ok(a.cursor().successor() == a.cursor().successor());
-    test.ok(a.cursor() != a.cursor().successor());
-    test.ok(a.cursor().item() == b.cursor().item());
+    // A cursor is a Cursor<HtmlEvent> and an item an HtmlEvent: roles do not
+    // compare (#1351). Repeated walks agree on what they read, step by step.
+    let first = a.cursor();
+    let again = a.cursor();
+    test.is(first.item().kind(), again.item().kind());
+    test.is(first.successor().item().kind(), again.successor().item().kind());
+    test.is(first.item().kind(), HtmlEventKind.start_tag);
+    test.is(first.successor().item().kind(), HtmlEventKind.text);
+    test.ok(!first.successor().successor().available());
+    let left = EventLog();
+    let right = EventLog();
+    a.cursor().item().dispatch(left);
+    b.cursor().item().dispatch(right);
+    test.is(left.events(), right.events());
+    test.is(left.events(), ["<p[]/>"]);
 }

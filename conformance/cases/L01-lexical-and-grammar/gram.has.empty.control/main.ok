@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Box {
+    has x is int;
+    Box();
+}
+
+main() is int {
+    0;
+}

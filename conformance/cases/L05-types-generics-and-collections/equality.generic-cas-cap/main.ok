@@ -1,0 +1,2 @@
+module app v1.0.0;
+import "async/atomic" take Atomic; object Owner { Owner(); cap View { n is int { 1; } } } main() is int { let c = Owner()::View; Atomic(c).compare_and_replace(c, c); 0; }

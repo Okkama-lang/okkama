@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+object Job {
+    Job();
+    run() is int {
+        defer if true { return 2; } else { 0; };
+        1;
+    }
+}
+
+main() is int {
+    Job().run();
+}

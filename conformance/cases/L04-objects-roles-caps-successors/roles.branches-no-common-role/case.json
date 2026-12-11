@@ -25,11 +25,17 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 23
+      }
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#12.1"
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.1",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.2"
   ],
   "budget": {
     "timeout_s": 30
@@ -38,5 +44,6 @@
     "origin": "#299",
     "expected_basis": "Owner decision on #299: equality keeps exact static operand types; unconstrained branches do not infer a common role."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L04.roles.branches-no-common-role.control"
 }

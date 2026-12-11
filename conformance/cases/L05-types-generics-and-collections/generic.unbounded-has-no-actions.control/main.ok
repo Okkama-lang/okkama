@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Box<T> {
+    has item is T;
+    Box(:item);
+    text() is string { "item"; }
+}
+
+main() is int {
+    0;
+}

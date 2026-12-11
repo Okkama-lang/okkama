@@ -209,6 +209,7 @@ impl Checker<'_, '_> {
             return false;
         }
         self.reg.key_uses.push((self.module, object, args.to_vec(), span));
+        self.reg.note_equality_instance(&Ty::Object(object, args.to_vec()), span);
         let params = self.reg.objects[object.0].params.clone();
         let env: Vec<(ParamId, Ty)> = params.iter().copied().zip(args.iter().cloned()).collect();
         for (param, arg) in params.iter().zip(args) {

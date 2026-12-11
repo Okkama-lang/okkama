@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.confirm.else-value.control",
+  "title": "positive control of L01.gram.confirm.else-value",
+  "purpose": "The fixture of L01.gram.confirm.else-value with its one offending expression repaired (`confirm true else panic \"five\";` for `confirm true else 5;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.CONFIRM",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "contracts/DISCREPANCY-LEDGER.md#D-002"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L01.gram.confirm.else-value",
+    "expected_basis": "The program of L01.gram.confirm.else-value with `confirm true else panic \"five\";` in place of `confirm true else 5;`; the cited reference accepts it, as parse mode observes."
+  },
+  "status": "mandatory"
+}

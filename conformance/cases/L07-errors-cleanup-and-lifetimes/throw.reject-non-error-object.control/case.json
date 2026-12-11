@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.throw.reject-non-error-object.control",
+  "title": "positive control of L07.throw.reject-non-error-object",
+  "purpose": "The fixture of L07.throw.reject-non-error-object with its one offending expression repaired (`Plain().text();` for `throw Plain();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.THROW",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.throw.reject-non-error-object",
+    "expected_basis": "The program of L07.throw.reject-non-error-object with `Plain().text();` in place of `throw Plain();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

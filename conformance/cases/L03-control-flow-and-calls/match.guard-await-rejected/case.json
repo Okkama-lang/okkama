@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.guard-await-rejected",
+  "title": "match.guard-await-rejected",
+  "purpose": "Verify a guard may not await.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "ASYNC.AWAIT-CONTEXT",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
+    "expected_basis": "#1242 contract: a guard may not await (Guards cannot await; await before the match)."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.guard-await-rejected.control"
+}

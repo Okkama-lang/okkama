@@ -30,8 +30,12 @@
     "justification": "The embedded test report format is not normative; spec 14 fixes the exit status."
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#6.5",
-    "docs/okkama-spec-11072026.md#13"
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.1",
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.3",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
   ],
   "budget": {
     "timeout_s": 30

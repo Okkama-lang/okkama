@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+
+object Relay {
+    has heard is Event;
+    has tell is Event;
+    has name is string;
+    Relay(:heard, :tell, :name);
+    async run() is void {
+        await heard.wait();
+        Stdout().writeln(name, " heard");
+        tell.set();
+    }
+}
+
+async main() is int {
+    let a = Event();
+    let b = Event();
+    let c = Event();
+    let first = spawn Relay(heard: a, tell: b, name: "first").run();
+    let second = spawn Relay(heard: b, tell: c, name: "second").run();
+    a.set();
+    await c.wait();
+    Stdout().writeln("main woke");
+    await Event().wait();
+    Stdout().writeln("unreachable");
+    0;
+}

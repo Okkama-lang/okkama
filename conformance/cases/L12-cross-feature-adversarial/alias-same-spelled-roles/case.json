@@ -8,8 +8,7 @@
     {
       "contract": "X.ALIAS-NOMINAL",
       "aspects": [
-        "normal",
-        "invalid"
+        "normal"
       ]
     }
   ],
@@ -35,8 +34,8 @@
     }
   },
   "spec_refs": [
-    "docs/okkama-spec-11072026.md#5.2",
-    "improvements-roadmap/results/IMP-25/RESULT.md"
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#two-names-two-types"
   ],
   "budget": {
     "timeout_s": 30
@@ -45,5 +44,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 5.2: aliases select declarations; identity is module + ABI major + name, so billing/money.Amount and inventory/money.Amount are unrelated."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "The invalid credit for X.ALIAS-NOMINAL was removed: a passing program rejects nothing (#1400, MECH-04)."
 }

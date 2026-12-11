@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Same<T> {
+    has a is T;
+    has b is T;
+    Same(:a, :b);
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Same(a: 1, b: 2);
+    out.writeln("unreachable");
+    0;
+}

@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+
+main() is int {
+    let c = Checks();
+    c = c.same_int("dropped", 1, 2);
+    c.done();
+}
