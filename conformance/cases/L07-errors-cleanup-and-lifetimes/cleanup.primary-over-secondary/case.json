@@ -1,0 +1,61 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.cleanup.primary-over-secondary",
+  "title": "a primary failure survives a failing cleanup",
+  "purpose": "MECH-19 failure row, without sqlite; DEC-06: status 1, category and the primary's type are normative.",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "X.PRIMARY-FAILURE",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "DEFER.FAILURES",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "uncaught-error"
+      ],
+      "error_type": "Primary",
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "working\nreleasing\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.14",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.15",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 6 and Bible 11.14: the body's Primary.first is the failure; the destroy's Denied.denied is reported as a secondary cleanup failure (informative, DEC-06); exit status 1."
+  },
+  "status": "mandatory"
+}

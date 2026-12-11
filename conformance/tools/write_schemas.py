@@ -32,12 +32,14 @@ def output_spec():
             "justification": {"type": "string", "minLength": 1}}}]}
 
 
-def stage_spec(stages, line=False):
+def stage_spec(stages, line=False, exit_status=False):
     props = {
         "stages": {"type": "array", "minItems": 1, "items": {"enum": list(stages)}},
         "categories": {"type": "array", "minItems": 1, "items": {"enum": list(model.CATEGORIES)}},
         "error_type": {"type": "string"},
         "justification": {"type": "string"}}
+    if exit_status:
+        props["exit_status"] = {"type": "integer", "minimum": 1, "maximum": 255}
     if line:
         props["line"] = {"type": "object", "required": ["file", "line"], "additionalProperties": False,
                          "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}}}
@@ -74,7 +76,7 @@ case = {
             "exit_status": {"type": "integer", "minimum": 0, "maximum": 255},
             "stdout": output_spec(), "stderr": output_spec(),
             "rejection": stage_spec(("parse", "check"), line=True),
-            "failure": stage_spec(model.STAGES),
+            "failure": stage_spec(model.STAGES, exit_status=True),
             "artifacts": {"type": "array", "items": {"type": "object", "required": ["path"]}},
             "justification": {"type": "string"}}},
         "spec_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}},

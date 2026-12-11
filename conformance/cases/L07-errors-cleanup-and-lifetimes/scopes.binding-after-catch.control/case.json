@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.scopes.binding-after-catch.control",
+  "title": "positive control of L07.scopes.binding-after-catch",
+  "purpose": "The fixture of L07.scopes.binding-after-catch with its one offending expression repaired (`let t = \"after\";` for `let t = e.text();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.SCOPES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.scopes.binding-after-catch",
+    "expected_basis": "The program of L07.scopes.binding-after-catch with `let t = \"after\";` in place of `let t = e.text();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

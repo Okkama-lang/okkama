@@ -1,0 +1,25 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    for 0..2 -> i {
+        defer loop {
+            out.writeln("cleanup ", i.string());
+            last;
+        };
+        out.writeln("body ", i.string());
+    }
+    for 0..2 -> i {
+        defer loop {
+            for 0..3 -> j {
+                next if j == 1;
+                out.writeln("inner ", i.string(), " ", j.string());
+            }
+            last;
+        };
+    }
+    out.writeln("after");
+    0;
+}

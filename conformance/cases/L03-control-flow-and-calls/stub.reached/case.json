@@ -40,7 +40,8 @@
       ],
       "categories": [
         "panic"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "10\ndeferred\n"

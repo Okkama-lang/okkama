@@ -47,5 +47,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 12.1: only declared role actions are accessible through the restricted reference, including after await. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L12.role-restriction-through-async-hidden.control"
 }

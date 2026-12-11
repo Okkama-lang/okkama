@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.role-restriction-through-async-hidden.control",
+  "title": "positive control of L12.role-restriction-through-async-hidden",
+  "purpose": "The fixture of L12.role-restriction-through-async-hidden with its one offending expression repaired (`let s = named.name();` for `let s = named.secret();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.ROLE-ASYNC",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L12.role-restriction-through-async-hidden",
+    "expected_basis": "The program of L12.role-restriction-through-async-hidden with `let s = named.name();` in place of `let s = named.secret();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

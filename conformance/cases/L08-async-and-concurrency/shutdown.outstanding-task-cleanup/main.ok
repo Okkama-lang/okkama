@@ -1,12 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, Receiving, ChannelClosed, InvalidChannelCapacity;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
-import "async/collect" take AllFutures, Raced, NoFutures;
-import "async/cancellation" take Cancellation, Cancelling;
-import "async/atomic" take Atomic;
 
 object Sleeper {
     has gate is Event;

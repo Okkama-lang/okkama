@@ -43,5 +43,6 @@
     "origin": "error handling phase 4 (docs/POC/error-handling.md)",
     "expected_basis": "spec 9.6: a catch clause lists types (binding typed Error when several) or error enum case patterns; alternatives are tried in order and a missed case continues with the next clause."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.catch-pattern.bindings-need-one-pattern.control"
 }

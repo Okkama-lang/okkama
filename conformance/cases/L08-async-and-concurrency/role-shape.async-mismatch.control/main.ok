@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+role Loader {
+    async load() is int;
+}
+
+object SyncLoader does Loader {
+    SyncLoader();
+    async load() is int { 1; }
+}
+
+main() is int {
+    0;
+}

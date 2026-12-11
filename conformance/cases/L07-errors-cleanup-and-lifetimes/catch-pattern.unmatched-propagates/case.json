@@ -31,7 +31,8 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "DbError"
+      "error_type": "DbError",
+      "exit_status": 1
     },
     "stdout": {
       "text": "start\n"

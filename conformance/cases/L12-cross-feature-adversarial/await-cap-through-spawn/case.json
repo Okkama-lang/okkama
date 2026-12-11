@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.await-cap-through-spawn",
+  "title": "a cap read on an awaited receiver after a suspension",
+  "purpose": "A pure twin of L12.await-cap-continuation (DEC-09: no FutureGroup).",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.AWAIT-CAP",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "card of Ada\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.13 and Bible 20.9: the task suspends at the gate, then awaits a Customer and acquires its cap; the cap reads the awaited owner."
+  },
+  "status": "mandatory"
+}

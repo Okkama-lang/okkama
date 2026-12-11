@@ -187,6 +187,8 @@ def judge(case, obs):
                     failure.get("category"), failure.get("error_type"), spec["categories"]))
             if "error_type" in spec and failure.get("error_type") != spec["error_type"]:
                 reasons.append("uncaught error type %r, expected %r" % (failure.get("error_type"), spec["error_type"]))
+            if "exit_status" in spec and outcome == "failed" and obs.process_exit != spec["exit_status"]:
+                reasons.append("failing run exited %s, the contract requires %s" % (obs.process_exit, spec["exit_status"]))
             if "line" in spec:
                 r = _compare_location(failure.get("location"), spec["line"], obs.work_dir)
                 if r:

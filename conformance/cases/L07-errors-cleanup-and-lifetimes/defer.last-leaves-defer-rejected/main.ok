@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    for 0..2 -> i {
+        defer if i == 0 { last; } else { out.writeln("mark"); };
+    }
+    0;
+}

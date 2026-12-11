@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.destroy.async-in-sync-rejected.control",
+  "title": "positive control of L07.destroy.async-in-sync-rejected",
+  "purpose": "The fixture of L07.destroy.async-in-sync-rejected with its one offending expression repaired (`async main() is int {` for `main() is int {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "LIFE.ASYNC-DESTROY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.8",
+    "docs/map/decisions.md#the-end-of-the-program-awaits-an-async-destroy-1367-owners-decision-2026-12-06-option-c"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.destroy.async-in-sync-rejected",
+    "expected_basis": "The program of L07.destroy.async-in-sync-rejected with `async main() is int {` in place of `main() is int {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

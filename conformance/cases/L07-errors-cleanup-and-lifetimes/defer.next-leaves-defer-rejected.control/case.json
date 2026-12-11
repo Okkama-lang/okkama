@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.defer.next-leaves-defer-rejected.control",
+  "title": "positive control of L07.defer.next-leaves-defer-rejected",
+  "purpose": "The fixture of L07.defer.next-leaves-defer-rejected with its one offending expression repaired (`{ out.writeln(\"skip\"); }` for `{ next; }`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "CTRL.NEXT-LAST",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.defer.next-leaves-defer-rejected",
+    "expected_basis": "The program of L07.defer.next-leaves-defer-rejected with `{ out.writeln(\"skip\"); }` in place of `{ next; }`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

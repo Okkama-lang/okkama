@@ -233,6 +233,15 @@ class RunnerBehaviour(unittest.TestCase):
         rec = self.assertStatus("reject", "reject-syntax-check", "FAIL")
         self.assertTrue(any("stage" in r for r in rec["reasons"]))
 
+    def test_failure_exit_status(self):
+        # DEC-06: a failing run's exit status is normative when the case states it.
+        self.suite.add("runtime-one", base_case("runtime-one", expect={"outcome": "failure", "failure": {
+            "stages": ["runtime"], "categories": ["runtime"], "exit_status": 1}, "stdout": {"text": ""}}))
+        self.assertStatus("runtime-one", "runtime-error", "PASS")
+        self.suite.add("runtime-two", base_case("runtime-two", expect={"outcome": "failure", "failure": {
+            "stages": ["runtime"], "categories": ["runtime"], "exit_status": 2}, "stdout": {"text": ""}}))
+        self.assertStatus("runtime-two", "runtime-error", "FAIL")
+
     def test_runtime_error_is_not_uncaught_error(self):
         self.assertStatus("uncaught", "runtime-error", "FAIL")
 

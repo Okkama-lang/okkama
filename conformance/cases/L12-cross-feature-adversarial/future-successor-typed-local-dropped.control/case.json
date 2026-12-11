@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.future-successor-typed-local-dropped.control",
+  "title": "positive control of L12.future-successor-typed-local-dropped",
+  "purpose": "The fixture of L12.future-successor-typed-local-dropped with its one offending expression repaired (`let pending is Counter = Counter(n: 1);` for `let pending is Future<Counter> = Counter(n: 1).bumped();`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "X.FUTURE-SUCCESSOR",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.14",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L12.future-successor-typed-local-dropped",
+    "expected_basis": "The program of L12.future-successor-typed-local-dropped with `let pending is Counter = Counter(n: 1);` in place of `let pending is Future<Counter> = Counter(n: 1).bumped();`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

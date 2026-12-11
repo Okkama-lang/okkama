@@ -158,6 +158,11 @@ Choices the owner's specification left open, settled in the implementation:
   one control. A control that is not accepted means the negative hides a second error: the fixture is repaired,
   never the control loosened. Where check mode cannot contrast (a module without main), the control runs.
 - `rejection.line` 0 is a diagnostic about the whole file (a module without main names no line).
+- DEC-06 in the suite: `expect.failure.exit_status` makes a failing run's status normative; every language
+  failure case states 1, and uncaught errors name the primary's type. Cause and secondary lines stay unasserted.
+- A case that imports a std module outside DEC-09 only because of an unused prelude is cleaned, not twinned
+  (L08.shutdown.outstanding-task-cleanup); where std is really used, a pure twin with async/event takes its
+  place as evidence and the original stays in the release gate.
 - The builtin registry `contracts/builtins.json` is written from Bible appendix B; the compiler's `NAMES` table
   is checked against it, so a builtin cannot be added without a row and a language contract.
 - Contracts whose accepted rule the implementation does not meet yet keep their old cases with a note naming

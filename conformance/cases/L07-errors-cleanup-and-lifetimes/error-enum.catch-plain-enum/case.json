@@ -43,5 +43,6 @@
     "origin": "error handling phase 1 (docs/POC/error-handling.md)",
     "expected_basis": "spec 9.5.1: error enums are thrown and caught by enum type or Error; text() is Type.case(payload, ...) with quoted strings, string() numbers, true/false and Enum.case."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.error-enum.catch-plain-enum.control"
 }

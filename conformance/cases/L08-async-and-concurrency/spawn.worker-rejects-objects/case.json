@@ -53,5 +53,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 18.1: objects, Futures, closures and native handles cannot cross the synchronous worker boundary. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L08.spawn.worker-rejects-objects.control"
 }

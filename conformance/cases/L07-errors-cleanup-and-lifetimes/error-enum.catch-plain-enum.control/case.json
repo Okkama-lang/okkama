@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.error-enum.catch-plain-enum.control",
+  "title": "positive control of L07.error-enum.catch-plain-enum",
+  "purpose": "The fixture of L07.error-enum.catch-plain-enum with its one offending expression repaired (`enum Stage is Error = (` for `enum Stage = (`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.ENUM",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.error-enum.catch-plain-enum",
+    "expected_basis": "The program of L07.error-enum.catch-plain-enum with `enum Stage is Error = (` in place of `enum Stage = (`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

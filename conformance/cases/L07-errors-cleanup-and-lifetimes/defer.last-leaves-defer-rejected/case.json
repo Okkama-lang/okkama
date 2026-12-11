@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.defer.last-leaves-defer-rejected",
+  "title": "last cannot leave a defer for an outer loop",
+  "purpose": "Grid E04.",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "CTRL.NEXT-LAST",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/agents/language.md#7",
+    "docs/OkkamaBible/chapters/en/11-resources.md#11.3",
+    "#1400"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "#1400 E04: as for next; a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L07.defer.next-leaves-defer-rejected.control"
+}

@@ -31,7 +31,8 @@
       ],
       "categories": [
         "runtime"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\nkey a\nvalue 1\nkey b\nvalue 2\nkey a\nvalue 3\n"

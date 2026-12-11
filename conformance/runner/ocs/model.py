@@ -300,8 +300,8 @@ def validate_expect(expect, mode, case_dir):
         _require(mode in ("run", "test"), "runtime failure expectations need run/test mode")
         fail = expect.get("failure")
         _require(isinstance(fail, dict), "failure needs a failure object")
-        _check_stage_categories(fail, "failure", ("runtime",))
-        _require("exit_status" not in expect, "failure status is checked as nonzero, not declared")
+        _check_stage_categories(fail, "failure", ("runtime",), allow_exit=True)
+        _require("exit_status" not in expect, "a run failure states its status as failure.exit_status, not expect.exit_status")
     else:
         err = expect.get("failure") or expect.get("rejection")
         _require(isinstance(err, dict) and not (expect.get("failure") and expect.get("rejection")),
@@ -324,7 +324,7 @@ def validate_expect(expect, mode, case_dir):
                      "artifact expectation file %s missing" % art["file"])
 
 
-def _check_stage_categories(obj, where, allowed_stages, allow_line=False):
+def _check_stage_categories(obj, where, allowed_stages, allow_line=False, allow_exit=False):
     stages = obj.get("stages")
     _require(isinstance(stages, list) and stages and all(s in allowed_stages for s in stages),
              "%s.stages must be a non-empty subset of %s" % (where, allowed_stages))
@@ -334,8 +334,15 @@ def _check_stage_categories(obj, where, allowed_stages, allow_line=False):
     if "error_type" in obj:
         _require(isinstance(obj["error_type"], str) and obj["error_type"], "%s.error_type must be a string" % where)
         _require(cats == ["uncaught-error"], "%s.error_type only applies to uncaught-error" % where)
-    unknown = set(obj) - {"stages", "categories", "error_type", "justification"} - ({"line"} if allow_line else set())
+    unknown = set(obj) - {"stages", "categories", "error_type", "justification"} - ({"line"} if allow_line else set()) \
+        - ({"exit_status"} if allow_exit else set())
     _require(not unknown, "%s has unknown keys %s" % (where, sorted(unknown)))
+    if "exit_status" in obj:
+        # Owner ruling DEC-06 (#1400): the exit status of a failing run is normative (1), with the category and
+        # the type name of the primary error; cause and secondary lines are informative.
+        es = obj["exit_status"]
+        _require(isinstance(es, int) and not isinstance(es, bool) and 1 <= es <= 255,
+                 "%s.exit_status must be 1..255" % where)
     if "line" in obj:
         # Where the first diagnostic must point: a source file of the case and a one-based line. No column:
         # columns move with formatting (#1400, MECH-16). Only a rejection at one stage can name it.

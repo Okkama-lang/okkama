@@ -36,7 +36,9 @@
       ],
       "categories": [
         "uncaught-error"
-      ]
+      ],
+      "error_type": "Oops",
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"

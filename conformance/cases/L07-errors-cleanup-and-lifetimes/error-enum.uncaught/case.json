@@ -31,7 +31,8 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "DatabaseError"
+      "error_type": "DatabaseError",
+      "exit_status": 1
     },
     "stdout": {
       "text": "before\n"

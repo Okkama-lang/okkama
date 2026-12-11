@@ -31,7 +31,8 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "Broken"
+      "error_type": "Broken",
+      "exit_status": 1
     },
     "stdout": {
       "text": "failing body\nmain done\n"
