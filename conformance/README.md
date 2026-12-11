@@ -76,7 +76,12 @@ serves the report and the gate as well. `ocs report` writes `language-report.jso
 revision of each run. `ocs gate --profile language-core` is PASSED only when every required aspect is
 passing on every engine and nothing else is open; each reason it prints is one missing piece of evidence.
 `ocs validate` prints the language scope's counts (contracts, required aspects, missing mappings,
-evidence and cross-surface cases) on every run.
+evidence and cross-surface cases, negatives without `rejection.line` or `control_of`) on every run.
+
+A language negative names where its first diagnostic must point (`expect.rejection.line`, file and line;
+the Rust adapter reports it as `failure.location`) and its positive control (`control_of`, the passing
+case that differs from it in the one offending expression). The gate counts negatives without either as
+open oracle obligations: a negative that fails on an unrelated error is not evidence.
 
 Updating obligations: a new language rule gets a contract with `scope: language`, anchored references
 (`docs/agents/language.md#3.4`, `docs/OkkamaBible/chapters/en/16-enums.md#exhaustiveness`, `#NNNN` for an

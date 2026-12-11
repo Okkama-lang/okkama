@@ -540,6 +540,22 @@ class ContractInventoryValidation(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("aspect boundary has a blanket N/A", out)
 
+    def test_control_of_must_name_a_passing_case(self):
+        neg = base_case("neg", mode="check", expect={"outcome": "reject", "rejection": {
+            "stages": ["check"], "categories": ["semantic"]}}, control_of="L00.missing")
+        s = MiniSuite()
+        try:
+            s.add("ok", base_case("ok"))
+            s.add("neg", neg)
+            p = s.ocs("validate")
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("control_of names unknown case L00.missing", p.stdout)
+            neg["control_of"] = "L00.ok"
+            s.add("neg", neg)
+            p = s.ocs("validate")
+            self.assertEqual(p.returncode, 0, p.stdout)
+        finally:
+            s.close()
 
 
 class LanguageGateBehaviour(unittest.TestCase):
@@ -624,6 +640,21 @@ class LanguageGateBehaviour(unittest.TestCase):
         finally:
             s.close()
 
+    def test_runs_of_one_engine_by_family_merge(self):
+        s = MiniSuite()
+        try:
+            s.add("one", base_case("one"))
+            s.add("two", base_case("two"))
+            a = s.run_engine("jit-a", "jit", extra=("--case", "L00.one"))
+            b = s.run_engine("jit-b", "jit", extra=("--case", "L00.two"))
+            interp = s.run_engine("interp", "interp")
+            rc, out = self.gate(s, [a, b, interp])
+            self.assertEqual(rc, 0, out)
+            rc, out = self.gate(s, [b, interp])
+            self.assertIn("engine jit: 1/2 language cases PASS (1 NOT_RUN)", out)
+        finally:
+            s.close()
+
     def test_runs_of_different_revisions_fail(self):
         s = MiniSuite()
         try:
@@ -652,6 +683,31 @@ class LanguageGateBehaviour(unittest.TestCase):
         finally:
             s.close()
 
+    def test_negatives_need_line_and_control(self):
+        s = MiniSuite()
+        try:
+            s.contracts([contract("T.ONE", invalid="required")])
+            s.add("one", base_case("one"))
+            neg = base_case("neg", mode="check", contracts=[{"contract": "T.ONE", "aspects": ["invalid"]}],
+                            expect={"outcome": "reject", "rejection": {"stages": ["check"], "categories": ["semantic"]}})
+            s.add("neg", neg)
+            rc, out = self.gate(s, self.both(s, behavior="by-mode"))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("oracle obligations incomplete: 1 language negatives without rejection.line, 1 without control_of", out)
+            # The complete fixture: the negative names its line and its positive control.
+            neg["expect"]["rejection"]["line"] = {"file": "main.ok", "line": 4}
+            neg["control_of"] = "L00.one"
+            s.add("neg", neg)
+            jit, interp = self.both(s, behavior="by-mode", env={"OCS_FAKE_LINE": "4"})
+            rc, out = self.gate(s, [jit, interp])
+            self.assertEqual(rc, 0, out + open(os.path.join(interp, "summary.md")).read())
+            # A rejection reported on another line is not the intended check.
+            rc, out = self.gate(s, self.both(s, behavior="by-mode", env={"OCS_FAKE_LINE": "3"}))
+            self.assertNotEqual(rc, 0)
+            self.assertIn("engine jit: 1/2 language cases PASS (1 FAIL)", out)
+        finally:
+            s.close()
+
     def test_report_gives_a_verdict_per_contract_and_engine(self):
         s = MiniSuite()
         try:
@@ -673,6 +729,59 @@ class LanguageGateBehaviour(unittest.TestCase):
             self.assertEqual(doc["engines_reported"], [])
         finally:
             s.close()
+
+
+class LocationJudging(unittest.TestCase):
+    """MECH-16: a rejection names the line its first diagnostic must point at."""
+
+    def judge_with(self, location, line=4):
+        d = tempfile.mkdtemp()
+        try:
+            open(os.path.join(d, "main.ok"), "w").write(SRC_OK)
+            data = base_case("x", mode="check", expect={"outcome": "reject", "rejection": {
+                "stages": ["check"], "categories": ["semantic"], "line": {"file": "main.ok", "line": line}}})
+            model.validate_case_data(data, d)
+            failure = {"stage": "check", "category": "semantic", "message": "x"}
+            if location is not None:
+                failure["location"] = location
+            resp = {"protocol": "ocs-adapter/2", "mode": "check", "outcome": "rejected", "failure": failure}
+            return judge(model.Case(d, data), Observation(response=resp, process_exit=1, work_dir="/w"))
+        finally:
+            shutil.rmtree(d)
+
+    def test_matching_line_passes(self):
+        self.assertEqual(self.judge_with({"file": "/w/main.ok", "line": 4})[0], "PASS")
+        self.assertEqual(self.judge_with({"file": "main.ok", "line": 4})[0], "PASS")
+
+    def test_other_line_fails(self):
+        st, why = self.judge_with({"file": "/w/main.ok", "line": 3})
+        self.assertEqual(st, "FAIL")
+        self.assertIn("first diagnostic at main.ok line 3", why[0])
+
+    def test_other_file_fails(self):
+        st, _ = self.judge_with({"file": "/w/lib.ok", "line": 4})
+        self.assertEqual(st, "FAIL")
+
+    def test_missing_location_fails(self):
+        st, why = self.judge_with(None)
+        self.assertEqual(st, "FAIL")
+        self.assertIn("no diagnostic location", why[0])
+
+    def test_line_past_the_end_is_invalid(self):
+        with self.assertRaises(model.CaseError):
+            self.judge_with({"file": "main.ok", "line": 99}, line=99)
+
+    def test_line_needs_one_stage(self):
+        d = tempfile.mkdtemp()
+        try:
+            open(os.path.join(d, "main.ok"), "w").write(SRC_OK)
+            data = base_case("x", mode="check", expect={"outcome": "reject", "rejection": {
+                "stages": ["parse", "check"], "categories": ["semantic"], "justification": "j",
+                "line": {"file": "main.ok", "line": 1}}})
+            with self.assertRaises(model.CaseError):
+                model.validate_case_data(data, d)
+        finally:
+            shutil.rmtree(d)
 
 
 class ModelValidation(unittest.TestCase):

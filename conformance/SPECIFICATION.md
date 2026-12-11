@@ -58,7 +58,8 @@ about the language alone. It passes only when, for every engine the profile
 names, a run of the same suite tree and the same implementation revision has
 PASS for every mandatory case that is evidence for a `scope: language` contract;
 every required aspect of those contracts has evidence; no such contract is
-unresolved or deferred; and their references resolve. A case that imports a
+unresolved or deferred; their references resolve; and every language negative
+names its diagnostic line and its positive control (§5). A case that imports a
 standard module outside the profile's `std_allow_list`, or needs an environment
 outside its `environment_within`, is cross-surface: it is not evidence for a
 language rule. `ocs report` writes the per-rule, per-engine verdicts.
@@ -122,8 +123,16 @@ validator the runner executes. Required keys: `schema`, `id`, `title`,
 `purpose`, `level`, `contracts` (contract id + aspects), `mode`, `sources`,
 `entry`, `expect`, `spec_refs`, `budget.timeout_s`, `provenance.origin`,
 `provenance.expected_basis`, `status`. Optional: `support`, `args`, `stdin`,
-`env`, `requires`, `harness`, `notes`, `defects`.
+`env`, `requires`, `harness`, `notes`, `defects`, `control_of`.
 
+* `expect.rejection.line` (`{file, line}`) names the source file and one-based
+  line of the first diagnostic of a rejection at one stage. The adapter reports
+  it as `failure.location`; a missing or different location fails the case. It
+  proves that a negative reaches the intended check; there is no column, because
+  columns move with formatting.
+* `control_of` names the passing case that differs from this negative in the one
+  offending expression (its positive control). It must exist, succeed and share
+  a contract with the negative.
 
 * `sources` lists the module files passed to the implementation (several
   files of one module form a multi-file module); `support` lists imported or

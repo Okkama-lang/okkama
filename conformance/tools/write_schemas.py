@@ -73,7 +73,7 @@ case = {
             "outcome": {"enum": list(model.OUTCOMES)},
             "exit_status": {"type": "integer", "minimum": 0, "maximum": 255},
             "stdout": output_spec(), "stderr": output_spec(),
-            "rejection": stage_spec(("parse", "check")),
+            "rejection": stage_spec(("parse", "check"), line=True),
             "failure": stage_spec(model.STAGES),
             "artifacts": {"type": "array", "items": {"type": "object", "required": ["path"]}},
             "justification": {"type": "string"}}},
@@ -85,6 +85,7 @@ case = {
         "notes": {"type": "string"},
         "defects": {"type": "array", "items": {"type": "string", "pattern": "^DEF-[0-9]{3}$"}},
         "features": {"type": "array", "items": {"type": "string"}},
+        "control_of": {"type": "string", "pattern": model.ID_RE.pattern},
     }}
 request = {"$schema": D, "$id": "ocs-adapter-request/2", "title": "Adapter request", "type": "object",
            "required": ["protocol", "mode", "sources", "args", "cwd", "stdlib_root", "timeout_s"], "additionalProperties": False,
@@ -103,7 +104,9 @@ response = {"$schema": D, "$id": "ocs-adapter-response/2", "title": "Adapter res
                            "failure": {"type": "object", "required": ["stage", "category"], "properties": {
                                "stage": {"enum": list(model.STAGES)},
                                "category": {"enum": list(model.CATEGORIES) + ["unclassified", "internal"]},
-                               "error_type": {"type": "string"}, "message": {"type": "string"}, "raw": {"type": "string"}}},
+                               "error_type": {"type": "string"}, "message": {"type": "string"}, "raw": {"type": "string"},
+                               "location": {"type": "object", "required": ["file", "line"], "properties": {
+                                   "file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}}}}},
                            "adapter": {"type": "object"}, "elapsed_ms": {"type": "integer"}}}
 config = {"$schema": D, "$id": "ocs-adapter-config/2", "title": "Adapter configuration", "type": "object",
           "required": ["schema", "protocol", "name", "command"],

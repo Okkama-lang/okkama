@@ -99,6 +99,22 @@
         },
         "raw": {
           "type": "string"
+        },
+        "location": {
+          "type": "object",
+          "required": [
+            "file",
+            "line"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },

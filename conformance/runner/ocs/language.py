@@ -17,7 +17,8 @@ The report gives, per contract, aspect and engine, one verdict:
 
 The gate (`ocs gate --profile language-core`) passes only when every engine the profile names has a run of
 the same suite tree and implementation revision, every required aspect is passing on every engine, no
-language contract is unresolved or deferred, and the inventory and its references validate.
+language contract is unresolved or deferred, the inventory and its references validate, and every language
+negative names its diagnostic line and its positive control (MECH-16).
 """
 
 import json
@@ -137,6 +138,15 @@ class Scope(object):
                     out.append("%s [%s]" % (cid, a))
         return out
 
+    def negatives(self):
+        return [c for c in self.required_cases().values() if c["expect"]["outcome"] == "reject"]
+
+    def oracle_obligations(self):
+        neg = self.negatives()
+        no_line = sorted(c.id for c in neg if "line" not in c["expect"]["rejection"])
+        no_control = sorted(c.id for c in neg if not c.get("control_of"))
+        return no_line, no_control
+
     def open_status(self):
         return sorted("%s (%s)" % (cid, c.get("status")) for cid, c in self.contracts.items()
                       if c.get("status") in ("unresolved", "deferred"))
@@ -158,7 +168,12 @@ def group_runs(loaded):
     for summary, records in loaded:
         e = engines.setdefault(run_engine(summary), {"runs": [], "records": {}})
         e["runs"].append(summary)
-        e["records"].update(records)
+        for cid, rec in records.items():
+            # A run filtered to some families records NOT_RUN for the rest: an executed record of another
+            # run of the same engine wins over that placeholder.
+            if rec.get("status") == "NOT_RUN" and cid in e["records"]:
+                continue
+            e["records"][cid] = rec
     return engines
 
 
@@ -195,6 +210,7 @@ def build_report(scope, engines, suite_tree, suite_git):
             row["verdict"][e] = worst(vs) if vs else "passing"
             totals[e][row["verdict"][e]] += 1
         rows.append(row)
+    no_line, no_control = scope.oracle_obligations()
     runs = {e: [{"suite_tree_sha256": r.get("suite_tree_sha256"), "suite_git": r.get("suite_git"),
                  "implementation": (r.get("adapter", {}).get("info", {}) or {}).get("revision"),
                  "adapter": r.get("adapter", {}).get("name"), "overrides": r.get("adapter", {}).get("overrides"),
@@ -214,6 +230,9 @@ def build_report(scope, engines, suite_tree, suite_git):
                                 if c["aspects"].get(a) == "required"),
         "missing_mappings": scope.gaps(),
         "cross_surface_cases": {k: v for k, v in sorted(scope.cross_surface.items())},
+        "negatives": len(scope.negatives()),
+        "negatives_without_line": no_line,
+        "negatives_without_control": no_control,
         "open_contracts": scope.open_status(),
         "totals": totals,
         "contracts": rows,
@@ -233,6 +252,8 @@ def render_report_md(doc):
                 r["profile"], r["started_utc"]))
     out.append("- Contracts in scope: %d; required aspects: %d; missing mappings: %d" % (
         doc["contracts_in_scope"], doc["required_aspects"], len(doc["missing_mappings"])))
+    out.append("- Language negatives: %d; without `rejection.line`: %d; without `control_of`: %d" % (
+        doc["negatives"], len(doc["negatives_without_line"]), len(doc["negatives_without_control"])))
     out.append("- Cross-surface cases (not counted as language evidence): %d" % len(doc["cross_surface_cases"]))
     if doc["open_contracts"]:
         out.append("- Unresolved or deferred language contracts: %s" % ", ".join(doc["open_contracts"]))
@@ -322,4 +343,8 @@ def gate_reasons(scope, engines, current_tree, contract_errors):
         if passed != len(required):
             reasons.append("engine %s: %d/%d language cases PASS (%s)" % (e, passed, len(required), ", ".join(
                 "%d %s" % (n, s) for s, n in sorted(counts.items()) if s != "PASS")))
+    no_line, no_control = scope.oracle_obligations()
+    if no_line or no_control:
+        reasons.append("oracle obligations incomplete: %d language negatives without rejection.line, "
+                       "%d without control_of" % (len(no_line), len(no_control)))
     return reasons

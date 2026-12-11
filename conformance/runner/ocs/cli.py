@@ -132,6 +132,18 @@ def cmd_validate(args):
         errors.append("contracts/discrepancy-ledger.json is missing")
     ref_errors, stale_outside = reference_problems(contracts, rep.cases)
     errors.extend(ref_errors)
+    by_id = {c.id: c for c in rep.cases}
+    for case in rep.cases:
+        twin = case.get("control_of")
+        if twin is None:
+            continue
+        other = by_id.get(twin)
+        if other is None:
+            errors.append("%s: control_of names unknown case %s" % (case.id, twin))
+        elif other["expect"]["outcome"] != "success":
+            errors.append("%s: control_of %s is not a passing case" % (case.id, twin))
+        elif not set(case.contract_ids()) & set(other.contract_ids()):
+            errors.append("%s: control_of %s shares no contract with it" % (case.id, twin))
     print("cases: %d (%d mandatory)" % (len(rep.cases), sum(1 for c in rep.cases if c.mandatory)))
     print("contracts: %d" % len(contracts))
     print("profiles: %s" % ", ".join(sorted(profiles)))
@@ -140,11 +152,13 @@ def cmd_validate(args):
     lang_profiles = [p for p in profiles.values() if p.data["kind"] == "language-gate"]
     for p in lang_profiles:
         scope = lang.Scope(p, contracts, rep.cases, default_stdlib_root())
+        no_line, no_control = scope.oracle_obligations()
         print("language scope (%s): %d contracts, %d required aspects, %d missing mappings, %d evidence cases, "
-              "%d cross-surface cases" % (
+              "%d cross-surface cases; negatives %d (%d without rejection.line, %d without control_of)" % (
                   p.name, len(scope.contracts), sum(1 for c in scope.contracts.values() for a in c["aspects"].values()
                                                     if a == "required"),
-                  len(scope.gaps()), len(scope.required_cases()), len(scope.cross_surface)))
+                  len(scope.gaps()), len(scope.required_cases()), len(scope.cross_surface), len(scope.negatives()),
+                  len(no_line), len(no_control)))
     if stale_outside:
         print("stale references outside the language scope (reported, not gated): %d" % len(stale_outside))
     if errors:
