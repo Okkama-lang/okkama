@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-symmetric-payloads",
+  "title": "Both explicit payload constructors compare tags then fields",
+  "purpose": "DEC-04: both constructors require their own comparable fields; different tags are unequal, equal tags compare their fields, and both operands execute once left to right.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "false\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\nleft\nright\nleft\nright\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 DEC-04 owner clarification, 2026-12-12, comment in #1348",
+    "expected_basis": "DEC-04: both constructors require their own comparable fields; different tags are unequal, equal tags compare their fields, and both operands execute once left to right."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

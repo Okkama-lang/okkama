@@ -1,0 +1,37 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-symmetric-opaque-right-ne.control",
+  "title": "Positive control: opaque-right !=",
+  "purpose": "The negative fixture with only its comparison repaired: the left explicit payload-free constructor selects tag equality.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 DEC-04 owner clarification, 2026-12-12, comment in #1348",
+    "expected_basis": "The negative fixture with only its comparison repaired: the left explicit payload-free constructor selects tag equality."
+  },
+  "status": "mandatory"
+}

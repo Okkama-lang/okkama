@@ -5,7 +5,7 @@ fn messages(text: &str) -> Vec<String> {
     let source = SourceFile::new("equality.ok", format!("module app v1.0.0; {text}")).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
     let program = syntax::prune::desugar_test_items(program);
-    match analysis::analyze_mode(vec![SourceModule { path: "app".into(), program: &program, imports: vec![] }], 1, true) {
+    match analysis::analyze_mode(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }], 1, true) {
         Ok(_) => vec![],
         Err(errors) => errors.into_iter().map(|error| error.message).collect(),
     }
@@ -75,10 +75,50 @@ fn constructor_table_both_sides_and_operators() {
         }
         accepts(&format!("main() is int {{ let a is Maybe<int> = Maybe.some(1); let b is Maybe<int> = Maybe.none; a {op} b; 0; }}"));
     }
-    // Both constructors: the right one selects the case, even if the left has opaque payload.
-    accepts(&format!("{PAYMENT} main() is int {{ PaymentResult.accepted(1) == PaymentResult.pending; 0; }}"));
-    refuses(&format!("{PAYMENT} main() is int {{ PaymentResult.pending == PaymentResult.accepted(1); 0; }}"), "accepted(payment)");
     accepts("main() is int { let p is Presence<any> = Presence.missing; p == Presence.missing; 0; }");
+}
+
+#[test]
+fn dec04_payload_free_constructor_on_either_side_selects_tags_only() {
+    for op in ["==", "!="] {
+        for (left, right) in [("PaymentResult.pending", "PaymentResult.accepted(1)"), ("PaymentResult.accepted(1)", "PaymentResult.pending")] {
+            accepts(&format!("{PAYMENT} main() is int {{ {left} {op} {right}; 0; }}"));
+        }
+        // Tag-only equality must not introduce a generic payload obligation (#1350).
+        for (left, right) in [("Maybe<T>.none", "Maybe.some(value)"), ("Maybe.some(value)", "Maybe<T>.none")] {
+            accepts(&format!("object Tags<T> {{ Tags(); eq(value is T) is bool {{ {left} {op} {right}; }} }} main() is int {{ let instance is Tags<any> = Tags(); 0; }}"));
+        }
+    }
+}
+
+#[test]
+fn dec04_both_payload_constructors_require_their_own_fields() {
+    let decl = "enum E = (end, bad(value is any), other(value is any), good(value is string));";
+    for op in ["==", "!="] {
+        for (left, right) in [("E.bad(1)", "E.other(2)"), ("E.other(2)", "E.bad(1)"), ("E.bad(1)", "E.bad(2)"), ("E.bad(2)", "E.bad(1)"), ("E.bad(1)", "E.good(\"x\")"), ("E.good(\"x\")", "E.bad(1)")] {
+            refuses(&format!("{decl} main() is int {{ {left} {op} {right}; 0; }}"), "→ any");
+        }
+        // Even unequal tags require the second constructor's generic payload.
+        let decl = format!("object Values<T> {{ Values(); eq(value is T) is bool {{ Choice<T>.good(\"x\") {op} Choice.bad(value); }} }} enum Choice<T> = (good(value is string), bad(value is T));");
+        refuses(&format!("{decl} main() is int {{ let instance is Values<any> = Values(); 0; }}"), "Choice.bad(value) → any");
+        accepts(&format!("{decl} main() is int {{ let instance is Values<int> = Values(); 0; }}"));
+    }
+}
+
+#[test]
+fn dec04_explicit_type_arguments_and_grouping_select_cases() {
+    let decl = "enum Reading<T> = (missing, value(item is T), opaque(item is any)); role Pricing { price() is int; } object P does Pricing { P(); price() is int { 1; } }";
+    for op in ["==", "!="] {
+        for (bound, constructor) in [("Maybe<Pricing>", "Maybe<Pricing>.none"), ("Reading<int>", "Reading<int>.missing"), ("Maybe<any>", "(Maybe<any>.none)"), ("PaymentResult", "(PaymentResult.rejected(\"x\"))")] {
+            for expression in [format!("v {op} {constructor}"), format!("{constructor} {op} v")] {
+                accepts(&format!("{PAYMENT} {decl} object Check {{ Check(); eq(v is {bound}) is bool {{ {expression}; }} }} main() is int {{ 0; }}"));
+            }
+        }
+        accepts(&format!("main() is int {{ let m is Maybe<any> = Maybe.none; m {op} (Maybe.none); 0; }}"));
+        for expression in [format!("(PaymentResult.accepted(1)) {op} PaymentResult.rejected(\"x\")"), format!("PaymentResult.rejected(\"x\") {op} (PaymentResult.accepted(1))")] {
+            refuses(&format!("{PAYMENT} main() is int {{ {expression}; 0; }}"), "accepted(payment)");
+        }
+    }
 }
 
 #[test]
@@ -91,8 +131,8 @@ fn bindings_and_calls_do_not_select_a_case() {
 
 #[test]
 fn qualified_constructors_resolve_without_treating_value_members_as_constructors() {
-    let library = SourceFile::new("model.ok", format!("module model v1.0.0; {PAYMENT}")).unwrap();
-    let library = syntax::parse(&library, &ParseOptions::default()).unwrap();
+    let library_source = SourceFile::new("model.ok", format!("module model v1.0.0; {PAYMENT}")).unwrap();
+    let library = syntax::parse(&library_source, &ParseOptions::default()).unwrap();
     for (expression, allowed) in [
         ("p == model.PaymentResult.pending", true),
         ("model.PaymentResult.rejected(\"x\") != p", true),
@@ -101,8 +141,8 @@ fn qualified_constructors_resolve_without_treating_value_members_as_constructors
         let source = SourceFile::new("qualified.ok", format!("module app v1.0.0; import \"model\"; main() is int {{ let p = model.PaymentResult.pending; {expression}; 0; }}")).unwrap();
         let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
         let result = analysis::analyze(vec![
-            SourceModule { path: "model".into(), program: &library, imports: vec![] },
-            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|i| (0, i)).collect() },
+            SourceModule { path: "model".into(), program: &library, imports: vec![], source: Some(&library_source) },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|i| (0, i)).collect(), source: Some(&source) },
         ]);
         if allowed {
             assert!(result.is_ok(), "{expression}: {:?}", result.err());
@@ -216,7 +256,8 @@ fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
     use okkama_compiler::{codegen, ir, lowering};
     let text = r#"module app v1.0.0;
         import "async/atomic" take Atomic;
-        enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string));
+        enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string), cancelled(reason is string));
+        enum Reading<T> = (missing, value(item is T), opaque(item is any));
         enum Expr = (end, number(n is int), more(children is @Expr));
         enum Pair = (end, values(first is int, second is string));
         enum Recursive = (end, text(value is string), more(children is @Recursive), bad(value is any));
@@ -226,6 +267,8 @@ fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
             Effects(:log);
             left() is PaymentResult { log.replace(log.value() + "L"); PaymentResult.pending; }
             argument() is string { log.replace(log.value() + "R"); "error"; }
+            text(label is string) is string { log.replace(log.value() + label); label; }
+            opaque() is any { log.replace(log.value() + "O"); 1; }
         }
         main() is int {
             let p = PaymentResult.accepted(1);
@@ -238,10 +281,32 @@ fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
             confirm !(r == PaymentResult.rejected("other")) && !(PaymentResult.rejected("other") == r);
             confirm !(p == PaymentResult.rejected("error")) && PaymentResult.rejected("error") != p;
             confirm PaymentResult.accepted(1) != PaymentResult.pending;
+            confirm PaymentResult.pending != PaymentResult.accepted(1);
+            confirm !(PaymentResult.pending == PaymentResult.accepted(1));
+            confirm !(PaymentResult.accepted(1) == PaymentResult.pending);
+            confirm PaymentResult.rejected("x") == PaymentResult.rejected("x");
+            confirm !(PaymentResult.rejected("x") != PaymentResult.rejected("x"));
+            confirm PaymentResult.rejected("x") != PaymentResult.rejected("y");
+            confirm PaymentResult.rejected("y") != PaymentResult.rejected("x");
+            confirm !(PaymentResult.rejected("x") == PaymentResult.rejected("y"));
+            confirm !(PaymentResult.rejected("y") == PaymentResult.rejected("x"));
+            confirm PaymentResult.rejected("x") != PaymentResult.cancelled("x");
+            confirm PaymentResult.cancelled("x") != PaymentResult.rejected("x");
+            confirm !(PaymentResult.rejected("x") == PaymentResult.cancelled("x"));
+            confirm !(PaymentResult.cancelled("x") == PaymentResult.rejected("x"));
+            let reading is Reading<int> = Reading.opaque(1);
+            confirm Reading<int>.missing != reading && reading != Reading<int>.missing;
+            confirm !(Reading<int>.missing == reading) && !(reading == Reading<int>.missing);
+            confirm (PaymentResult.rejected("x")) == PaymentResult.rejected("x");
+            confirm PaymentResult.rejected("x") == (PaymentResult.rejected("x"));
             let opaque is any = 1;
             let m is Maybe<any> = Maybe.some(opaque);
             confirm m != Maybe.none && Maybe<any>.none != m;
             confirm !(m == Maybe.none) && !(Maybe<any>.none == m);
+            confirm m != (Maybe.none) && (Maybe<any>.none) != m;
+            confirm !(m == (Maybe.none)) && !((Maybe<any>.none) == m);
+            confirm (Maybe<any>.none) != (Maybe<any>.some(opaque));
+            confirm (Maybe<any>.some(opaque)) != (Maybe<any>.none);
             let absent is Maybe<any> = Maybe.none;
             confirm absent == Maybe.none && Maybe<any>.none == absent;
             let a is Maybe<int> = Maybe.some(1);
@@ -273,6 +338,19 @@ fn constructor_values_and_effects_on_both_engines_with_and_without_passes() {
             log.replace("");
             confirm PaymentResult.rejected(effects.argument()) != effects.left();
             confirm log.value() == "RL";
+            log.replace("");
+            confirm PaymentResult.pending != PaymentResult.accepted(effects.opaque());
+            confirm PaymentResult.accepted(effects.opaque()) != PaymentResult.pending;
+            confirm !(PaymentResult.pending == PaymentResult.accepted(effects.opaque()));
+            confirm !(PaymentResult.accepted(effects.opaque()) == PaymentResult.pending);
+            confirm log.value() == "OOOO";
+            log.replace("");
+            confirm PaymentResult.rejected(effects.text("L")) != PaymentResult.cancelled(effects.text("R"));
+            confirm !(PaymentResult.cancelled(effects.text("L")) == PaymentResult.rejected(effects.text("R")));
+            confirm log.value() == "LRLR";
+            log.replace("");
+            confirm PaymentResult.rejected(effects.argument()) == PaymentResult.rejected(effects.argument());
+            confirm log.value() == "RR";
             0;
         }"#;
     let source = SourceFile::new("values.ok", text).unwrap();
@@ -379,10 +457,10 @@ fn generic_obligations_include_annotations_without_construction_and_enum_role_si
 
 #[test]
 fn generic_diagnostics_name_first_use_path_and_actionable_span() {
-    let text = format!("module app v1.0.0; object Holder<T> {{ has item is T; Holder(:item); }} object Compared<T> {{ Compared(); equal(a is Holder<T>, b is Holder<T>) is bool {{ a == b; }} }} main() is int {{ let bad is Compared<any> = panic \"unused\"; 0; }}");
+    let text = "module app v1.0.0; object Holder<T> { has item is T; Holder(:item); } object Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { a == b; } } main() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
     let source = SourceFile::new("diagnostic.ok", text.clone()).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
-    let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![] }]).unwrap_err();
+    let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]).unwrap_err();
     let error = errors.iter().find(|error| error.message.contains("is compared")).unwrap();
     assert_eq!(&text[error.span.range()], "Compared<any>");
     assert!(!error.unsupported && !error.internal);

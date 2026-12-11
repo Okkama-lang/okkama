@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-symmetric-opaque-same-ne",
+  "title": "Both payload constructors require their own fields: opaque-same !=",
+  "purpose": "DEC-04: neither payload constructor is payload-free, so each selected case must have comparable fields, even for different tags.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.COMPOSITE-EQUALITY",
+      "aspects": [
+        "invalid",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1349 DEC-04 owner clarification, 2026-12-12, comment in #1348",
+    "expected_basis": "DEC-04: neither payload constructor is payload-free, so each selected case must have comparable fields, even for different tags."
+  },
+  "status": "mandatory",
+  "control_of": "L02.equality.static-symmetric-opaque-same-ne.control"
+}

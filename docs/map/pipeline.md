@@ -28,8 +28,9 @@ object/variant declaration summaries reach a finite fixpoint, recording a fixed 
 and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.
 `expr.rs`, `builtin.rs` and `call.rs` share this query for binary operators, value patterns,
 array membership/search, array subtraction and test.is/isnt. `variants.rs` recognizes direct
-constructors from the binary AST boundary and compares tags plus only the selected payload;
-recursive payload fields use general deep equality. `consts.rs` checks the original AST
+constructors from the binary AST boundary. DEC-04 selects tag-only equality for an explicit
+payload-free constructor on either side; otherwise each explicit constructor owes its own
+case, and matching tags compare that payload. Recursive payload fields use general deep equality. `consts.rs` checks the original AST
 before evaluation. The role policy stays Allowed until #1352. #1350 records first comparison witnesses on
 parameters and propagates declaration obligations over written/inferred specializations
 after all bodies. An Atomic CAS call (or bound CAS extraction) checks its payload without

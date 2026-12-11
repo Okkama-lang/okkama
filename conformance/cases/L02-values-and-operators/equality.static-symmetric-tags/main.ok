@@ -1,0 +1,16 @@
+module ocs/equality v1.0.0;
+import "io/stdout" take Stdout;
+enum PaymentResult = (pending, accepted(payment is any), rejected(reason is string), cancelled(reason is string));
+object Effects {
+    Effects();
+    opaque() is any { Stdout().writeln("opaque"); 1; }
+}
+main() is int {
+    Stdout().writeln((PaymentResult.pending == PaymentResult.accepted(1)).string());
+    Stdout().writeln((PaymentResult.accepted(1) == PaymentResult.pending).string());
+    Stdout().writeln((PaymentResult.pending != PaymentResult.accepted(1)).string());
+    Stdout().writeln((PaymentResult.accepted(1) != PaymentResult.pending).string());
+    confirm PaymentResult.pending != PaymentResult.accepted(Effects().opaque());
+    confirm PaymentResult.accepted(Effects().opaque()) != PaymentResult.pending;
+    0;
+}

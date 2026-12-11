@@ -36,6 +36,37 @@ List: scratchpad probe-types/lost-table.txt of this session (not kept).
 
 Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
 CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
+## #1349 DEC-04 follow-up — feature/1349-equality (2026-12-12)
+
+Worktree p-0790-1349, after #1349/#1350 and merge of release/079. Uncommitted.
+
+- [x] Symmetric binary constructor selection: either payload-free constructor selects
+  tag-only equality; otherwise both explicit payload cases require their own fields.
+  General consumers, RolePolicy, runtime representation and once-only left-to-right
+  evaluation remain unchanged. Type arguments/grouping were already recognized.
+- [x] Three new Rust characterization groups fail on the prior implementation at the
+  intended comparisons. `--test equality`: 28/28 pass, including JIT/interpreter and
+  passes none/all, generic obligations for both cases, values and side-effect order.
+- [x] Adapt equality test helpers and the comparability unit fixture to SourceModule's
+  new `source` field from release/079; without this the existing test target did not compile.
+- [x] Author 3 OCS run cases and 12 check-reject/control pairs (`static-symmetric*`,
+  `static-explicit-forms`), with stdout, exact rejection lines and authority anchors.
+- [x] Offline compiler clippy `--test equality -- -D warnings` passes; unit filter
+  `--lib growing_comparability_summary` passes 1/1. Clippy's pre-existing useless
+  format! in the touched diagnostic fixture was replaced with a string literal.
+- [x] `./ocs validate` passes (1479 cases). All 66 selected L02.equality cases pass
+  on JIT and interpreter (`SPARROW_CORE_INTERPRET=1`, timeout-scale 4), including
+  all 27 new cases. All 12 new refusals report the intended opaque payload at
+  main.ok:4. Full-release exits 1 because 1413 unrelated cases are NOT_RUN.
+  Reports: t-0790-1349/ocs-dec04 and t-0790-1349/ocs-dec04-interpreter.
+- [x] Decisions/pipeline maps updated; `python3 tools/map/gen.py` regenerated files.md.
+
+Minor fixture adjustments: generic constructors receive an already typed any, and
+left payload-free generic constructors use explicit arguments when no context exists.
+The first cold adapter run timed out during its build and the initial explicit-forms
+fixture had an any/int inference conflict; both were corrected and the runs repeated.
+No pending DEC-04 work, commits, CHANGELOG edits, push, fmt or role-policy changes.
+
 
 ## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
 
