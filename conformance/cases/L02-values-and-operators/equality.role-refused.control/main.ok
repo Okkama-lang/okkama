@@ -13,7 +13,7 @@ main() is int {
     let o = Order(pricing: r);
     let m is Maybe<Pricing> = Maybe.some(r);
     let absent is Maybe<Pricing> = Maybe.none;
-    confirm r.price() == o.pricing.price();
+    confirm r.price() == P().price();
     Stdout().writeln("unreachable");
     0;
 }
