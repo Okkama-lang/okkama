@@ -19,6 +19,15 @@ module cli/command v1.0.0;
 // CliFailure with its index; reading a name nothing declares is
 // UndeclaredCliName, a mistake in the program. Values can also be layered over
 // configuration through settings().
+//
+// A CliFailure is the user's to fix: answer it with one line and a hint, not a
+// trace. Its message ends with the declared spelling the token clearly meant,
+// if one did ("unknown short option; did you mean --priority?").
+//
+//     catch CliFailure.detailed(index, token, message) {
+//         Stderr().write("todo: " + token + ": " + message + "\nTry 'todo --help'.\n");
+//         2;
+//     }
 
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
@@ -1084,7 +1093,11 @@ hidden object CliParsing {
                 position.replace(at + 1);
             }
             else {
-                throw CliFailure.detailed(at, token, "unknown option");
+                throw CliFailure.detailed(
+                    at,
+                    token,
+                    "unknown option" + self.option_hint(token: token, exact: false)
+                );
             }
         }
         else {
@@ -1117,7 +1130,10 @@ hidden object CliParsing {
                             else throw CliFailure.detailed(
                                 at,
                                 token,
-                                "value option must be final in a short cluster"
+                                "value option must be final in a short cluster" + self.option_hint(
+                                    token: token,
+                                    exact: true
+                                )
                             );
                         self.following_value(syntax.value().options().item(option), at);
                     }
@@ -1125,10 +1141,54 @@ hidden object CliParsing {
                         self.flag(syntax.value().flags().item(flag));
                     }
                     else {
-                        throw CliFailure.detailed(at, token, "unknown short option");
+                        throw CliFailure.detailed(
+                            at,
+                            token,
+                            "unknown short option" + self.option_hint(token: token, exact: false)
+                        );
                     }
                 }
             }
+        }
+    }
+
+    // "; did you mean --name?" when one declared option or flag is clearly
+    // what token meant (#1403), else "". exact: only the token with other
+    // dashes, as for -interface read as the cluster -i nterface.
+    hidden option_hint(token is string, exact is bool) is string {
+        let declared = syntax.value();
+        let options = declared.options();
+        let flags = declared.flags();
+        let option_names is @string = (0..options.size()).map() -> index {
+            options.item(index)::Spec::name;
+        };
+        let flag_names is @string = (0..flags.size()).map() -> index {
+            flags.item(index)::Spec::name;
+        };
+        let meant = CliSuggestion(names: option_names + flag_names, exact: exact).meant(
+            token.split("=").first()
+        );
+        if meant == "" {
+            "";
+        }
+        else {
+            "; did you mean --" + meant + "?";
+        }
+    }
+
+    // "; did you mean name?" when one child command is clearly what token
+    // meant (#1403), else "".
+    hidden command_hint(token is string) is string {
+        let children = command.value().commands();
+        let names is @string = (0..children.size()).map() -> index {
+            children[index]::Spec::name;
+        };
+        let meant = CliSuggestion(names: names, exact: false).meant(token);
+        if meant == "" {
+            "";
+        }
+        else {
+            "; did you mean " + meant + "?";
         }
     }
 
@@ -1189,7 +1249,12 @@ hidden object CliParsing {
                     old;
                 }
             };
-            confirm found >= 0 else throw CliFailure.detailed(at, token, "unknown child command");
+            confirm found >= 0
+                else throw CliFailure.detailed(
+                    at,
+                    token,
+                    "unknown child command" + self.command_hint(token)
+                );
             let selected = children[found];
             path.replace(path.value() + [selected]);
             command.replace(selected);
@@ -1258,7 +1323,151 @@ hidden object CliParsing {
 }
 
 // An argument that cannot be read; index, token and message say which and why.
+// When one declared name is clearly what the token meant, the message ends
+// with it: "unknown short option; did you mean --interface?" (#1403).
 enum CliFailure is Error = (detailed(index is int, token is string, message is string));
+
+// The one declared name a mistyped word most likely meant (#1403). Leading
+// dashes do not count, so -interface and ---interface both mean interface;
+// otherwise a name is near when at most two edits away, and at most one edit
+// for a name under six letters, none under three. The name nearest the word is
+// the answer only when no other name is as near; "" when no name is near.
+// exact: only a name equal to the word without its dashes.
+hidden object CliSuggestion {
+    has names is @string;
+    has exact is bool;
+
+    CliSuggestion(:names, :exact);
+
+    meant(token is string) is string {
+        let word = self.codes(self.undashed(token));
+        if word.size() == 0 || word.size() > 128 {
+            "";
+        }
+        else {
+            let best = names.reduce(CliNearest(name: "", distance: 3, ties: 0)) -> nearest, name {
+                let spelled = self.codes(name);
+                let bound = if exact {
+                    0;
+                }
+                else if spelled.size() >= 6 {
+                    2;
+                }
+                else if spelled.size() >= 3 {
+                    1;
+                }
+                else {
+                    0;
+                };
+                let gap = if spelled.size() > word.size() {
+                    spelled.size() - word.size();
+                }
+                else {
+                    word.size() - spelled.size();
+                };
+                if gap > bound {
+                    nearest;
+                }
+                else {
+                    let distance = self.distance(word, spelled);
+                    if distance > bound || distance > nearest.distance() {
+                        nearest;
+                    }
+                    else if distance == nearest.distance() {
+                        CliNearest(
+                            name: nearest.name(),
+                            distance: distance,
+                            ties: nearest.ties() + 1
+                        );
+                    }
+                    else {
+                        CliNearest(name: name, distance: distance, ties: 1);
+                    }
+                }
+            };
+            if best.ties() == 1 {
+                best.name();
+            }
+            else {
+                "";
+            }
+        }
+    }
+
+    hidden undashed(token is string) is string {
+        let codes = self.codes(token);
+        let dashes = (0..codes.size()).reduce(0) -> count, index {
+            if count == index && codes[index] == 45 {
+                count + 1;
+            }
+            else {
+                count;
+            }
+        };
+        token.slice(dashes, token.length());
+    }
+
+    hidden codes(text is string) is @int {
+        let bytes = Utf8Encoded(text).bytes();
+        let codes is @int = (0..bytes.size()).map() -> index {
+            bytes[index].int();
+        };
+        codes;
+    }
+
+    // Levenshtein distance, one row at a time.
+    hidden distance(left is @int, right is @int) is int {
+        let first is @int = (0..right.size() + 1).map() -> index {
+            index;
+        };
+        let start is @int = [];
+        let final_row = (0..left.size()).reduce(first) -> previous, row {
+            (0..right.size()).reduce(start + [row + 1]) -> current, column {
+                let cost = if left[row] == right[column] {
+                    0;
+                }
+                else {
+                    1;
+                };
+                current + [
+                    self.least(
+                        self.least(previous[column + 1] + 1, current[column] + 1),
+                        previous[column] + cost
+                    )
+                ];
+            };
+        };
+        final_row[right.size()];
+    }
+
+    hidden least(left is int, right is int) is int {
+        if left < right {
+            left;
+        }
+        else {
+            right;
+        }
+    }
+}
+
+hidden object CliNearest {
+    has name is string;
+    has distance, ties is int;
+
+    CliNearest(:name, :distance, :ties);
+
+    name() is string {
+        name;
+    }
+
+    distance() is int {
+        distance;
+    }
+
+    ties() is int {
+        ties;
+    }
+}
 
 // The shells completion scripts are written for.
 enum CompletionShell = (bash, zsh, fish);
@@ -1697,6 +1906,82 @@ test "bad arguments are refused with their index" {
         "1 missing required operand: TO",
         "2 unexpected operand",
         "2 scalar option repeated",
+    ]);
+}
+
+test "a refusal names the declared spelling it clearly meant, and only then" {
+    let serve = CliCommand(
+        name: "serve",
+        options: [
+            Option(name: "interface"),
+            Option(name: "port", short: "p"),
+            Option(name: "ports")
+        ],
+        flags: [Flag(name: "verbose", short: "v")],
+    );
+    let refusals is @string = [
+        ["-interface", "cli"],
+        ["---interface", "cli"],
+        ["--interfce", "cli"],
+        ["--interfase=cli"],
+        ["-verbose"],
+        ["--verbsoe"],
+        ["--colour"],
+        ["--port", "1", "--prt", "2"],
+        ["--portz", "1"],
+        ["-x"],
+        ["-pinterface"],
+        ["-pinterfase"]
+    ].map() -> arguments {
+        try {
+            serve.invocation(arguments);
+            "accepted";
+        }
+        catch CliFailure.detailed(index, token, message) {
+            index.string() + " " + token + ": " + message;
+        };
+    };
+    test.is(refusals, [
+        "0 -interface: unknown short option; did you mean --interface?",
+        "0 ---interface: unknown option; did you mean --interface?",
+        "0 --interfce: unknown option; did you mean --interface?",
+        "0 --interfase=cli: unknown option; did you mean --interface?",
+        "0 -verbose: unknown short option; did you mean --verbose?",
+        "0 --verbsoe: unknown option; did you mean --verbose?",
+        "0 --colour: unknown option",
+        "2 --prt: unknown option; did you mean --port?",
+        "0 --portz: unknown option",
+        "0 -x: unknown short option",
+        "0 -pinterface: value option must be final in a short cluster",
+        "0 -pinterfase: value option must be final in a short cluster",
+    ]);
+    let short = CliCommand(name: "serve", options: [Option(name: "interface", short: "i")]);
+    test.ok(try {
+        short.invocation(["-interface", "cli"]);
+        false;
+    }
+    catch CliFailure.detailed(index, token, message) {
+        message == "value option must be final in a short cluster; did you mean --interface?";
+    });
+    test.is(serve.invocation(["--interface", "cli"]).text("interface") else "", "cli");
+    let todo = CliCommand(
+        name: "todo",
+        commands: [CliCommand(name: "add"), CliCommand(name: "list"), CliCommand(name: "lint")]
+    );
+    let children is @string = [["ad"], ["lst"], ["lit"], ["remove"]].map() -> arguments {
+        try {
+            todo.invocation(arguments);
+            "accepted";
+        }
+        catch CliFailure.detailed(index, token, message) {
+            token + ": " + message;
+        };
+    };
+    test.is(children, [
+        "ad: unknown child command; did you mean add?",
+        "lst: unknown child command; did you mean list?",
+        "lit: unknown child command",
+        "remove: unknown child command",
     ]);
 }
 

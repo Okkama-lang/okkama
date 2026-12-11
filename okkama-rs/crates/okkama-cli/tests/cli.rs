@@ -1815,7 +1815,7 @@ fn an_uncaught_error_text_keeps_its_payload_on_one_line() {
 }
 
 /// A cancelled process worker (#359): its Future settles Cancelled once the
-/// child has stopped and been reaped, as on Tomato, and a worker cancelled
+/// child has stopped and been reaped, as on Sparrow, and a worker cancelled
 /// before its process started never starts (it used to run to its end and
 /// print after the cancel).
 #[test]

@@ -27,6 +27,7 @@ fn trace_is_on_until_set_and_then_follows_the_switch_rule() {
         }
     }
     let _ = std::fs::remove_file(&built);
+    let _ = std::fs::remove_file(built.with_extension("spb.map"));
 }
 
 /// A malformed byte-count switch (`SPARROW_CORE_CODE_SHIFT`, #933) stops the program before it runs, as a program

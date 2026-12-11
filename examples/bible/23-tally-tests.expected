@@ -6,6 +6,8 @@
 --- PASS: a missing file is an error with status 1
 === RUN   a bad argument is a usage error with status 2
 --- PASS: a bad argument is a usage error with status 2
+=== RUN   a mistyped option names the one it clearly meant
+--- PASS: a mistyped option names the one it clearly meant
 === RUN   help goes to the standard output with status 0
 --- PASS: help goes to the standard output with status 0
 PASS

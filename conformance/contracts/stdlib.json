@@ -2915,7 +2915,7 @@
     },
     {
       "id": "STD.HTTP.REQUEST_CONTEXT",
-      "title": "std http/request_context public contract (HttpRequestContext)",
+      "title": "std http/request_context public contract (ExchangeEnd, ExchangeWatching, HttpRequestContext)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/request_context.ok"
@@ -7569,7 +7569,7 @@
     },
     {
       "id": "STD.WEB.INTERNAL.REQUEST_LOG",
-      "title": "std web/internal/request_log public contract (RequestLog)",
+      "title": "std web/internal/request_log public contract (LoggedExchange, RequestLog, WrittenExchange)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/internal/request_log.ok"

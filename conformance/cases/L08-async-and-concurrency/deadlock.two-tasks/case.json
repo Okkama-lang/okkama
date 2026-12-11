@@ -46,7 +46,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #342; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #342; Sparrow is the reference behaviour",
     "expected_basis": "#342: no task is ready and nothing external can wake one; the run fails with a runtime error and a nonzero status after the output already written."
   },
   "status": "mandatory"

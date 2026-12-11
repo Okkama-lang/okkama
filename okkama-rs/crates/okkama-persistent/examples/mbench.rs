@@ -3,7 +3,7 @@
 //!     cargo run --release -p okkama-persistent --example mbench -- [OUT.json]
 //!
 //! Keys and values are `u64`. `btree` is the standard `BTreeMap`, which is
-//! what Tomato's maps are today: a new version is a clone, then the change.
+//! what Sparrow's maps are today: a new version is a clone, then the change.
 //! `pmap` is the persistent B+ tree: a new version shares all but one path.
 //! Each measurement is the median of 7 runs.
 

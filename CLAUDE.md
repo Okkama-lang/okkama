@@ -7,7 +7,7 @@ Read `docs/LLM-GUIDE.md` first. It covers:
 - working rules: replies in Russian, «ты»; what may change without asking; isolation of risky runs;
 - the repository map;
 - build, test and benchmark commands;
-- the architecture of the compiler and of Tomato (the Sparrow runtime);
+- the architecture of the compiler and of Sparrow (the runtime; current version Tweed);
 - the release process.
 
 Documents outside the code live in `../okkama-docs`.

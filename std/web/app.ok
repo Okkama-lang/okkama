@@ -10,7 +10,7 @@ import "url/value" take ParsedUrl;
 import "time/clock" take Timing, SystemClock, Instant;
 import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around;
 import "web/around" take Compression;
-import "web/internal/request_log" take RequestLog;
+import "web/internal/request_log" take RequestLog, LoggedExchange;
 import "web/testing" take WebTestClient;
 import "web/exception" take Exception;
 import "logging/logger" take Logger;
@@ -61,17 +61,17 @@ import "crypto/x509/trust" take PemTrustStore;
 // drains it.
 
 // A route table served on an address and port. Pass logger: to log every
-// completed request, including 404s and fallbacks; the default logs nothing.
-// An Exception the routes answer keeps its HTTP status at info. An error that
-// leaves the routes, an escaped Exception included, is logged at error with
-// its cause and the status the server answers it with (#1270): 500; 503 for
-// TimedOut; over HTTP/1, 400 for InvalidHttpMessage, 408 for
-// HttpServerBodyTimedOut, 413 or 431 for Http1LimitExceeded. Then it
-// propagates. Two outcomes only the server knows are logged 500 (#1281): a
-// cancelled handler, which the server answers 503 when its handling deadline
-// cancelled it and not at all when the client went away; and over HTTP/2 a
-// stream fault, for which the server resets the stream without a status.
-// The request never carries the logger.
+// request, including 404s and fallbacks; the default logs nothing. The line
+// is written when the server reports how the exchange ended, so its status is
+// the one that went out (#1281): an Exception the routes answer keeps its
+// status, an error that leaves the routes gets the server's answer (500; 503
+// for TimedOut or a handler its deadline cancelled; over HTTP/1, 400, 408,
+// 413 or 431 for a broken or too large request), and an exchange with no
+// whole response says how it ended in the `end` field: `cut` (the response
+// began and did not finish), `reset` (an HTTP/2 stream reset with no status)
+// or `dropped` (nothing went out; the status is "-"). A request whose handler
+// failed is logged at error with its cause, and the error propagates. The
+// request never carries the logger.
 object WebApplication does Handling {
     has routes is WebRoutes;
     has policy is ServerPolicy;
@@ -178,27 +178,24 @@ object WebApplication does Handling {
         if !logger.enabled(LogLevel.error) {
             return await routes.table().handling(request, context);
         }
-        let log = RequestLog(
-            request: request,
-            context: context,
-            clock: clock,
-            start: clock.monotonic_instant()
+        // The line is written when the server reports what it wrote (#1281).
+        let watcher = LoggedExchange(
+            log: RequestLog(
+                request: request,
+                context: context,
+                clock: clock,
+                start: clock.monotonic_instant()
+            ),
+            logger: logger
         );
-        let answer = try {
+        context.watch(watcher);
+        try {
             await routes.table().handling(request, context);
         }
         catch failure is Error {
-            log.error(logger, failure);
+            watcher.failed(failure);
             throw failure;
         };
-        let status = if answer.kind() == HandlingKind.websocket {
-            Status.switching_protocols;
-        }
-        else {
-            answer.response()::Head::status;
-        };
-        log.info(logger, StatusCode(status).number().string());
-        answer;
     }
 
     async test "shutdown drains the logger after serving settles without sockets" {

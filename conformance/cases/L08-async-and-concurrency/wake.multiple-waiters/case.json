@@ -36,7 +36,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #340; Sparrow (Tomato) is the reference behaviour",
+    "origin": "authored for #340; Sparrow is the reference behaviour",
     "expected_basis": "#340: waiters of one future are made ready in registration order and run after the setter suspends."
   },
   "status": "mandatory"

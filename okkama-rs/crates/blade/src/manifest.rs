@@ -76,8 +76,11 @@ pub struct Manifest {
     pub native: Option<String>,
     /// `[native] allow`; only the root project grants consent.
     pub native_allow: Vec<String>,
-    /// `[dependencies]`, by name.
+    /// Every dependency of the project, by name: `[dependencies]` and those of its apps (`[apps."NAME".dependencies]`,
+    /// #1406). One version of each package serves the whole project, so a name declared twice is declared alike.
     pub dependencies: BTreeMap<String, Dependency>,
+    /// The packages each app declares for itself, by app (#1406); `[dependencies]` serves every app.
+    pub app_dependencies: BTreeMap<String, Vec<String>>,
 }
 
 /// One entry of `[dependencies]`.
@@ -124,31 +127,31 @@ impl Manifest {
             }
         }
         if let Some(dependencies) = table.get("dependencies") {
-            let dependencies = dependencies
-                .as_table()
-                .ok_or("[dependencies] must be a table")?;
-            for (name, value) in dependencies {
-                check_package_name(name)?;
-                let dependency = match value {
-                    toml::Value::String(version) => Dependency {
-                        version: Some(version.clone()),
-                        ..Dependency::default()
-                    },
-                    toml::Value::Table(fields) => {
-                        let section = format!("dependencies.{name}");
-                        Dependency {
-                            version: string_field(fields, &section, "version")?,
-                            git: string_field(fields, &section, "git")?,
-                            path: string_field(fields, &section, "path")?,
-                        }
-                    }
-                    _ => {
+            manifest.dependencies = dependencies_of(dependencies, "dependencies")?;
+        }
+        // An app's own dependencies join the project's (#1406): one pkg/, one blade.lock.
+        if let Some(apps) = table.get("apps").and_then(toml::Value::as_table) {
+            for (app, settings) in apps {
+                let Some(declared) = settings.as_table().and_then(|settings| settings.get("dependencies")) else { continue };
+                let section = format!("apps.\"{app}\".dependencies");
+                let own = dependencies_of(declared, &section)?;
+                for (name, dependency) in &own {
+                    let earlier = manifest.dependencies.get(name);
+                    if earlier.is_some_and(|earlier| earlier != dependency) {
+                        let first = if table.get("dependencies").and_then(|d| d.get(name)).is_some() {
+                            "[dependencies]".to_string()
+                        } else {
+                            let other = manifest.app_dependencies.iter().find(|(_, names)| names.contains(name));
+                            other.map_or("another app".to_string(), |(other, _)| format!("[apps.\"{other}\".dependencies]"))
+                        };
                         return Err(format!(
-                            "dependency \"{name}\" must be a version string or a table"
+                            "dependency \"{name}\" is declared differently in {first} and [{section}]: one version of a \
+                             package serves the whole project, so declare it alike (or once, in [dependencies])"
                         ));
                     }
-                };
-                manifest.dependencies.insert(name.clone(), dependency);
+                    manifest.dependencies.insert(name.clone(), dependency.clone());
+                }
+                manifest.app_dependencies.insert(app.clone(), own.into_keys().collect());
             }
             check_distinct(manifest.dependencies.keys().map(String::as_str))?;
         }
@@ -284,6 +287,37 @@ pub fn project_root(package: &Path) -> PathBuf {
             return root;
         }
     }
+}
+
+/// A dependencies table (`[dependencies]` or an app's): each name a version string or a table.
+fn dependencies_of(value: &toml::Value, section: &str) -> Result<BTreeMap<String, Dependency>, String> {
+    let dependencies = value.as_table().ok_or(format!("[{section}] must be a table"))?;
+    let mut found = BTreeMap::new();
+    for (name, value) in dependencies {
+        check_package_name(name)?;
+        let dependency = match value {
+            toml::Value::String(version) => Dependency {
+                version: Some(version.clone()),
+                ..Dependency::default()
+            },
+            toml::Value::Table(fields) => {
+                let section = format!("{section}.{name}");
+                Dependency {
+                    version: string_field(fields, &section, "version")?,
+                    git: string_field(fields, &section, "git")?,
+                    path: string_field(fields, &section, "path")?,
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "dependency \"{name}\" must be a version string or a table"
+                ));
+            }
+        };
+        found.insert(name.clone(), dependency);
+    }
+    check_distinct(found.keys().map(String::as_str))?;
+    Ok(found)
 }
 
 #[cfg(test)]

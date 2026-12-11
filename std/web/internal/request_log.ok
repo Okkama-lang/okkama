@@ -9,13 +9,13 @@ import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
 import "json" take JsonField;
 import "http/version" take HttpVersion;
-import "http/server" take HttpServerBodyTimedOut;
-import "http/internal/failure_response" take Http1FailureStatus, Http2FailureStatus;
+import "http/request_context" take ExchangeEnd, ExchangeWatching;
+import "http/status" take Status, StatusCode;
 
 import "testing/time" take ManualClock;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "logging/write" take DiscardingLogs;
+import "logging/write" take DiscardingLogs, CollectedLogs;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
@@ -27,9 +27,6 @@ import "logging/record" take LogRecord;
 import "logging/name" take LogName;
 import "async/atomic" take Atomic;
 import "web/exception" take Exception;
-import "async/timeout" take TimedOut;
-import "http/message" take InvalidHttpMessage;
-import "http/http1_head" take Http1LimitExceeded;
 
 // Shared request log delivery for the application and AccessLog.
 object RequestLog {
@@ -53,63 +50,41 @@ object RequestLog {
 
     // The legacy address-first line, with a quoted method and target. A line
     // the output refuses is dropped: logging never changes the response (#1212).
-    write(out is WritingText, status is string) is void {
+    write(out is WritingText, end is ExchangeEnd) is void {
         try {
-            out.writeln(self.line(status, self.address() + " ", "\""));
+            out.writeln(self.line(RequestLogEnd(end).status(), self.address() + " ", "\""));
         }
         catch _refused is Error {}
     }
 
-    // A completed response, with the client address as a field; a line the
-    // destination refuses is dropped (#1212).
-    info(logger is Logger, status is string) is void {
-        if logger.enabled(LogLevel.info) {
+    // The exchange as the server ended it, with the client address as a field
+    // and, when no whole response went out, how it ended; at error with the
+    // handler's cause when it failed. A line the destination refuses is
+    // dropped, and nothing about the response changes (#1212, #1281).
+    logged(logger is Logger, end is ExchangeEnd, causes is @Error) is void {
+        let level = if causes.size() > 0: LogLevel.error else: LogLevel.info;
+        if logger.enabled(level) {
+            let ending = RequestLogEnd(end);
+            let message = self.line(ending.status(), "", "");
+            let address = JsonField("address", self.address());
             try {
-                logger.info(self.line(status, "", ""), JsonField("address", self.address()));
+                if causes.size() > 0 {
+                    if ending.whole() {
+                        logger.error(message, causes[0], address);
+                    }
+                    else {
+                        logger.error(message, causes[0], address, JsonField("end", ending.name()));
+                    }
+                }
+                else if ending.whole() {
+                    logger.info(message, address);
+                }
+                else {
+                    logger.info(message, address, JsonField("end", ending.name()));
+                }
             }
             catch _refused is Error {}
         }
-    }
-
-    // An unhandled error, with the status the server answers it with, its
-    // cause and the client address; a line the destination refuses is
-    // dropped, and the error goes on as it was (#1212).
-    error(logger is Logger, cause is Error) is void {
-        if logger.enabled(LogLevel.error) {
-            try {
-                logger.error(
-                    self.line(self.status(cause), "", ""),
-                    cause,
-                    JsonField("address", self.address())
-                );
-            }
-            catch _refused is Error {}
-        }
-    }
-
-    // The status the server answers cause with when it leaves handling: the
-    // servers' own tables (http/internal/failure_response) by the request's
-    // version (#1270). An escaped Exception is 500, as the server does not
-    // know web exceptions. Two outcomes the server alone knows are 500 here
-    // (#1281): Cancelled, which the server answers 503 when its handling
-    // deadline cancelled the handler and not at all when the client went
-    // away; and over HTTP/2 a stream fault, which the server rethrows and
-    // resets the stream for, with no status.
-    status(cause is Error) is string {
-        if request::Head::version == HttpVersion.http_2 {
-            return Http2FailureStatus(cause).code().string();
-        }
-        let code = try {
-            throw cause;
-        }
-        catch e is HttpServerBodyTimedOut {
-            // HttpServer.run() answers it before its table; a test pins both.
-            408;
-        }
-        catch e is Error {
-            Http1FailureStatus(e, 1).code();
-        };
-        code.string();
     }
 
     hidden address() is string {
@@ -127,6 +102,100 @@ object RequestLog {
             RequestMillis(seconds).exact();
         };
         prefix + quote + method + " " + target + quote + " " + status + " " + took + " ms";
+    }
+}
+
+// The application's request log (#1281): one line when the server reports how
+// the exchange ended, so its status is what went on the wire.
+object LoggedExchange does ExchangeWatching {
+    has log is RequestLog;
+    has logger is Logger;
+    has causes is Atomic<@Error>;
+
+    LoggedExchange(log is RequestLog, logger is Logger) {
+        self.log = log;
+        self.logger = logger;
+        let clean is @Error = [];
+        causes = Atomic(clean);
+    }
+
+    // The handler failed with cause; the line is written at error.
+    failed(cause is Error) is void {
+        causes.replace([cause]);
+    }
+
+    ended(end is ExchangeEnd) is void {
+        log.logged(logger, end, causes.value());
+    }
+}
+
+// AccessLog's line (#1281), written when the server reports the end.
+object WrittenExchange does ExchangeWatching {
+    has log is RequestLog;
+    has out is WritingText;
+
+    WrittenExchange(log is RequestLog, out is WritingText) {
+        self.log = log;
+        self.out = out;
+    }
+
+    ended(end is ExchangeEnd) is void {
+        log.write(out, end);
+    }
+}
+
+// What a line says of an exchange's end: the status that went out, or "-".
+hidden object RequestLogEnd {
+    has end is ExchangeEnd;
+
+    RequestLogEnd(end is ExchangeEnd) {
+        self.end = end;
+    }
+
+    status() is string {
+        match end {
+            case ExchangeEnd.answered(status) {
+                StatusCode(status).number().string();
+            }
+            case ExchangeEnd.cut(status) {
+                StatusCode(status).number().string();
+            }
+            case ExchangeEnd.reset {
+                "-";
+            }
+            case ExchangeEnd.dropped {
+                "-";
+            }
+        }
+    }
+
+    // Whether a whole response went out.
+    whole() is bool {
+        match end {
+            case ExchangeEnd.answered(_) {
+                true;
+            }
+            case _ {
+                false;
+            }
+        }
+    }
+
+    name() is string {
+        match end {
+            case ExchangeEnd.answered(_) {
+                "answered";
+            }
+            case ExchangeEnd.cut(_) {
+                "cut";
+            }
+            case ExchangeEnd.reset {
+                "reset";
+            }
+            case ExchangeEnd.dropped {
+                "dropped";
+            }
+        }
     }
 }
 
@@ -208,8 +277,12 @@ test "disabled request logs do not build lines or read the finishing clock" {
     );
     clock.close();
     let logger = Logger(name: "web", destination: DiscardingLogs());
-    log.info(logger, "200");
-    log.error(logger, RequestLogFailure.broken);
+    log.logged(logger, ExchangeEnd.answered(Status.ok), []);
+    log.logged(
+        logger,
+        ExchangeEnd.answered(Status.internal_server_error),
+        [RequestLogFailure.broken]
+    );
     test.ok(!logger.enabled(LogLevel.info));
     test.ok(!logger.enabled(LogLevel.error));
 }
@@ -230,46 +303,132 @@ test "a line the destination or the output refuses is dropped (#1212)" {
     );
     let refusing = RefusingLogs();
     let logger = Logger(name: "web", destination: refusing);
-    log.info(logger, "200");
-    log.error(logger, RequestLogFailure.broken);
-    log.write(RefusingText(), "200");
+    log.logged(logger, ExchangeEnd.answered(Status.ok), []);
+    log.logged(
+        logger,
+        ExchangeEnd.answered(Status.internal_server_error),
+        [RequestLogFailure.broken]
+    );
+    log.write(RefusingText(), ExchangeEnd.answered(Status.ok));
     test.is(refusing.tried(), 2);
 }
 
-test "a failure's status is the server's by the request's version (#1270)" {
+test "a line says what the server reported it wrote (#1281)" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
         local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
         remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
     );
-    let failures is @Error = [
-        Exception.status(409, "late"),
-        TimedOut.elapsed,
-        InvalidHttpMessage.because("bad chunk"),
-        HttpServerBodyTimedOut.elapsed,
-        Http1LimitExceeded.kind("body_bytes"),
-        Http1LimitExceeded.kind("header_bytes"),
-        RequestLogFailure.broken
+    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let kept = CollectedLogs();
+    let logger = Logger(name: "web", destination: kept);
+    let ends_reported is @ExchangeEnd = [
+        ExchangeEnd.answered(Status.ok),
+        ExchangeEnd.answered(Status.service_unavailable),
+        ExchangeEnd.cut(Status.ok),
+        ExchangeEnd.reset,
+        ExchangeEnd.dropped
     ];
-    let http1 = ["500", "503", "400", "408", "413", "431", "500"];
-    let http2 = ["500", "503", "500", "500", "500", "500", "500"];
-    for [HttpVersion.http_1_0, HttpVersion.http_1_1, HttpVersion.http_2] -> version {
-        let log = RequestLog(
-            request: Request(url: "http://localhost/notes", version: version),
-            context: HttpRequestContext(
-                details: ExchangeDetails(endpoints: ends, version: version),
-                cancellation: Cancellation().cancelling()
-            ),
-            clock: SystemClock(),
-            start: SystemClock().monotonic_instant()
+    for 0..ends_reported.size() -> index {
+        let context = HttpRequestContext(
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            cancellation: Cancellation().cancelling()
         );
-        let expected = if version == HttpVersion.http_2: http2 else: http1;
-        for 0..failures.size() -> index {
-            test.is(log.status(failures[index]), expected[index]);
+        let watcher = LoggedExchange(
+            log: RequestLog(
+                request: Request(url: "http://localhost/notes"),
+                context: context,
+                clock: clock,
+                start: clock.monotonic_instant()
+            ),
+            logger: logger
+        );
+        context.watch(watcher);
+        if index == 1 || index == 4 {
+            watcher.failed(RequestLogFailure.broken);
         }
+        context.report(ends_reported[index]);
+        // Only the first report counts.
+        context.report(ExchangeEnd.answered(Status.ok));
+    }
+    clock.close();
+    let records = kept.records();
+    test.is(records.size(), 5);
+    let lines is @string = (0..records.size()).map() -> index {
+        let record = records.item(index);
+        let level = if record::Entry::level == LogLevel.error: "error" else: "info";
+        level + " " + record::Entry::message + " " + record.context().fields().values().string();
+    };
+    test.is(lines, [
+        "info GET http://localhost/notes 200 0.000 ms {\"address\":\"192.0.2.7\"}",
+        "error GET http://localhost/notes 503 0.000 ms {\"address\":\"192.0.2.7\"}",
+        "info GET http://localhost/notes 200 0.000 ms {\"address\":\"192.0.2.7\",\"end\":\"cut\"}",
+        "info GET http://localhost/notes - 0.000 ms {\"address\":\"192.0.2.7\",\"end\":\"reset\"}",
+        "error GET http://localhost/notes - 0.000 ms {\"address\":\"192.0.2.7\",\"end\":\"dropped\"}",
+    ]);
+}
+
+test "a watcher that comes after the end is told at once, one that throws is ignored (#1281)" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+    );
+    let context = HttpRequestContext(
+        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        cancellation: Cancellation().cancelling()
+    );
+    let out = CollectedText();
+    let log = RequestLog(
+        request: Request(url: "http://localhost/notes"),
+        context: context,
+        clock: SystemClock(),
+        start: SystemClock().monotonic_instant()
+    );
+    context.watch(RefusingWatcher());
+    context.watch(WrittenExchange(log: log, out: out));
+    let routed = context.parameters(["id": "7"]);
+    routed.report(ExchangeEnd.cut(Status.ok));
+    context.report(ExchangeEnd.answered(Status.created));
+    context.watch(WrittenExchange(log: log, out: out));
+    test.is(out.lines().size(), 2);
+    for out.lines() -> line {
+        test.ok(line.starts_with("192.0.2.7 \"GET http://localhost/notes\" 200 "));
     }
 }
 
 hidden enum RequestLogFailure is Error = (broken);
+
+// A watcher whose every report fails.
+hidden object RefusingWatcher does ExchangeWatching {
+    RefusingWatcher();
+
+    ended(end is ExchangeEnd) is void {
+        throw RequestLogFailure.broken;
+    }
+}
+
+// The lines written to it.
+hidden object CollectedText does WritingText {
+    has kept is Atomic<@string>;
+
+    CollectedText() {
+        let empty is @string = [];
+        kept = Atomic(empty);
+    }
+
+    lines() is @string {
+        kept.value();
+    }
+
+    write(values is ...string) is void {
+        let parts is @string = values...;
+        kept.replace(kept.value() + [parts.join("")]);
+    }
+
+    writeln(values is ...string) is void {
+        let parts is @string = values...;
+        kept.replace(kept.value() + [parts.join("")]);
+    }
+}
 
 // A destination whose every write fails, as stderr does when its reader has gone.
 hidden object RefusingLogs does LogWriting {

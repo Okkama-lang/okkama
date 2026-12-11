@@ -34,15 +34,14 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
   unavoidable; flat APIs; the review plan and its inventory tool).
 - **CHANGELOG.md**: every feature or visible change gets an entry, unprompted
   (Keep a Changelog; release sections `## [X.Y.Z] — date`).
-- **Sparrow, Tomato and Tweed**: the virtual machine is Sparrow (crate
+- **Sparrow and Tweed**: the virtual machine is Sparrow (crate
   `sparrow-core`, binary `sparrow`; the only engine, so `okkama run` has no
-  `--engine`). Tomato is the name of its current version, as Tahoe is a
-  version of macOS; Tweed is the next one (0.6.0, #903). Write "Sparrow" for the machine,
-  and "Tomato" only where the version matters: against the previous VM
-  (`sparrow-origin`, removed in 0.5.0, #14), or in release notes. Never write "the core" or «ядро».
-  Both are proper nouns, not translated or declined in Russian. Crates,
-  binaries, flags, environment variables and the benchmark engine id
-  `tomato` keep their names.
+  `--engine`). Tweed is the name of its current version (since 0.6.0, #903),
+  as Tahoe is a version of macOS. Write "Sparrow" for the machine and "Tweed"
+  only where the version matters. The version before Tweed is gone (owner,
+  2026-12-11): it is not named anywhere; history says "Sparrow 0.5" where it
+  must. Never write "the core" or «ядро». Both are proper nouns, not
+  translated or declined in Russian.
 - **Benchmarks**: each release gets the micro A/B report against the previous
   release, and 0.6.0 also the ownership gate against CPython (#908).
 - **Limitations and deferred work**: file a GitHub issue right away
@@ -64,8 +63,8 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
 Re-read this section at the start of every session and after every context
 summary.
 
-- **Goal.** Tweed is Sparrow's next version on Tomato's pipeline. It keeps
-  every Tomato optimization and replaces the ownership tracking (#903). The
+- **Goal.** Tweed, Sparrow's version since 0.6.0, is built on the 0.5 pipeline. It keeps
+  every optimization of Sparrow 0.5 and replaces the ownership tracking (#903). The
   ownership overhead must be at least on par with CPython
   (`bench/ownership/run.py`, #908). Champ (OIR-2, SPB 17) was retired on
   2026-11-20 and removed (#911).
@@ -101,7 +100,7 @@ summary.
     worktrees inside the repository.
 - **Tests encode intended behaviour (owner, 2026-11-15).**
   - **What a test states.** A test states what the program should do: the
-    spec, a conformance `case.json`, or Tomato's observable behaviour. It
+    spec, a conformance `case.json`, or Sparrow's observable behaviour. It
     never states what the code does today.
   - **When a test fails.** Never change a test's expectation to make it
     pass. Decide whether the code or the test's intent is wrong. If an owner
@@ -126,7 +125,7 @@ summary.
   with debug assertions, such as the ownership linearity check; CI's job
   "Tests (debug)" runs the same, #1100), conformance (a failing case fails
   the job) and the corpora (t/, micro programs, examples, the Bible's
-  examples) on Tomato's pipeline, and checks the code maps. After a fast-forward, also check the release
+  examples) on Sparrow, and checks the code maps. After a fast-forward, also check the release
   branch's own `CI` run: it is the release gate, and a red one is fixed
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
@@ -155,8 +154,8 @@ okkama-new/
 │   │   │                       compiler takes it without `native`, so it builds for wasm32)
 │   │   ├── okkama-runtime-abi  native identities and signatures: src/table.rs (≈620 natives)
 │   │   ├── okkama-sparrow      SPB format: Program, Instruction, encode/decode, assembler
-│   │   ├── sparrow-core        Sparrow, THE runtime (version Tomato): JIT (Cranelift), heap, GC, async, natives
-│   │   ├── sparrow-cli         binary `sparrow` (Tomato)
+│   │   ├── sparrow-core        Sparrow, THE runtime (version Tweed): JIT (Cranelift), heap, GC, async, natives
+│   │   ├── sparrow-cli         binary `sparrow` (Tweed)
 │   │   ├── okkama-native       host cryptography (Rust API, built into Sparrow)
 │   │   └── blade, blade-cli    project manager: new/add/sync/update/remove/build/run;
 │   │                           git packages, minimum versions, blade.lock (install.rs)
@@ -437,12 +436,12 @@ Benchmarks live outside the repository in `../okkama-docs/benchmarks`
 (`OKKAMA_REPO` points the runner at a checkout; default `../okkama-new`).
 
 - Micro-benchmarks (#244, protocol v2; in the repository since #894, `bench/micro`): `python3 bench/micro/run.py --image okkama-dev --toolchain TC --stdlib TC/lib/okkama/std --okkama /toolchain/bin/okkama --engines sparrow --n N --warmup W --runs 5 --build-profile P --revision REV --label L --results ../okkama-docs/benchmarks/micro/results` (the results archive stays in okkama-docs) runs each program in a limited Linux container (TC is a Linux installation built in Docker); gross ns/iteration, independent checksum oracles, VALID/INCONCLUSIVE cells, result files never overwritten. `bench/micro/report.py TEXTS --old A.json… --new B.json… -o micro.html` makes the release page. `--placements 0,64,1024` (with `--runs` a multiple of 3) runs every cell under three machine-code shifts (`SPARROW_CORE_CODE_SHIFT`, #933) and records its layout spread; the Docker VM has no hardware counters, so there is no instruction-count mode (bench/micro README, "Code layout"). Required before every release and, when quick, after a ticket (Sparrow N=4M). Correctness without timing: `bench/micro/check.py --okkama BIN --cage`; the Wave CI runs it with t/ (`tools/t/run.py --configs sparrow`), `examples/check.py` and the Bible's examples (`examples/bible/check.py`, a copy of the Bible branch's `docs/OkkamaBible/examples`: copy again when they change)
-- Engine ladder: `python3 run.py --runs 10 [--only 03-float] [--engines tomato,go,java,kotlin,python]`
+- Engine ladder: `python3 run.py --runs 10 [--only 03-float] [--engines tweed,go,java,kotlin,python]`
   — the reference languages are Go, Java, Kotlin and Python (#363). Go, Java
   and Kotlin are built before measuring, and their build time is kept apart.
   Perl and Ruby ports stay for history and run only when named in `--engines`.
-  — `tomato` is Sparrow, version Tomato (binary `sparrow`; results before 0.4.2 key it
-  `sparrow-core`, still accepted); `sparrow` and `sparrow-interp` in reports before
+  — `tweed` is Sparrow (binary `sparrow`; the same key holds the Sparrow 0.4–0.5 results of
+  earlier reports, and results before 0.4.2 key it `sparrow-core`, still accepted); `sparrow` and `sparrow-interp` in reports before
   0.5.0 are the previous VM, removed in 0.5.0 (#14); results in `results/`; `export.py` writes a report into
   `reports/<date>-v<X.Y.Z>/` (results.json, before.json, CSVs, REPORT.md; a
   hand-written README.md with conclusions). One report per release.
@@ -451,7 +450,7 @@ Benchmarks live outside the repository in `../okkama-docs/benchmarks`
   carry raw samples, median, quartiles, σ and `real_iqr_ratio`, versions,
   build parameters, sha256 of inputs and binaries, timer bounds, `startup`
   (00-hello per configuration) and `reference_outdated` interpreters.
-  `tomato-compile` is compile+run in one process (`okkama run`). Steady state (#236): `--steady N` adds one run per configuration
+  `tweed-compile` is compile+run in one process (`okkama run`). Steady state (#236): `--steady N` adds one run per configuration
   that repeats the work N times in-process and prints `iteration <ns>` per
   repetition to stderr. Okkama programs do this through a `Repeat` object
   and get N as their first argument, read with the runtime's primitives
@@ -603,7 +602,7 @@ case's object;
 `once` in `ir::Field`), initialised to `none` by every constructor and reset
 by successors; `once.load`/`once.store` read and fill them. Sparrow
 stores into the field, and equality, map keys and dumps skip
-`once` fields (Tomato by the `$once` name prefix);
+`once` fields (Sparrow by the `$once` name prefix);
 resources (`destroy`) are released by cleanup regions that the compiler emits
 (`region.enter/track/adopt/leave/transfer`); plainness (`is_plain`) decides
 where regions are needed. Lowering decides it conservatively per type (a
@@ -611,7 +610,7 @@ function value is never plain, a role is judged over every declaration);
 the `regions` pass recomputes it over the finished module and drops what is
 not needed (#292).
 
-**Sparrow**, the runtime (`crates/sparrow-core/src`; current version Tomato):
+**Sparrow**, the runtime (`crates/sparrow-core/src`; current version Tweed):
 
 | File | Role |
 |---|---|
@@ -800,9 +799,13 @@ Steps:
    (`vscode.yml`, #1398) and the GitHub Release. After publication, download
    `okkama-vscode-X.Y.Z.vsix` and its `.sha256` from the release and check them
    (`shasum -a 256 -c`); record it on the release ticket.
-6. Merge `main` into `develop` so the sandbox carries the release.
-7. Install locally: `./install.sh` (or `make install-pgo`).
-8. Delete merged branches locally and on GitHub.
+6. Once Packages has published the release, publish its CLI image (#1237):
+   `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
+   check the run's summary (digest, pulled and smoked). This is a release step,
+   not a ticket: the board is clean before the tag.
+7. Merge `main` into `develop` so the sandbox carries the release.
+8. Install locally: `./install.sh` (or `make install-pgo`).
+9. Delete merged branches locally and on GitHub.
 
 ## Documents outside the repository
 
@@ -814,7 +817,7 @@ Steps:
   trust model is `docs/security-model.md` in this repository), language LLM
   context pack.
 - `runtime/` — architecture, Sparrow ISA, compatibility,
-  `new-runtime/core-rebuild.md` (journal of the rebuild that produced Tomato,
+  `new-runtime/core-rebuild.md` (journal of the rebuild that produced Sparrow 0.5,
   stages 0–6).
 - `benchmarks/`, `examples/` (to be reworked), `experiments/`, `archive/`.
 

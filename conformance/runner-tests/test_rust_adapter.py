@@ -40,8 +40,8 @@ class ProbeCacheTests(unittest.TestCase):
                     adapter.probe()
 
     def test_unknown_engine_is_rejected(self):
-        with patch.dict(adapter.os.environ, {"OCS_RUST_ENGINE": "tomato"}):
-            with self.assertRaisesRegex(SystemExit, "unknown OCS_RUST_ENGINE 'tomato'"):
+        with patch.dict(adapter.os.environ, {"OCS_RUST_ENGINE": "bogus"}):
+            with self.assertRaisesRegex(SystemExit, "unknown OCS_RUST_ENGINE 'bogus'"):
                 adapter.engine_name()
 
     def test_the_build_and_its_target_directory(self):

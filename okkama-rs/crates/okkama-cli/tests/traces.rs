@@ -1,6 +1,8 @@
 //! Call stacks of uncaught failures on Sparrow (#10): `okkama run` maps them
-//! to source, `okkama exec` of a built `.spb` prints them in Sparrow terms,
-//! and `OKKAMA_TRACE=off` leaves them out.
+//! to source; `okkama exec` of a built `.spb` maps them to source through the
+//! map `okkama build` writes beside it, names the functions only without one,
+//! and prints them in Sparrow terms under `OKKAMA_TRACE=vm` (#1403);
+//! `OKKAMA_TRACE=off` leaves them out.
 mod tree;
 
 use std::path::{Path, PathBuf};
@@ -11,10 +13,21 @@ fn program(name: &str) -> PathBuf {
 }
 
 fn okkama(args: &[&str], path: &Path, trace: bool) -> Output {
+    okkama_traced(args, path, if trace { "1" } else { "off" })
+}
+
+fn okkama_traced(args: &[&str], path: &Path, trace: &str) -> Output {
     let mut command = tree::okkama();
     command.args(args).arg(path);
-    command.env("OKKAMA_TRACE", if trace { "1" } else { "off" });
+    command.env("OKKAMA_TRACE", trace);
     command.output().unwrap()
+}
+
+/// The map `okkama build` writes beside `output` (#1403).
+fn map_of(output: &Path) -> PathBuf {
+    let mut name = output.as_os_str().to_owned();
+    name.push(".map");
+    PathBuf::from(name)
 }
 
 fn stderr(output: &Output) -> String {
@@ -81,8 +94,11 @@ fn sparrow_reports_failures_causes_and_cleanup() {
     assert!(stack.contains("  (\u{00d7}2)\n"), "{report}");
 }
 
+/// #1403: `okkama exec` of a built program draws the stack `okkama run` draws, from the map `okkama build` wrote;
+/// without the map it names the functions and nothing else; Sparrow terms (instruction numbers and texts) only
+/// under `OKKAMA_TRACE=vm`; `OKKAMA_TRACE=off` leaves the stack out.
 #[test]
-fn bytecode_runs_print_the_stack_in_sparrow_terms() {
+fn bytecode_runs_draw_the_source_stack_from_the_map_and_sparrow_terms_only_when_asked() {
     let output = std::env::temp_dir().join(format!("okkama-traces-{}.spb", std::process::id()));
     let status = tree::okkama()
         .args(["build", "-o"])
@@ -91,14 +107,25 @@ fn bytecode_runs_print_the_stack_in_sparrow_terms() {
         .status()
         .unwrap();
     assert!(status.success());
+    assert!(map_of(&output).is_file(), "build writes the map beside the artifact");
+    let source = stderr(&okkama(&["run"], &program("recursion"), true));
     let traced = stderr(&okkama(&["exec"], &output, true));
+    let vm = stderr(&okkama_traced(&["exec"], &output, "vm"));
     let plain = stderr(&okkama(&["exec"], &output, false));
+    std::fs::rename(map_of(&output), map_of(&output).with_extension("away")).unwrap();
+    let unmapped = stderr(&okkama(&["exec"], &output, true));
+    let _ = std::fs::remove_file(map_of(&output).with_extension("away"));
     let _ = std::fs::remove_file(&output);
+    assert_eq!(traced, source, "exec with the map draws what run draws");
+    assert!(traced.contains("  at Worker.fail (") && traced.contains("  at main ("), "{traced}");
+    assert!(!traced.contains(" [f") && !traced.contains("Sparrow"), "{traced}");
     assert!(
-        traced.starts_with("Panic: stop\nStack trace (Sparrow, most recent call first):\n  at Worker.fail [f"),
-        "{traced}"
+        vm.starts_with("Panic: stop\nStack trace (Sparrow, most recent call first):\n  at Worker.fail [f"),
+        "{vm}"
     );
-    assert!(traced.contains(": panic r") && traced.contains("  at main [f"), "{traced}");
+    assert!(vm.contains(": panic r") && vm.contains("  at main [f"), "{vm}");
+    assert!(unmapped.starts_with("Panic: stop\nStack trace (most recent call first):\n  at Worker.fail\n"), "{unmapped}");
+    assert!(unmapped.contains("\n  at main\n") && !unmapped.contains("-->") && !unmapped.contains(" [f"), "{unmapped}");
     assert_eq!(plain, "Panic: stop\n");
 }
 
@@ -165,19 +192,29 @@ fn bytecode_cause_stacks_preserve_each_origin() {
             .unwrap();
         assert!(built.status.success(), "{}", stderr(&built));
         let traced = okkama(&["exec"], &output, true);
+        let vm = okkama_traced(&["exec"], &output, "vm");
         let plain = okkama(&["exec"], &output, false);
         let _ = std::fs::remove_file(&output);
+        let _ = std::fs::remove_file(map_of(&output));
         assert_eq!(traced.status.code(), Some(1));
+        assert_eq!(vm.status.code(), Some(1));
         assert_eq!(plain.status.code(), Some(1));
         let traced = stderr(&traced);
+        let vm = stderr(&vm);
         let plain = stderr(&plain);
-        assert_eq!(traced.matches("Caused by:").count(), entries - 1, "{traced}");
-        assert_eq!(traced.matches("Stack trace (Sparrow, most recent call first):").count(), entries, "{traced}");
-        for frame in frames {
-            assert!(traced.contains(&format!("at {frame} [f")), "{traced}");
-        }
-        for cause in traced.split("Caused by:\n").skip(1) {
-            assert!(cause.lines().all(|line| line.starts_with("  ")), "{traced}");
+        assert_eq!(traced, stderr(&okkama(&["run"], &program(name), true)), "exec with the map draws what run draws");
+        for (report, header, frame_end) in [
+            (&traced, "Stack trace (most recent call first):", " ("),
+            (&vm, "Stack trace (Sparrow, most recent call first):", " [f"),
+        ] {
+            assert_eq!(report.matches("Caused by:").count(), entries - 1, "{report}");
+            assert_eq!(report.matches(header).count(), entries, "{report}");
+            for frame in frames {
+                assert!(report.contains(&format!("at {frame}{frame_end}")), "{report}");
+            }
+            for cause in report.split("Caused by:\n").skip(1) {
+                assert!(cause.lines().all(|line| line.starts_with("  ")), "{report}");
+            }
         }
         assert!(!plain.contains("Stack trace"), "{plain}");
         assert_eq!(plain.matches("Caused by:").count(), entries - 1, "{plain}");

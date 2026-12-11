@@ -95,7 +95,7 @@ runtime builds itself, and each of its properties follows from that.
 
 **The worker is the same program.** The runtime starts the program again,
 with the same engine, in a mode that runs one action instead of `main`:
-Tomato its `.spb` (a program compiled in memory is first written to a
+Sparrow 0.5 its `.spb` (a program compiled in memory is first written to a
 temporary file), the IR engine its source files, the JVM its classes. The
 child gets the parent's environment and working directory as the parent's
 runtime sees them, so a relative path means in the worker what it meant in
@@ -111,7 +111,7 @@ described 0.5.x
 reaches a task at its suspension point and unwinds it, defers and `destroy`s
 included. A worker is a synchronous action with no suspension points, so
 there is nothing to cooperate with. Cancelling its future kills the process
-(SIGKILL): on Tomato and the IR engine the worker leads its own process group
+(SIGKILL): on Sparrow 0.5 and the IR engine the worker leads its own process group
 and the whole group goes, so processes the worker started go with it. The
 future settles `Cancelled` only after the child has been reaped, so the code
 after `await` never runs beside a worker that is still writing. A worker

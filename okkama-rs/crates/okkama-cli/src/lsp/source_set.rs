@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
-use blade::{manifest, project::Project};
+use blade::{manifest, project::Apps};
 use okkama_compiler::SourceFile;
 use okkama_compiler::ide::{self, FileHeader};
 
@@ -83,12 +83,17 @@ pub fn source_set(
     let file = canonical(file);
     let mut set = vec![(file.clone(), Rc::clone(text))];
     if let Some(package) = manifest::package_root(&file) {
-        // A project lists its module's files: a file it does not list is a module of its own.
-        let Ok(project) = Project::read(&package) else {
+        // A project lists its module's files: a file it does not list is a module of its own. A project with apps
+        // lists each app's (#1406): the app whose entry holds the file.
+        let Ok(apps) = Apps::read(&package) else {
             return set;
         };
-        let listed: Vec<PathBuf> =
-            project.entry.iter().take(LISTED_FILES).map(|entry| canonical(&package.join(entry))).collect();
+        let listed: Vec<PathBuf> = apps
+            .programs
+            .iter()
+            .map(|program| program.entry.iter().take(LISTED_FILES).map(|entry| canonical(&package.join(entry))).collect::<Vec<_>>())
+            .find(|listed| listed.contains(&file))
+            .unwrap_or_default();
         if !listed.contains(&file) {
             return set;
         }

@@ -96,7 +96,12 @@ fn thumbs_build_run_and_refuse_native() {
     assert!(!refused.status.success());
     assert!(refused.stdout.is_empty());
     let error = String::from_utf8(refused.stderr).unwrap();
-    let message = error.split("Stack trace (Sparrow,").next().unwrap();
+    // The failure's message, without its place and stack (#1403: drawn from the build's map).
+    let message: String = error
+        .lines()
+        .take_while(|line| !line.trim_start().starts_with("--> ") && !line.starts_with("Stack trace ("))
+        .map(|line| format!("{line}\n"))
+        .collect();
     assert_eq!(message, include_str!("../../../../examples/extensions/thumbs/no-native.expected.txt"));
 }
 

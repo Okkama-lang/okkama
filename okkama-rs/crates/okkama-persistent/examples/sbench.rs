@@ -4,12 +4,12 @@
 //!
 //!     cargo run --release -p okkama-persistent --example sbench
 //!
-//! `flat` copies both parts at every `text + piece`, as Tomato's `rt_concat`
+//! `flat` copies both parts at every `text + piece`, as Sparrow's `rt_concat`
 //! does. `buffer` writes the piece at the frontier of a buffer shared by the
 //! versions when the left part ends there, and copies otherwise (a branch).
 //! `rope` keeps chunks of up to 1 KB in a persistent vector and copies only
 //! its last chunk; a reader that needs the text as one `&str` (every string
-//! operation of Tomato) flattens it first. Medians of 5 runs; flat chains
+//! operation of Sparrow) flattens it first. Medians of 5 runs; flat chains
 //! that would copy more than 4 GB are not run.
 
 use std::cell::RefCell;
@@ -91,7 +91,7 @@ impl Rope {
         Self { chunks: self.chunks.push(Rc::clone(&self.last)), last: Rc::from(piece), len }
     }
 
-    /// The text as one `&str`: what a Tomato string operation reads.
+    /// The text as one `&str`: what a Sparrow string operation reads.
     fn with<R>(&self, read: impl FnOnce(&str) -> R) -> R {
         let mut text = String::with_capacity(self.len);
         self.chunks.for_each_chunk(|chunks| chunks.iter().for_each(|chunk| text.push_str(chunk)));
@@ -145,7 +145,7 @@ fn main() {
             }
             line += &format!("  buffer {buffer_ns:6.1}  rope {rope_ns:6.1}");
             // Reads of the result, ns per byte: as one `&str` (what every
-            // string operation of Tomato takes) and, for the rope, a walk.
+            // string operation of Sparrow takes) and, for the rope, a walk.
             let (mut b, mut r) = (Buffer::new(), Rope::new());
             for _ in 0..n {
                 b = b.concat(piece);
