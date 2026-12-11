@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln("before");
+    out.writeln((0x8000_0000_0000_0000 & 1).string());
+    0;
+}

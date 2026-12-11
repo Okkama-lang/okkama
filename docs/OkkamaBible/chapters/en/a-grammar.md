@@ -87,7 +87,7 @@ the parser rejects every one of them with a message:
 ```text
 INT       = DIGITS                                       (* decimal, unbounded *)
           | ( "0x" | "0X" ) HEX { HEX | "_" }            (* "_" only between digits *)
-          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* based literals at most 2^63 - 1 *)
+          | ( "0b" | "0B" ) BIN { BIN | "_" } ;          (* exact, unbounded, like decimal *)
 DIGITS    = digit { digit | "_" } ;                      (* "_" only between two digits *)
 FLOAT     = DIGITS "." DIGITS [ EXPONENT ]
           | DIGITS EXPONENT ;                            (* 1e5, 1.5E-3, 2e+10; no ".5", no "1." *)

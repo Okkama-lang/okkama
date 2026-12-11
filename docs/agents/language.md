@@ -87,7 +87,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 
 | Literal | Examples | Notes |
 |---|---|---|
-| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | unbounded; `_` only between digits; no octal |
+| `int` | `42`, `1_000_000`, `0xFF`, `0b1010` | exact and unbounded in every base (`0x8000_0000_0000_0000` is 2^63); `_` only between digits; no octal |
 | `float` | `3.14`, `6.022e23`, `1.5E-3` | digits on both sides of `.`: no `.5`, no `1.` |
 | `string` | `"a\tb\n"`, `"caf\u{e9}"` | escapes `\n \r \t \\ \" \u{H…}`; may span lines; no interpolation |
 | raw `string` | ` ```C:\new "q"``` ` | no escapes; the first ` ``` ` closes it |

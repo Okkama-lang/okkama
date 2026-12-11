@@ -95,7 +95,10 @@ operation is modular, and it is deliberate. A shift asks for a bit pattern,
 not for a number, and the result is the pattern a hash or a checksum expects.
 Arithmetic never does this, and neither does an operand outside the window.
 `(2).pow(70) & 1` is not silently truncated to 64 bits; it is a runtime error,
-"Bitwise operand is outside signed-64 range".
+"Bitwise operand is outside signed-64 range". A literal is a number like any
+other, in every base: `0x8000_0000_0000_0000` is 2⁶³, exact, so
+`0x8000_0000_0000_0000 & 1` fails the same way. The high bit of the window is
+`1 << 63`.
 
 **Comparisons.** `==`, `!=`, `<`, `<=`, `>` and `>=` compare two values of one
 category, and so do the methods `less`, `greater`, `less_or_equal` and

@@ -649,9 +649,10 @@ still signed for `int`: `-1 >>> 0` is `-1`, and `1 << 63` is
 `-9223372036854775808`. `~0` is `int(-1)`; `~byte(0)` is `byte(255)`.
 
 Literals `0b1010_0011` and `0xFF` have type `int`; either prefix accepts
-uppercase letters too. They are nonnegative and limited to INT64_MAX;
-`_` is allowed only between digits. Bitwise `int` operands must fit signed
-64-bit range. These rules do not redefine overflow for ordinary arithmetic.
+uppercase letters too. They are nonnegative exact values of any width, like
+decimal literals (`0x8000_0000_0000_0000` is 2^63); `_` is allowed only
+between digits. Bitwise `int` operands must fit signed 64-bit range, so
+`0x8000_0000_0000_0000 & 1` fails at run time. These rules do not redefine overflow for ordinary arithmetic.
 
 ```okkama
 let enabled = 0b1010 | (1 << 2);        // 14

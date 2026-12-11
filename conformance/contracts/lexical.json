@@ -168,7 +168,7 @@
     },
     {
       "id": "LEX.BASED-LITERALS",
-      "title": "0b/0B/0x/0X literals with internal underscores, nonnegative and at most INT64_MAX",
+      "title": "0b/0B/0x/0X literals with internal underscores, nonnegative exact values of any width",
       "spec_refs": [
         "docs/bitwise-guide.md",
         "docs/okkama-grammar-1.0.ebnf"

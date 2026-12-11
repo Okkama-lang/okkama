@@ -348,7 +348,8 @@ fn number_literal_table() {
         ("9223372036854775808", &["INT 9223372036854775808"]),
         ("-9223372036854775808", &["MINUS -", "INT 9223372036854775808"]),
         ("0x7FFF_FFFF_FFFF_FFFF", &["INT 0x7FFF_FFFF_FFFF_FFFF"]),
-        ("0x8000000000000000", &["error 0x8000000000000000 0..18: Integer literal 0x8000000000000000 exceeds the signed 64-bit maximum."]),
+        ("0x8000000000000000", &["INT 0x8000000000000000"]),
+        ("-0x8000_0000_0000_0001", &["MINUS -", "INT 0x8000_0000_0000_0001"]),
         ("0b1..0b10", &["INT 0b1", "DOT_DOT ..", "INT 0b10"]),
         ("1__0", &["error 1__0 0..4: Invalid integer literal 1__0: `_` may only separate two digits."]),
         ("1_", &["error 1_ 0..2: Invalid integer literal 1_: `_` may only separate two digits."]),
@@ -372,13 +373,42 @@ fn number_literal_table() {
     }
 }
 
+/// `0x` and `0b` literals have no width limit, like decimal ones (owner,
+/// 2026-12-07, #1433): past `INT64_MAX` and past `u128`, with and without
+/// separators, either case of prefix and digits.
 #[test]
-fn based_literals_are_limited_to_int64_max() {
-    assert!(errors("0x7FFFFFFFFFFFFFFF").is_empty());
+fn based_literals_have_no_width_limit() {
+    let value = |text: &str| -> String {
+        let output = lex(text);
+        assert!(output.diagnostics.is_empty(), "{text}: {:?}", output.diagnostics);
+        match &output.tokens[0].value {
+            Some(TokenValue::Int(literal)) => literal.value().expect("digits").to_string(),
+            other => panic!("{text}: {other:?}"),
+        }
+    };
+    assert_eq!(value("0x7FFFFFFFFFFFFFFF"), "9223372036854775807");
+    assert_eq!(value("0x8000_0000_0000_0000"), "9223372036854775808");
+    assert_eq!(value("0XFFFF_FFFF_FFFF_FFFF"), "18446744073709551615");
     assert_eq!(
-        errors("0x1_0000_0000_0000_0000_0000_0000_0000_0000").len(),
-        1
+        value("0x1_0000_0000_0000_0000_0000_0000_0000_0000"),
+        "340282366920938463463374607431768211456"
     );
+    assert_eq!(
+        value("0X100000000000000000000000000000000"),
+        "340282366920938463463374607431768211456"
+    );
+    assert_eq!(
+        value(&format!("0B1{}", "0".repeat(129))),
+        "680564733841876926926749214863536422912"
+    );
+    assert_eq!(
+        value(&format!("0b1_{}", vec!["0000"; 32].join("_"))),
+        "340282366920938463463374607431768211456"
+    );
+    // Still one malformed literal each, however wide.
+    for text in ["0x1_0000_0000_0000_0000_0000_0000_0000_000G", "0b1_0000_0000_0000_0000_0000_0000_0000_0000_", "0X__1"] {
+        assert_eq!(errors(text).len(), 1, "{text}");
+    }
 }
 
 #[test]
