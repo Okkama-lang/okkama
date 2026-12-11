@@ -11,6 +11,11 @@ failure_response answered/cut, else dropped; Cancelled → dropped; WebSocket 10
 http2_server.ok `Http2ServerStream` (`exchange`, `answering`; reset/dropped become cut once HEADERS went),
 web/testing (the five rethrown errors as the server's statuses), around.ok's test dispatcher. Logs:
 request_log `LoggedExchange`/`WrittenExchange`, `RequestLogEnd`; `status(cause)` prediction removed.
+- Tests: std http/server in Docker (HTTP/1 and h2c on loopback: 200, the deadline's 503, a broken body cut),
+  http2_server, request_log, app, around, testing; mutants red (HTTP/1 cut as answered, HTTP/2 without cut, reports
+  not once). Micro (one binary tc-0760-rc-s1, std before/after, 8 http/web cells, A A A / B B): medians −0.5% to
+  +2.3% (http-request-context-parameters +2.3%, the context's extra Atomic), inside the 10% band. Cell
+  web-routing-dispatch now reports the end it runs by hand (AccessLog writes only from a report).
 
 ## #1403 source stacks for `blade run` — feature/1403-source-stacks on release/076 a5d65e367 (2026-12-11)
 
