@@ -506,6 +506,11 @@ fn an_ellipsis_statement_is_a_stub() {
         ("book(...);", "Expect expression."),
         ("return ...;", "Expect expression."),
         ("throw ...;", "Expect expression."),
+        ("defer ...;", "Expect expression."),
+        ("let y = if ready: ... else: 1;", "Expect expression."),
+        ("let y = if ready: 1 else: ...;", "Expect expression."),
+        ("match code { case 1: ...; case _: 2; }", "Expect expression."),
+        ("let z = match code { case 1: ...; case _: 2; };", "Expect expression."),
     ] {
         assert_rejects(&wrap(body), expected);
     }

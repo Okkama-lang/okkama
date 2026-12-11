@@ -46,29 +46,7 @@
       "text": "10\ndeferred\n"
     },
     "stderr": {
-      "partial_order": {
-        "lines": [
-          "unimplemented at \"lib/shop.ok\" line 7",
-          "unimplemented at \"lib/shop.ok\" line 11",
-          "unimplemented at \"lib/shop.ok\" line 18",
-          "Panic: unimplemented at \"lib/shop.ok\" line 18"
-        ],
-        "before": [
-          [
-            "unimplemented at \"lib/shop.ok\" line 7",
-            "Panic: unimplemented at \"lib/shop.ok\" line 18"
-          ],
-          [
-            "unimplemented at \"lib/shop.ok\" line 11",
-            "Panic: unimplemented at \"lib/shop.ok\" line 18"
-          ],
-          [
-            "unimplemented at \"lib/shop.ok\" line 18",
-            "Panic: unimplemented at \"lib/shop.ok\" line 18"
-          ]
-        ]
-      },
-      "justification": "the specification orders every startup warning before user code (and before the report of a stub that runs) but not the warnings among themselves"
+      "text": "unimplemented at \"lib/shop.ok\" line 7\nunimplemented at \"lib/shop.ok\" line 11\nunimplemented at \"lib/shop.ok\" line 18\nPanic: unimplemented at \"lib/shop.ok\" line 18\n"
     }
   },
   "spec_refs": [
@@ -79,7 +57,7 @@
   },
   "provenance": {
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
-    "expected_basis": "#1402: entering price(true) does not throw (the stub is on the untaken branch); price(false) reaches the stub of line 18, which fails with the warning's message; an uncaught failure runs the defers of the scopes it leaves and ends the run with its report."
+    "expected_basis": "#1402: entering price(true) does not throw (the stub is on the untaken branch); price(false) reaches the stub of line 18, which fails with the warning's message; an uncaught failure runs the defers of the scopes it leaves and ends the run with its report. Owner 2026-12-12: warnings follow module load order (imports in the order imported, the root last), lines ascending within a file."
   },
   "status": "mandatory"
 }

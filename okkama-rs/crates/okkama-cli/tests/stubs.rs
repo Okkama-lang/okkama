@@ -46,7 +46,11 @@ fn every_launch_warns_of_every_site_before_user_code() {
     // The imported module's unused `book` and `available` (no code of them is left), its `price` entered on the
     // branch without the stub, and the root's unused `Later.plan`: one line each, before the program's own
     // stderr; nothing on stdout, exit 0.
-    let expected = format!("{SHOP_SITES}unimplemented at \"main.ok\" line 10\nuser code\n");
+    // Modules in load order (`lib/shop` is imported before `lib/plan`, the root last), lines ascending in each.
+    let expected = format!(
+        "{SHOP_SITES}unimplemented at \"lib/plan.ok\" line 8\nunimplemented at \"lib/plan.ok\" line 10\n\
+         unimplemented at \"main.ok\" line 11\nuser code\n"
+    );
     let spb = built("main.ok", "warn");
     for interpret in [false, true] {
         for output in [okkama(&["run", "main.ok"], interpret), okkama(&["exec", spb.to_str().unwrap()], interpret)] {
@@ -76,4 +80,43 @@ fn a_stub_that_runs_panics_with_its_warning() {
         assert!(text(&run.stderr).contains("  --> reached.ok:10:5\n"), "{}", text(&run.stderr));
     }
     std::fs::remove_dir_all(spb.parent().unwrap()).unwrap();
+}
+
+/// The sites of `placement.ok`: a stub is legal wherever a statement is (owner, 2026-12-12).
+const PRODUCTION: [u32; 6] = [19, 25, 29, 33, 48, 51];
+
+fn warnings(lines: &[u32]) -> String {
+    lines.iter().map(|line| format!("unimplemented at \"placement.ok\" line {line}\n")).collect()
+}
+
+#[test]
+fn a_stub_stands_wherever_a_statement_does() {
+    // A constructor's branch (19) and body (25), destroy (29), a successor action (33), an anonymous action (48)
+    // and main (51): a plain run, and an artifact, warn of the production code only, lines ascending.
+    let spb = built("placement.ok", "placement");
+    for interpret in [false, true] {
+        for output in [okkama(&["run", "placement.ok"], interpret), okkama(&["exec", spb.to_str().unwrap()], interpret)] {
+            assert_eq!((text(&output.stdout), text(&output.stderr)), ("main\n".to_string(), warnings(&PRODUCTION)));
+            assert_eq!(output.status.code(), Some(0));
+        }
+    }
+    std::fs::remove_dir_all(spb.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn a_test_run_also_warns_of_test_and_fake_bodies() {
+    // `run -t` adds the fake's body (9) and the object's test (37), in line order; both tests reach a stub.
+    let mut all = PRODUCTION.to_vec();
+    all.extend([9, 37]);
+    all.sort();
+    for interpret in [false, true] {
+        let output = okkama(&["run", "-t", "placement.ok"], interpret);
+        let stderr = text(&output.stderr);
+        assert!(stderr.starts_with(&warnings(&all)), "{stderr}");
+        assert_eq!(stderr.matches("unimplemented at").count(), all.len(), "{stderr}");
+        let report = text(&output.stdout);
+        assert!(report.contains("Panic: unimplemented at \"placement.ok\" line 37"), "{report}");
+        assert!(report.contains("Panic: unimplemented at \"placement.ok\" line 9"), "{report}");
+        assert_eq!(output.status.code(), Some(1));
+    }
 }

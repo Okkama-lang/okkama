@@ -39,17 +39,7 @@
       "text": "6\n3\n4\nother\n"
     },
     "stderr": {
-      "partial_order": {
-        "lines": [
-          "unimplemented at \"lib/forms.ok\" line 6",
-          "unimplemented at \"lib/forms.ok\" line 8",
-          "unimplemented at \"lib/forms.ok\" line 11",
-          "unimplemented at \"lib/forms.ok\" line 11",
-          "unimplemented at \"lib/forms.ok\" line 12",
-          "unimplemented at \"lib/forms.ok\" line 19"
-        ]
-      },
-      "justification": "the specification fixes one warning per stub site but not their order; two sites share line 11"
+      "text": "unimplemented at \"lib/forms.ok\" line 6\nunimplemented at \"lib/forms.ok\" line 8\nunimplemented at \"lib/forms.ok\" line 11\nunimplemented at \"lib/forms.ok\" line 11\nunimplemented at \"lib/forms.ok\" line 12\nunimplemented at \"lib/forms.ok\" line 19\n"
     }
   },
   "spec_refs": [
@@ -60,7 +50,7 @@
   },
   "provenance": {
     "origin": "authored for #1402 from the owner's specification of `...` stubs",
-    "expected_basis": "#1402: `...` ends a block with or without `;` and before `}` on one line; with `;` a statement may follow; each of the six sites (two on line 11) warns once; `..`, `..=` and variadic `...` are unchanged."
+    "expected_basis": "#1402: `...` ends a block with or without `;` and before `}` on one line; with `;` a statement may follow; each of the six sites (two on line 11) warns once; `..`, `..=` and variadic `...` are unchanged. Owner 2026-12-12: warnings follow module load order (imports in the order imported, the root last), lines ascending within a file. The two sites of line 11 are two warnings."
   },
   "status": "mandatory"
 }

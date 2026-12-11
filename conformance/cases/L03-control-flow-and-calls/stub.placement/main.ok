@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/places" take Ticket;
+
+main() is int {
+    Stdout().writeln(Ticket(4).number().string());
+    0;
+}
