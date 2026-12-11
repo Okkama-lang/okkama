@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.roles.contextual-wrap",
   "title": "An implementer becomes a role reference where the role is already the expected type",
-  "purpose": "Builtin role parameters (contains, index_of), Maybe<Role> and find() fallbacks, branches under a declared role and action results wrap implementers; comparisons go through role-typed operands.",
+  "purpose": "Builtin role parameters (replaced), Maybe<Role> and find() fallbacks, branches under a declared role and action results wrap implementers; role values compare only through what the role answers (#1351).",
   "level": "L04",
   "contracts": [
     {
@@ -23,7 +23,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "true false true\n1 -1\n16 9 5 2\n10 9 36 4\ntrue false\n"
+      "text": "4 9 2\n5 9\n16 9 5 2\n10 9 36 4\ntrue false\n"
     }
   },
   "spec_refs": [
@@ -36,7 +36,7 @@
   },
   "provenance": {
     "origin": "#299 (found by the t/ suite, #245)",
-    "expected_basis": "Owner decision on #299: implicit role.wrap only where the target role is established by the surrounding contract — builtin parameters like action parameters, typed fallbacks, declared results and branches."
+    "expected_basis": "Owner decision on #299: implicit role.wrap only where the target role is established by the surrounding contract — builtin parameters like action parameters, typed fallbacks, declared results and branches. #1351 (owner contract #1348, 0.7.9): roles do not compare, so contains/index_of on @Role and role == role are no longer the observation; replaced() is the builtin parameter, and the last line compares area()."
   },
   "status": "mandatory",
   "requires": {

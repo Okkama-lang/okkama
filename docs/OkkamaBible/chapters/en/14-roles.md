@@ -104,12 +104,13 @@ and only the role's actions are reachable through it:
 
 An object becomes such a reference only where the role is already the
 expected type: a typed `let`, a field, a parameter of an action or of a
-builtin (`shapes.contains(Square(side: 2))` on a `@Shape`), a result, the
+builtin (`shapes.replaced(0, Square(side: 2))` on a `@Shape`), a result, the
 fallback of a `Maybe<Shape>` or of `find()`, and the branches of an `if`,
 `match` or choice whose value has a declared role type. Okkama never looks
 for a role two values happen to share. `shape == Square(side: 2)` is
-rejected: the operands keep their exact types, and the comparison goes
-through a role-typed binding. `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
+rejected: the operands keep their exact types. Two role-typed values do not
+compare either, because a role promises actions and not what equality would
+look at (Section 4.7); compare what the role answers. `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
 with no declared type is rejected too, even though both objects do `Shape`.
 The conversion happens where the program states the contract, and nowhere
 else.

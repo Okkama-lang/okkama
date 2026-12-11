@@ -37,5 +37,6 @@
     "origin": "#1350 accepted declaration-level design",
     "expected_basis": "#1350: compared generic parameters require comparable arguments; Atomic only requires equality at CAS use. Roles remain Allowed until #1352."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "notes": "#1352: asserts RolePolicy Allowed (Box<R>.equal compares a role). With Refused this case becomes a reject (semantic, line 2: R is a role); #1352 flips it with the policy (#1351 leaves it)."
 }

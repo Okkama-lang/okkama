@@ -34,5 +34,5 @@
     "expected_basis": "Accepted #1349: comparable recursive declarations terminate; roles remain Allowed, action/Future compare identity, map subtraction compares keys."
   },
   "status": "mandatory",
-  "notes": "Run with both Sparrow adapters; no constructor exception for collections."
+  "notes": "Run with both Sparrow adapters; no constructor exception for collections. #1352: main.ok's role rows (lines 10-11: Order.pricing holds %string:Pricing, and Maybe<Pricing>) assert RolePolicy Allowed; with Refused they are rejected. #1352 moves the role rows to a reject case when it flips the policy (#1351 leaves them)."
 }
