@@ -31,7 +31,8 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "NotFound"
+      "error_type": "NotFound",
+      "exit_status": 1
     },
     "stdout": {
       "text": "working\n"

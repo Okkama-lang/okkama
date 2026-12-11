@@ -1,0 +1,19 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Denied is Error = (denied);
+
+object Lease {
+    Lease();
+    destroy {
+        Stdout().writeln("releasing");
+        throw Denied.denied;
+    }
+}
+
+main() is int {
+    let lease = Lease();
+    Stdout().writeln("main returns 3");
+    3;
+}

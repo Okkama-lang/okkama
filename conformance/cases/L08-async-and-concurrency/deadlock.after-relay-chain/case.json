@@ -1,0 +1,59 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.deadlock.after-relay-chain",
+  "title": "a chain of wakes is progress; a wait nobody can end is not",
+  "purpose": "A pure twin of L08.deadlock.after-timer: legal progress through tasks, then true no-progress.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.NO-PROGRESS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ASYNC.COOPERATIVE-WAKE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "first heard\nsecond heard\nmain woke\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#when-nothing-can-run",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible 20.13 (When nothing can run): each relay is woken by the previous one, which is progress; main's wait on an event nobody holds can never end, so the run fails at run time with status 1 and the earlier output kept."
+  },
+  "status": "mandatory"
+}

@@ -37,7 +37,8 @@
       "categories": [
         "uncaught-error"
       ],
-      "error_type": "Denied"
+      "error_type": "Denied",
+      "exit_status": 1
     },
     "stdout": {
       "text": "defer\ndestroy held\n"

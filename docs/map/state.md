@@ -301,6 +301,16 @@ Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-d
   ERR, SUCC, ROLE, CAP, ASYNC, X, ENTRY: slices 5, 7, 9). 13 missing mappings. Both engines pass all 1217
   language cases. Not done in slice 4: the Bible appendix A rows of MECH-09 (param_group, "the 0.6.2
   parser"), which need build.py; the second MECH-08 sentence waits for #1241 (slice 7).
+- Slices 5 and 9 (2026-12-12, after release/079 a80dda4c2 brought #1241/#1242): MOD.ONE-FILE; test bodies by
+  mode; hidden types in seven public positions; DEC-02 shadowing; DEC-10 package root; multi-file order;
+  duplicate and variant constants; root async destroy awaited at the end; pure twins of the cross-surface
+  spawn, no-progress and await-cap cases; primary failure over a failing cleanup and a root destroy failure
+  overriding main's 3, without sqlite; next/last/return leaving a defer. DEC-06: `failure.exit_status` in the
+  case schema, 1 on all 66 language failure cases. Bible A/B and 4.9 chapter fixes (EN, RU; not rebuilt).
+  Now: 3 missing mappings (CTRL.MATCH interaction for slice 7; OBJ.EQUALITY and COLL.ARRAY-SEARCH-SHAPE
+  interaction for slice 8), 138 negatives without control_of (OBJ, CALL, CTRL, SUCC, ROLE, CAP, GEN, TYPE.*,
+  ENUM: slice 7). Both engines pass 1348 of 1349 language cases; the exception is DEF-013 (the OCS check
+  mode skips test bodies), reported for a ticket.
 - Language scope after slice 3: 18 missing mappings (10 aspects the review showed real, 8 left by cross-surface
   cases that need pure twins), 14 cross-surface cases, 455 negatives without `control_of`. The gate is NOT
   PASSED by design until slices 4-9 fill these.

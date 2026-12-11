@@ -134,6 +134,10 @@ validator the runner executes. Required keys: `schema`, `id`, `title`,
 * `control_of` names the passing case that differs from this negative in the one
   offending expression (its positive control). It must exist, succeed and share
   a contract with the negative.
+* `expect.failure.exit_status` (1..255) makes the exit status of a failing run
+  normative. Owner ruling DEC-06 (#1400): a failing run exits with status 1 and
+  its category and the type name of its primary error are normative; the cause
+  and secondary-failure lines of the report are informative.
 
 * `sources` lists the module files passed to the implementation (several
   files of one module form a multi-file module); `support` lists imported or

@@ -31,7 +31,8 @@
       ],
       "categories": [
         "runtime"
-      ]
+      ],
+      "exit_status": 1
     },
     "stdout": {
       "text": ""

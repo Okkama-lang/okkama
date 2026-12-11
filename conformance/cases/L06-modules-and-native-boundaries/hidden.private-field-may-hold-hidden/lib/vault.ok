@@ -1,0 +1,14 @@
+module lib/vault v1.0.0;
+
+hidden object Secret {
+    Secret();
+}
+
+hidden role Quiet {
+    hush() is int;
+}
+
+object Box {
+    has s is Secret = Secret();
+    Box();
+}

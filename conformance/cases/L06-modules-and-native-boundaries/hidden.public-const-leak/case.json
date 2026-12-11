@@ -46,5 +46,6 @@
     "origin": "authored for #1435 (#1400 review IMPL-03)",
     "expected_basis": "Bible 19.5: values leave a module only as public types; #1435: a public const whose type, inferred or declared, reaches a hidden type (here an array of a hidden enum) is a semantic error, while hidden const stays allowed."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L06.hidden.public-const-leak.control"
 }

@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+import "lib/vault" take LIST;
+
+main() is int {
+    let m = [LIST[0]: "leaked"];
+    m.size();
+}

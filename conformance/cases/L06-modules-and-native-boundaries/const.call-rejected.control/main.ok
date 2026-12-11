@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+object Database {
+    Database() {}
+}
+
+const DATABASE = 1;
+
+main() is int { 0; }

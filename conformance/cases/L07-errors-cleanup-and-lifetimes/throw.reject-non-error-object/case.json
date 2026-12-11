@@ -51,5 +51,6 @@
     "origin": "authored for OCS 0.1.0 from the cited contract text",
     "expected_basis": "spec 9.5: throw accepts only error enum values (and the system NativeFailure); an object is not throwable. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.throw.reject-non-error-object.control"
 }

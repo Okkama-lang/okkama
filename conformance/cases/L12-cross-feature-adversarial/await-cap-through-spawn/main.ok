@@ -1,0 +1,33 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+
+object Customer {
+    has name is string;
+    Customer(:name);
+    cap Card {
+        title is string { "card of " + name; }
+    }
+}
+
+object Source {
+    Source();
+    async customer() is Customer { Customer(name: "Ada"); }
+}
+
+object Reader {
+    Reader();
+    async direct(gate is Event) is string {
+        await gate.wait();
+        (await Source().customer())::Card::title;
+    }
+}
+
+async main() is int {
+    let gate is Event = Event();
+    let pending = spawn Reader().direct(gate);
+    gate.set();
+    Stdout().writeln(await pending);
+    0;
+}

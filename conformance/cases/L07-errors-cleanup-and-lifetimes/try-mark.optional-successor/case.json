@@ -44,5 +44,6 @@
     "origin": "error handling phase 4 (docs/POC/error-handling.md)",
     "expected_basis": "spec 9.6.1: try? value is Maybe.some(value) or Maybe.none when an error is thrown; try! value is the value or a panic; panics pass through."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.try-mark.optional-successor.control"
 }

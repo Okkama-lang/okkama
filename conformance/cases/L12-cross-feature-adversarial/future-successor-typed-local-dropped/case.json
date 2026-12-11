@@ -47,5 +47,6 @@
     "origin": "authored for #790 from the owner's decision of 2026-11-21",
     "expected_basis": "spec 11.1: a typed local declaration is not a handoff boundary; the local keeps Future<^T> and its obligation. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L12.future-successor-typed-local-dropped.control"
 }

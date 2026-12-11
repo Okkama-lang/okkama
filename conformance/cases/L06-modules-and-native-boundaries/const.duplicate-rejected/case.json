@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.const.duplicate-rejected",
+  "title": "a module declares a constant once",
+  "purpose": "A11.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.CONST",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.7",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "language.md 3.7: a constant is declared once per module; a second A is a check error."
+  },
+  "status": "mandatory",
+  "control_of": "L06.const.duplicate-rejected.control"
+}

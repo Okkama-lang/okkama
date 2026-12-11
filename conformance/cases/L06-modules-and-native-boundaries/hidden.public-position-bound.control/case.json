@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.hidden.public-position-bound.control",
+  "title": "positive control of L06.hidden.public-position-bound",
+  "purpose": "The fixture of L06.hidden.public-position-bound with its one offending expression repaired (`role Quiet` for `hidden role Quiet`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.HIDDEN",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "GEN.BOUNDS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/vault.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.5",
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.hidden.public-position-bound",
+    "expected_basis": "The program of L06.hidden.public-position-bound with `role Quiet` in place of `hidden role Quiet`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

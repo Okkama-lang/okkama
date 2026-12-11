@@ -2,7 +2,7 @@
 
 # Приложение A. Грамматика
 
-Это приложение описывает синтаксис, который принимает парсер версии 0.6.2, в
+Это приложение описывает синтаксис, который принимает парсер этого выпуска, в
 нотации EBNF: `=` определяет правило, `|` разделяет варианты, `[ … ]` —
 необязательная часть, `{ … }` — повторение ноль и более раз, `"…"` —
 терминал. Имена ПРОПИСНЫМИ буквами — лексические токены (A.1). Программа,
@@ -184,7 +184,8 @@ object.» Сокращённая форма не смешивает записи
 action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
-param_group    = LOWER_NAME { "," LOWER_NAME } "is" type          (* names share one type *)
+param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
+                                                   (* names share one type; the default is the last name's *)
                | parameter ;
 parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ```
@@ -412,7 +413,8 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ param_group { "," param_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;

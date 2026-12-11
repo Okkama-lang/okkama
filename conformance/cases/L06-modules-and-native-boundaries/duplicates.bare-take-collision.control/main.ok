@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "lib/left" take Thing;
+import "lib/right";
+
+main() is int {
+    let out = Stdout();
+    0;
+}

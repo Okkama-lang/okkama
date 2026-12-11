@@ -1,0 +1,19 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum NotFound is Error = (not_found(key is string));
+
+enum Denied is Error = (denied);
+
+main() is int {
+    let out = Stdout();
+    try {
+        throw Denied.denied;
+    } catch e is Denied {
+        let seen = e.text();
+    }
+    let t = "after";
+    out.writeln("unreachable");
+    0;
+}

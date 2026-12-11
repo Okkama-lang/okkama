@@ -1,0 +1,39 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.alias.basename-not-created.control",
+  "title": "positive control of L06.alias.basename-not-created",
+  "purpose": "The fixture of L06.alias.basename-not-created with its one offending expression repaired (`geo.Square` for `shapes.Square`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.ALIAS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/shapes.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2",
+    "contracts/DISCREPANCY-LEDGER.md#D-008"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.alias.basename-not-created",
+    "expected_basis": "The program of L06.alias.basename-not-created with `geo.Square` in place of `shapes.Square`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

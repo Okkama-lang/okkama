@@ -433,6 +433,11 @@
             },
             "justification": {
               "type": "string"
+            },
+            "exit_status": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255
             }
           }
         },

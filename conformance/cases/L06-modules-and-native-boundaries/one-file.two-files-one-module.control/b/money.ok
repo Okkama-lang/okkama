@@ -1,0 +1,6 @@
+module shop/cash v2.0.0;
+
+object Coin {
+    Coin();
+    value() is int { 2; }
+}

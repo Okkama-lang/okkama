@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "a/money" as first;
+import "b/money" as second;
+
+main() is int {
+    Stdout().writeln((first.Coin().value() + second.Coin().value()).string());
+    0;
+}

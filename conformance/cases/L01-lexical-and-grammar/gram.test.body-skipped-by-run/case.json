@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.test.body-skipped-by-run",
+  "title": "run does not read test bodies",
+  "purpose": "MECH-13 m: the same file runs, though its test body has a type error.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.TEST-BLOCK",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ran\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#tests-and-natives"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 from the cited reference",
+    "expected_basis": "Bible A.2 (Tests and natives): production parsing skips test bodies, so `run` runs main and prints ran."
+  },
+  "status": "mandatory"
+}

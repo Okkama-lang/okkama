@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.float-subpattern-rejected.control",
+  "title": "positive control of L03.match.float-subpattern-rejected",
+  "purpose": "The fixture of L03.match.float-subpattern-rejected with its one offending expression repaired (`case Reading.celsius(t) if t == 1.5: 1;` for `case Reading.celsius(1.5): 1;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L03.match.float-subpattern-rejected",
+    "expected_basis": "The program of L03.match.float-subpattern-rejected with `case Reading.celsius(t) if t == 1.5: 1;` in place of `case Reading.celsius(1.5): 1;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

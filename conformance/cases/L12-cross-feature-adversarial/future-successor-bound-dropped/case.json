@@ -47,5 +47,6 @@
     "origin": "authored for #754 from the cited contract text",
     "expected_basis": "spec 11.1: a Future<^T> carries the successor obligation; a binding that leaves scope without awaiting or transferring it loses the successor (Book: await transfers a successor future's obligation to its result). Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L12.future-successor-bound-dropped.control"
 }

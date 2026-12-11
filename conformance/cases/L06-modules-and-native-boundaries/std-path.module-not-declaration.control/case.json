@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.std-path.module-not-declaration.control",
+  "title": "positive control of L06.std-path.module-not-declaration",
+  "purpose": "The fixture of L06.std-path.module-not-declaration with its one offending expression repaired (`let m = std.io.stdout.Stdout();` for `let m = std.io.stdout;`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.STD-PATH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#standard-library-paths"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L06.std-path.module-not-declaration",
+    "expected_basis": "The program of L06.std-path.module-not-declaration with `let m = std.io.stdout.Stdout();` in place of `let m = std.io.stdout;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

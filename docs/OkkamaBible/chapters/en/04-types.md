@@ -235,8 +235,9 @@ The Okkama compiler checks, before anything runs:
 - that conditions are `bool`, successors are used, fields are not accessed
   from outside, and objects that claim a role implement all of it;
 - that a `match` used as a value covers every case of its enum, so that it
-  always produces one (a non-exhaustive `match` used as a statement is
-  allowed, and the editor flags it with a lint).
+  always produces one, and that a `match` over a variant covers every case
+  even as a statement (a non-exhaustive statement `match` over a plain enum
+  is allowed, and the editor flags it with a lint).
 
 Three short programs show what such a refusal looks like. The first
 multiplies a count by a price:

@@ -52,5 +52,6 @@
     "origin": "authored for OCS 0.1.0; async destroy by #154",
     "expected_basis": "Conn has an async destroy; constructing it in a synchronous main is a compile-time error. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L07.destroy.async-in-sync-rejected.control"
 }

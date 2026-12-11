@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L07.catch.error-role-hides-fields.control",
+  "title": "positive control of L07.catch.error-role-hides-fields",
+  "purpose": "The fixture of L07.catch.error-role-hides-fields with its one offending expression repaired (`} catch e is Coded {` for `} catch e is Error {`): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L07",
+  "contracts": [
+    {
+      "contract": "ERR.CATCH",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "ROLE.RESTRICTED-REFERENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#6",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.7",
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L07.catch.error-role-hides-fields",
+    "expected_basis": "The program of L07.catch.error-role-hides-fields with `} catch e is Coded {` in place of `} catch e is Error {`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

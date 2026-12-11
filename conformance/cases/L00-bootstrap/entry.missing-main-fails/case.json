@@ -44,5 +44,6 @@
     "expected_basis": "spec 3: executable modules MUST declare exactly one entry point. Owner, 2026-12-12 (#1436, #1400 DEC-07 option a): under run a missing or invalid entry point is a rejection before execution (check/semantic), not a run failure; nothing has executed (SPECIFICATION 6). okkama check of the same importable module accepts it; run -t is unaffected."
   },
   "status": "mandatory",
-  "notes": "Owner ruling DEC-07 (#1400, 2026-12-12): run on a module without main is a rejection before execution. `okkama run` still reports a RuntimeError (#1436), while the OCS endpoint already rejects at check; the oracle keeps both stages until #1436 lands."
+  "notes": "Owner ruling DEC-07 (#1400, 2026-12-12): run on a module without main is a rejection before execution. `okkama run` still reports a RuntimeError (#1436), while the OCS endpoint already rejects at check; the oracle keeps both stages until #1436 lands.",
+  "control_of": "L00.entry.missing-main-fails.control"
 }

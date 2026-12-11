@@ -1,0 +1,11 @@
+module app v1.0.0;
+
+object Job {
+    Job();
+    run() is void { }
+}
+
+main() is int {
+    Job().run();
+    0;
+}

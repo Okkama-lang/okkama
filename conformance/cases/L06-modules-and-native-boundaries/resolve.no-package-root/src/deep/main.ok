@@ -1,0 +1,9 @@
+module app;
+
+import "io/stdout" take Stdout;
+import "lib/money";
+
+main() is int {
+    Stdout().writeln(money.Money().cents().string());
+    0;
+}

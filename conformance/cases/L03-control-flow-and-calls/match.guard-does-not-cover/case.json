@@ -25,7 +25,11 @@
       ],
       "categories": [
         "semantic"
-      ]
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
     }
   },
   "spec_refs": [
@@ -39,5 +43,6 @@
     "origin": "Authored for literal subpatterns and case guards (#1241, #1242; owner's contract of 2026-12-12)",
     "expected_basis": "#1242 contract: a guarded row never counts as covering, so Maybe.some is missing."
   },
-  "status": "mandatory"
+  "status": "mandatory",
+  "control_of": "L03.match.guard-does-not-cover.control"
 }
