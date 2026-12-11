@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.const.collection-difference",
+  "title": "a constant may be an array or map difference",
+  "purpose": "Accept the construct and observe its result.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.CONST",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1\n1,3\n0\na,c\n2 10 8\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/okkama-spec-11072026.md#5.1.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1437",
+    "expected_basis": "spec 5.1.2: a constant is computed from operators over arrays and maps like any other operator, and equals what the program computes at run time; array difference keeps the left elements equal to no right element, in order; map difference keeps the left entries whose keys the right map lacks."
+  },
+  "status": "mandatory"
+}
