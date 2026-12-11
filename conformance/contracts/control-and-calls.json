@@ -184,6 +184,7 @@
     },
     {
       "id": "CTRL.STUB",
+      "scope": "language",
       "title": "A `...` stub statement: never completes, warns at every launch, panics with its site when reached",
       "spec_refs": [
         "docs/agents/language.md#6.1"

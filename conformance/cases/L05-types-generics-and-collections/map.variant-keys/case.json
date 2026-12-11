@@ -32,7 +32,8 @@
     }
   },
   "spec_refs": [
-    "https://github.com/Okkama-lang/okkama/issues/289"
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.9"
   ],
   "budget": {
     "timeout_s": 30
