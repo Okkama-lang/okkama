@@ -2,7 +2,7 @@
 
 # 🧿 Okkama
 
-**A general-purpose, statically typed language: object-oriented programming at its best.**
+**A general-purpose language that is great for writing backends, because it follows the standards of modern object-oriented programming.**
 
 [![CI](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml)
 [![Packages](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml)
@@ -20,10 +20,11 @@
 
 ---
 
-Okkama takes the best practices and idioms of modern object-oriented programming and makes them the rules of
-the language. That is what makes backend code a pleasure to write in it: backend code is mostly domain code
-(accounts, orders, payments, documents, and the rules about how they may change), and in Okkama those rules
-live in the types, where the compiler holds every part of the program to them.
+Okkama is a general-purpose, statically typed language. It takes the practices and idioms of modern
+object-oriented programming and makes them the rules of the language: OOP at its best. That is what makes it
+great for backends, where most code is domain code (accounts, orders, payments, documents, and the rules
+about how they may change): in Okkama those rules live in the types, and the compiler holds every part of the
+program to them.
 
 It rests on one idea: **give every part of a program the narrowest contract that is sufficient for its job**.
 A report that needs a balance gets a balance, not the account. An audit that may read gets no way to write.
