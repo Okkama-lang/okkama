@@ -185,14 +185,16 @@ nothing: a reading of the manual clock and a reading of the system clock
 are not on one line, and std will not pretend they are. An instant made
 directly, as `FixedClock` makes its own, belongs to the `explicit` domain.
 
-As with directories, this is the library's discipline, and std does not yet
-keep it everywhere. `Environment()` and `SystemClock()` can be constructed
-anywhere, and some of std's own modules still do so where they should ask:
-the HTTP client and its sessions, TLS, `async/timeout` and the cookie jar
-make their own `SystemClock()`, and `os/command` reads `Environment()` to
-pass it on. A test of such code cannot hand it a manual clock. Making every
-module take its clock and its environment as values is one of the
-principles of the standard library's review after 0.5.3 (issue #352).
+As with directories, this is the library's discipline, not the language's.
+`Environment()` and `SystemClock()` can be constructed anywhere. For time,
+std keeps the discipline (issue #1460): every std object that waits,
+measures or checks a date takes its clock from its caller, with the
+system's as a default the signature shows, and hands it to the parts it is
+made of, so a test gives a whole HTTP client, TLS handshake or helper port
+one manual clock. For the environment it does not yet: `os/command` reads
+`Environment()` to pass it on, so a test of such code cannot hand it a
+fake one. Making every module take its environment as a value is one of
+the principles of the standard library's review after 0.5.3 (issue #352).
 
 ## 21.5 Running other programs
 

@@ -17,6 +17,27 @@ the session's memory; older rulings live in the commits and tickets named.
   allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
   the right's variant type as its expected type, as the right one does from the left. Only the checking order
   changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+## The rest of std takes its clock from the caller (#1460 part 2, 2026-12-12; coordinator's rule, settled by me)
+
+- Rule (Bible §22.6): (1) a public object that uses time ends with `clock is Timing = SystemClock()` and passes it
+  down; (2) a hidden object takes `clock is Timing` from its owner; (3) not a dependency: listed, not changed.
+- An overload family whose short forms made a `SystemClock()` folds into one constructor with defaults, same
+  parameter names and order (named arguments are order-free; positional callers keep working):
+  `TlsClientHandshake(origin, server, policy, clock:)`, `Http1Connecting(route, policy, limits:, clock:)`,
+  `Http2Connecting(route, policy, local:, limits:, clock:)`, `Http1Session(input, output, owner, limits:,
+  continue_wait:, clock:)`, `Http1TlsSession(connection, limits:, clock:)`, `WebApplication(routes, policy:,
+  logger:, clock:)`, `StaticFiles(root, media, policy, random:, parameter:, clock:)` (clock now last; the one
+  positional bench caller names its arguments).
+- New defaulted clocks: `Files(…, clock:)`, `FileReply(…, clock:)`, `PostgresTls(…, clock:)`,
+  `PostgresDatabase(url, clock:)` / `(url, password, clock:)`. Passed down (rule 2): Http1Connecting,
+  HttpProxyConnecting and HttpConversationAdopting into their `Http1Session`; SMTP into its TLS handshake;
+  Postgres through `PgUrl.transport(clock)`, `PgHostTransport`, `PgTlsStart`.
+- `JwtToken(claims, key)` made a `SystemClock()` it never read: its clock is `@Timing`, empty there (as
+  `TcpConnecting`'s single-address constructors).
+- Category 3, unchanged: std's tests and their hidden helpers; `SystemClock` itself; `Logger`'s records'
+  timestamps (informational; `NamedLogging(clock:)` takes one); `Sessions(store: MemorySessions())` (the clock goes
+  in one level up, with the store); `PostgresTcp` and `PgCancelTcp` (single-address connects, no time).
+
 ## std objects take their clock from the caller: `Port`, `TcpConnecting` (#1460, 2026-12-12; settled by me)
 
 - The form is std's existing one: a public entry point takes `clock is Timing = SystemClock()` as its last named

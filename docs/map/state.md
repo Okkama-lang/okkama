@@ -17,6 +17,23 @@ Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
   arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
   Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
   ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+## #1460 part 2 — feature/1460b (2026-12-12, ready for review)
+
+Worktree p-0710-1460b, target t-0710-1460b, base release/0710 18a8a1256. Every `SystemClock()` std made for
+itself outside tests is gone (decisions.md, #1460 part 2): TLS, the HTTP/1 and HTTP/2 openers, `Http1Session`,
+`Http1TlsSession`, `WebApplication`, `StaticFiles` fold their overloads into one constructor with
+`clock is Timing = SystemClock()`; `Files`, `FileReply`, `PostgresTls`, `PostgresDatabase(url)` gained one; the
+openers, SMTP and Postgres pass theirs down. Bible §21.4 and §22.6 (EN/RU) and the Book say so.
+
+- Tests (fake clocks; each mutation back to `SystemClock()` red): TLS, HTTP/2 opener, SMTP implicit TLS,
+  PostgresTls, PostgresDatabase by URL: a certificate valid until 2048 is `expired` on a ManualClock at 2100;
+  Http1Session, Http1TlsSession, Http1Connecting: the 100-continue wait registers on the manual clock and ends in
+  TimedOut on `advance`; StaticFiles, FileReply, Files: Date (and Last-Modified) are the clock's 2001 instant;
+  WebApplication without a policy: the log line's 0.412 ms comes from the manual clock.
+- Checks: changed modules ×3 on JIT and interpreter; `cargo test -p okkama-cli` 690 passed; t/ both engines;
+  examples 76/76; micro check 779; Bible `--check` (09-rpn and 24-notes-tests timed out under load once, pass
+  alone); inventory current; OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`.
+
 ## #1460 — feature/1460 (2026-12-12, ready for review)
 
 Worktree p-0710-1460, target t-0710-1460, base release/0710 e34cea2bd. `Port` and `TcpConnecting` take their

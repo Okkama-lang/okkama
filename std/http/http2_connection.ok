@@ -18,7 +18,7 @@ import "net/tcp_racing" take TcpRacing;
 import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
 import "url/value" take UrlHostKind;
 import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -29,6 +29,10 @@ import "url/value" take ParsedUrl;
 import "net/tls" take TlsVersion;
 import "crypto/x509/trust" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening, TcpListener;
+import "net/tls" take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
+import "crypto/x509/trust" take PemTrustStore, CertificateVerificationFailed, CertificateFailure;
+import "testing/time" take ManualClock;
 
 // How to open an HTTP/2 connection to a route.
 object Http2Connecting {
@@ -38,25 +42,14 @@ object Http2Connecting {
     has clock is Timing;
     has local is Http2Settings;
 
-    // To route with policy, the default settings and limits.
-    Http2Connecting(route is HttpEndpointSelection, policy is TlsClientPolicy) {
-        for policy.protocols() -> protocol {
-            confirm protocol == "h2" else throw UnsupportedHttpVersion.unsupported;
-        }
-        self.route = route;
-        self.policy = policy;
-        limits = HttpLimits();
-        clock = SystemClock();
-        local = Http2Settings();
-    }
-
-    // The same with local settings, limits and clock.
+    // To route with policy, local settings, limits and clock for timeouts
+    // (the defaults unless given).
     Http2Connecting(
         route is HttpEndpointSelection,
         policy is TlsClientPolicy,
-        local is Http2Settings,
-        limits is HttpLimits,
-        clock is Timing
+        local is Http2Settings = Http2Settings(),
+        limits is HttpLimits = HttpLimits(),
+        clock is Timing = SystemClock()
     ) {
         for policy.protocols() -> protocol {
             confirm protocol == "h2" else throw UnsupportedHttpVersion.unsupported;
@@ -223,4 +216,85 @@ hidden object Http2AcquisitionDisposal {
     release(acquired is Http2Acquisition) is void {
         acquired.session().close();
     }
+}
+
+// The test certificates of net/tls: a CA, and a certificate for 127.0.0.1 it
+// signed, valid until 2048.
+hidden const HTTP2_TLS_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const HTTP2_TLS_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const HTTP2_TLS_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// Accepts one connection and offers its certificate for h2.
+hidden object Http2TlsTestServer {
+    has listener is TcpListener;
+
+    Http2TlsTestServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is string {
+        let accepted = await listener.connection();
+        let secure = await TlsServerHandshake(
+            origin: accepted,
+            policy: TlsServerPolicy(
+                identity: TlsIdentity(
+                    certificates: HTTP2_TLS_TEST_CERTIFICATE,
+                    key: HTTP2_TLS_TEST_KEY
+                )
+            ),
+            protocols: ["h2"]
+        ).connection();
+        secure.close();
+        "handshaken";
+    }
+}
+
+// #1460: the opener checks the certificate's dates on the clock it is given.
+// The test certificate is valid until 2048; on a clock at 2100 it has expired.
+async test "an HTTP2 opener checks the certificate's dates on the clock it is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = Http2TlsTestServer(listener);
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let route = HttpEndpointSelection(
+        url: ParsedUrl("https://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
+        resolver: FixedResolution(),
+        access: AllEndpoints()
+    );
+    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
+    let outcome = try {
+        let session = await Http2Connecting(
+            route: route,
+            policy: TlsClientPolicy(
+                trust: PemTrustStore(HTTP2_TLS_TEST_CA),
+                versions: versions,
+                protocols: ["h2"]
+            ),
+            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        ).session();
+        session.close();
+        "accepted";
+    }
+    catch failure is CertificateVerificationFailed {
+        match failure {
+            case CertificateVerificationFailed.because(reason) {
+                if reason == CertificateFailure.expired: "expired" else: "refused";
+            }
+        }
+    };
+    test.is(outcome, "expired");
+    let served = try {
+        await serving;
+    }
+    catch e is Error {
+        "refused";
+    }
+    catch e is NativeFailure {
+        "refused";
+    };
+    // Under TLS 1.3 the server may finish before the client refuses.
+    test.ok(served == "handshaken" || served == "refused");
 }

@@ -4231,7 +4231,7 @@ SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, where a
 `SetCookie` defaults to Path=/, Secure, HttpOnly and SameSite=Lax.
 `Files(path: "/assets", root:, cache:, tags:)` serves files under a path and
 `FileReply(request:, root:, path:)` one file from an endpoint, both with ranges
-and validators. `WebSocket(path:, application:)` routes a WebSocket, whose application walks
+and validators, dated on the system's clock unless `clock:` is given. `WebSocket(path:, application:)` routes a WebSocket, whose application walks
 the connection with `for await connection -> message` and answers with
 `send_text`, `send_bytes` or `send_json`.
 `Resource("/notes", Get(notes.list), Post(notes.add))` writes a path once for
@@ -4248,7 +4248,8 @@ and `HttpClient` asks for gzip and decodes it by itself. `web/session` keeps ses
 `await sessions.started(SessionValue(name:, value:))` and its `cookie()`,
 `await sessions.session(request)` (401 without one), and
 `Around(CsrfProtection(sessions))` for the token of `session.csrf()`.
-`WebApplication(routes).listen(address, port)` serves it, and with
+`WebApplication(routes).listen(address, port)` serves it (`policy:` and
+`clock:` when the defaults will not do), and with
 `tls: TlsIdentity(certificates:, key:)` it serves HTTPS with HTTP/2 and
 HTTP/1.1 by ALPN. On SIGTERM or SIGINT it stops accepting, gives the
 requests in flight 10 seconds and returns; a second signal ends the
@@ -4501,7 +4502,8 @@ a libc call already running in its worker may finish later.
 Configured resolution (okkama-docs `docs/std/fixed-resolution.md`),
 system resolution (okkama-docs `docs/std/system-resolution.md`).
 
-`Http1Session(input, output, owner).exchange(request)` owns a supplied connection.
+`Http1Session(input, output, owner).exchange(request)` owns a supplied connection;
+`limits:`, `continue_wait:` (1 second for a 100) and `clock:` default.
 Its one-shot response body holds admission until verified EOF; early close or
 cancellation discards the connection. An old completed reader cannot close a
 later exchange. Empty responses release admission before publication.

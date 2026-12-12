@@ -35,7 +35,7 @@ destroy { temporary.close(); }
             let v = i % 251 + 1;
             let x = v.string();
             let root = FileRoot(temporary);
-            let static = StaticFiles(root,StandardMediaTypes(),StaticPolicy(),PcgRandom(v),FixedClock());
+            let static = StaticFiles(root:root,media:StandardMediaTypes(),policy:StaticPolicy(),random:PcgRandom(v),clock:FixedClock());
             let request = Request(url:"http://example.test/index.html?n="+x);
             let response = static.file_response(request,"index.html");
             let handled = await static.handling(request,Context().value());

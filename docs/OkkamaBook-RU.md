@@ -4385,7 +4385,8 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 "no-store"), SetCookie(name: "sid", value: token), ExpiredCookie("old"))`, где
 у `SetCookie` по умолчанию Path=/, Secure, HttpOnly и SameSite=Lax.
 `Files(path: "/assets", root:, cache:, tags:)` отдаёт файлы под путём, а
-`FileReply(request:, root:, path:)` — один файл из endpoint; оба с диапазонами и
+`FileReply(request:, root:, path:)` — один файл из endpoint; оба датируют ответы
+по системным часам, если не передан `clock:`, и оба с диапазонами и
 валидаторами. `WebSocket(path:, application:)` — маршрут для WebSocket; приложение проходит
 соединение через `for await connection -> message` и отвечает `send_text`,
 `send_bytes` или `send_json`.
@@ -4405,7 +4406,8 @@ RouteParameter(name:, value:))`; `/notes/` перенаправляется на
 `await sessions.started(SessionValue(name:, value:))` и её `cookie()`,
 `await sessions.session(request)` (401 без сессии) и
 `Around(CsrfProtection(sessions))` для токена `session.csrf()`.
-`WebApplication(routes).listen(address, port)` его обслуживает, а с
+`WebApplication(routes).listen(address, port)` его обслуживает (`policy:` и
+`clock:`, когда умолчания не подходят), а с
 `tls: TlsIdentity(certificates:, key:)` — по HTTPS, с HTTP/2 и HTTP/1.1 по
 ALPN. По SIGTERM или SIGINT сервер перестаёт принимать соединения, даёт
 запросам в работе 10 секунд и возвращается из `listen`; второй сигнал
@@ -4655,7 +4657,8 @@ loopback-пример (okkama-docs `examples/std-v4/tcp-stream.ok`).
 завершиться позже. Фиксированный resolver (okkama-docs `docs/std/fixed-resolution.md`),
 системный resolver (okkama-docs `docs/std/system-resolution.md`).
 
-`Http1Session(input, output, owner).exchange(request)` владеет переданным соединением.
+`Http1Session(input, output, owner).exchange(request)` владеет переданным соединением;
+у `limits:`, `continue_wait:` (секунда на ожидание 100) и `clock:` есть умолчания.
 Одноразовое тело ответа удерживает допуск до проверенного EOF; раннее закрытие
 или отмена закрывают соединение. Старый завершённый reader не закрывает новый
 обмен. Пустой ответ освобождает допуск до публикации.

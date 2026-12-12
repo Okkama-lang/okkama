@@ -674,7 +674,8 @@ object JwtToken {
     has claims is Json;
     has key is JwtKey;
     has lifetime is @Duration;
-    has clock is Timing;
+    // The clock that dates iat and exp; a token as it is has none to date.
+    has clock is @Timing;
 
     // claims signed with key, as they are.
     JwtToken(claims is Json, key is JwtKey) {
@@ -682,7 +683,8 @@ object JwtToken {
         self.key = key;
         let empty is @Duration = [];
         lifetime = empty;
-        clock = SystemClock();
+        let none_given is @Timing = [];
+        clock = none_given;
     }
 
     // claims with iat now and exp after expires, signed with key.
@@ -690,7 +692,7 @@ object JwtToken {
         self.claims = claims;
         self.key = key;
         lifetime = [expires];
-        self.clock = clock;
+        self.clock = [clock];
     }
 
     // The compact token; InvalidJwt when claims is not an object.
@@ -711,7 +713,7 @@ object JwtToken {
             );
         };
         let body = if lifetime.size() == 1 {
-            let now = JwtNow(clock).seconds();
+            let now = JwtNow(clock[0]).seconds();
             claims.merged(
                 Json(
                     JsonField("iat", now),
