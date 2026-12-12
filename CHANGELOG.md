@@ -86,6 +86,24 @@ configuration. Every module is documented, in the terminal (`okkama man`) and at
 - **0.7.10:** the runtime does less work and holds less memory; extensions get cancellation notification and
   zero-copy byte transfer (SDK 0.1.1).
 
+### Fixed in 0.8.0
+
+An independent check of the Bible, the Book and the Sparrow Book against the code, claim by claim (about 4600 claims,
+some 280 corrected in the text), found these defects; each is fixed, with a test and a conformance case where it is a
+language rule:
+
+- Language: an untyped alias of a bound action keeps the action-type boundary it needs before a call (#1473); a call
+  through a role or a bound action on an object still being built fails before its arguments are evaluated (#1475); an
+  operator's right operand must match exactly and is never converted to a role or `any` (#1477, as designed in #215);
+  `none` is refused in every binding position and works as a member name, and a rebinding accepts every name a binding
+  accepts (#1471, #1472). Cap names may be written in any case.
+- Runtime: `rat.float()` rounds once, to the nearest binary64 (#1474); a map key that holds itself is refused instead
+  of hanging (#1476); an array-bounds failure names the index and the length, and a report cuts very long texts with a
+  marker (#1470).
+- std: a WebSocket session over an input that ends at once starts and closes cleanly (#1479). Every std/http module
+  and 140 more public objects have inline tests, and CI refuses a new public object without one (#1478).
+- Tools: the fuzz crate's lockfile follows the workspace version (#1482).
+
 ### Documentation in 0.8.0
 
 - **A new README** for someone who has never heard of Okkama: what it is for, one domain example with the
