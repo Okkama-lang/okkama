@@ -24,6 +24,12 @@ import "async/channel" take Channel, Sending, ChannelClosed;
 import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
+import "http/websocket" take WebSocketMessageKind;
+import "http/internal/websocket_frame" take WebSocketFrame;
+import "io/stream" take ByteSource;
+import "io/buffer" take ByteBuffer;
+import "random/source" take PcgRandom;
+import "time/clock" take SystemClock;
 
 // An open WebSocket connection over a stream.
 object WebSocketSession does WebSocketConnection, Closing {
@@ -424,4 +430,133 @@ hidden object WebSocketSessionFinish {
         owner.abort();
         await owner.settled();
     }
+}
+
+// Keeps what the session wrote.
+hidden object SessionTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    SessionTestOutput() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    bytes() is @byte {
+        buffer.content().bytes();
+    }
+}
+
+// Gives its bytes, then waits as a connection whose peer is quiet does.
+hidden object SessionHolding does AsyncReading, Closing {
+    has rest is Atomic<@byte>;
+    has stopped is Event;
+
+    SessionHolding(bytes is @byte) {
+        rest = Atomic(bytes);
+        stopped = Event();
+    }
+
+    async bytes(limit is int) is @byte {
+        let left = rest.value();
+        if left.size() == 0 {
+            await stopped.wait();
+            return [];
+        }
+        let size = if left.size() < limit {
+            left.size();
+        }
+        else {
+            limit;
+        };
+        rest.replace(left.slice(size, left.size()));
+        left.slice(0, size);
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+}
+
+hidden object SessionTesting {
+    SessionTesting();
+
+    // A server session over what a client sent.
+    session(output is AsyncWriting, input is SessionHolding) is WebSocketSession {
+        WebSocketSession(
+            input: input,
+            output: output,
+            owner: input,
+            client: false,
+            random: PcgRandom(seed: 1),
+            limits: WebSocketLimits(),
+            close_timeout: Duration(seconds: 1.rat()),
+            clock: SystemClock()
+        );
+    }
+
+    mask() is @byte {
+        [1.byte(), 2.byte(), 3.byte(), 4.byte()];
+    }
+}
+
+async test "a session reads masked messages, writes unmasked frames and stops on close" {
+    let testing = SessionTesting();
+    let sent = WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes(testing.mask()) +
+        WebSocketFrame(2, true, [7.byte()]).bytes(testing.mask());
+    let input = SessionHolding(sent);
+    let output = SessionTestOutput();
+    let session = testing.session(output, input);
+    test.is(await session.started(), true);
+    let first = await session.message();
+    test.is(first.kind(), WebSocketMessageKind.text);
+    test.is(first.text(), "hi");
+    test.is((await session.message()).bytes(), [7.byte()]);
+    await session.send_text("yo");
+    await session.ping([9.byte()]);
+    test.is(
+        output.bytes(),
+        WebSocketFrame(1, true, Utf8Encoded("yo").bytes()).bytes([]) +
+            WebSocketFrame(9, true, [9.byte()]).bytes([])
+    );
+    test.ok(!session.closed());
+    session.close();
+    test.throws(WebSocketClosed) {
+        await session.message();
+    };
+    test.is(await session.settled(), true);
+    test.ok(session.closed());
+}
+
+async test "a closed session refuses to send, and next gives none" {
+    let testing = SessionTesting();
+    let input = SessionHolding([]);
+    let session = testing.session(SessionTestOutput(), input);
+    session.close();
+    test.is(session.closed(), true);
+    test.throws(WebSocketClosed) {
+        await session.send_text("late");
+    };
+    test.is(
+        match await session.next() {
+            case Maybe.some(message) {
+                "message";
+            }
+            else {
+                "none";
+            }
+        },
+        "none"
+    );
 }
