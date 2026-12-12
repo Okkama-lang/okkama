@@ -1480,8 +1480,9 @@ impl<'s> Printer<'s> {
             } else {
                 // The remainder keeps its spelling (#1296): `case _ { … }`
                 // stays, `else { … }` stays.
-                let keyword = if body.else_case { "case" } else { "else" };
-                let span = Span::new(self.keyword_before(keyword, block.span.start), block.span.end);
+                // Comments before the keyword lead the remainder; one between the keyword and
+                // its block stays there (#1464: placed by the token, never by text).
+                let span = Span::new(body.else_keyword.start, block.span.end);
                 self.line(span, body.cases.is_empty(), false, |p| {
                     p.word(if body.else_case { "case _ " } else { "else " });
                     p.header_block(block);
@@ -1492,14 +1493,6 @@ impl<'s> Printer<'s> {
         self.newline();
         self.indent -= 1;
         self.word("}");
-    }
-
-    /// Начало ключевого слова остатка (`else` или `case` из `case _`) перед
-    /// блоком, начинающимся в `block`.
-    fn keyword_before(&self, keyword: &str, block: u32) -> u32 {
-        self.text[..block as usize]
-            .rfind(keyword)
-            .map_or(block, |at| at as u32)
     }
 
     fn try_body(&mut self, body: &TryBody) {

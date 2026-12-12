@@ -13,7 +13,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/ty.rs` 273 — Семантические типы Okkama.
 - `okkama-compiler/src/analysis/check/builtin.rs` 985 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
 - `okkama-compiler/src/analysis/check/call.rs` 2098 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
-- `okkama-compiler/src/analysis/check/collections.rs` 662 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
+- `okkama-compiler/src/analysis/check/collections.rs` 663 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 - `okkama-compiler/src/analysis/check/comparable.rs` 286 — Compositional static equality and finite declaration summaries (#1349).
 - `okkama-compiler/src/analysis/check/consts.rs` 364 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
 - `okkama-compiler/src/analysis/check/expr.rs` 1952 — Выражения: литералы, имена, операторы, условные и составные формы.
@@ -22,20 +22,20 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/mod.rs` 1043 — Проверка тел: имена, типы, вызовы, управление потоком.
 - `okkama-compiler/src/analysis/check/stmt.rs` 773 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
 - `okkama-compiler/src/analysis/check/variants.rs` 1086 — Nominal variant construction, pattern bindings, and optional fallback.
-- `okkama-compiler/src/syntax/format.rs` 1775 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
+- `okkama-compiler/src/syntax/format.rs` 1769 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
 - `okkama-compiler/src/syntax/limits.rs` 301 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
 - `okkama-compiler/src/syntax/mod.rs` 64 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 241 — Production pruning: removing test-only declarations from a parsed tree.
 - `okkama-compiler/src/syntax/token.rs` 437 — Tokens produced by the lexer.
 - `okkama-compiler/src/syntax/ast/expr.rs` 327 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 286 — The typed abstract syntax tree.
-- `okkama-compiler/src/syntax/ast/stmt.rs` 110 — Statements and blocks.
+- `okkama-compiler/src/syntax/ast/stmt.rs` 111 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 679 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 872 — Module items and object/role members.
 - `okkama-compiler/src/syntax/parser/expr.rs` 1046 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 550 — The Okkama parser.
-- `okkama-compiler/src/syntax/parser/stmt.rs` 549 — Blocks and statements.
+- `okkama-compiler/src/syntax/parser/stmt.rs` 553 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
 - `okkama-compiler/src/syntax/print/build.rs` 570 — Conversion of the typed AST into the printer [`Node`] description.
 - `okkama-compiler/src/syntax/print/json.rs` 189 — The `json` format: deterministic, pretty-printed JSON.
