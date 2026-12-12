@@ -214,8 +214,9 @@ guarantees, bytecode verification, budgets, native groups and ownership do not r
 **Checked boundaries.** No library is loaded unless the host names it: `--ext`, the root project's `[native] allow`
 in Blade, or `Limits.extensions` (empty by default). An SPB cannot name a library or a path. Under `--no-native`,
 restricted native groups or an embedding profile no extension is loaded or called. Before any callback runs,
-the descriptor is validated and the signature of every bound native is compared with the program's; a mismatch
-refuses the run. An extension sees values only through call-scoped tokens. A result of another shape, a stale
+the descriptor is validated; the only callback that may run before binding is the optional
+`okkama_extension_attach` (#1321), which receives the host's extras table and no call. The signature of every
+bound native is compared with the program's before any native is called; a mismatch refuses the run. An extension sees values only through call-scoped tokens. A result of another shape, a stale
 token or a caught Rust panic stops the run and poisons the runtime. A state's payload is dropped exactly once.
 For SDK shared states the host releases its Arc once; jobs retain their own Arcs until they finish.
 Regressions: `okkama-cli/tests/extensions.rs`, `blade/tests/native.rs`, and `blade/tests/extension_example.rs`

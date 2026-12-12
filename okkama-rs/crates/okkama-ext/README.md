@@ -34,8 +34,9 @@ reference are in [docs/extensions.md](https://github.com/Okkama-lang/okkama/blob
 
 **Compatibility.** An SDK version speaks one wire ABI (`[package.metadata.okkama] ext-abi`, here 1), and a host
 loads an extension only of the ABI it speaks. The table of SDK versions, ABIs, Okkama releases and platforms that
-were actually tested is in docs/extensions.md; this README does not repeat it. The host loads extensions on Unix
-only. Build with unwinding (the default): `panic = "abort"` ends the host process on a panic.
+were actually tested is in docs/extensions.md; this README does not repeat it. A newer host may offer extras
+beyond ABI 1 (Okkama 0.7.10 and later); `okkama_ext::extras()` is `None` on an older host, and the SDK keeps its
+ABI-1 path for anything a host does not offer. The host loads extensions on Unix only. Build with unwinding (the default): `panic = "abort"` ends the host process on a panic.
 
 **Versions.** The SDK has its own semver, apart from Okkama's. `okkama-ext`, `okkama-ext-macros` and
 `okkama-ext-abi` are released together with the same version; `okkama-ext` pins the macros exactly. Before 1.0 a

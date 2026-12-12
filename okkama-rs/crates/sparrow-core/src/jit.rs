@@ -731,7 +731,7 @@ fn compile_ordinary(runtime: &mut Runtime, function: usize) -> Result<u64, Error
     };
     if background {
         let lazy = unit.lazy.clone();
-        speculate(runtime, &lazy, 0);
+        speculate(runtime, function, &lazy, 0);
     }
     let symbol = unit.symbol.clone();
     codegen(&runtime.jit, &mut unit, &symbol)?;
@@ -854,16 +854,18 @@ fn speculable(runtime: &Runtime, function: usize) -> bool {
 }
 
 /// Emit `callees` (static, synchronous, not compiled, not waiting yet) ahead of their first call and submit them,
-/// with their own lazy callees to `SPECULATION_DEPTH`.
-fn speculate(runtime: &mut Runtime, callees: &[usize], depth: usize) {
+/// with their own lazy callees to `SPECULATION_DEPTH`. Never `compiling`, the function whose compile speculates: a
+/// callee that calls it back reaches it, and its code is being made now (#1442).
+fn speculate(runtime: &mut Runtime, compiling: usize, callees: &[usize], depth: usize) {
     for &callee in callees {
         if runtime.jit.pending.len() >= SPECULATION_PENDING {
             return;
         }
-        if runtime.jit.pending.contains_key(&callee) || !speculable(runtime, callee) {
+        if callee == compiling || runtime.jit.pending.contains_key(&callee) || !speculable(runtime, callee) {
             continue;
         }
         let Ok(Emitted::Unit(unit)) = emit_unit(runtime, callee, None, Version::Ordinary) else { continue };
+        okkama_devtrace::count!("jit", "background units emitted");
         let lazy = unit.lazy.clone();
         okkama_devtrace::event!("jit", "unit speculated", function = callee);
         runtime.jit.pending.insert(callee, lazy.clone());
@@ -871,7 +873,7 @@ fn speculate(runtime: &mut Runtime, callees: &[usize], depth: usize) {
         let (threads, isa, unoptimized) = (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone());
         jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized)).submit(callee, unit);
         if depth + 1 < SPECULATION_DEPTH {
-            speculate(runtime, &lazy, depth + 1);
+            speculate(runtime, compiling, &lazy, depth + 1);
         }
     }
 }

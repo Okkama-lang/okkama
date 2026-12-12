@@ -188,8 +188,14 @@ unsafe fn text(pointer: *const core::ffi::c_char) -> Result<&'static str, Error>
     unsafe { CStr::from_ptr(pointer) }.to_str().map_err(|_| Error("extension descriptor has invalid UTF-8".into()))
 }
 
+/// The host's extras table (#1321), the argument of an extension's optional `okkama_extension_attach`. [`load`]
+/// attaches the libraries it opens. An embedding that registers a descriptor with [`Extension::from_static`] and
+/// links the extension's attach calls it with this table itself, once, before the first runtime binds the extension.
+pub fn extras() -> &'static okk_extras { &host::native_ext::EXTRAS }
+
 /// Load trusted process code. Libraries and descriptor pointers live until process exit.
 /// Bytecode never supplies this path; loading can run the library's OS constructors.
+/// A valid library that exports `okkama_extension_attach` is attached once, before this returns (#1321).
 pub fn load(path: impl AsRef<std::path::Path>) -> Result<Extension, Error> {
     #[cfg(all(unix, feature = "host"))]
     { loader::load(path.as_ref()) }
@@ -218,6 +224,16 @@ mod loader {
             let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
             if library.is_null() { return Err(dlerror()); }
             // Never dlclose, including refused descriptors: constructors may have retained pointers.
+            // #1443: the handle is the library's identity. Two canonical paths to one file (hard links) get the
+            // same handle and so the first path's answer: one descriptor, which runtimes bind once, as a symlink.
+            static LIBRARIES: OnceLock<Mutex<HashMap<usize, Result<Extension, String>>>> = OnceLock::new();
+            let mut libraries = LIBRARIES.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            libraries.entry(library as usize).or_insert_with(|| describe(library, &path)).clone()
+        }
+    }
+
+    unsafe fn describe(library: *mut core::ffi::c_void, path: &CStr) -> Result<Extension, String> {
+        unsafe {
             libc::dlerror();
             let descriptor = libc::dlsym(library, c"okkama_extension".as_ptr());
             let failure = libc::dlerror();
@@ -230,8 +246,32 @@ mod loader {
             if prefix.read() != OKKAMA_EXT_ABI || prefix.add(1).read() as usize != std::mem::size_of::<okk_extension>() {
                 return Err("extension ABI or descriptor size does not match".into());
             }
-            Extension::from_static(&*descriptor).map_err(|e| e.0)
+            let extension = Extension::from_static(&*descriptor).map_err(|e| e.0)?;
+            attach(library, path)?;
+            Ok(extension)
         }
+    }
+
+    /// #1321: hand the extras to an accepted library's optional `okkama_extension_attach`, once per process for the
+    /// library, under the cache lock `load` holds, before any binding and so before any other callback of it. Two
+    /// paths to one file (a hard link) reach `open` twice and get the same handle: the second gets the first's
+    /// answer. A library without the export is plain ABI 1; one whose attach does not return OK is refused.
+    unsafe fn attach(library: *mut core::ffi::c_void, path: &CStr) -> Result<(), String> {
+        static ATTACHED: OnceLock<Mutex<HashMap<usize, u32>>> = OnceLock::new();
+        let status = unsafe {
+            libc::dlerror();
+            let symbol = libc::dlsym(library, c"okkama_extension_attach".as_ptr());
+            libc::dlerror();
+            if symbol.is_null() { return Ok(()); }
+            let mut attached = ATTACHED.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            *attached.entry(library as usize).or_insert_with(|| {
+                let extras = super::extras();
+                okkama_devtrace::event!("runtime", "extension attach", library = path.to_string_lossy(),
+                    size = extras.size, revision = extras.revision);
+                std::mem::transmute::<*mut core::ffi::c_void, okk_attach>(symbol)(extras)
+            })
+        };
+        if status == OKK_OK { Ok(()) } else { Err(format!("okkama_extension_attach refused the host (status {status})")) }
     }
 
     unsafe fn dlerror() -> String {
@@ -277,6 +317,19 @@ fn type_text(program: &Program, ty: TypeRef) -> String {
         Type::Array(e) => format!("@{}", type_text(program, *e)),
         Type::Map(k, v) => format!("%{}:{}", type_text(program, *k), type_text(program, *v)),
         other => format!("{other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    /// #1321: this host offers revision 0 of the extras, the header alone, from one table for the process.
+    #[test]
+    fn the_host_offers_extras_revision_0() {
+        use okkama_runtime_abi::ext::{OKK_EXTRAS_REVISION, okk_extras};
+        let extras = super::extras();
+        assert_eq!((extras.size as usize, extras.revision), (size_of::<okk_extras>(), OKK_EXTRAS_REVISION));
+        assert_eq!((extras.size, extras.revision), (8, 0));
+        assert!(std::ptr::eq(extras, super::extras()));
     }
 }
 

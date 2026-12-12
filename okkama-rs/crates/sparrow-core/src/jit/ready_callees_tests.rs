@@ -616,3 +616,57 @@ fn a_runtime_with_units_in_flight_drops_cleanly() {
         drop(runtime);
     }
 }
+
+/// #1442: `even` and `odd` call each other. Compiling `even` speculates `odd`, whose call of `even` is lazy, but never
+/// `even` itself: its code is being made by this compile. One unit waits, `odd`'s, and each function is emitted once.
+#[test]
+fn speculation_never_emits_the_function_being_compiled() {
+    const MUTUAL: &str = r#"
+sparrow 20
+module "mutual" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "even" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 1
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f1, [r3]
+ 8: ret r3
+}
+function f1 "odd" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 0
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f0, [r3]
+ 8: ret r3
+}
+"#;
+    for threads in [1, 2] {
+        let mut runtime = runtime(MUTUAL, false);
+        runtime.jit.compile_threads = threads;
+        runtime.jit.batches.batching = Batching::Off;
+        compile(&mut runtime, 0).unwrap();
+        assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1], "threads {threads}");
+        for (n, parity) in [(10, 1), (7, 0)] {
+            assert_eq!(runtime.run_function_with(0, &[word::small(n).unwrap()], 2 << 20).unwrap(), word::small(parity).unwrap());
+        }
+        assert!(runtime.jit.pending.is_empty(), "threads {threads}: a unit was never installed");
+        // `odd`'s unit left its call of `even` lazy and `even` was published before `odd`'s call: that unit was stale,
+        // and `odd` was compiled again with a direct call (#1147's rule, unchanged).
+        assert_eq!(compiles(&runtime, 1), 0);
+    }
+}

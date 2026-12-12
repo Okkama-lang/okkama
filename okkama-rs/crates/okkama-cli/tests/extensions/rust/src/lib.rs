@@ -55,6 +55,17 @@ impl Drop for Image { fn drop(&mut self) { IMAGE_DROPPED.fetch_add(1, Ordering::
 #[native(blocking)] fn panic_async() -> i64 { panic!("blocking panic") }
 #[native(blocking)] fn fail_async() -> Result<String, Failure> { Err(Failure::new("async_failure", "blocking failure")) }
 
+// #1321: what the loading host offers beyond ABI 1, seen from the VM thread and from a blocking job's pool thread.
+fn extras_text() -> String {
+    match (okkama_ext::extras::revision(), okkama_ext::extras::size()) {
+        (Some(revision), Some(size)) => format!("extras revision {revision} size {size}"),
+        _ => "no extras".into(),
+    }
+}
+#[native] fn host_extras() -> String { extras_text() }
+#[native(blocking)] fn host_extras_blocking() -> String { extras_text() }
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
-    image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async], states: [Counter, Image]);
+    image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async, host_extras,
+    host_extras_blocking], states: [Counter, Image]);

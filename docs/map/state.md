@@ -33,6 +33,29 @@ phase table, historical paired runs and test evidence: `bench/startup/results/14
   handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
   Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
 
+## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
+
+Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
+(`LIBRARIES`) returns the first path's result (`describe`: descriptor + attach), so a hard link no longer fails
+with "duplicate extension symbol … in two extensions". Tests (okkama-cli `tests/extensions.rs`, both engines):
+`repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
+error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
+(no handle map): both red.
+
+## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
+
+Worktree p-0710-1442, target t-0710-1442. `speculate` takes the function whose compile speculates and skips it: a
+callee that calls it back (mutual recursion) reached it, and its unit was never installed (it stayed in
+`pending`). Installed (published or placed) and pending functions were already skipped (`speculable`). New devtrace
+counter `background units emitted`. Test: `ready_callees_tests::speculation_never_emits_the_function_being_compiled`
+(pending after `compile(0)` is `[odd]` only; mutation: red).
+
+Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before → after): chain-400 400/266 →
+400/266, ownership.ok 16/12 → 16/12, 10-app 34/26 → 34/26: in these the demanded function of a cycle was already
+pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
+`SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
+
+
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
 Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,
@@ -86,6 +109,273 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
+
+Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.
+
+- okkama-ext-abi: `okk_extras` (size 8), `okk_attach`, `OKK_EXTRAS_REVISION = 0`, header extras section with rules
+  1–8, reserved `okkama_extension*` symbols, descriptor's first 8 bytes, never unloaded. Header tests: ABI 1 hash
+  unchanged; `extras_only_ever_append`.
+- sparrow-core: `EXTRAS` table, attach in the loader (once per handle, status checked), `ext::extras()`.
+- okkama-ext/-macros: generated `okkama_extension_attach` (always OK), `okkama_ext::extras::{revision, size}`,
+  internal `get::<E: Entry>()`; tests/extras.rs (old host, malformed tables, new host, once).
+- okkama-cli tests/extensions.rs: C attach sample (attach.c) on both engines, named twice and via symlink; hard
+  link attached once (devtrace); refused descriptor never attached; non-OK attach refuses the library; Rust sample
+  sees revision 0 in a sync call and a blocking job.
+- The four combinations, macOS arm64: old host = the v0.7.9 release archive, new extension (Rust sample and C
+  attach sample) runs, attach never called; new host × an extension built against crates.io okkama-ext 0.1.0 runs
+  (both engines, plain/checked). Rows added to docs/extensions.md's tested table.
+- Open: the brief said "revision 1"; §13a says 0 = no entries, taken. SDK needs 0.1.1 before publishing again.
+## #1173 process startup attribution — feature/1173, release/0710 (2026-12-12)
+
+Worktree `p-0710-1173`, target `t-0710-1173`, base `f22c1721a` (v0.7.9). Investigation followed by
+the owner's 2026-12-12 choice: **chained fixups only; minimum macOS 12.0 instead of 11.0**, for
+both arm64 and x86_64. Direct `/usr/lib/system` binding is rejected: its internal component partition
+is outside the accepted compatibility contract. No runtime, dependency, CLI behavior, toolchain, CHANGELOG,
+commit or push change. The temporary experimental `sparrow-cli/build.rs` remains removed.
+#1146's wall-time conclusion is not revisited: no wall-time result is evidence here.
+
+- [x] Reproduce the instruction gap on binaries built in this lane, release / fat LTO / one codegen unit.
+- [x] Attribute imports/binding, rebasing, image loading, constructors, Rust initialization and CLI work.
+- [x] Test a substantial optimization on the complete Sparrow, without removing a subsystem.
+- [x] Retain the measurement tool and raw samples; verify the measurement guard with a red/green mutation.
+- [x] Owner chose chained fixups alone and macOS 12.0; retain the normal libSystem umbrella.
+- [x] Verify final shipping release-profile A/B, Mach-O contract, clippy and packaging.
+- [ ] Complete affected-crate runtime tests without sandbox restrictions (TCP listeners, ps and time(1)
+  counters and controlling TTY are denied; the unrestricted retry could not be authorized). See the final test results below.
+
+### Measurement and provenance
+
+Apple M2 Max, macOS 27.2.1 (26B131), rustc 1.97.1 (8bab26f4f), Apple clang 21.0.0, SDK 27.2,
+ld 27106.1; no toolchain change. Builds: `CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173
+cargo build --release --offline -j 4 -p sparrow-cli` from `okkama-rs`. No `RUSTFLAGS` for the base or the
+successful variants; experimental linker arguments were scoped to the executable by its temporary build script.
+These are ordinary `cargo build --release` binaries (development instrumentation compiled in, disabled at run time),
+not packaging's `--cfg okkama_release` builds. The final packaging-profile A/B is recorded separately below.
+
+`/usr/bin/time -l` cannot print counters in the Codex sandbox: `sysctl kern.clockrate: Operation not permitted`;
+the escalation request failed with `approval request failed`. The fallback stays inside the sandbox:
+`tools/profile/macos-startup-count.c` reads the waitable, exited child's
+`proc_pid_rusage(RUSAGE_INFO_V4).ri_instructions`, then reaps it. It includes the short pre-exec child stub;
+all comparisons use the same helper. It records page-ins and lifetime maximum physical footprint too, never
+elapsed time. This is an OS instruction counter, not a wall-time-derived estimate. A direct time(1) cross-check
+is outstanding. Three warmups per binary for the attribution campaigns; 51 shuffled rounds, seed 1173.
+The standalone A/B tool uses one warmup and checks equal exit status, stdout and stderr on every run.
+
+Raw samples, binaries and diagnostic scripts live in
+`/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/startup/`: `attribution-final.json`,
+`mimalloc-loader-final.json`, `loader-control-final.json`, `chains-final.json`, `direct-final.json`,
+`direct-chains-final.json`, `signing-final.json`;
+the JSON A/B reports include executable SHA-256s. `sparrow-base`, `sparrow-direct`, `sparrow-chains`
+preserve the actual measured artifacts. Diagnostic patches affect copies only, followed by ad-hoc signing:
+an arm64 `mov w0, #0; ret` at LC_MAIN or the Rust main symbol separates loader / std / CLI work;
+returning at the four initializer entry points separates constructors. For loader-only controls, initializer
+and TLS-descriptor sections become regular unnamed data; selected LC_DYLD_INFO_ONLY stream sizes become zero.
+These copies never execute runtime code and are not executable distributions. All reported samples exited 0;
+early malformed-patch trials that aborted in dyld were discarded. `experiments.py`, `isolate.py` and
+`bind-isolate.py` in that directory retain the diagnostic recipes, with the final valid controls in the JSON.
+
+### Attribution (millions of retired instructions, medians)
+
+The same-session main comparison is Sparrow `--version` **31.922M**, empty Rust + mimalloc **17.067M**:
+**14.855M** excess. Empty C is 11.594M, empty Rust 15.737M. A Rust binary with the C entry point patched to
+return still takes 15.623M: the extra cost is already in loading its imports, before std's Rust entry code.
+
+Matched loader-only controls compare the full image with the minimal mimalloc image. The contribution of binds
+is the difference with only bind streams disabled; rebases use the corresponding no-bind/no-fixup pair. These
+are conditional A/B deltas, not profiler samples. Medians from separate campaigns need not sum exactly.
+
+| Cause | Full Sparrow | Minimal Rust + mimalloc | Contribution to the excess | Evidence |
+|---|---:|---:|---:|---|
+| dyld symbol binding (including nominally lazy imports) | 15.698M | 4.454M | **11.244M (~76%)** | loader-only control minus no-bind; C with Sparrow's 268 explicit imports reaches 26.049M before main |
+| dyld rebase processing / pages reached by it | 3.198M | 0.149M | **3.049M (~21%)** | no-bind minus no-fixup; 100k synthetic classic rebases add ~9.6M, chained pointers add <0.2M |
+| common loading / metadata / pages / signing residual | 12.157M | 11.926M | ~0.231M | no fixups, constructors or Rust entry; includes all unseparated loader effects |
+| static constructors | ~0.331M | ~0.308M | ~0.023M | same image, initializer entry instructions replaced by ret |
+| std init/exit + CLI/shutdown after Rust main | ~0.503M | ~0.230M | ~0.273M | C entry vs Rust main return vs normal invocation |
+| **Attributed excess** | | | **~14.82M** | measured excess 14.855M; ~0.03M difference between campaign medians |
+
+For the full image, C-entry return is 31.419M, Rust-main return 31.711M, normal `--version` 31.922M:
+std init/exit ~0.292M, CLI/shutdown ~0.211M. The four current initializer symbols are `_do_library_init`,
+`___GLOBAL_init_65535`, `_mi_process_attach`, `___GLOBAL_init_101`; their aggregate is small, as #1146 found.
+
+Structural checks: empty C/Rust load 82 images; Sparrow loads 84, adding libiconv/libcharset. Empty C explicitly
+linked with iconv stays at ~11.6M: image count itself does not explain the gap. Sparrow has 26,560 rebases,
+66 eager bind locations and 260 lazy binds; 25,294 of the rebases are in `__DATA_CONST,__const`.
+Empty Rust has 577 / 6 / 67. `__DATA_CONST` is 655,360 bytes
+(`__const` 653,600), `__DATA` 180,224 bytes, TLS initialized/BSS 352/1,504 bytes. Empty Rust's
+`__DATA_CONST` is 16,384 bytes. Plain 20 MB TEXT, DATA and zero-fill C probes all remain around 11.7–11.8M;
+size/zero-fill alone is not the missing work. Hiding unwind metadata or TLS descriptors in return-only copies
+changes no material count. Steady measurement page-ins are zero. This does **not** isolate cold kernel
+code-signing validation: it stays in the residual, not a claimed zero-cost component.
+Re-signing an otherwise unmodified Sparrow is a control for the diagnostic patches: 31.898M → 31.925M
+in 51 shuffled runs (+0.027M, immaterial to this gap). This bounds re-signing's warm-run effect only.
+
+`DYLD_PRINT_LIBRARIES` and `DYLD_PRINT_INITIALIZERS` work; `DYLD_PRINT_STATISTICS` and
+`DYLD_PRINT_STATISTICS_DETAILS` emit nothing on this OS. The observed mechanism agrees with Apple's dyld source:
+[JustInTimeLoader::applyFixups](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/JustInTimeLoader.cpp)
+builds bind targets before initializers, and
+[Loader::resolveSymbol / hasExportedSymbol](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/Loader.cpp)
+search re-exported dependents. The source is explanatory evidence, not a profile of this installed dyld version.
+
+### Historical optimization experiments (before the owner's choice)
+
+| Complete Sparrow variant | Before | After | Delta | Status / tradeoff |
+|---|---:|---:|---:|---|
+| only `_main` exported | ~31.9M | ~31.9M | none | discarded: 978 exports become 1, but code/imports/fixups do not change |
+| chained fixups, min OS still 11.0 | 31.903M | 27.663M | **−4.240M (−13.3%)** | investigation only: #1146 had deferred this option; no macOS 11 compatibility established |
+| directly bind libSystem's component dylibs | 31.875M | 19.830M | **−12.045M (−37.8%)** | prototype only: same 26,560/66/260 fixups; compatibility decision required |
+| direct binding + chained fixups | 31.901M | 16.956M | **−14.945M (−46.8%)** | prototype only; the two gains overlap, so do not add the separate percentages |
+
+The direct-binding prototype adds SDK `usr/lib/system` to native library search paths and puts
+`system_c`, `system_kernel`, `system_malloc`, `system_pthread`, `system_platform`, `system_m`, `dyld`
+before the usual libSystem at link time. It keeps libSystem and all runtime subsystems. It loads the same
+84 images but has 9 direct LC_LOAD_DYLIB entries instead of 2. `direct-link-build.rs` in the target scratch
+directory retains the exact prototype. It currently hardcodes this lane's SDK path and is not suitable as
+production build logic. The gain demonstrates expensive re-export symbol lookup, not fewer loaded images.
+
+Owner decision (2026-12-12): adopt chained fixups alone, raise the minimum macOS to 12.0 on
+both architectures, and retain the libSystem umbrella. Only macOS 27.2.1 arm64 was used for the
+attribution; the component-library prototype never established older-OS or x86_64 compatibility.
+No dependency removal, private-symbol export restriction, custom allocator or CLI semantic change
+is justified by this profile.
+
+### Shipping implementation and final verification
+
+- Cargo's deployment environment is pinned to 12.0, including native C dependencies.
+  `okkama-cli`, `sparrow-cli` and `blade-cli` share `okkama-rs/tools/cli-build.rs`, which emits
+  `cargo:rustc-link-arg-bins=-Wl,-fixup_chains` only for target OS macOS. This covers ordinary Cargo,
+  Make/build/install, `tools/package.sh` (arm64 and Intel `packages.yml` jobs) and both PGO stages,
+  including their `RUSTFLAGS` overrides. README and LLM-GUIDE state macOS 12.0 minimum.
+- Audit: `install.sh` delegates builds to Make; `install-pgo` delegates to the two-stage PGO script.
+  The existing `okkama-wasm/build.rs` is unchanged. `bench/micro/toolchain.sh`,
+  `tools/docker/Dockerfile` and `tools/docker/runtime` are Linux-only; they and Linux/wasm compiler/linker
+  flags are unchanged. No shipping config previously stated 11.0: it was Rust's arm64 default;
+  old attribution reports above retain their historical version.
+- Packaging refuses macOS inputs without `LC_DYLD_CHAINED_FIXUPS` and `LC_BUILD_VERSION minos 12.0`,
+  including `--no-build`. The actual baseline (classic fixups / minos 11.0) is rejected as intended.
+- A target-wide `RUSTFLAGS=-C link-arg=-Wl,-fixup_chains` trial failed: `tokio-macros` built, but
+  `dlopen` refused its dylib with `mis-aligned LINKEDIT string pool, fileOffset=0x001FD78C`, surfacing
+  as Rust E0463 (`can't find crate for tokio_macros`). Scoping the flag to executable links avoids forcing
+  this on host proc-macro dylibs. The failed build log and dylib are retained under the lane's target;
+  no dependency source was changed.
+
+
+Final release-profile A/B (this continuation, not the prototypes): both builds use fat LTO / one codegen
+unit, `--cfg okkama_release -C force-frame-pointers=yes`. Baseline: `cargo build --release --offline
+--locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli` from `okkama-rs`, with those `RUSTFLAGS` before
+the shipping changes. Candidate: `CARGO_TARGET_DIR=<target> CARGO_BUILD_JOBS=4 make build
+CARGO='cargo --offline --locked'`. Both use the same fixed lane target. Each pair: one warmup per file,
+**51 shuffled rounds, seed 1173**, the retained RUSAGE counter, identical successful status/stdout/stderr.
+
+| Command | Before: classic / minos 11.0 | After: chains / minos 12.0 | Saved instructions | Change |
+|---|---:|---:|---:|---:|
+| `okkama --version` | 33,297,271 | 28,153,460 | 5,143,811 | **−15.45%** |
+| `sparrow --version` | 31,920,636 | 27,654,469 | 4,266,167 | **−13.36%** |
+
+These are retired-instruction medians, not elapsed time. Raw reports and SHA-256s:
+`<target>/startup/{okkama,sparrow}-release-chains12.json`; preserved binaries:
+`{okkama,sparrow,blade}-release-before` and `-release-chains12` in that directory. All 51 samples of each
+baseline report 0 page-ins; all 51 candidate samples report 8. This OS-counter difference is recorded,
+not converted to a wall-time claim or assigned a cause by this A/B.
+
+`otool -l` on all three candidate release binaries confirms `LC_DYLD_CHAINED_FIXUPS`, no
+`LC_DYLD_INFO_ONLY`, and `LC_BUILD_VERSION minos 12.0`. `otool -L` confirms exactly the same two
+direct dependencies as the baseline: libiconv and libSystem; no `/usr/lib/system/` components.
+`tools/package.sh --no-build --out <target>/startup/package-chains12` PASS. Extracted, stripped,
+re-signed archive binaries all pass the same load-command checks, `codesign --verify --strict` and
+`--version`. Package-guard probes independently reject missing chains and minos 11.0/13.0 and accept
+chains + minos 12.0. Shared build-script target probes emit the flag for macOS and no flag for
+Linux, WASI or unknown targets.
+A minimal Cargo crate using the exact shared build script and repository Cargo config built successfully
+for `aarch64-apple-darwin` and `x86_64-apple-darwin`; both Mach-O files have chains and minos 12.0.
+The same crate passes `cargo check` for wasm32 and x86_64 Linux; verbose commands confirm the previous
+frame-pointer flag and no macOS linker argument. Artifacts/log: `startup/chains-contract`,
+`startup/contract-<triple>.loads`, `startup/cargo-contract.log`. Full CLI builds, tests and performance
+measurements here are native arm64; neither a full Intel CLI package nor execution on macOS 12 was tested.
+
+- Shipping-tree `cargo clippy --offline --locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli
+  --all-targets -- -D warnings` PASS (`startup/clippy-chains12.log`).
+- Initial `cargo test --offline --locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli` stops at
+  `okkama-cli/tests/cli.rs`: 125 pass, 4 fail on `Cannot bind TCP listener`, `permission_denied`:
+  `a_handlers_panic_still_ends_the_server`, `a_shared_clients_opening_keeps_nothing_of_a_request_that_left`,
+  `an_http_clients_clock_and_resolver_end_with_its_scope`, `http_clients_leave_nothing_to_the_root`.
+  A focused re-run of the first case confirms the denied `runtime/network@1::tcp_bound/4` operation.
+  An escalated repeat was rejected with `approval request failed`; Docker is prohibited by the task.
+  No test expectation or product source was changed to mask these environment failures.
+  Initial log: `startup/tests-chains12.log`; continuation uses `--no-fail-fast` and skips only those
+  four already diagnosed cases (`startup/tests-chains12-remaining.log`).
+- Additional sandbox failures in the continuation: `native_budgets::a_join_past_the_memory_budget_is_stopped_before_it_is_built`
+  reaches the intended memory-budget refusal but cannot parse RSS from sandboxed `/usr/bin/time -l`
+  (`expect("peak memory")`; the same unavailable time(1) counters motivated #1173's RUSAGE helper).
+  `parallel_map::{item_failure_preserves_spawn_diagnostic_and_stops_later_items,
+  inline_map_contracts_leave_no_workers_after_success_cancel_or_dispatch_failure}` both fail while starting
+  `ps -ax -o command` with OS error 1 / PermissionDenied, before checking that no workers remain.
+- Remaining host-dependent failures: five `signals` tests cannot reserve a TCP port (`bind` PermissionDenied;
+  the four later tests encounter the poisoned port mutex); three `test_workers` cases cannot start `ps`.
+  `terminal_pty::terminal_reads_survive_cancellation_and_resizes_report_geometry` cannot open the controlling
+  terminal. Re-running it with `TERM=xterm-256color` and a PTY-equipped executor still fails; a minimal Python
+  `pty.fork()` probe independently confirms `/dev/tty` open returns PermissionError(1, "Operation not permitted").
+- The `repl::the_up_arrow_recalls_the_previous_input` failure was ordinary environment setup (`TERM=dumb`),
+  resolved without source changes: `TERM=xterm-256color cargo test --offline --locked -j 4 -p okkama-cli
+  --test repl the_up_arrow_recalls_the_previous_input -- --exact --nocapture` PASS
+  (`startup/test-repl-term.log`).
+- Final unique Rust-test status across the **67 targets / 708 tests**: **692 pass, 16 blocked by the sandbox**;
+  no ignored tests. `blade-cli` 11/11 PASS; `sparrow-cli` 14 CLI + 1 extension = 15/15 PASS;
+  `okkama-cli` 666 pass, 16 blocked (9 TCP/signal, 5 ps, 1 time(1) RSS, 1 controlling TTY).
+  The continuation itself reports 691 pass / 13 fail / 4 filtered, with its one TERM-related failure
+  subsequently passing above. Full unrestricted cargo-test verification remains unchecked; these runs are
+  not reported as a green suite. No runtime/compiler changes were made to work around host restrictions.
+- Final counter compilation with `clang -O2 -Wall -Wextra -Werror`, all 5 measurement-protocol tests,
+  `conformance/ocs validate` (1820 cases), `python3 tools/map/gen.py --check` and `git diff --check` PASS.
+  No cargo fmt, workspace-wide command, Docker execution, CHANGELOG edit, commit or push.
+
+
+### Verification and separate finding
+
+- Prototype: `cargo clippy --offline -j 4 -p sparrow-cli --all-targets -- -D warnings` PASS;
+  `cargo test --offline -j 4 -p sparrow-cli` PASS, 14 CLI tests + 1 native-extension integration test.
+  These checks do not establish cross-version macOS compatibility.
+- `clang -O2 -Wall -Wextra -Werror tools/profile/macos-startup-count.c -o <target>/startup-count` PASS.
+  Native counter smoke checks: child status 0, 7, SIGTERM → 143, missing executable → 127 PASS; a scratch
+  mutant forcing a zero instruction count is rejected. No counter failure is reported as a performance gain.
+  `python3 tools/profile/test_macos_startup.py` PASS (5 tests). Removing the warmup output-equivalence guard
+  produces two intended assertion failures; restored and touched, 5/5 pass.
+- `conformance/ocs validate` PASS (1820 cases); `python3 tools/map/gen.py --check` PASS after removing
+  instrumentation (`files.md` and `rules.md` current); `git diff --check` PASS.
+  Runtime/compiler sources are unchanged, so the runtime/compiler t/ and two-engine OCS runs are not claimed.
+- Optional coordinator follow-up outside this instruction-count task: wall-time checks of the shipped
+  `--version` commands and trivial programs in a quiet window, after a counter cross-check against
+  `/usr/bin/time -l` outside the sandbox. No milliseconds are inferred from these instruction savings.
+
+Separate tool finding, not fixed (#1172 is separate): CLT's `dyld_info -fixups` rejects a runnable minimal
+release Rust+mimalloc executable with `mis-aligned LINKEDIT string pool, fileOffset=0x000650B4`;
+`-no_validate` traps instead. Repro sources are `<target>/startup/probes/{Cargo.toml,main.rs,Cargo.lock}`:
+standalone package with `mimalloc = { version = "0.1.52", default-features = false }`, a MiMalloc global
+allocator, empty `fn main() {}`, and the same fat-LTO/one-unit release profile (`[[bin]] name = "empty-mimalloc",
+path = "main.rs"`). From the repository root (not `okkama-rs`, to avoid its new Cargo configuration):
+
+```sh
+CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173 MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS= \
+  cargo build --release --offline -j 4 -p startup-probes \
+  --manifest-path /Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/startup/probes/Cargo.toml
+/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/release/empty-mimalloc
+xcrun dyld_info -fixups /Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/release/empty-mimalloc
+# Also: xcrun dyld_info -no_validate -fixups <same executable> (traps).
+```
+
+The program exits 0, both before/after ad-hoc signing and `strip -S`; the inspector still refuses it.
+The preserved `startup/mimalloc-control` reproduces the same `-fixups` error in this continuation too.
+Owner will file the separate ticket; no inspector fix or new ticket is included in #1173.
+It prevented a trustworthy dyld_info fixup count for that minimal probe, not the loader-control instruction A/B.
+
+Artifact-restoration precaution: removing an auto-discovered experimental `build.rs` and running cargo build
+reported a fresh build while the output still had the previous experiment's LC_LOAD_DYLIB/fixup commands.
+Touching `sparrow-cli/src/main.rs` forced relinking; no source text changed. Always inspect/hash the output,
+rather than interpreting cargo's "Finished" as proof that a linker-flag experiment was reverted.
+Before the shipping change, the restored investigation release binary was byte-identical to `sparrow-base`, SHA-256
+`889500ce360e6e5e20687c9366f085a2181dbc3e3d4f70901802cba2d14c3662`;
+it had the original two direct dylibs and LC_DYLD_INFO_ONLY. Investigation clippy and tests were rerun
+after removing the experimental build script. The shipping binaries recorded above supersede that output.
 
 ## Release 0.7.9 — release/079 (2026-12-12)
 

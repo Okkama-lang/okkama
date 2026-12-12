@@ -345,6 +345,14 @@ static HOST: okk_host = okk_host {
     state_new, state_get, state_release, fail, interrupted,
 };
 
+/// What this host offers beyond ABI 1 (#1321), handed to a library's `okkama_extension_attach` by the loader
+/// (`ext::load`). Revision 0 has no entries; later ones append them (okkama_ext.h, "Extras"), and an entry this
+/// host knows but cannot offer on a platform or in a mode stays null.
+pub(crate) static EXTRAS: okk_extras = okk_extras {
+    size: std::mem::size_of::<okk_extras>() as u32,
+    revision: OKK_EXTRAS_REVISION,
+};
+
 #[cfg(feature = "host")]
 mod asynchronous;
 
