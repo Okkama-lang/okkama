@@ -86,6 +86,14 @@ function f6 "main" {
 entry f6
 "#;
 
+/// The engines of this build: the interpreter, and the JIT when it is built (the wasm job runs without it).
+fn engines() -> Vec<crate::Engine> {
+    #[cfg(feature = "jit")]
+    return vec![crate::Engine::Interpreter, crate::Engine::Jit];
+    #[cfg(not(feature = "jit"))]
+    vec![crate::Engine::Interpreter]
+}
+
 /// Whether the object `function` returns has a resource identity, on `engine`.
 fn identity_of(function: usize, engine: crate::Engine) -> bool {
     let program = okkama_sparrow::assemble(PROGRAM).unwrap();
@@ -103,14 +111,15 @@ fn an_object_over_inert_containers_gets_no_identity_on_either_engine() {
     for (function, name, expected) in
         [(0, "empty array", false), (2, "inert slice", false), (3, "empty map", false), (4, "a vault", true), (5, "unbound", true)]
     {
-        let engines = [crate::Engine::Interpreter, crate::Engine::Jit];
+        let engines = engines();
         let found: Vec<bool> = engines.iter().map(|&engine| identity_of(function, engine)).collect();
-        assert_eq!(found, vec![expected; 2], "{name}: [interpreter, JIT]");
+        assert_eq!(found, vec![expected; engines.len()], "{name}: [interpreter, JIT]");
     }
 }
 
 /// Machine code decides inline that such an object needs no identity: it calls the `created` helper (which decides
 /// in Rust) only for the object that may reach one. Without the inert test it would call it for every one.
+#[cfg(feature = "jit")]
 #[test]
 fn machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identity() {
     heap::INERT_OVERRIDE.with(|inert| inert.set(Some(true)));
@@ -131,7 +140,7 @@ fn machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identit
 #[test]
 fn without_the_bit_an_object_over_an_empty_array_gets_its_identity_as_before() {
     heap::INERT_OVERRIDE.with(|inert| inert.set(Some(false)));
-    for engine in [crate::Engine::Interpreter, crate::Engine::Jit] {
+    for engine in engines() {
         assert!(identity_of(0, engine));
     }
 }
