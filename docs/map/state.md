@@ -465,6 +465,17 @@ tc-0790-rc-s1/s2.
 Package: okkama-clickhouse PR #3 (comparable forms instead of Uuid equality) is merged into develop. It goes to
 main after the release.
 
+## #7 inline-first of blocking native work: investigation only, no code (2026-12-12)
+
+Owner's contract: HOLD (issue comments 2026-11-08, 2026-11-09, D-7 a 2026-12-12: investigation and a plan in
+0.7.10, nothing is built without approval). Delivered: `docs/inline-first-7.md`, the code-side investigation
+(decomposition of one SQLite request with file and line references, what the per-connection thread model
+buys, why `PREFETCH_FIRST_PAGE` stays off, ranked cheaper-dispatch options, the inline-first constraints and the
+A-D architectures, the measurement protocol for 0.7.10 and the gates from the ticket's review). decisions.md
+records the ruling. No Rust, std, conformance or benchmark change; `tools/map/gen.py --check` passes.
+Not done here: every timing in the note's section 5 (no Rust toolchain and no Docker in this environment),
+so the bottleneck numbers and the spin-window costs remain to be measured in 0.7.10.
+
 ## #1351 role-equality migration — feature/1351-migration on feature/1349-equality (2026-12-12)
 
 Worktree p-0790-1351, target t-0790-1351 (Allowed, this tree). A throwaway scanner with
