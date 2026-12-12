@@ -11,6 +11,14 @@ Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): re
   switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
 - Host tests: pin survives collections (mutation "no root" fails), released pin unrooted, runtime dropped while
   execute reads a pin (mutation "no hand-over" fails/crashes), adopted block = `allocate_bytes` for every padding.
+- Instructions (release host, debug sample extension, `/usr/bin/time -l`, median of 5 after a discarded run,
+  under the bench lock): 68 MiB result + argument with the new types 17 104.4 M, the same binary with
+  `OKKAMA_EXT_BYTES_VIEW=0` 17 158.9 M (−54.6 M, the two copies; base-against-base spread ±2 M).
+- Sanity only (shared machine): a 1 ms ticker's longest gap around a 48 MiB probe and a 68 MiB result: 2.8–3.5 ms
+  with the view and block (the ticker's own baseline), 5.9–8.3 ms with the copies. The quiet-window figure is the
+  coordinator's.
+- Cross-version: released v0.7.9 runs the new-SDK sample on the copy path (`is_view` false); this host runs an
+  extension built against crates.io okkama-ext 0.1.0 unchanged, both engines.
 
 ## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
 
