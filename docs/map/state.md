@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1448 package.sh without --target under macOS bash 3.2 — feature/1448 (2026-12-12)
+
+`tools/package.sh` expanded the empty `CARGO_TARGET` array as `"${CARGO_TARGET[@]}"`, which `/bin/bash` 3.2 under
+`set -u` reports as unbound; now `${CARGO_TARGET[@]+"${CARGO_TARGET[@]}"}`. Checked under bash 3.2 (a cargo shim,
+#1446's release binaries): with and without `--target`, with `--no-build`; the Mach-O guard still accepts them and
+refuses a minos 11.0 binary. bash 5.2 (debian:12): same expansion, `bash -n`. `LICENSE_NAMES` is only expanded on
+the Linux .deb/.rpm path and is never empty (tools/package-licenses.txt).
+
 ## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
 
 Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:
