@@ -72,8 +72,9 @@ fi
 
 if [[ $BUILD -eq 1 ]]; then
     # Release builds compile the development instrumentation out (okkama-devtrace).
+    # macOS /bin/bash 3.2 treats "${empty[@]}" as unset under `set -u`: expand CARGO_TARGET with `+` (#1448).
     (cd "$ROOT/okkama-rs" && RUSTFLAGS="${RUSTFLAGS:-} --cfg okkama_release -C force-frame-pointers=yes" cargo build --release --locked \
-        "${CARGO_TARGET[@]}" -p okkama-cli -p sparrow-cli -p blade-cli)
+        ${CARGO_TARGET[@]+"${CARGO_TARGET[@]}"} -p okkama-cli -p sparrow-cli -p blade-cli)
 fi
 
 VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/okkama-rs/Cargo.toml" | head -1)}"
