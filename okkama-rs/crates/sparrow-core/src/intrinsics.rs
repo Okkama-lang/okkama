@@ -1070,14 +1070,15 @@ pub(crate) enum NaturalOrder {
 /// A stable sort of scalars or text in their natural order. A long sort stops for the interrupt flag or
 /// the memory budget (#238): every few thousand comparisons look at them, and a stop leaves the sort at
 /// once (#283).
+/// True when the items were all small ints (the fast path took them), so the sorted array may be born SMALLS (#1186).
 pub(crate) fn sort_natural(runtime: &Runtime, items: &mut [Word], order: NaturalOrder)
-    -> Result<(), crate::budget::Exhausted>
+    -> Result<bool, crate::budget::Exhausted>
 {
     // #1150: small ints with no budget to poll: their tagged words order as the ints (2v + 1), and equal ones are
     // indistinguishable, so an unstable sort of the words is the stable sort of the values.
     if order == NaturalOrder::Int && !runtime.polled() && items.iter().all(|&word| word & 1 == 1) {
         items.sort_unstable_by_key(|&word| word as i64);
-        return Ok(());
+        return Ok(true);
     }
     let mut compared = 0u32;
     sort_or_stop(items, |&a, &b| {
@@ -1097,6 +1098,7 @@ pub(crate) fn sort_natural(runtime: &Runtime, items: &mut [Word], order: Natural
             NaturalOrder::Raw => a.cmp(&b),
         })
     })
+    .map(|()| false)
 }
 
 /// A stable bottom-up merge sort whose comparison says whether the left element is greater than the right
@@ -1153,14 +1155,20 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
     };
     let repr = kind.repr();
     if let Some(natural) = natural {
-        if let Err(what) = sort_natural(runtime, &mut items, natural) {
-            return runtime.exhaust(unsafe { &mut *ctx }, what);
-        }
+        let smalls = match sort_natural(runtime, &mut items, natural) {
+            Ok(smalls) => smalls,
+            Err(what) => return runtime.exhaust(unsafe { &mut *ctx }, what),
+        };
         if kind == Kind::Byte {
             let bytes: Vec<u8> = items.iter().map(|&w| w as u8).collect();
             return runtime.heap.allocate_bytes(&bytes);
         }
-        return runtime.heap.allocate_array(repr, &items);
+        let array = runtime.heap.allocate_array(repr, &items);
+        // #1186: the small-int sort proved every item small: a permutation of them is born SMALLS.
+        if smalls {
+            runtime.heap.mark_smalls(array);
+        }
+        return array;
     }
     let Some((role, slot, greater)) = comparing(runtime, element) else {
         let ctx = unsafe { &mut *ctx };
