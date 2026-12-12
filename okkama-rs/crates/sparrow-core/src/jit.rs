@@ -792,9 +792,11 @@ struct Startup {
     /// `SPARROW_CORE_HELD_CLOSURES=0` turns it off. The closure entries a unit's emission asks for are compiled when
     /// the unit is installed: a unit emitted ahead (speculation) and never called asks for none (F2).
     held_closures: bool,
-    /// `SPARROW_CORE_REUSE_CONTEXTS=0` turns it off. Emission reuses the builder's context (`frontend`), and codegen
-    /// runs in a Cranelift context its thread owns (`codegen_with`): the unit carries only its function there, and
-    /// its code and the names its relocations use back (#1185's shape), instead of a context allocated per unit.
+    /// `SPARROW_CORE_REUSE_CONTEXTS=1` turns it on; off by default: the fit of codegen per unit shows no fixed cost
+    /// (−0.6% instructions on the CLI fixture for +1.1–1.4 MiB of footprint the threads' contexts keep). Emission
+    /// reuses the builder's context (`frontend`), and codegen runs in a Cranelift context its thread owns
+    /// (`codegen_with`): the unit carries only its function there, and its code and the names its relocations use
+    /// back (#1185's shape), instead of a context allocated per unit.
     reuse_contexts: bool,
     frontend: Option<FunctionBuilderContext>,
     /// `SPARROW_CORE_SKIP_COLD=0` turns it off: speculation passes over callees called only on a way to a throw.
@@ -814,7 +816,7 @@ impl Startup {
         let cheap_codegen = crate::env_switch::count("SPARROW_CORE_CHEAP_CODEGEN", usize::MAX).map_err(Error)?;
         Ok(Self {
             held_closures: crate::env_switch::enabled_or("SPARROW_CORE_HELD_CLOSURES", true),
-            reuse_contexts: crate::env_switch::enabled_or("SPARROW_CORE_REUSE_CONTEXTS", true),
+            reuse_contexts: crate::env_switch::enabled("SPARROW_CORE_REUSE_CONTEXTS"),
             frontend: None,
             skip_cold: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_COLD", true),
             skip_stale: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_STALE", true),

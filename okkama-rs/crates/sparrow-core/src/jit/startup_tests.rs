@@ -75,6 +75,7 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
 fn reused_contexts_compile_the_same_code() {
     let mut runtime = runtime(CLOSURE);
     runtime.jit.compile_threads = 0;
+    runtime.jit.batches.startup.reuse_contexts = true;
     for function in [1, 2, 0, 1] {
         let Emitted::Unit(mut unit) = emit_unit(&mut runtime, function, None, Version::Ordinary).unwrap() else { panic!("published") };
         assert!(unit.reuse);
