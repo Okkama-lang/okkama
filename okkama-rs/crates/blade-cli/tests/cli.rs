@@ -422,6 +422,9 @@ fn errors_name_the_problem_and_fail() {
         ("[build]\nentrance = \"main.ok\"\n", "unknown key \"entrance\" in [build]"),
         ("[build]\ntarget = \"sparrow\"\n", "[build] target is gone"),
         ("[build]\nentry = \"missing.ok\"\n", "[build] entry \"missing.ok\" does not exist"),
+        // An app's entry is its own (#1466): the message names the app's section, never [build].
+        ("[apps.\"cmd/web\"]\n", "[apps.\"cmd/web\"] entry \"src/cmd/web.ok\" does not exist"),
+        ("[apps.\"cli\"]\nentry = [\"main.ok\", \"gone.ok\"]\n", "[apps.\"cli\"] entry \"gone.ok\" does not exist"),
         ("[build]\nentry = \"bad.ok\"\n", "build failed"),
         ("[build]\nentry = \"main.ok\"\n[dependencies]\nweb = { path = \"../web\" }\n", "dependency \"web\" is not installed"),
     ];
@@ -433,6 +436,9 @@ fn errors_name_the_problem_and_fail() {
             let output = tree.blade("e", &[command]);
             assert_eq!(output.status.code(), Some(2), "{command} {settings}");
             assert!(text(&output.stderr).contains(expected), "{command}: {}", text(&output.stderr));
+            if settings.starts_with("[apps") {
+                assert!(!text(&output.stderr).contains("[build]"), "{command}: {}", text(&output.stderr));
+            }
         }
     }
     // Installed (locked and in pkg/), the dependency builds with the project.

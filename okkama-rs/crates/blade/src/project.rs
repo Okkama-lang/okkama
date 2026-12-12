@@ -184,6 +184,11 @@ pub fn default_output(name: &str) -> String {
 }
 
 impl Project {
+    /// The manifest section that sets the program's entry and output: `build`, or `apps."NAME"` for an app (#1466).
+    pub fn section(&self) -> String {
+        self.app.as_ref().map_or_else(|| "build".to_string(), |app| format!("apps.\"{app}\""))
+    }
+
     /// The project at `root` (its `blade.toml`).
     pub fn read(root: &Path) -> Result<Project, String> {
         let file = root.join(MANIFEST);
@@ -487,7 +492,7 @@ fn build_bytecode(project: &Project, force: bool) -> Result<bool, String> {
     check_installed(project)?;
     for file in &project.entry {
         if !project.root.join(file).is_file() {
-            return Err(format!("[build] entry \"{file}\" does not exist"));
+            return Err(format!("[{}] entry \"{file}\" does not exist", project.section()));
         }
     }
     // Taken before the build: a source or the toolchain changed while it runs
