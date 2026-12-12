@@ -16,6 +16,7 @@
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
 //! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` notify through one watcher thread per extension.
 //! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
+//! [`extras::revision`] tells what a newer host offers beyond ABI 1 (#1321), and `None` on an older one.
 //!
 //! A state declares the native memory it owns with `#[state(bytes = method)]` (also with `shared`), a method
 //! `fn(&self) -> usize`; the host counts it, with the payload's box, as the state's `bytes` while the state is
@@ -143,6 +144,8 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
         f.debug_struct("Taken").field("value", &self.value).finish_non_exhaustive()
     }
 }
+
+pub mod extras;
 
 mod watch;
 #[cfg(unix)]

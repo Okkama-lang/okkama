@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
+//! Extension ABI 1 and its optional extras (#1321). Keep the layout and prototypes identical to
+//! `include/okkama_ext.h`.
 //!
 //! The C ABI between an Okkama host and a native extension, and nothing else: no dependencies, no compiler or VM
 //! types (#1238). Rust extensions use it through `okkama-ext`; C extensions include the header. `tests/header.rs`
@@ -151,6 +152,30 @@ pub struct okk_host {
     pub interrupted: unsafe extern "C" fn(*mut okk_call, *mut u32) -> u32,
 }
 
+// Extras (#1321): optional additions next to ABI 1, by name. Neither the descriptor nor the host table changes;
+// an extension without `okkama_extension_attach` is plain ABI 1. The rules are in the header, next to okk_extras.
+
+/// The newest extras revision these definitions describe: the number of entries' revisions; 0 has no entries.
+pub const OKK_EXTRAS_REVISION: u32 = 0;
+
+#[repr(C)]
+#[derive(Debug)]
+/// The extras a host offers beyond ABI 1, as `okkama_extension_attach` receives them: a header, then function
+/// pointers only, appended only, never moved, never removed. Revision 0 has no entries. The table is the host's and
+/// lives as long as the process. An entry is present when its offset plus a pointer is within `size` and the
+/// pointer is not null: never copy the table or read it as this type, since an older host builds a smaller one.
+pub struct okk_extras {
+    /// Bytes of this table as this host built it.
+    pub size: u32,
+    /// The number of the last revision this host implements; 0: no entries.
+    pub revision: u32,
+}
+
+/// `okkama_extension_attach`, an extension's optional export: a host that knows it calls it once per process for
+/// the library, on the thread that loads it, after the descriptor is accepted and before any other callback of the
+/// library. It returns `OKK_OK`; any other status refuses the library.
+pub type okk_attach = unsafe extern "C" fn(*const okk_extras) -> u32;
+
 // ABI 1 is frozen (#1238): these layouts are what released hosts and extensions were built with, and every build
 // of this crate, on every target, checks them. Changing one is a new wire ABI: a new OKKAMA_EXT_ABI, never ABI 1.
 // `P` is the pointer size (8 on 64-bit, 4 on 32-bit targets); u64's alignment is the target's own.
@@ -190,4 +215,9 @@ const _: () = {
     assert!(offset_of!(okk_host, state_new) == 16 * P && offset_of!(okk_host, state_get) == 17 * P);
     assert!(offset_of!(okk_host, state_release) == 18 * P && offset_of!(okk_host, fail) == 19 * P);
     assert!(offset_of!(okk_host, interrupted) == 20 * P);
+    // The extras header (#1321) is the same under every revision; entries start at 8, one pointer each, and are
+    // only ever appended. Revision 0 has none; each later entry gets its offset asserted here.
+    assert!(OKK_EXTRAS_REVISION == 0);
+    assert!(offset_of!(okk_extras, size) == 0 && offset_of!(okk_extras, revision) == 4);
+    assert!(size_of::<okk_extras>() == 8);
 };

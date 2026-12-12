@@ -67,6 +67,23 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
+
+Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.
+
+- okkama-ext-abi: `okk_extras` (size 8), `okk_attach`, `OKK_EXTRAS_REVISION = 0`, header extras section with rules
+  1–8, reserved `okkama_extension*` symbols, descriptor's first 8 bytes, never unloaded. Header tests: ABI 1 hash
+  unchanged; `extras_only_ever_append`.
+- sparrow-core: `EXTRAS` table, attach in the loader (once per handle, status checked), `ext::extras()`.
+- okkama-ext/-macros: generated `okkama_extension_attach` (always OK), `okkama_ext::extras::{revision, size}`,
+  internal `get::<E: Entry>()`; tests/extras.rs (old host, malformed tables, new host, once).
+- okkama-cli tests/extensions.rs: C attach sample (attach.c) on both engines, named twice and via symlink; hard
+  link attached once (devtrace); refused descriptor never attached; non-OK attach refuses the library; Rust sample
+  sees revision 0 in a sync call and a blocking job.
+- The four combinations, macOS arm64: old host = the v0.7.9 release archive, new extension (Rust sample and C
+  attach sample) runs, attach never called; new host × an extension built against crates.io okkama-ext 0.1.0 runs
+  (both engines, plain/checked). Rows added to docs/extensions.md's tested table.
+- Open: the brief said "revision 1"; §13a says 0 = no entries, taken. SDK needs 0.1.1 before publishing again.
 
 ## Release 0.7.9 — release/079 (2026-12-12)
 
