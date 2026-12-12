@@ -1240,6 +1240,7 @@ name = "okkama-allocation-counter"
 version = "0.0.0"
 dependencies = [
  "mimalloc",
+ "okkama-devtrace",
 ]
 
 [[package]]
@@ -1990,6 +1991,7 @@ dependencies = [
  "num-bigint",
  "num-integer",
  "num-traits",
+ "okkama-allocation-counter",
  "okkama-compiler",
  "okkama-devtrace",
  "okkama-native",

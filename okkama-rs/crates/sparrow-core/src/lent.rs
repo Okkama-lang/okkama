@@ -658,12 +658,18 @@ impl Runtime {
                 continue;
             }
             // A container among the stops is summarized: it holds no free identity, but may hold owned ones. An array
-            // of plain values (packed, or of ints or raw words) holds none: skipped, as the walk skips it.
-            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD)
-                || (heap::kind(header) == heap::ARRAY
-                    && (header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref))
-                || !self.heap.visit(object)
-            {
+            // of plain values (packed, or of ints or raw words) holds none, nor does an inert container (#1444):
+            // skipped, as the walk skips them.
+            if !matches!(heap::kind(header), heap::ARRAY | heap::CLOSURE | heap::PAYLOAD) {
+                continue;
+            }
+            if !heap::interesting(header) {
+                if header & heap::INERT != 0 {
+                    self.check_inert(object, "lent stop");
+                }
+                continue;
+            }
+            if !self.heap.visit(object) {
                 continue;
             }
             seen.push(object);
@@ -761,5 +767,57 @@ impl AtHolding for ResultBorrows<'_> {
 
     fn future(&mut self, _: &mut Runtime, object: Word, owner: Option<Owner>, via: Word) {
         self.found(object, owner, via);
+    }
+}
+
+#[cfg(test)]
+mod inert_stop_tests {
+    use super::*;
+
+    /// The identities a holdings walk meets outside its own regions.
+    struct Met(Vec<Word>);
+
+    impl AtHolding for Met {
+        fn identity(&mut self, _: &mut Runtime, object: Word, _: Option<Owner>, _: Word) {
+            self.0.push(object);
+        }
+        fn future(&mut self, _: &mut Runtime, _: Word, _: Option<Owner>, _: Word) {}
+    }
+
+    /// #1444: among a lent walk's stops, an inert container is skipped (its elements are not pushed) and a container
+    /// holding an identity another region owns is looked into: the walk meets exactly that identity.
+    #[test]
+    fn the_stop_walk_skips_an_inert_container_and_finds_an_owned_identity() {
+        heap::INERT_OVERRIDE.with(|inert| inert.set(Some(true)));
+        let program = okkama_sparrow::assemble(
+            "sparrow 20\nmodule \"lent\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\n\
+             object obj0 \"Vault\" {\n field \"n\" t0\n destroy f1\n}\n\
+             function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
+             function f1 \"Vault.destroy\" {\n registers [t1]\n params [r0]\n result void\n 0: ret _\n}\n\
+             entry f0\n",
+        )
+        .unwrap();
+        let mut runtime = Runtime::new(crate::program::Loaded::new(program)).unwrap();
+        runtime.resources.enabled = true;
+        let vault = runtime.heap.object_new(0, &[crate::word::small(1).unwrap()]);
+        runtime.created(0, vault);
+        let region = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+        runtime.region_add(region, vault, true);
+        let text = runtime.heap.allocate_text("leaf");
+        let holding = runtime.heap.allocate_array(Repr::Ref, &[vault]);
+        let walk = |runtime: &mut Runtime, quiet: Word| {
+            let mut met = Met(Vec::new());
+            let pending = vec![(quiet, Repr::Ref, UNBOUND), (holding, Repr::Ref, UNBOUND)];
+            let steps = runtime.holdings_walk(pending, &[], &mut met);
+            (met.0, steps)
+        };
+        let plain = runtime.heap.allocate_array(Repr::Ref, &[text; 8]);
+        let (met, walked) = walk(&mut runtime, plain);
+        assert_eq!(met, vec![vault]);
+        let inert = runtime.heap.allocate_array(Repr::Ref, &[text; 8]);
+        assert!(runtime.heap.set_inert(inert));
+        let (met, skipped) = walk(&mut runtime, inert);
+        assert_eq!(met, vec![vault]);
+        assert_eq!(skipped + 8, walked, "the inert container's elements were walked");
     }
 }

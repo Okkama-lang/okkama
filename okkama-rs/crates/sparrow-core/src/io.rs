@@ -138,6 +138,7 @@ impl Io {
 
 impl Io {
     pub fn waker(&self, frame: Word) -> Waker {
+        let _audit = crate::sqlite_audit::enter(12);
         Waker::from(Arc::new(FrameWaker { frame, shared: self.shared.clone() }))
     }
 

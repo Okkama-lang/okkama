@@ -1,5 +1,111 @@
 # State (update at the end of every task)
 
+## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
+
+Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a
+worker-first allocation audit; no std/API/behaviour change. Two process switches, default ON (owner 2026-12-12:
+−4.26% allocations is the win; `=0` turns each off for A/B) and cached at first use: SPARROW_CORE_SQLITE_COMPACT_JOBS and SPARROW_CORE_SQLITE_INTEGER_WIDTH. Typed-cell/fetch/
+explicit-cleanup operations can live directly in the existing boxed job; i64 binding/row byte widths no
+longer need temporary decimal strings. Out-of-range BigInts retain formatting/budget/error order.
+Oneshot, receiver/cancel hook, native future/output, Rc<Reply>/arena handle, both awaits, first fetch,
+interrupt lifetime, worker affinity, close/settle, exact errors/autocommit and both 50 µs spins remain.
+The reply-cell vector prototype was rejected/removed: std builds flat DbPage arrays and does not call
+legacy sqlite_reply_cells. Rejected raw datasets/binaries are separate in prototype-collect and
+rejected-legacy-cells; they are not the final performance baseline.
+
+- [x] Read ticket #1447, #7 plan/code analysis, release protocol and architecture sections 12/19.
+- [x] Implement gated operation-box removal and decimal widths; reject the unused cell-reader candidate.
+- [x] Width and owned/boxed autocommit-contract mutations red; restore/touch green; ordinary/audit clippy pass.
+- [x] Normal crate tests: 668 Sparrow unit + 66 integration, 14 CLI + one extension, three allocator tests pass.
+  Five ignored; unfiltered test reports six known sandbox socket failures, excluded exactly on green rerun;
+  doc tests zero/pass. SQLite unit suite 14 pass; diagnostic feature SQLite suite also passes.
+  Optional diagnostic CLI golden-stderr tests fail seven checks on intentionally appended allocation counters;
+  this is not reported as a green feature CLI suite (tests-diagnostic-cli.log).
+- [x] Release/fat-LTO/one-codegen-unit, lockf bench.lock, compile threads=0, discard first, median7 N4/N12,
+  separate A/A/per-switch/combined campaigns: 1,260 normal instruction + 420 allocation records, whole ladder.
+- [x] SQLite std and L11.sqlite OCS on both engines, switches OFF/ON: 11/11 per setting/engine. The full-release
+  profile's other 1,809 cases are NOT_RUN (exit 1 for incomplete coverage), not a full OCS profile pass.
+- [x] t-suite 163 files / 51,334 checks on both engines; exact devtrace rows/fetch/cleanup boundaries and
+  instrumentation-OFF output; OCS validate 1,820 mandatory cases; Python syntax/generated maps/diff checks.
+- [x] Publish the stage tables and settled decisions; reconcile every raw stage/global allocator column,
+  validate complete unique sample sets, workload checksums, source/SPB/helper/binary hashes and symbol isolation.
+
+Prepared normal instructions OFF → both ON: **231,363 → 232,058 (+0.30%)**, A/A +0.85%: no point-query CPU
+win established. Job-only 233,335 (+0.85%), width-only 227,604 (−1.62%). Unprepared combined +0.76% versus
+A/A +0.95%; first-row −3.57% versus A/A −3.90% are unresolved within spread. Batch100 −2.84% (A/A +0.23%),
+scan1000 −0.90% (A/A +0.09%). Entire ladder: largest cold +0.16%, largest steady +0.07%, none >+0.5%.
+Prepared N12 lifetime footprint 19,808,832 bytes both OFF/ON; A/A 19,841,576. No RSS/time/fairness inference.
+
+Final stage table per prepared query (rows request + fetch request + cleanup). Before = both OFF, after = both
+ON in the same diagnostic binary. Rust allocation/reallocation requests and requested byte traffic exclude
+SQLite/C. Thread instruction columns use synchronous exclusive XNU THSC_CPI scopes and include profiling/
+allocator overhead; they are not slices of ordinary RUSAGE totals. No guard crosses an await. Ordinary
+builds contain no private counter call (nm checked); the two preserved binaries have separate hashes.
+Historical #7's ~157 requests/query is not the current checkout baseline.
+
+| stage / query | allocations before | after | requested bytes before | after | diagnostic instructions before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| outside stages | 88.153 | 88.139 | 3190.0 | 3198.3 | — | — |
+| parameters | 4.000 | 2.000 | 75.4 | 64.0 | 2732 | 2130 |
+| packaging | 0.097 | 0.097 | 72.7 | 72.7 | 48353 | 43594 |
+| operation box | 3.000 | 0.000 | 72.0 | 0.0 | 5023 | 0 |
+| job box | 3.000 | 3.000 | 72.0 | 96.0 | 5013 | 4986 |
+| oneshot | 2.000 | 2.000 | 848.0 | 848.0 | 3740 | 3750 |
+| receiver Rc | 2.000 | 2.000 | 80.0 | 80.0 | 3475 | 3546 |
+| cancel hook | 2.000 | 2.000 | 80.0 | 80.0 | 3326 | 3396 |
+| native future | 4.000 | 4.000 | 608.0 | 608.0 | 3715 | 3792 |
+| worker service | 11.000 | 11.000 | 499.0 | 499.0 | 14549 | 14328 |
+| reply publication | 2.000 | 2.000 | 784.0 | 784.0 | 3922 | 3927 |
+| reply readers | 9.000 | 8.000 | 235.0 | 216.0 | 36738 | 36537 |
+| driver | 9.039 | 9.043 | 345.2 | 345.4 | 44795 | 44779 |
+| output box | 2.000 | 2.000 | 736.0 | 736.0 | 3540 | 3544 |
+| reply send | 0.000 | 0.000 | 0.0 | 0.0 | 3446 | 3443 |
+
+Total Rust requests **141.291 → 135.267 (−4.26%)**, bytes **7,697.8 → 7,627.5 (−0.91%)**;
+A/A baseline 141.264 / 7,694.9. Fixed savings: three operation boxes + two parameter formatting requests
++ one reply width string. Outer job payload grows 24 B, so box traffic saves 48 B net/query. Residual/
+waker/queue differences account for the small deviation from exactly six in process medians.
+
+Detailed table/limits: docs/inline-first-7.md §5.1. Reproduction: bench/blocking/README.md, audit.py,
+verify_audit.py. Final artifacts: counts.json, allocations.json, summary.json, stages.md, instructions.md,
+fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions, sparrow-allocations,
+macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults remain OFF pending the
+coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
+unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
+## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)
+
+Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identity` (so `created_built` and
+`packets::holds_members_of`), machine code's `pointer_may_reach_identity(…, false)` in the same commit,
+`message_identities` (also skips objects that are no identity, #905) and the `lent.rs` stop walk ask
+`heap::interesting`. Check mode compares with the tests before (`interesting(header & !INERT)`; the message walk runs
+both filters). Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the twin's
+effect is the helper calls it saves (test `machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identity`).
+
+Proof: 7 new tests (6 of §8a plus the helper-call one), 4 mutations red. Destroy traces of the 417 programs of t/
+and examples/ (tracked at b50cc51d8), base `git merge-base feature/1444 release/0710` = 458de483b against
+feature/1444 (56bafc73b), release builds, each program on JIT and interpreter, the change with
+`SPARROW_CORE_CHECK_INERT=1` (rerun for Fable's review; script, per-program table and traces in
+t-0710-1444/traces/):
+
+| category | programs |
+|---|---:|
+| no destroy on any run (empty trace): 234 exit 0; 100 exit 1 on all four runs (96 examples/bible pages that are rejected by design or modules without `main`, 4 extension sources without `main`); examples/port/text.ok exit 2 on all four; examples/web/hello.ok (a server) times out on all four | 336 |
+| all four traces byte-identical | 69 |
+| base = change once serials are replaced by their rank (fewer identities), JIT = interpreter on each side | 11 |
+| differs: examples/web/guarded.ok, which varies run to run on the base too (concurrent tasks) | 1 |
+
+The first comparison's "312 byte-identical" counted empty traces as identical, and its 9 varying programs were run
+under the OCS run's load; alone, 8 of them are identical or rank-equal. guarded.ok repeated: 11 variants on the base,
+58 of 60 change runs in the base's set; the destroyed types come in one order in all 120 runs, only the serials'
+order varies. One exit status differed once (examples/fs/file/read_whole.ok, change-JIT): it shares notes.txt with
+the examples beside it, which ran at the same time; alone, 12 of 12 runs exit 0. t/ on both engines with the
+check; OCS full-release 1820/1820 on both engines (debug: the check on).
+
+Counts: 11-ownership, 10-app and the async micro programs (`channel`, `spawn`, `async-await`) have no object over an
+inert container: identities requested, packets dissolved and walk steps are equal before and after (the micro
+programs use no resources at all); their instructions differ only by noise. The change shows in the 11 rank-equal
+programs above (fewer identities).
+
 ## #1183 fix: a region met by a walk is never indexed or inert — fix/1183-inert-region (2026-12-12)
 
 Found by #1183's debug tripwire in the interpreter-only build (`cargo test -p sparrow-core --no-default-features
@@ -14,6 +120,13 @@ value array has either) excludes regions, packets and lent holders from `inert_e
 like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
 `a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
 both and in `region_payload`.
+## #1448 package.sh without --target under macOS bash 3.2 — feature/1448 (2026-12-12)
+
+`tools/package.sh` expanded the empty `CARGO_TARGET` array as `"${CARGO_TARGET[@]}"`, which `/bin/bash` 3.2 under
+`set -u` reports as unbound; now `${CARGO_TARGET[@]+"${CARGO_TARGET[@]}"}`. Checked under bash 3.2 (a cargo shim,
+#1446's release binaries): with and without `--target`, with `--no-build`; the Mach-O guard still accepts them and
+refuses a minos 11.0 binary. bash 5.2 (debian:12): same expansion, `bash -n`. `LICENSE_NAMES` is only expanded on
+the Linux .deb/.rpm path and is never empty (tools/package-licenses.txt).
 
 ## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
 
@@ -67,6 +180,49 @@ succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/pac
 serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
 Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
 (`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+## #1186 06-collections: int arrays as GC leaves, learned builder sizes — feature/1186 (2026-12-12)
+
+Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 (with #1185 merged). Design: Fable
+§9, CP0 okkama-docs `docs/design/0710-1186-cp0.md` (go); deviations in decisions.md.
+
+- `heap::SMALLS` (bit 31, the header's last free bit): flat Int arrays of small ints are collector leaves, found
+  by a tag scan when first marked, or born so (slice copy, flat concat, small-int sort, empty, removed/replaced).
+  Debug/stress re-scan. Switch `SPARROW_CORE_SMALLS=0`.
+- Learned builder sizes: JIT `builder.new` sites (`Jit::cold`, renamed from `batches`), hint = last length when the
+  last two agreed within 2×, results ≥ 64 only, room taken at the first push. Switch `SPARROW_CORE_BUILDER_HINTS=0`.
+- `--stats` lines: elements traced / scanned for smalls, arrays marked small, large builder buffers moved and bytes,
+  hinted room unused.
+- Counts, 06-collections, 20 repetitions (base = both switches off → default): elements traced 8 496 920 → 146 558
+  (+4 407 940 scanned once), collections 50 → 41, large-buffer moves 1060 → 106, bytes moved 104 MB → 10 MB.
+- Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
+  (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
+  window's.
+## #1184 float groups — feature/1184 (2026-12-12)
+
+Worktree p-0710-1184, target t-0710-1184, branch feature/1184 from release/0710. Design: Fable §7, CP0
+(okkama-docs/docs/design/0710-1184-cp0.md) and the CP1 ruling. Code: `sparrow-core/src/jit/float_group.rs`, hooks in
+the float arms of `jit.rs`.
+
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks` (CP1). Sink = a checked result no later checked operation
+  of the group carries; no liveness. Cold replay: inputs as block parameters, CLIF recompute, terminal slow path.
+- Instructions retired (release builds, median of 5 after one discarded, `SPARROW_CORE_COMPILE_THREADS=0`), steady
+  per repetition (N=12 − N=4)/8, CP1 table: 03-float 76.93M → −37.5% (cold −19.8%); micro `float` −2.2% per
+  iteration, inside its spread (one group of 2). No other ladder program has a float group (devtrace); their machine
+  code is identical to the base, and so is the whole ladder's under `0` (addresses masked).
+- Frame: unchanged for Mandel.escape's published small-int version and inlined callers (test
+  `grouping_keeps_the_frame`); the general version of a loop that already spills its floats around int helper calls
+  takes one 16-byte slot more (the inputs live to the test).
+- Open: the quiet-window time A/B through the switch (03-float, micro `float`, whole ladder).
+
+General-version follow-up (2026-12-12, `4e3f682de`): one release `sparrow` built in `t-0710-1184`,
+03-float using the same SPB/harness as above, with `SPARROW_CORE_SMALL_INTS=0` and
+`SPARROW_CORE_COMPILE_THREADS=0`, groups `0` versus `sinks`; build and runs under `lockf -k bench.lock`.
+Existing devtrace `code placed` events give `Mandel.escape` **1,236 → 1,328 bytes** (+92, +7.44%);
+both runs print 1358606. Steady instructions per repetition ((N=12 − N=4)/8, median of 7 after a discarded
+run): groups `0` **95.92M**, `sinks` **68.60M (−28.5%)**; base-against-base spread 0.001% (95.920M / 95.921M).
+So the general version gains almost as much as the small-int one, despite the extra slot. Measured by the
+coordinator outside Codex's sandbox (its `/usr/bin/time -l` is refused there).
+Raw output, devtrace and binary/SPB hashes: `t-0710-1184/general-count/` (sibling target directory).
 
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 
@@ -225,6 +381,26 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
+
+Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
+
+- Heap pins (roots, released at the next collection, handed to the pin at `Heap::drop`), `ByteBlock`/`adopt_bytes`;
+  host entries in `native_ext/values.rs`; SDK `HeldBytes`/`HostBytes` (owner's names; guarded in the macros); switch `OKKAMA_EXT_BYTES_VIEW=0`.
+- Proof (counts, okkama-cli `rust_large_bytes_cross_without_a_copy_with_the_new_types`, both engines): 68 MiB
+  result + the same value as an argument: new types 0 copies / 0 bytes on the VM thread; old types 2 / 136 MiB;
+  switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
+- Host tests: pin survives collections (mutation "no root" fails), released pin unrooted, runtime dropped while
+  execute reads a pin (mutation "no hand-over" fails/crashes), adopted block = `allocate_bytes` for every padding.
+- Instructions (release host, debug sample extension, `/usr/bin/time -l`, median of 5 after a discarded run,
+  under the bench lock): 68 MiB result + argument with the new types 17 104.4 M, the same binary with
+  `OKKAMA_EXT_BYTES_VIEW=0` 17 158.9 M (−54.6 M, the two copies; base-against-base spread ±2 M).
+- Sanity only (shared machine): a 1 ms ticker's longest gap around a 48 MiB probe and a 68 MiB result: 2.8–3.5 ms
+  with the view and block (the ticker's own baseline), 5.9–8.3 ms with the copies. The quiet-window figure is the
+  coordinator's.
+- Cross-version: released v0.7.9 runs the new-SDK sample on the copy path (`is_view` false); this host runs an
+  extension built against crates.io okkama-ext 0.1.0 unchanged, both engines.
+
 ## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
 
 Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).

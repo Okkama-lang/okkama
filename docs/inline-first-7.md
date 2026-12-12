@@ -119,6 +119,180 @@ the protocol work; (d) an inline experiment as a diagnostic, not a candidate (se
 10% or more, or aggregate runtime by 5% or more; any cancellation or scheduler-fairness regression blocks
 regardless of throughput.
 
+### 5.1 #1447: worker-first request/reply audit (2026-12-12)
+
+The owner approved this follow-up separately from the original #7 investigation. SQLite stays
+worker-first. The historical sections above describe the original #7 scope; #1447 changes only owned
+request packaging and reply conversion behind two process switches. None enables prefetch, removes
+an await, changes interruption or close/settle barriers, or moves Engine/SQLite state between threads.
+
+The measured unit is a completed prepared point query: **rows request + fetch request + release job**.
+The table below is per query, so two oneshots/publications mean one per awaited exchange, and three
+operation/job boxes include the non-awaited cleanup. Parameter preparation means conversion of typed
+DB bindings into owned Send payloads at the native boundary; std Query objects/GC remain in the residual.
+This avoids attributing all std/VM allocations to the worker boundary.
+
+Changes and ownership proof:
+
+1. `SPARROW_CORE_SQLITE_COMPACT_JOBS=1`: capture the owned typed-cell/fetch/cleanup operation directly
+   in the existing boxed job, with generic `perform`. The fallback still boxes Operation, and all other
+   operations retain their existing path. FnOnce + Send + 'static bounds enforce the same lifetime/transfer
+   contract. Same FIFO channel, oneshot, interrupt handling, cancellation hook and successful-cancel cleanup.
+2. `SPARROW_CORE_SQLITE_INTEGER_WIDTH=1`: i64 widths use unsigned magnitude and decimal digit count,
+   including zero and i64::MIN. Out-of-range BigInts still format before byte-budget validation, preserving
+   the ordering of resource_exhausted versus integer-range errors. Strings/blobs still cross as owned copies.
+The reply-cell-vector candidate was rejected: std/db/sqlite builds DbPage from the flat kinds/values/
+floats/texts/blobs readers (`std/db/sqlite.ok`, SqliteFrame.rows), and does not call the legacy
+sqlite_reply_cells native. Neither direct collection nor exact capacity there can improve this point-query
+path. The complete first campaign/binaries are archived under `prototype-collect/`; the candidate was removed
+from runtime code and the final A/B, and the reply-cell native remains unchanged.
+
+All switches default OFF, cache the standard boolean parser's result once per process, and can be combined.
+The unchanged oneshot, receiver Rc (shared with the cancel hook), cancel hook, boxed future/output and
+Rc<Reply>/handle protocol are measured explicitly. Replacing them with a reusable slot would need a broader
+cancellation/aliasing design; #1447 does not infer that removal is safe from their allocation cost alone.
+
+Reproduction: `bench/blocking/README.md` (#1447), `audit.py`, `verify_audit.py`. Raw artifacts are in
+`/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1447/sqlite-audit/`, never the installed PGO runtime.
+Every release build and count batch is under `lockf -k .../bench.lock`; release/fat LTO/one codegen unit,
+SPARROW_CORE_COMPILE_THREADS=0, no --stats/devtrace, a discarded first run, seven shuffled N4/N12 pairs per
+setting. `base2` is an independent seven-run baseline. Normal instructions come from the preserved ordinary
+binary via macos-count/RUSAGE_INFO_V4 and include both threads and both 50 µs spins.
+
+A separate `sparrow-cli/sqlite-audit` release build supplies Rust allocation/reallocation requests and bytes
+(no SQLite/C allocations), plus exclusive synchronous thread-instruction scopes using XNU THSC_CPI. These
+instrumented instruction counts explain stages; their scope/allocator overhead is included and they are
+**not** uninstrumented slices of the RUSAGE total. Driver scope includes frame construction, argument staging,
+registration/polling and wakers. Heap arenas can serve frames/handles without a fresh Rust allocation.
+No scope spans an await. `outside stages` retains language/GC/wait work; it has no stage-instruction estimate.
+Requested bytes measure traffic, not retained memory. No latency/fairness improvement follows from these counts.
+
+#### Verified allocation and stage results
+
+Current checkout baseline is measured again; #7's historical ~157 requests/query is not used as the
+before value. Before = both switches OFF; after = both ON, within the same diagnostic binary. Per-stage
+instructions below are instrumented thread counters, not the ordinary RUSAGE total. One query includes
+two awaited exchanges and a cleanup job; fractional entries are amortized storage/scheduling traffic.
+
+| stage / query | allocations before | after | requested bytes before | after | diagnostic instructions before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| outside stages | 88.153 | 88.139 | 3190.0 | 3198.3 | — | — |
+| parameters | 4.000 | 2.000 | 75.4 | 64.0 | 2732 | 2130 |
+| packaging | 0.097 | 0.097 | 72.7 | 72.7 | 48353 | 43594 |
+| operation box | 3.000 | 0.000 | 72.0 | 0.0 | 5023 | 0 |
+| job box | 3.000 | 3.000 | 72.0 | 96.0 | 5013 | 4986 |
+| oneshot | 2.000 | 2.000 | 848.0 | 848.0 | 3740 | 3750 |
+| receiver Rc | 2.000 | 2.000 | 80.0 | 80.0 | 3475 | 3546 |
+| cancel hook | 2.000 | 2.000 | 80.0 | 80.0 | 3326 | 3396 |
+| native future | 4.000 | 4.000 | 608.0 | 608.0 | 3715 | 3792 |
+| worker service | 11.000 | 11.000 | 499.0 | 499.0 | 14549 | 14328 |
+| reply publication | 2.000 | 2.000 | 784.0 | 784.0 | 3922 | 3927 |
+| reply readers | 9.000 | 8.000 | 235.0 | 216.0 | 36738 | 36537 |
+| driver | 9.039 | 9.043 | 345.2 | 345.4 | 44795 | 44779 |
+| output box | 2.000 | 2.000 | 736.0 | 736.0 | 3540 | 3544 |
+| reply send | 0.000 | 0.000 | 0.0 | 0.0 | 3446 | 3443 |
+
+Total Rust allocation/reallocation requests: **141.291 → 135.267/query (−4.26%)**;
+requested traffic: **7,697.8 → 7,627.5 bytes/query (−0.91%)**. Independent baseline group:
+141.264 requests / 7,694.9 bytes. Component medians can differ slightly from the median of total traffic.
+
+| setting | requests/query | requested bytes/query |
+|---|---:|---:|
+| base | 141.291 | 7697.8 |
+| base2 | 141.264 | 7694.9 |
+| jobs | 138.265 | 7649.1 |
+| width | 138.289 | 7659.9 |
+| all | 135.267 | 7627.5 |
+
+The fixed mechanism deltas are three operation boxes removed (72 bytes), with job boxes growing by
+24 bytes/query (net 48 bytes saved); typed binding conversion 4 → 2 requests (11.4 bytes saved);
+reply readers 9 → 8 requests (19 bytes saved). The latter two remove temporary decimal strings,
+not the owned bindings/row data. Residual/waker/queue traffic explains the small difference from
+six exactly in whole-process medians. The oneshot pair is one Rust allocation per exchange;
+publication is one Rc<Reply> allocation per exchange, with arena-backed handle slots.
+
+#### Ordinary instruction results
+
+The final normal release binary has **1,260 captures** (18 cases × five settings × two N × seven rounds);
+the separate allocator binary has **420 captures** (six SQLite cases). Both are preserved with hashes.
+The table reports (median7(N12)−median7(N4))/8/repeats; 00-hello has no repetition loop and is cold median7.
+All numbers include the worker. A/A is an independent baseline group, not a candidate comparison.
+
+| case | base instructions | A/A % | jobs % | width % | all % |
+|---|---:|---:|---:|---:|---:|
+| 00-hello | 41893674 | -0.01 | +0.06 | +0.01 | +0.16 |
+| 01-arith | 117205449 | -0.04 | -0.03 | -0.01 | -0.01 |
+| 02-calls | 243092497 | +0.01 | -0.01 | +0.04 | -0.01 |
+| 03-float | 76958658 | -0.07 | -0.03 | +0.01 | +0.00 |
+| 04-bigint | 1185172754 | +0.00 | -0.02 | -0.03 | +0.01 |
+| 05-strings | 149316303 | +0.00 | -0.00 | -0.01 | -0.02 |
+| 06-collections | 139432708 | -0.02 | -0.01 | -0.03 | -0.00 |
+| 07-objects | 102373314 | -0.01 | -0.01 | +0.02 | -0.00 |
+| 08-roles | 261302465 | +0.03 | +0.02 | +0.02 | +0.00 |
+| 09-closures | 380708216 | +0.01 | +0.00 | +0.01 | -0.00 |
+| 10-app | 655449035 | -0.02 | -0.03 | -0.07 | -0.02 |
+| 11-ownership | 70888399 | -0.01 | +0.07 | +0.05 | +0.07 |
+| batch100 | 7938506 | +0.23 | -1.75 | -0.53 | -2.84 |
+| first-row | 221808 | -3.90 | -4.63 | -3.07 | -3.57 |
+| insert | 87323 | -0.37 | -1.55 | -1.44 | -1.66 |
+| prepared | 231363 | +0.85 | +0.85 | -1.62 | +0.30 |
+| scan1000 | 13320411 | +0.09 | +0.15 | -0.84 | -0.90 |
+| unprepared | 247992 | +0.95 | -1.07 | -0.49 | +0.76 |
+
+Prepared point query: **231,363 → 232,058 instructions (+0.30%)**, A/A +0.85%; no CPU improvement is
+established for the combined point-query setting. Job-only is 233,335 (+0.85%, equal to the A/A shift),
+integer-width-only 227,604 (−1.62%). The allocator proves the intended fixed saving independently.
+Unprepared combined +0.76% is smaller than its +0.95% A/A spread. First-row combined −3.57% is smaller
+than its −3.90% A/A change. These cells do not establish a reliable CPU direction. Both worker/VM spins
+remain in the RUSAGE totals and are sensitive to interleaving; diagnostic stage instructions cannot be
+used to replace those ordinary counts. Batch100 −2.84% (A/A +0.23%) and scan1000 −0.90% (A/A +0.09%)
+show the direction on repeated work. No ladder cell exceeds +0.5%: cold hello +0.16%, largest steady +0.07%.
+Prepared N12 lifetime peak footprint is 19,808,832 bytes both OFF/ON (A/A 19,841,576); this is not RSS or
+per-query retained memory. Requested allocator bytes in the allocation table measure traffic instead.
+
+| SQLite operation | Rust requests before | after | requested bytes before | after |
+|---|---:|---:|---:|---:|
+| batch100 | 4675.656 | 4375.469 | 263008.7 | 260368.1 |
+| first-row | 133.714 | 122.787 | 7488.4 | 7292.9 |
+| insert | 47.405 | 44.883 | 4326.3 | 4314.6 |
+| prepared | 141.291 | 135.267 | 7697.8 | 7627.5 |
+| scan1000 | 9738.406 | 8719.562 | 441124.7 | 421829.0 |
+| unprepared | 149.298 | 143.307 | 7984.5 | 7915.4 |
+
+#### Verification of #1447
+
+- Clippy `--offline -j 4 -p sparrow-core -p sparrow-cli -p okkama-allocation-counter --all-targets -- -D warnings`:
+  pass, ordinary and `--features sparrow-cli/sqlite-audit` configurations.
+- Normal crate tests: 668 Sparrow unit + 66 integration tests, 14 CLI + one extension test, three allocator
+  tests pass; five ignored, doc tests zero/pass. Unfiltered cargo test reports six socket PermissionDenied
+  failures (multicast, listen backlog, four TLS listeners); rerun excludes exactly those six and passes.
+  SQLite suite: 14 unit tests, including boundary widths and owned/boxed error/autocommit equivalence, pass.
+- Width mutation and owned/boxed autocommit-contract mutation: red, restore/touch, green. Allocator tests
+  verify exclusive nested scopes and restoration after unwind. The rejected reader prototype's tests/logs
+  are retained only as investigation artifacts, not part of the final implementation.
+- The optional CLI test run with sqlite-audit (implies allocation-stats) fails seven golden-stderr checks
+  because the diagnostic allocator intentionally appends counters; normal CLI tests pass. This is recorded in
+  tests-diagnostic-cli.log, not counted as a green feature CLI suite. Feature-specific SQLite unit tests and
+  the separate diagnostic workload/checksum/stage passes succeed.
+- `OKKAMA_STDLIB_DIR=<worktree>/std <target>/release/okkama run -t std/db/sqlite.ok`: pass on both engines,
+  both switches OFF/ON. L11.sqlite OCS: 11/11 per engine per setting, including throughput-lifetime;
+  full-release reports the other 1,809 cases NOT_RUN and exits 1 for incomplete profile coverage, not test
+  failure. This is a SQLite-subset pass, not a full OCS profile pass. Stock adapter uses a prebuilt-release
+  version probe, avoiding an unscoped Cargo build; verification JSON records every setting/result.
+- t-suite: 163 files, 51,334 checks on JIT/interpreter with both switches ON, pass. Structural counter test:
+  exact rows + fetch + cleanup boundaries and unchanged output with instrumentation OFF, both engines, pass.
+- `ocs validate`: 1,820 mandatory cases, pass. Generated maps, Python syntax, diff whitespace: pass.
+- Separate binary hashes, complete unique sample keys, independent checksum oracles and reconciliation of
+  every raw stage column with the global allocator are checked. `nm` confirms thread_selfcounts is absent
+  from the normal binary and present only in the diagnostic binary. Artifacts/provenance record toolchain,
+  source/SPB/helper hashes. All builds/counts use this lane and bench.lock; no installed PGO reference.
+
+The allocation audit does not redesign publication, reusable slots, prefetch or scheduler spinning. Their
+cancellation/ownership design would require a separate approved follow-up. Defaults remain OFF pending
+coordinator quiet-window single-binary A/B (prepared/unprepared point, first row, insert/batch/scan, ladder,
+CPU while idle and unrelated task/tail delay); no wall-time, idle-CPU or fairness gain is claimed here.
+No commits, push, CHANGELOG, Docker, std API or execution-policy changes.
+
 ## 6. Inline-first: what it needs, and what forbids the obvious version
 
 The proposal is to run blocking work on the VM thread first and hand it to the connection thread only when

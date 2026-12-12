@@ -497,6 +497,8 @@ impl Runtime {
         heap.set_stress(crate::env_switch::enabled("SPARROW_CORE_GC_STRESS"));
         // #1185: the A/B switch of marking long arrays a slice at a time, read once here.
         heap.set_mark_slices(crate::env_switch::enabled_or("SPARROW_CORE_MARK_SLICES", true));
+        // #1186: the A/B switch of int arrays as collector leaves.
+        heap.set_smalls(crate::env_switch::enabled_or("SPARROW_CORE_SMALLS", true));
         if crate::env_switch::enabled("SPARROW_CORE_STATS") {
             heap.allocations = Some(Box::default());
         }
@@ -707,7 +709,17 @@ impl Runtime {
             ("heap empty pages kept, peak".to_string(), heap.peaks.empty_pages_kept as u64),
             ("heap large objects, peak bytes".to_string(), heap.peaks.large_bytes as u64),
             ("heap mark work list, peak bytes".to_string(), heap.peaks.mark_bytes as u64),
+            // #1186: what marking read of arrays, and the arrays it found to hold small ints only.
+            ("collection array elements traced".to_string(), heap.elements_traced),
+            ("collection array elements scanned for smalls".to_string(), heap.elements_scanned),
+            ("arrays marked small".to_string(), heap.smalls_set),
+            // #1186: large builder buffers a resize moved (and the bytes copied), and hinted room unused at finish.
+            ("builder large buffers moved".to_string(), heap.large_moves),
+            ("builder large buffer bytes moved".to_string(), heap.large_bytes_moved),
+            ("builder hinted room unused, elements".to_string(), heap.hinted_unused),
             ("heap liveness map, peak bytes".to_string(), heap.peaks.liveness_bytes as u64),
+            // #1300: large @byte values extensions hold pinned for their jobs at the end of the run.
+            ("extension @byte bytes pinned".to_string(), heap.pinned_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();

@@ -140,6 +140,11 @@ fn the_header_and_the_rust_definitions_agree() {
             revision ([u32]),
             cancel_watch (opt fn([*const okk_cancel], [Option<okk_notify>], [*mut c_void]) -> [u32]),
             cancel_unwatch (opt fn([*const okk_cancel])),
+            bytes_retain (opt fn([*mut okk_call], [okk_slot], [*mut *const u8], [*mut usize], [*mut *mut c_void]) -> [u32]),
+            bytes_release (opt fn([*mut c_void])),
+            bytes_alloc (opt fn([usize], [*mut *mut u8], [*mut *mut c_void]) -> [u32]),
+            bytes_finish (opt fn([*mut okk_call], [*mut c_void], [usize], [*mut okk_slot]) -> [u32]),
+            bytes_discard (opt fn([*mut c_void])),
         }
     };
     let (constants, constant_names) = constants!(
@@ -247,7 +252,8 @@ fn abi_1_is_the_released_abi_1() {
 /// The extras of each revision (#1321): the entries after the header, in order. A new revision appends one row
 /// holding the previous row's entries and its own; a row never changes once released. Revision 0 (the 0.7.10 work
 /// before #1289) has none; revision 1 (#1289) the cancellation notification.
-const EXTRAS_REVISIONS: &[(u32, &[&str])] = &[(0, &[]), (1, &["cancel_watch", "cancel_unwatch"])];
+const EXTRAS_REVISIONS: &[(u32, &[&str])] = &[(0, &[]), (1, &["cancel_watch", "cancel_unwatch"]),
+    (2, &["cancel_watch", "cancel_unwatch", "bytes_retain", "bytes_release", "bytes_alloc", "bytes_finish", "bytes_discard"])];
 
 /// The extras section declares the table, its revision, the attach type and the optional export, and nothing else;
 /// the table is the header and the current revision's entries, one pointer each, appended to every earlier

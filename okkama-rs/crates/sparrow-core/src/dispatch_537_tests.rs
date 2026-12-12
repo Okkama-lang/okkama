@@ -264,7 +264,8 @@ fn dispatch_537_builders_reuse_grow_and_trace_all_element_reprs() {
                     }
                     assert_eq!(event(&rt, "exec builder.new"), if plain { 6 } else { 0 });
                     assert_eq!(event(&rt, "exec builder.finish"), if plain { 3 } else { 0 });
-                    assert_eq!(helper(&rt, "builder_new"), if plain { 0 } else { 6 });
+                    // #1186: a JIT builder of a numbered site comes from `builder_learned`.
+                    assert_eq!(helper(&rt, "builder_new") + helper(&rt, "builder_learned"), if plain { 0 } else { 6 });
                     assert_eq!(helper(&rt, "builder_finish"), if plain { 0 } else { 3 });
                 }
             }

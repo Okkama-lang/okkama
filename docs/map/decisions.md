@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
+
+- Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation
+  and instruction costs, remove redundant owned packaging/copies without changing std/API or behaviour.
+- Experiments use independent cached process switches: SPARROW_CORE_SQLITE_COMPACT_JOBS,
+  SPARROW_CORE_SQLITE_INTEGER_WIDTH (both default ON: the owner took −4.26% allocations as the win, 2026-12-12; `=0` turns each off). The first embeds
+  the FnOnce + Send + 'static operation in the existing boxed job for typed cells/fetch/explicit cleanup;
+  the second counts i64 digits, retaining out-of-range BigInt formatting/error order. No borrowing of worker/VM
+  payloads is introduced. A reply-cell vector prototype was rejected and removed: std's flat DbPage readers do
+  not call the legacy sqlite_reply_cells native, so that candidate cannot save allocations on this query.
+- Keep oneshot, receiver Rc shared with cancellation, cancel hook, native future/output boxing, Rc<Reply>
+  and arena handle semantics. Reusing a slot or consuming a reply would require a separate aliasing/cancellation
+  design. Keep both awaits, PREFETCH_FIRST_PAGE=false, both 50 µs spins, close/settle barriers, exact errors
+  and autocommit publication.
+- Ordinary instructions use a preserved normal release binary with macos-count/RUSAGE_INFO_V4. Separate
+  sqlite-audit feature builds use the counting allocator plus synchronous, per-thread exclusive XNU THSC_CPI
+  scopes. Their instrumented instructions are diagnostic, not additive slices of the ordinary total; Rust
+  allocation counts exclude SQLite/C. No guard crosses an await; allocator GC/region scopes remain independent.
+- Counts, stage table and verification are recorded in docs/inline-first-7.md §5.1 and state.md. Defaults stay
+  conservative pending coordinator single-binary quiet-window measurements; no inline admission is approved.
+
 ## Blocking native execution: research only (#7, owner D-7(a), 2026-12-12)
 
 - Release 0.7.10 schedules measurements and an approval plan; implementation remains HOLD. PostgreSQL and
@@ -26,6 +47,33 @@ the session's memory; older rulings live in the commits and tickets named.
 - Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
   setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
   `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
+## Int arrays as collector leaves; builder sizes learned per site (#1186, 2026-12-12; Fable §9 and its CP0 verdict)
+
+- `heap::SMALLS = 1 << 31`, the header's last free bit: a flat Int array (not SHARED, TRIE, BUFFER or PACKED)
+  whose elements are all tagged small ints. Sound because no element of such an array is written after a safepoint
+  can see it (the writer audit, okkama-docs `0710-1186-cp0.md`). One writer, `set_smalls`, which refuses an
+  ineligible array in every build; one contract: any even word (zero included) in a SMALLS array is a violation,
+  checked by the debug/stress re-scan in `mark_and_queue`.
+- Set lazily by marking, when a flat Int array is first marked in a collection (`mark_and_queue`'s ARRAY arms), so
+  before #1185's `long_elements` ever sees it: a tag AND over the elements, stopping at the first even word; clean
+  arrays are marked SMALLS and not queued, others are queued as before (a run past 256, else `trace_object`). Never
+  in `trace_object` (shared with `reachable`/`reached_bytes`). Deviation from the CP0 verdict's "at the pop": the
+  pop-time test cost every popped object a header test (08-roles +0.5%, 11-ownership +1.6% steady instructions,
+  heaps of objects); in the ARRAY arms only arrays pay. Same rule, same order relative to the runs. Set at birth from known-small
+  elements: copied slice, flat concat of SMALLS parts, the small-int sort (`sort_natural` now says when it took that
+  path), the canonical empty Int array, `removed`, `replaced` with a small item. No `builder_finish` scan (not
+  needed by the counts). `SPARROW_CORE_SMALLS=0` is the A/B switch.
+- Learned builder sizes: the JIT numbers each `builder.new` by `(function, pc)` (from 1; 0 = none, the interpreter
+  and the generic path); the site rides in the BUILDER header's payload (every payload reader tests the kind first).
+  The table lives in the JIT's boxed cold state, renamed `Cold` (was #457's `Batches`), so `Runtime` keeps its size.
+  A hint is the last length, used only when the last two lengths agreed within 2× (`HINT_AGREED`, the entry's top
+  bit): without it 10-app gave 1.7 M unused elements per 20 repetitions. The room is taken at the builder's **first
+  push** (the helper a builder without room calls), not at `builder.new`: a builder that stays empty allocates
+  nothing (with room at creation, 10-app allocated 246 000 more buffers and lost 2.7% steady instructions).
+  Results under 64 elements (`HINT_MIN`) are not learned and clear the entry: the table is not written for the
+  many short builders of real code (10-app +1.5% otherwise). `SPARROW_CORE_BUILDER_HINTS=0` is the A/B switch.
+- The two counters (elements traced, elements scanned) are kept only with statistics or devtrace on: reading every
+  popped header for them cost 08-roles and 11-ownership 0.5–1.6% of steady instructions.
 
 ## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
 
@@ -83,6 +131,21 @@ the session's memory; older rulings live in the commits and tickets named.
   1.3 MB on the PGO build. The ≤ 5 MB target therefore depends on which binary is measured (D-1185, owner).
 
 
+## Every may-reach-identity test through `interesting` (#1444, 2026-12-12; Fable's design §8a, implementer)
+
+- `fields_may_reach_identity` (`created_built`, and through it `packets::holds_members_of`), machine code's
+  `pointer_may_reach_identity(…, false)` (same commit), `message_identities` and the `lent.rs` stop walk ask
+  `heap::interesting` for their own kinds; no site widened its kinds. The unbound-reference rule stays.
+- Effects: an object whose fields are only inert containers gets no identity (an empty collection, the shared
+  empties); a held packet member with only inert fields no longer dissolves its packet; a message walk skips
+  inert containers and objects that are no identity (#905), where it descended into every object whose type can
+  reach a destroy.
+- Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the engines cannot
+  disagree on identities; the twin's test is shown by the helper calls it saves.
+- Check mode (`SPARROW_CORE_CHECK_INERT=1`, debug builds): a field skipped only for INERT is checked by a fresh
+  scan; `message_identities` runs the old filter too and compares; the stop walk checks each inert container it
+  skips.
+
 ## The end's walk remembers what it proved, for one epoch (#1396, 2026-12-12; Fable's design §13d, implementer)
 
 - `of_the_end` keeps the frames a true verdict walked (`tasks::EndMemo`, boxed in the cold part of `Runtime`) and
@@ -127,6 +190,21 @@ the session's memory; older rulings live in the commits and tickets named.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
+## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7, CP0 and CP1 rulings)
+
+- A group: a straight run (no leader after its first instruction) of float.add/sub/mul/div, float.neg/abs, move,
+  const, float.cmp; 2..16 checked operations; it ends at its last checked operation. Off in functions with
+  handlers, async bodies, plain code. An inlined callee groups (no handlers; the caller's handler sees only the
+  caller's registers).
+- The sink rule (CP1): a checked result is tested exactly when no later checked operation of the group carries it
+  (+ − × operands and ÷ dividend carry, through neg/abs/move; a divisor and a comparison do not). It is the lemma
+  alone; no liveness analysis. `all` (every checked result) stays as a switch value.
+- The cold replay (CP1): the group's inputs are the cold block's parameters (opaque to the egraph), the operations are
+  recomputed in CLIF, and the first non-finite result goes to its operation's own slow path (rt_float, check(pc),
+  trap), which is terminal: no value lives across a call. The replay through rt_float calls is rejected (it kept the
+  inputs live across calls: spills in the hot loop). Every replay block is marked cold by hand.
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks`; the quiet window confirms the time through the switch.
+
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
@@ -142,6 +220,37 @@ the session's memory; older rulings live in the commits and tickets named.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
 - `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
   ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
+
+- Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
+  `bytes_discard` (a block the host allocates and adopts). Large values only (more than 1016 bytes: no small cell);
+  no adoption of a foreign buffer. Checked mode answers UNSUPPORTED for `bytes_retain` (the copy path).
+- Heap (`heap.rs`): `pin_bytes` keeps `(address, Arc<BytePin>)` in `pins`, roots of every collection while held;
+  released pins leave the list at the next collection (the safepoint). `Heap::drop` moves a held pin's block out of
+  `large` into the pin, which frees it at release, so a detached execute never reads freed memory. `ByteBlock` is a
+  raw `Block` of the large-array layout from the global allocator; `adopt_bytes` writes the header, zeroes the
+  padding, shrinks the block (realloc, as `take_large_buffer`) and gives it to `adopt_large`; a small `used` is
+  copied. No `@byte` reader changed.
+- Memory: a pinned value stays live heap memory; a block counts when finished (`preflight` checks the budget there).
+  `--stats` reports `extension @byte bytes pinned`. `RANGE` past 4 GiB or on allocation failure in `bytes_alloc`.
+- `OKKAMA_EXT_BYTES_VIEW=0` (default on) offers the five entries null (the old-host path, one binary).
+  The extras table is now built once from both switches (`native_ext::extras`).
+- Counts: devtrace `extension byte copies on the VM thread` / `extension bytes copied on the VM thread`: host
+  copies, `bytes_new`, and views an async `prepare` reads (its job copies them).
+- Naming (owner, 2026-12-12): `HeldBytes` (the retained argument view) and `HostBytes` (the host-allocated result
+  block), names without collisions; the SDK stays compatible as 0.1.1. Fable's guards: `extension!` refuses a
+  state named `HeldBytes`/`HostBytes` ("belongs to okkama_ext since 0.1.1"); the macros accept the two only bare
+  or as `okkama_ext::Name` and refuse other paths ending in those names. `Bytes` is free again (the #1205 alias
+  test is back to `type Bytes`).
+- SDK: `HeldBytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `HostBytes` (result; fixed capacity;
+  host block or `Vec`; discards on drop; `is_host_block`). Fable's review: `HostBytes` falls back to a `Vec` only on
+  `OKK_UNSUPPORTED` or without the entries; `OKK_RANGE` (no memory, past 4 GiB) is `try_with_capacity`'s
+  `HostBytesError` and `with_capacity`'s panic, which fails the call (`OKK_PANIC`), never a second allocation of the
+  same size (a Rust allocation failure aborts the process). `&[u8]` and `Vec<u8>` unchanged. The macros map both
+  names to `@byte` (guarded as above).
+- Tests' extras tables no longer list fields by hand (`..zeroed()`, offsets after `size_of::<okk_extras>()`), so a
+  new revision does not break them.
+
 ## Cancellation notification: `okk_extras` revision 1 (#1289, 2026-12-12; owner D-1289 a, design Fable's 0710 note §13b)
 
 - Entries `cancel_watch(cancel, notify, data)` and `cancel_unwatch(cancel)`, signatures and comments as §13b, with a

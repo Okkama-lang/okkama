@@ -1183,3 +1183,16 @@ mod feature_tests {
         assert_eq!(runtime.invocations[0].code != 0, cfg!(feature = "jit") && !chosen, "only the JIT publishes code");
     }
 }
+
+/// Synchronous measurement hooks compiled out of ordinary runtime builds.
+mod sqlite_audit {
+    #[cfg(feature = "sqlite-audit")]
+    pub(crate) use okkama_allocation_counter::stage as enter;
+    #[cfg(not(feature = "sqlite-audit"))]
+    #[inline(always)]
+    pub(crate) fn enter(_stage: usize) -> Guard { Guard }
+    #[cfg(not(feature = "sqlite-audit"))]
+    pub(crate) struct Guard;
+    #[cfg(not(feature = "sqlite-audit"))]
+    impl Drop for Guard { fn drop(&mut self) {} }
+}

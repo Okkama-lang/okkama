@@ -104,6 +104,12 @@ pub const PINNED: u64 = 1 << 29;
 /// stays INERT). Only on an immutable reference array that is not a buffer, a closure, or a finished map or box
 /// payload, and only through [`Heap::set_inert`]. A fresh header clears it: the bit dies with its object.
 pub const INERT: u64 = 1 << 30;
+/// #1186: a flat array of Repr Int (not SHARED, TRIE, BUFFER or PACKED) whose every element is a tagged small int:
+/// it holds no pointer, so the collector marks it without tracing it. No element of such an array is written after
+/// a safepoint can see it (`0710-1186-cp0.md`), so the bit stays true for its life. Set only by [`set_smalls`]: by
+/// the collector when a scan of the tags finds no pointer, or at birth from elements known small. A fresh header
+/// clears it. This is the header's last free bit: bits 0–31 are all taken, 32–63 hold the payload.
+pub const SMALLS: u64 = 1 << 31;
 
 /// #1183: per kind, the header bits [`interesting`] tests and the value they must have.
 const INTERESTING_MASK: [u64; 256] = interesting_table(true);
@@ -442,6 +448,16 @@ struct Marker<'a> {
     slices: &'a mut Vec<(Word, usize, Repr)>,
     lo: Word,
     map: &'a mut [u8],
+    /// #1186: elements traced (whole arrays, builder buffers and runs), and elements scanned for [`SMALLS`].
+    traced: u64,
+    scanned: u64,
+    smalls_set: u64,
+    /// #1186: arrays may be marked SMALLS (`SPARROW_CORE_SMALLS`).
+    smalls: bool,
+    /// #1186: count the elements traced (statistics or devtrace on): a read of each popped header otherwise saved.
+    counting: bool,
+    /// #1186: re-scan every SMALLS array met (debug builds, collector stress): any even word is a violation.
+    verify_smalls: bool,
 }
 
 /// #1185: the elements a long array or builder buffer queues at a time while marking. Queuing all of them made the
@@ -469,6 +485,9 @@ struct Page {
 pub(crate) struct Block {
     base: Word,
     words: usize,
+    /// #1300: a large `@byte` array's pin while an extension holds it (`Heap::pin_bytes`). Kept on the block, not
+    /// in a list of the heap's own: the heap sits in `Runtime`'s hot part, whose size is pinned.
+    pin: Option<std::sync::Arc<BytePin>>,
 }
 
 impl Block {
@@ -486,7 +505,30 @@ impl Block {
             std::alloc::handle_alloc_error(layout);
         }
         // The cast exposes the allocation's provenance: every access goes through this integer address.
-        Self { base: pointer as Word, words }
+        Self { base: pointer as Word, words, pin: None }
+    }
+
+    /// `words` uninitialised words, or `None` when the allocator has no memory (#1300: an extension's request).
+    pub(crate) fn try_new(words: usize) -> Option<Self> {
+        if words == 0 { return None; }
+        let layout = std::alloc::Layout::array::<u64>(words).ok()?;
+        // SAFETY: a non-zero layout.
+        let pointer = unsafe { std::alloc::alloc(layout) };
+        (!pointer.is_null()).then(|| Self { base: pointer as Word, words, pin: None })
+    }
+
+    /// Shrink to `words` (at most its length) words, in place or by one move; the first `words` are kept.
+    pub(crate) fn shrink(&mut self, words: usize) {
+        assert!(words > 0 && words <= self.words, "a block shrinks");
+        if words == self.words { return; }
+        let size = Self::layout(words).size();
+        // SAFETY: allocated with `layout(self.words)`; a non-zero smaller size.
+        let moved = unsafe { std::alloc::realloc(self.base as *mut u8, Self::layout(self.words), size) };
+        if moved.is_null() {
+            std::alloc::handle_alloc_error(Self::layout(words));
+        }
+        self.base = moved as Word;
+        self.words = words;
     }
 
     /// Take over a raw allocation of `words` words.
@@ -494,7 +536,7 @@ impl Block {
     /// `base` came from the global allocator with `Layout::array::<u64>(words)`, and nothing else frees it.
     unsafe fn from_raw(base: Word, words: usize) -> Self {
         debug_assert!(words > 0 && base != 0 && base.is_multiple_of(8));
-        Self { base, words }
+        Self { base, words, pin: None }
     }
 
     fn as_ptr(&self) -> *const u64 {
@@ -581,6 +623,16 @@ pub struct HeapStats {
     pub external_collections: usize,
     /// #1185: high-water marks of the heap's own memory.
     pub peaks: HeapPeaks,
+    /// #1186: array elements traced by all collections, elements scanned for [`SMALLS`], and arrays marked small.
+    pub elements_traced: u64,
+    pub elements_scanned: u64,
+    pub smalls_set: u64,
+    /// #1186: large builder buffers moved by a resize, the bytes copied, and hinted room unused at a finish.
+    pub large_moves: u64,
+    pub large_bytes_moved: u64,
+    pub hinted_unused: u64,
+    /// #1300: bytes of the large `@byte` values extensions hold pinned now (retained views for jobs).
+    pub pinned_bytes: usize,
 }
 
 /// #1185: the most memory each part of the heap held at once, for `--stats`: with the process's footprint they
@@ -605,6 +657,61 @@ pub(crate) struct HeapMemory {
     /// #1114: general pages the sweeps took back whole by the liveness map, without reading a cell.
     pub(crate) dead_pages_unread: u64,
     peaks: HeapPeaks,
+    /// #1186: array elements the collections traced, and scanned for [`SMALLS`]; arrays marked small.
+    elements_traced: u64,
+    elements_scanned: u64,
+    smalls_set: u64,
+    /// #1186: large builder buffers that moved when resized, and the bytes they copied; hinted room a builder did
+    /// not use at its finish (elements).
+    large_moves: u64,
+    large_bytes_moved: u64,
+    pub(crate) hinted_unused: u64,
+}
+
+/// #1300: the extensions' retained views of one large packed `@byte` (`bytes_retain`), counted. While one is held
+/// the heap keeps the array as a root; `release` (any thread, once per view) ends one, and after the last the heap
+/// drops the pin at the next collection. When the heap is dropped with a view still held, the array's block moves
+/// into the pin, which frees it at the last `release`: a job that outlives its runtime never reads freed memory.
+#[derive(Debug, Default)]
+pub struct BytePin { state: std::sync::Mutex<PinState> }
+#[derive(Debug, Default)]
+struct PinState { holders: usize, owned: Option<Block> }
+impl BytePin {
+    fn lock(&self) -> std::sync::MutexGuard<'_, PinState> { self.state.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Ends one view: its bytes may not be read after it. After the last, frees the block if the heap is gone.
+    pub fn release(&self) {
+        let owned = {
+            let mut state = self.lock();
+            state.holders = state.holders.saturating_sub(1);
+            if state.holders == 0 { state.owned.take() } else { None }
+        };
+        drop(owned);
+    }
+    pub fn is_released(&self) -> bool { self.lock().holders == 0 }
+    /// The pin owns its array's block (its heap was dropped while it was held), for tests.
+    pub fn owns_block(&self) -> bool { self.lock().owned.is_some() }
+}
+
+/// #1300: a block an extension writes on any thread and the heap later adopts as a large packed `@byte`
+/// (`bytes_alloc`, `bytes_finish`): the layout of a large array cell (header word, then bytes), from the global
+/// allocator, outside the heap until adopted. Dropping it frees it (`bytes_discard`).
+#[derive(Debug)]
+pub struct ByteBlock { memory: Block, capacity: usize }
+impl ByteBlock {
+    /// A writable block for `capacity` bytes, if that is a large array; `None` for a small one (copy it with
+    /// `allocate_bytes`), past the length limit, or when the allocator has no memory.
+    pub fn new(capacity: usize) -> Option<Self> {
+        if capacity > u32::MAX as usize { return None; }
+        let words = 1 + capacity.div_ceil(8);
+        Heap::class_of(words).is_none().then_some(())?;
+        let memory = Block::try_new(words)?;
+        Some(Self { memory, capacity })
+    }
+    pub fn capacity(&self) -> usize { self.capacity }
+    /// Whether `len` bytes make a large array (a block); a small one is copied into a cell.
+    pub fn is_large(len: usize) -> bool { Heap::class_of(1 + len.div_ceil(8)).is_none() }
+    /// Where the bytes go: `capacity` bytes, uninitialised until written.
+    pub fn data(&mut self) -> *mut u8 { self.memory.as_mut_ptr().cast::<u8>().wrapping_add(8) }
 }
 
 #[derive(Debug)]
@@ -639,6 +746,8 @@ pub struct Heap {
     pub(crate) memory: Box<HeapMemory>,
     /// #1185: long arrays and builder buffers are marked a slice at a time (`SPARROW_CORE_MARK_SLICES=0`: whole).
     mark_slices: bool,
+    /// #1186: flat int arrays without pointers become collector leaves (`SPARROW_CORE_SMALLS=0`: off).
+    smalls: bool,
     large: Vec<Block>,
     /// Bytes of the large objects, live or not yet swept.
     large_bytes: usize,
@@ -824,6 +933,7 @@ impl Heap {
             idle_pages_kept: 0,
             memory: Box::default(),
             mark_slices: true,
+            smalls: true,
             large: Vec::new(),
             large_bytes: 0,
             allocated: 0,
@@ -1020,12 +1130,102 @@ impl Heap {
             external_live_bytes: self.external_live,
             external_collections: self.external_collections,
             peaks: self.memory.peaks,
+            elements_traced: self.memory.elements_traced,
+            elements_scanned: self.memory.elements_scanned,
+            smalls_set: self.memory.smalls_set,
+            large_moves: self.memory.large_moves,
+            large_bytes_moved: self.memory.large_bytes_moved,
+            hinted_unused: self.memory.hinted_unused,
+            pinned_bytes: self.pinned_bytes(),
         }
     }
 
     /// #1185: off, a long array is traced whole, every element queued at once (the A/B switch).
     pub fn set_mark_slices(&mut self, on: bool) {
         self.mark_slices = on;
+    }
+
+    /// #1186: off, no array is marked [`SMALLS`] and every int array is traced as before (the A/B switch).
+    pub fn set_smalls(&mut self, on: bool) {
+        self.smalls = on;
+    }
+
+    /// #1186: mark `array` [`SMALLS`] at birth, its elements known to be tagged small ints. An array that may not
+    /// carry the bit (not flat, not Int, a buffer) is left as it is, in every build; debug builds check the
+    /// elements.
+    pub fn mark_smalls(&mut self, array: Word) {
+        if !self.smalls {
+            return;
+        }
+        // SAFETY: `array` is a live array cell; its header is read.
+        let header = unsafe { *(array as *const u64) };
+        if !smalls_eligible(header) {
+            return;
+        }
+        debug_assert!(self.elements(array).iter().all(|&word| word & 1 == 1), "SMALLS on an array holding a pointer");
+        // SAFETY: as above; the elements are all small ints, and none is written again.
+        unsafe { set_smalls(array, &mut self.memory.smalls_set) };
+    }
+
+    /// #1186: is `array` marked [`SMALLS`]?
+    pub fn is_smalls(&self, array: Word) -> bool {
+        self.header_of(array) & SMALLS != 0
+    }
+
+    // ---- #1300: retained views and adopted blocks of large `@byte` values ----
+
+    /// Pin a large packed byte array for an extension's job: it stays a root until the pin is released, and its
+    /// bytes stay where they are (arrays never move, and a `@byte` is immutable). `None` for a small or unpacked
+    /// array, which the caller copies.
+    pub fn pin_bytes(&mut self, array: Word) -> Option<std::sync::Arc<BytePin>> {
+        let header = self.header_of(array);
+        if kind(header) != ARRAY || header & PACKED == 0 { return None; }
+        let words = 1 + (payload(header) as usize).div_ceil(8);
+        if Self::class_of(words).is_some() { return None; }
+        let block = self.large.iter_mut().find(|block| block.base == array)?;
+        // One pin per array, counting its views; a pin whose views all ended is replaced.
+        let pin = match &block.pin {
+            Some(pin) if !pin.is_released() => pin.clone(),
+            _ => block.pin.insert(std::sync::Arc::default()).clone(),
+        };
+        pin.lock().holders += 1;
+        okkama_devtrace::count!("runtime", "extension bytes pinned", payload(header));
+        Some(pin)
+    }
+
+    /// The bytes of the arrays pinned and not released.
+    pub fn pinned_bytes(&self) -> usize {
+        self.large.iter().filter(|block| block.pin.as_ref().is_some_and(|pin| !pin.is_released()))
+            .map(|block| payload(block.header() & !MARK) as usize).sum()
+    }
+
+    /// Pinned arrays now (released ones included until the next collection drops them), for tests.
+    pub fn pins(&self) -> usize { self.large.iter().filter(|block| block.pin.is_some()).count() }
+
+    /// Adopt `used` bytes of a written block as a `@byte`, without copying a large one: the block shrinks to the
+    /// array's size (in place, or it moves once) and joins the large objects, as a finished builder buffer does.
+    /// A small `used` is copied into a cell and the block freed. Panics if `used` exceeds the block's capacity.
+    pub fn adopt_bytes(&mut self, block: ByteBlock, used: usize) -> Word {
+        let ByteBlock { mut memory, capacity } = block;
+        assert!(used <= capacity, "more bytes than the block holds");
+        let words = 1 + used.div_ceil(8);
+        if Self::class_of(words).is_some() {
+            // SAFETY: the extension wrote the first `used` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(memory.as_mut_ptr().cast::<u8>().add(8), used) };
+            return self.allocate_bytes(bytes);
+        }
+        self.counted("bytes", 0, words);
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        memory.shrink(words);
+        let base = memory.as_mut_ptr();
+        // SAFETY: `words` words: the header, the bytes the extension wrote, and the padding after them, zeroed as
+        // `allocate_large_bytes` zeroes it (bytes used..8 * (words - 1) of the last word).
+        unsafe {
+            base.write(header(ARRAY, Repr::Raw, length(used)) | PACKED);
+            let end = base.cast::<u8>().add(8 + used);
+            std::ptr::write_bytes(end, 0, 8 * words - 8 - used);
+        }
+        self.adopt_large(memory)
     }
 
     /// Uninitialized storage of `words` words (header included); the caller
@@ -1143,6 +1343,10 @@ impl Heap {
         // #1183: an empty reference array holds nothing, for good.
         if repr != crate::runtime::ARRAY_BYTES && Repr::from_bits(repr) == Repr::Ref {
             self.set_inert(word);
+        }
+        // #1186: an empty int array holds no pointer, for good.
+        if repr != crate::runtime::ARRAY_BYTES && Repr::from_bits(repr) == Repr::Int {
+            self.mark_smalls(word);
         }
         self.canonical.arrays.push((repr, word));
         word
@@ -1747,13 +1951,18 @@ impl Heap {
 
     /// An empty builder of `repr` elements with room for `capacity` of them (0: the first push makes the buffer).
     pub fn allocate_builder(&mut self, repr: Repr, capacity: usize) -> Word {
+        self.allocate_builder_at(repr, capacity, 0)
+    }
+
+    /// #1186: a builder of the `builder.new` site `site` (0: none), which its header's payload carries to `finish`.
+    pub fn allocate_builder_at(&mut self, repr: Repr, capacity: usize, site: u32) -> Word {
         let capacity = if capacity == 0 { 0 } else { builder_room(capacity) };
         let buffer = if capacity == 0 { 0 } else { self.allocate_builder_buffer(capacity) };
         self.counted("builder", 0, BUILDER_WORDS);
         let builder = self.allocate(BUILDER_WORDS);
         // SAFETY: four words.
         unsafe {
-            *(builder as *mut u64) = header(BUILDER, repr, 0);
+            *(builder as *mut u64) = header(BUILDER, repr, site);
             *((builder + BUILDER_LENGTH as Word) as *mut u64) = 0;
             *((builder + BUILDER_CAPACITY as Word) as *mut u64) = capacity as u64;
             *((builder + BUILDER_BUFFER as Word) as *mut u64) = buffer;
@@ -1781,6 +1990,17 @@ impl Heap {
                 *((builder + BUILDER_BUFFER as Word) as *const u64),
             )
         }
+    }
+
+    /// #1186: the room of a builder (0 before its first push).
+    pub fn builder_capacity(&self, builder: Word) -> usize {
+        Self::builder_parts(builder).1
+    }
+
+    /// #1186: the `builder.new` site of a builder (0: none), from its header's payload.
+    pub fn builder_site(&self, builder: Word) -> u32 {
+        debug_assert_eq!(kind(self.header_of(builder)), BUILDER);
+        payload(self.header_of(builder))
     }
 
     /// The elements pushed so far.
@@ -1889,6 +2109,11 @@ impl Heap {
             std::alloc::handle_alloc_error(std::alloc::Layout::array::<u64>(new).expect("buffer size"));
         }
         self.builder_large[position] = (moved, new);
+        // #1186: a large buffer that had to move copied its elements.
+        if moved != buffer {
+            self.memory.large_moves += 1;
+            self.memory.large_bytes_moved += (old.min(new) * 8) as u64;
+        }
         if new > old {
             self.grow_large_bytes((new - old) * 8);
         } else {
@@ -2554,10 +2779,29 @@ impl Heap {
         let mut slices = Vec::new();
         let mut liveness = std::mem::take(&mut self.liveness);
         liveness.reset(&self.pages);
-        let mut marker = Marker { worklist: &mut worklist, slices: &mut slices, lo: liveness.lo, map: &mut liveness.map };
+        let verify_smalls = cfg!(debug_assertions) || self.stress;
+        let mut marker = Marker {
+            worklist: &mut worklist,
+            slices: &mut slices,
+            lo: liveness.lo,
+            map: &mut liveness.map,
+            traced: 0,
+            scanned: 0,
+            smalls_set: 0,
+            smalls: self.smalls,
+            counting: self.allocations.is_some() || okkama_devtrace::active(),
+            verify_smalls,
+        };
         // An object is marked when it is queued, not when it is traced
         // (#438): one shared by many edges enters the worklist once.
         let roots_span = okkama_devtrace::span!("gc", "mark roots");
+        // #1300: a collection is a safepoint: released pins stop being roots here; held ones are roots.
+        for block in &mut self.large {
+            let Some(pin) = &block.pin else { continue };
+            if pin.is_released() { block.pin = None; continue; }
+            // SAFETY: a pinned array is a live large object (it was a root since it was pinned).
+            unsafe { mark_and_queue(block.base, &mut marker) };
+        }
         roots(&mut |word, repr| {
             if let Some(pointer) = repr.pointer(word) {
                 // SAFETY: a root is a live object pointer.
@@ -2593,6 +2837,12 @@ impl Heap {
         if let (Some(allocations), Some(marking)) = (&mut self.allocations, marking) {
             allocations.mark_nanos += marking.elapsed().as_nanos() as u64;
         }
+        let (traced, scanned) = (marker.traced, marker.scanned);
+        self.memory.smalls_set += marker.smalls_set;
+        self.memory.elements_traced += traced;
+        self.memory.elements_scanned += scanned;
+        okkama_devtrace::count!("gc", "array elements traced", traced);
+        okkama_devtrace::count!("gc", "array elements scanned for smalls", scanned);
         self.memory.peaks.mark_bytes = self.memory.peaks.mark_bytes
             .max(worklist.capacity() * size_of::<Word>() + slices.capacity() * size_of::<(Word, usize, Repr)>());
         self.memory.peaks.liveness_bytes = self.memory.peaks.liveness_bytes.max(liveness.map.capacity());
@@ -2639,6 +2889,9 @@ impl Heap {
                     marker.slices.push(run.0);
                     continue;
                 }
+                if marker.counting {
+                    marker.traced += traced_elements(object);
+                }
                 let mut push = |word: Word, repr: Repr| {
                     if let Some(pointer) = repr.pointer(word) {
                         // SAFETY: a traced field holds a live object pointer.
@@ -2648,6 +2901,7 @@ impl Heap {
                 self.trace_object(object, &mut push);
             } else if let Some((slot, left, repr)) = marker.slices.pop() {
                 let taken = left.min(MARK_SLICE);
+                marker.traced += taken as u64;
                 if left > taken {
                     marker.slices.push((slot + (taken * 8) as Word, left - taken, repr));
                 }
@@ -3098,6 +3352,95 @@ fn long_elements(object: Word) -> Option<((Word, usize, Repr), Option<Word>)> {
     }
 }
 
+/// #1186: may `header`'s array carry [`SMALLS`]? A flat array of Repr Int: not SHARED, TRIE, BUFFER or PACKED.
+#[inline(always)]
+fn smalls_eligible(header: u64) -> bool {
+    header & SMALLS_TEST == SMALLS_WANT || header & SMALLS_TEST == SMALLS_WANT | SMALLS
+}
+
+/// #1186: the bits that decide whether an array may carry [`SMALLS`] and whether it does: the kind, the
+/// representation and the flags. One masked compare per popped object.
+const SMALLS_TEST: u64 = 0xff | (3 << 9) | SHARED | TRIE | BUFFER | PACKED | SMALLS;
+const SMALLS_WANT: u64 = ARRAY as u64 | ((Repr::Int as u64) << 9);
+
+/// #1186: the only writer of [`SMALLS`] (through [`Heap::mark_smalls`] at birth, [`scan_smalls`] when marking).
+/// Refuses, in every build, an array that may not carry it.
+///
+/// SAFETY: `array` is a live array cell whose elements are all tagged small ints and are never written again.
+#[inline(always)]
+unsafe fn set_smalls(array: Word, count: &mut u64) {
+    // SAFETY: the cell's header word.
+    let header = unsafe { &mut *(array as *mut u64) };
+    if smalls_eligible(*header) && *header & SMALLS == 0 {
+        *header |= SMALLS;
+        *count += 1;
+    }
+}
+
+/// #1186: when `object` (an array just marked, `header` its header before the mark) is a flat int array not yet
+/// [`SMALLS`], AND its elements' tags, stopping at the first even word (a pointer, or a zero, which is not small
+/// either). True when they were all small: the array is then marked SMALLS and needs no tracing. False for anything
+/// else, which is traced as before.
+///
+/// SAFETY: `object` is a live array the collector is marking.
+#[inline]
+unsafe fn scan_smalls(object: Word, header: u64, marker: &mut Marker<'_>) -> bool {
+    if header & SMALLS_TEST != SMALLS_WANT {
+        return false;
+    }
+    let length = payload(header) as usize;
+    // SAFETY: a flat array's `length` elements follow its header.
+    let elements = unsafe { std::slice::from_raw_parts((object + 8) as *const u64, length) };
+    let mut scanned = 0;
+    let mut small = true;
+    // Chunks of eight: their tags ANDed without a branch per word, one test per chunk.
+    for chunk in elements.chunks(8) {
+        scanned += chunk.len();
+        if chunk.iter().fold(1, |all, &word| all & word) & 1 == 0 {
+            small = false;
+            break;
+        }
+    }
+    marker.scanned += scanned as u64;
+    if small {
+        // SAFETY: every element is a tagged small int; a flat int array is never written again.
+        unsafe { set_smalls(object, &mut 0) };
+        marker.smalls_set += 1;
+    }
+    small
+}
+
+/// #1186: the debug and stress re-scan of a [`SMALLS`] array: any even word is a violation.
+#[cold]
+fn verify_smalls(array: Word, header: u64) {
+    let length = payload(header) as usize;
+    // SAFETY: a SMALLS array is flat: `length` elements follow its header.
+    let elements = unsafe { std::slice::from_raw_parts((array + 8) as *const u64, length) };
+    if elements.iter().any(|&word| word & 1 == 0) {
+        smalls_violated(array);
+    }
+}
+
+/// #1186: the elements tracing `object` reads (an array's, a builder's below its length), for the counter.
+#[inline(always)]
+fn traced_elements(object: Word) -> u64 {
+    // SAFETY: a queued object's header; a builder has four words.
+    let header = unsafe { *(object as *const u64) };
+    match kind(header) {
+        ARRAY if header & (SHARED | TRIE | PACKED) == 0 && element_repr(header) != Repr::Raw => u64::from(payload(header)),
+        BUILDER => unsafe { *((object + BUILDER_LENGTH as Word) as *const u64) },
+        _ => 0,
+    }
+}
+
+/// #1186: a [`SMALLS`] array that holds an even word (a pointer or a zero): the bit lied. Debug builds and collector
+/// stress look at every SMALLS array they mark.
+#[cold]
+#[inline(never)]
+fn smalls_violated(array: Word) -> ! {
+    panic!("SMALLS array {array:#x} holds a word that is not a small int");
+}
+
 /// Mark `object` and queue it for tracing, unless it is marked already
 /// (#438): each reachable object enters the worklist once.
 ///
@@ -3111,7 +3454,21 @@ unsafe fn mark_and_queue(object: Word, marker: &mut Marker<'_>) {
         let leaf = match kind(header) {
             STRING => header & SHARED == 0,
             BIGINT => true,
-            ARRAY => header & (SHARED | TRIE) == 0 && element_repr(header) == Repr::Raw,
+            ARRAY if header & (SHARED | TRIE) != 0 => false,
+            ARRAY if element_repr(header) == Repr::Raw => true,
+            // #1186: known small; under verification, re-scanned with the bit's one contract (any even word, zero
+            // included, is a violation).
+            ARRAY if header & SMALLS != 0 => {
+                if marker.verify_smalls {
+                    verify_smalls(object, header);
+                }
+                true
+            }
+            // #1186: a flat int array not yet known small, met for the first time in this collection: its tags,
+            // stopping at the first pointer. All small, it is marked SMALLS and is a leaf from now on; otherwise it
+            // is queued as before (a run past MARK_SLICE elements, else traced whole). Only the arms for arrays
+            // pay for it: objects, the bulk of most heaps, take none of these tests.
+            ARRAY => marker.smalls && unsafe { scan_smalls(object, header, marker) },
             _ => false,
         };
         // #1114: its granule holds a live cell (an address outside the span, a large object, sets nothing).
@@ -3176,6 +3533,19 @@ impl Canonical {
 
 impl Drop for Heap {
     fn drop(&mut self) {
+        // #1300: a job may still read a pinned array (its execute is detached at teardown): the array's block
+        // moves into its pin, which frees it at release, instead of being freed with the heap.
+        let mut index = 0;
+        while index < self.large.len() {
+            let held = self.large[index].pin.take().filter(|pin| !pin.is_released());
+            let Some(pin) = held else { index += 1; continue };
+            let mut state = pin.lock();
+            if state.holders == 0 { index += 1; continue; }
+            let block = self.large.swap_remove(index);
+            self.large_bytes -= block.len() * 8;
+            okkama_devtrace::count!("runtime", "extension pinned blocks handed over", 1);
+            state.owned = Some(block);
+        }
         // Terminal teardown (including STOP/host drop) does not promise language cleanup.
         // Only collection of a running heap checks lost ownership roots.
         // Release Rust data of every remaining object, the shared instances' too (#1168).
@@ -3259,6 +3629,88 @@ mod tests {
             heap.allocate(64);
         }
         assert!(heap.allocated >= COLLECTION_FLOOR);
+    }
+
+    /// #1300: a large length that Miri can afford.
+    fn pin_length() -> usize { if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (1 << 20) + 3 } }
+
+    /// #1300: a pinned array is a root of every collection while its pin is held, also when nothing else reaches
+    /// it; a released pin stops being one at the next collection, which then frees the array.
+    #[test]
+    fn heap_pin_1300_roots_the_array_until_released() {
+        let mut heap = Heap::new(layouts());
+        let data = pattern(pin_length());
+        let array = heap.allocate_bytes(&data);
+        let pin = heap.pin_bytes(array).expect("a large flat @byte pins");
+        assert_eq!(heap.stats().pinned_bytes, data.len());
+        for _ in 0..3 {
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 1, "the pinned array survives a collection without other roots");
+            assert_eq!(heap.bytes(array), &data[..]);
+        }
+        // A second view of the same array: one pin, two holders; the array stays pinned until both end.
+        let second = heap.pin_bytes(array).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&pin, &second) && heap.pins() == 1);
+        pin.release();
+        assert_eq!(heap.stats().pinned_bytes, data.len(), "one view still held");
+        heap.collect(|_| {});
+        assert_eq!(heap.stats().large, 1);
+        second.release();
+        assert_eq!((heap.pins(), heap.stats().pinned_bytes), (1, 0), "dropped from the roots at the next collection");
+        heap.collect(|_| {});
+        assert_eq!((heap.pins(), heap.stats().large), (0, 0));
+        // Small and unpacked arrays are not pinned: their callers copy.
+        let small = heap.allocate_bytes(&pattern(16));
+        assert!(heap.pin_bytes(small).is_none());
+        let unpacked = heap.allocate_array(Repr::Raw, &vec![1; SMALL_CLASS_LIMIT + 8]);
+        assert!(heap.pin_bytes(unpacked).is_none());
+    }
+
+    /// #1300: the heap dropped while a pin is held (a detached execute still reads it) hands the array's block to
+    /// the pin; the bytes stay readable, and the release frees them. A pin released first is freed with the heap.
+    #[test]
+    fn heap_pin_1300_outlives_the_heap() {
+        let mut heap = Heap::new(layouts());
+        let data = pattern(pin_length());
+        let array = heap.allocate_bytes(&data);
+        let held = heap.pin_bytes(array).unwrap();
+        let other = heap.allocate_bytes(&data);
+        let released = heap.pin_bytes(other).unwrap();
+        released.release();
+        drop(heap);
+        assert!(held.owns_block() && !released.owns_block());
+        // SAFETY: the pin owns the block: its bytes are where they were.
+        assert_eq!(unsafe { std::slice::from_raw_parts((array + 8) as *const u8, data.len()) }, &data[..]);
+        held.release();
+        assert!(!held.owns_block());
+    }
+
+    /// #1300: an adopted block is the array `allocate_bytes` makes of the same bytes, for every padding and for a
+    /// `used` below the capacity (the block shrinks); a small `used` is copied into a cell. A dropped block is
+    /// freed (discard).
+    #[test]
+    fn heap_adopt_1300_matches_allocate_bytes() {
+        let mut heap = Heap::new(layouts());
+        assert!(ByteBlock::new(64).is_none() && !ByteBlock::is_large(64), "a small block is refused");
+        assert!(ByteBlock::new(u32::MAX as usize + 1).is_none(), "past the length limit");
+        for capacity in large_lengths() {
+            for used in [capacity, capacity - 3, SMALL_CLASS_LIMIT * 8 + 1, 100, 0].into_iter().filter(|&u| u <= capacity) {
+                let data = pattern(used);
+                dirty(capacity);
+                let mut block = ByteBlock::new(capacity).expect("a large block");
+                assert_eq!(block.capacity(), capacity);
+                // SAFETY: `used` <= capacity bytes of the block.
+                unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), block.data(), used) };
+                let adopted = heap.adopt_bytes(block, used);
+                let copied = heap.allocate_bytes(&data);
+                assert_eq!(heap.header_of(adopted), heap.header_of(copied), "{capacity} {used}");
+                assert_eq!(heap.bytes(adopted), heap.bytes(copied));
+                assert!(padding_is_zero(&heap, adopted), "{capacity} {used}");
+            }
+            drop(ByteBlock::new(capacity).unwrap());
+        }
+        heap.collect(|_| {});
+        assert_eq!(heap.stats().large, 0);
     }
 
     /// #1326: test bytes never 0 or 0xFF, so a byte the copy missed shows up whether it reads as fresh (zero) or

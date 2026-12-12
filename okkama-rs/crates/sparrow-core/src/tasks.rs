@@ -320,6 +320,8 @@ impl Runtime {
 
     /// A cold Future of async `function` with its parameters.
     pub fn future_new(&mut self, function: usize, arguments: &[Word]) -> Word {
+        #[cfg(feature = "sqlite-audit")]
+        let _audit = self.loaded.functions[function].driver.then(|| crate::sqlite_audit::enter(12));
         let _cost = okkama_devtrace::span!("cleanup-time", "future_new");
         okkama_devtrace::count!("cleanup-count", "future_new");
         self.count(|r| format!("future {}", r.loaded.program.functions[function].symbol));

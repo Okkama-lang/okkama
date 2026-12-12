@@ -1382,6 +1382,26 @@ enum Param {
 type Job = Box<dyn FnOnce(&mut Engine) + Send>;
 type Operation = Box<dyn FnOnce(&mut Engine) -> Done<Data> + Send>;
 
+/// Process-local A/B settings, read on first SQLite use, never per parameter.
+fn compact_jobs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SQLITE_COMPACT_JOBS", true))
+}
+
+fn integer_widths() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SQLITE_INTEGER_WIDTH", true))
+}
+
+fn integer_width(value: i64) -> usize {
+    if integer_widths() { decimal_width(value) } else { value.to_string().len() }
+}
+
+fn decimal_width(value: i64) -> usize {
+    let magnitude = value.unsigned_abs();
+    (if magnitude == 0 { 1 } else { magnitude.ilog10() as usize + 1 }) + usize::from(value < 0)
+}
+
 impl std::fmt::Debug for Shared {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SqliteShared")
@@ -1577,7 +1597,8 @@ fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
     }
 }
 
-fn perform(engine: &mut Engine, operation: Operation) -> (bool, Data) {
+fn perform(engine: &mut Engine, operation: impl FnOnce(&mut Engine) -> Done<Data>) -> (bool, Data) {
+    let _audit = crate::sqlite_audit::enter(9);
     okkama_devtrace::count!("runtime", "sqlite jobs performed");
     engine.shared.cancelled.store(false, Ordering::SeqCst);
     let (ok, data) = match operation(engine) {
@@ -1613,7 +1634,27 @@ fn perform(engine: &mut Engine, operation: Operation) -> (bool, Data) {
 }
 
 /// Queue a service operation without awaiting it; a failure breaks the connection.
+fn maintenance_owned<F>(state: &ConnectionRef, operation: F) -> bool
+where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
+{
+    if compact_jobs() {
+        maintenance_inner(state, operation)
+    } else {
+        let operation = {
+            let _audit = crate::sqlite_audit::enter(3);
+            Box::new(operation) as Operation
+        };
+        maintenance(state, operation)
+    }
+}
+
 fn maintenance(state: &ConnectionRef, operation: Operation) -> bool {
+    maintenance_inner(state, operation)
+}
+
+fn maintenance_inner<F>(state: &ConnectionRef, operation: F) -> bool
+where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
+{
     let connection = state.borrow();
     if connection.stopped {
         return true;
@@ -1623,11 +1664,14 @@ fn maintenance(state: &ConnectionRef, operation: Operation) -> bool {
     };
     let shared = connection.shared.clone();
     okkama_devtrace::count!("runtime", "sqlite maintenance queued");
-    let job: Job = Box::new(move |engine| {
-        if !perform(engine, operation).0 {
-            shared.broken.store(true, Ordering::SeqCst);
-        }
-    });
+    let job: Job = {
+        let _audit = crate::sqlite_audit::enter(4);
+        Box::new(move |engine| {
+            if !perform(engine, operation).0 {
+                shared.broken.store(true, Ordering::SeqCst);
+            }
+        })
+    };
     if jobs.send(job).is_err() {
         connection.shared.broken.store(true, Ordering::SeqCst);
     }
@@ -1654,6 +1698,7 @@ fn cleanup_cancelled(state: &ConnectionRef, op: &str, data: &Data) {
 struct ReplyOutput(bool, Data);
 impl Output for ReplyOutput {
     fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
+        let _audit = crate::sqlite_audit::enter(10);
         let reply = Rc::new(Reply {
             ok: self.0,
             data: RefCell::new(self.1),
@@ -1688,6 +1733,8 @@ pub(crate) fn handles(native: Native) -> bool {
 
 impl Heap {
     pub(crate) fn native_sqlite(&mut self, n: Native, a: &[Slot]) -> Result<Outcome, Error> {
+        #[cfg(feature = "sqlite-audit")]
+        let _audit = crate::sqlite_audit::enter(if n.symbol().contains("::sqlite_reply_") { 11 } else { 2 });
         match self.sqlite_execute(n, a) {
             Ok(value) => Ok(Outcome::Value(value)),
             Err(ProviderError::Engine(error)) => Err(error),
@@ -1756,6 +1803,22 @@ impl Heap {
     /// An operation on the connection worker, delivered as a native I/O Future.
     /// Cancellation interrupts SQLite and waits for the worker's reply; a reply
     /// that still succeeded releases its cursor, statement, BLOB or backup.
+    fn sqlite_request_owned<F>(
+        &mut self, n: Native, state: &ConnectionRef, op: &'static str, operation: F,
+    ) -> Result<Slot, Error>
+    where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
+    {
+        if compact_jobs() {
+            self.sqlite_request_inner(n, state, op, operation)
+        } else {
+            let operation = {
+                let _audit = crate::sqlite_audit::enter(3);
+                Box::new(operation) as Operation
+            };
+            self.sqlite_request(n, state, op, operation)
+        }
+    }
+
     fn sqlite_request(
         &mut self,
         n: Native,
@@ -1763,6 +1826,14 @@ impl Heap {
         op: &'static str,
         operation: Operation,
     ) -> Result<Slot, Error> {
+        self.sqlite_request_inner(n, state, op, operation)
+    }
+
+    fn sqlite_request_inner<F>(
+        &mut self, n: Native, state: &ConnectionRef, op: &'static str, operation: F,
+    ) -> Result<Slot, Error>
+    where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
+    {
         let (jobs, shared) = {
             let connection = state.borrow();
             if connection.stopped || connection.broken() {
@@ -1784,16 +1855,26 @@ impl Heap {
             (connection.jobs(), connection.shared.clone())
         };
         okkama_devtrace::count!("runtime", format!("sqlite request {op}"));
-        let (reply, receiver) = tokio::sync::oneshot::channel::<(bool, Data)>();
-        let job: Job = Box::new(move |engine| {
-            let result = perform(engine, operation);
-            okkama_devtrace::count!("runtime", "sqlite replies posted");
-            let _ = reply.send(result);
-        });
+        let (reply, receiver) = {
+            let _audit = crate::sqlite_audit::enter(5);
+            tokio::sync::oneshot::channel::<(bool, Data)>()
+        };
+        let job: Job = {
+            let _audit = crate::sqlite_audit::enter(4);
+            Box::new(move |engine| {
+                let result = perform(engine, operation);
+                let _audit = crate::sqlite_audit::enter(14);
+                okkama_devtrace::count!("runtime", "sqlite replies posted");
+                let _ = reply.send(result);
+            })
+        };
         if jobs.is_none_or(|jobs| jobs.send(job).is_err()) {
             return self.sqlite_failed(fail(n, "already_closed", "SQLite connection is closed"));
         }
-        let receiver = Rc::new(RefCell::new(Some(receiver)));
+        let receiver = {
+            let _audit = crate::sqlite_audit::enter(6);
+            Rc::new(RefCell::new(Some(receiver)))
+        };
         let body = {
             let receiver = receiver.clone();
             let shared = shared.clone();
@@ -1822,6 +1903,7 @@ impl Heap {
             }
         };
         let state = state.clone();
+        let _cancel_audit = crate::sqlite_audit::enter(7);
         let cancel: CancelHook = Box::new(move || {
             Box::pin(async move {
                 shared.cancelled.store(true, Ordering::SeqCst);
@@ -1845,6 +1927,7 @@ impl Heap {
                 Ok(())
             })
         });
+        drop(_cancel_audit);
         self.native_io_threaded(body, Some(cancel))
     }
 
@@ -1982,6 +2065,7 @@ impl Heap {
         value: Slot,
     ) -> Result<Vec<(&'static str, Param)>, NativeFailure> {
         use crate::host::native_db::Cell as DbCell;
+        let _audit = crate::sqlite_audit::enter(1);
         let invalid = || fail(n, "invalid_input", "Invalid SQLite bindings");
         let cells = self.elements(value).map_err(|_| invalid())?;
         if cells.len() > 1024 {
@@ -1994,7 +2078,13 @@ impl Heap {
             let (width, payload) = match cell {
                 DbCell::Null => (0, Param::Text(String::new())),
                 DbCell::Boolean(value) => (1, Param::Integer(Some(i64::from(*value)))),
-                DbCell::Integer(value) => (value.to_string().len(), Param::Integer(value.to_i64())),
+                DbCell::Integer(value) => {
+                    let integer = value.to_i64();
+                    let width = if integer_widths() {
+                        integer.map_or_else(|| value.to_string().len(), decimal_width)
+                    } else { value.to_string().len() };
+                    (width, Param::Integer(integer))
+                },
                 DbCell::Floating(value) => (float_width(*value), Param::Floating(*value)),
                 DbCell::Decimal(value) | DbCell::Text(value) => {
                     (value.len(), Param::Text(value.to_string()))
@@ -2158,7 +2248,11 @@ impl Heap {
                 let params = self
                     .sqlite_cell_params(n, a[2])
                     .map_err(ProviderError::Native)?;
-                let operation: Operation = if prepared {
+                let op = match (prepared, rows) {
+                    (false, false) => "execution", (false, true) => "rows",
+                    (true, false) => "prepared_execution", (true, true) => "prepared_rows",
+                };
+                if prepared {
                     let id = self
                         .int64(a[1])?
                         .filter(|id| *id >= 1)
@@ -2169,7 +2263,7 @@ impl Heap {
                                 "Invalid SQLite statement",
                             ))
                         })?;
-                    Box::new(move |engine| {
+                    Ok(self.sqlite_request_owned(n, &state, op, move |engine| {
                         let statement = engine.take_prepared(id)?;
                         if rows {
                             let opened = engine.rows(statement, &params);
@@ -2177,7 +2271,7 @@ impl Heap {
                         } else {
                             engine.execute(statement, &params)
                         }
-                    })
+                    })?)
                 } else {
                     let sql = self.text(a[1])?.to_owned();
                     if sql.is_empty() || sql.contains('\0') || sql.len() > 1_048_576 {
@@ -2187,7 +2281,7 @@ impl Heap {
                             "Invalid SQLite SQL",
                         )));
                     }
-                    Box::new(move |engine| {
+                    Ok(self.sqlite_request_owned(n, &state, op, move |engine| {
                         if rows {
                             {
                                 let opened = engine.rows_sql(&sql, &params);
@@ -2196,15 +2290,8 @@ impl Heap {
                         } else {
                             engine.execution(&sql, &params, false)
                         }
-                    })
-                };
-                let op = match (prepared, rows) {
-                    (false, false) => "execution",
-                    (false, true) => "rows",
-                    (true, false) => "prepared_execution",
-                    (true, true) => "prepared_rows",
-                };
-                Ok(self.sqlite_request(n, &state, op, operation)?)
+                    })?)
+                }
             }),
             DatabaseSqlitePrepare => future!({
                 let state = self.sqlite_connection(n, a[0])?;
@@ -2254,15 +2341,13 @@ impl Heap {
             | DatabaseSqliteBackupClose => {
                 let id = self.sqlite_int(n, a[1])?;
                 let state = self.sqlite_connection(n, a[0])?;
-                let operation: Operation = match n {
-                    DatabaseSqliteUnprepare => Box::new(move |engine| engine.unprepare(id)),
-                    DatabaseSqliteRelease => {
-                        Box::new(move |engine| engine.release(id).map(|()| Data::default()))
-                    }
-                    DatabaseSqliteBlobClose => Box::new(move |engine| engine.blob_close(id)),
-                    _ => Box::new(move |engine| engine.backup_close(id)),
+                let operation = move |engine: &mut Engine| match n {
+                    DatabaseSqliteUnprepare => engine.unprepare(id),
+                    DatabaseSqliteRelease => engine.release(id).map(|()| Data::default()),
+                    DatabaseSqliteBlobClose => engine.blob_close(id),
+                    _ => engine.backup_close(id),
                 };
-                Ok(Slot::boolean(maintenance(&state, operation)))
+                Ok(Slot::boolean(maintenance_owned(&state, operation)))
             }
             DatabaseSqliteRollback => {
                 let state = self.sqlite_connection(n, a[0])?;
@@ -2394,11 +2479,11 @@ impl Heap {
                     .int64(a[2])?
                     .filter(|m| (1..=64).contains(m))
                     .ok_or_else(invalid)?;
-                Ok(self.sqlite_request(
+                Ok(self.sqlite_request_owned(
                     n,
                     &state,
                     "fetch",
-                    Box::new(move |engine| engine.fetch(id, maximum)),
+                    move |engine| engine.fetch(id, maximum),
                 )?)
             }),
             DatabaseSqliteClose => {
@@ -2533,7 +2618,7 @@ impl Heap {
                                 row.iter()
                                     .map(|cell| match cell {
                                         Cell::Null => 0,
-                                        Cell::Integer(v) => v.to_string().len(),
+                                        Cell::Integer(v) => integer_width(*v),
                                         Cell::Floating(v) => float_width(*v),
                                         Cell::Text(v) => v.len(),
                                         Cell::Bytes(v) => v.len(),
@@ -2778,6 +2863,44 @@ mod pool_tests {
     //! transaction state and the same errors and locks as before.
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn sqlite_decimal_width_matches_wire_budget_at_signed_boundaries() {
+        for value in [i64::MIN, i64::MAX, -1, 0, 1] {
+            assert_eq!(decimal_width(value), value.to_string().len(), "{value}");
+        }
+        let mut power = 1i64;
+        for _ in 0..19 {
+            for delta in [-1, 0, 1] {
+                let value = power + delta;
+                assert_eq!(decimal_width(value), value.to_string().len(), "{value}");
+                assert_eq!(decimal_width(-value), (-value).to_string().len(), "- {value}");
+            }
+            if let Some(next) = power.checked_mul(10) { power = next; }
+        }
+    }
+
+    #[test]
+    fn sqlite_owned_and_boxed_operations_preserve_error_and_autocommit() {
+        for boxed in [false, true] {
+            let mut engine = Engine::new(options(":memory:", true), Arc::new(Shared::default()));
+            engine.open().map_err(|_| ()).expect("open");
+            let sql = String::from("BEGIN IMMEDIATE");
+            let operation = move |engine: &mut Engine| engine.execution(&sql, &[], true);
+            let (ok, data) = if boxed { perform(&mut engine, Box::new(operation) as Operation) }
+                             else { perform(&mut engine, operation) };
+            assert!(ok);
+            assert_eq!(data.autocommit, Some(false));
+            assert!(!engine.shared.autocommit.load(Ordering::SeqCst));
+            let operation = |engine: &mut Engine| engine.execution("SELEC 1", &[], false);
+            let (ok, data) = if boxed { perform(&mut engine, Box::new(operation) as Operation) }
+                             else { perform(&mut engine, operation) };
+            assert!(!ok);
+            assert_eq!((kind(&data), data.code.as_deref(), data.autocommit),
+                       ("syntax", Some("SQLITE_1"), Some(false)));
+            assert!(!engine.shared.autocommit.load(Ordering::SeqCst));
+        }
+    }
 
     /// The instrumentation must count work actually dequeued, and stay off by
     /// default. A child gives devtrace a fresh process-wide configuration.

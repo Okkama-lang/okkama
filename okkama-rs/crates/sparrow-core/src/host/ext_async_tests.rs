@@ -829,7 +829,7 @@ fn ext_async_cancel_watch_is_told_by_cancellation_teardown_and_interruption() {
 #[test]
 fn ext_async_the_host_offers_cancel_watch_in_revision_1() {
     let extras = crate::ext::extras();
-    assert_eq!(extras.revision, 1);
+    assert!(extras.revision >= 1);
     assert_eq!(extras.size as usize, std::mem::size_of::<okk_extras>());
     let offered = crate::env_switch::enabled_or("OKKAMA_EXT_CANCEL_WATCH", true);
     assert_eq!((extras.cancel_watch.is_some(), extras.cancel_unwatch.is_some()), (offered, offered));

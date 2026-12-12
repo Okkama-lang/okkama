@@ -54,7 +54,10 @@ impl Request {
     {
         Rc::new(Self {
             body: RefCell::new(Some(Box::pin(async move {
-                future.await.map(|v| Box::new(v) as Box<dyn Output>)
+                future.await.map(|v| {
+                    let _audit = crate::sqlite_audit::enter(13);
+                    Box::new(v) as Box<dyn Output>
+                })
             }))),
             result: RefCell::new(None),
             cancel_hook: RefCell::new(None),
@@ -161,6 +164,7 @@ impl Heap {
         F: Future<Output = Result<T, NativeFailure>> + 'static,
         T: Output + 'static,
     {
+        let _audit = crate::sqlite_audit::enter(8);
         let request = Request::new(body);
         *request.cancel_hook.borrow_mut() = cleanup;
         let slot = self.future_with_state(State::Io)?;
