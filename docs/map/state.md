@@ -1,5 +1,32 @@
 # State (update at the end of every task)
 
+## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
+
+Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7
+samples alternating, first round dropped; traced run per config). Evidence `bench/startup/results/1404-partb-*.json`.
+
+- Missing measurements (Fable §11): default config 617.4M, 102 units emitted / 83 placed, 58 speculated, 6 stale,
+  13 never demanded, 0 closure entries (the fixture has no capturing closures, so F2 is 0 here). Fit at worker=0
+  over 83 units: codegen ≈ −0.24M + 14.1k × CLIF (r² 0.99), emission ≈ −0.17M + 3.6k × CLIF: no fixed part.
+  Loop units 30 (75% of CLIF). Cranelift split (instructions, self): regalloc 46.8%, egraph 21.3%, lowering 9.8%,
+  pass glue 8.3%, emission 7.1%, domtree/CFG/const-phi 5.5%.
+- CLI fixture, native retired instructions, median of 7 (base all switches off and base std):
+  default 617.4M → 541.4M (−12.3%): speculation rules −38.2M, contract cells −3.3M, std split −34.5M;
+  worker=0 537.5M → 466.6M (−13.2%). Units default 102/83 → 99/83, stale 6 → 0, never demanded 13 → 12.
+  Footprint default 18.1 → 16.0 MiB, worker=0 12.0 → 10.2 MiB. Off by default: cheap codegen ≥300 CLIF −28.6M
+  more; context reuse −4.4M.
+- Ladder cold (11 + 00-hello, default config, 5 samples): all within −1.9%…+0.21% (10-app +0.21%, range 0.29%);
+  06-collections −1.9%. Placed units' CLIF identical with switches on/off; code sizes within address noise.
+- Checks: clippy sparrow-core; sparrow-core tests 559 passed (host:: and the budget stall skipped, as Phase A);
+  t/ both engines; cli/command module tests on both engines and with cheap codegen for all loop-free units; std
+  fmt/inventory; ocs validate; maps; OCS full-release 1820/1820 PASS on JIT and on the interpreter (prebuilt
+  release binary; the adapter's per-case build under bench.lock was skipped). Mutations of each rule red,
+  restored, touched.
+- Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
+  SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
+  warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
+  `SPARROW_CORE_REUSE_CONTEXTS`.
+
 ## #1404 Phase A — feature/1404 (2026-12-12, evidence ready; acceptance blocked)
 
 Worktree p-0710-1404, target t-0710-1404, base 5d77f8ab0. Owner D-1404(a). No commits, default changes,

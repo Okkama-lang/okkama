@@ -4,6 +4,28 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
+
+- Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind
+  its own switch on one binary; per-function code is compared by CLIF counts and by bytes against a fresh context
+  (machine-code sizes vary ±4 bytes between runs with embedded addresses, so sizes alone are no proof).
+- On by default (`=0` turns each off): `SPARROW_CORE_SKIP_STALE` (a unit whose never-inlined call reaches the
+  function being compiled or one emitted ahead is not emitted ahead; an emitted one whose lazy calls include one is
+  dropped; a queued unit leaves the pool when a callee it calls lazily is published), `SPARROW_CORE_SKIP_COLD`
+  (callees called only on the way to a throw/raise/panic/trap are not speculated), `SPARROW_CORE_HELD_CLOSURES`
+  (closure entries are requested when their unit is installed, F2). Contracts find runtime cells once
+  (`SPARROW_CORE_CONTRACT_CELLS=scan` is the old walk).
+- Off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
+  `a + b × CLIF` has no fixed part (a < 0, b ≈ 14k host instructions per CLIF instruction for codegen, 3.6k for
+  emission, r² 0.99), so it saves only ~0.7% for +1.1–1.4 MiB footprint. `SPARROW_CORE_CHEAP_CODEGEN=<n>`
+  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changes compiled code: the owner
+  decides after the quiet-window A/B.
+- std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
+  and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
+  instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
+- Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
+  covers the rules.
+
 ## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
 
 - `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so
