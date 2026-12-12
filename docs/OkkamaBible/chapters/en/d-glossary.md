@@ -19,7 +19,9 @@ it (§11.5).
 `(value is int) is int { value * 2; }`. It captures values, not variables,
 and cannot be async (§18.1).
 
-**any** — The top type. A value put into `any` becomes an opaque box: it can
+**any** — An opaque common type for admissible values (excluding direct
+action values, futures, caps and native handles). A value put into `any`
+becomes an opaque box: it can
 be stored and passed on, but not narrowed back to what it was, and it does
 not compare with `==` (§4.6, §4.7).
 
@@ -48,15 +50,17 @@ from git and picks the lowest version that satisfies every manifest (§19.7).
 scope owns. A borrow never destroys the object (§11.5).
 
 **bound action** — An object's action taken as a value without calling it,
-`retail.of`. It carries its receiver and exists only where its action type is
-written (§18.5).
+`retail.of`. It carries its receiver and needs an exact action-type boundary
+before it can be called or passed on (§18.5).
 
-**budget stop** — The end of a run because a step, memory, output or time
-budget ran out. It cannot be caught and is not a failure of the program
+**budget stop** — The end of a run because a step, memory or output
+budget ran out, or a host wall-clock deadline interrupted it. It cannot be
+caught and is not a failure of the program
 (§10.13).
 
 **builtin action** — An action of a built-in value (`int`, `string`, arrays,
-maps, `Future`) that needs no import, such as `size()` or `length()`
+maps, `Future`), such as `size()` or `length()`. Some builtin actions need
+standard declarations in scope, such as `Comparing` for object ordering
 (Appendix B).
 
 **Cancelled** — The built-in failure that `await` throws for a future whose
@@ -66,7 +70,7 @@ cancellation has finished (§20.5).
 read-only view, acquired with `object::Cap` and read with `card::field`
 (§12.8).
 
-**Cell** — `cell`'s `Cell<T>`: the one mutable container for synchronous code.
+**Cell** — `cell`'s `Cell<T>`: a mutable container confined to synchronous code.
 It cannot be a field and cannot be used in async code (§13.11).
 
 **channel** — `async/channel`'s bounded FIFO `Channel<T>`, used through its
@@ -148,7 +152,8 @@ or compact cases and a checked remainder (§16.3).
 **Maybe** — `Maybe<T>`, a value or its absence: `Maybe.some(value)` or
 `Maybe.none` (§7.3).
 
-**module** — One source file, which begins with `module name vX.Y.Z;`. A
+**module** — A declaration space introduced by `module name [vX.Y.Z];`
+(the brackets mark an optional version). A
 module may span several files listed together (§19.1).
 
 **module path** — The slash-separated name of a module, `shop/money`, and the
@@ -196,7 +201,8 @@ and it ends the run after cleanup (§10.4).
 updates where "leave it" and "clear it" differ (§7.7).
 
 **process worker** — A synchronous action started with `spawn`. It runs in a
-separate process, and only scalars, arrays and maps cross the boundary
+separate process, and only `int`, `float`, `byte`, `bool`, `string`, `char` and arrays/maps
+recursively containing those values cross the boundary
 (§20.4, §21.5.1).
 
 **rebind** — `name = expr;` without `let`: moving a local to a successor of
@@ -206,7 +212,8 @@ its object. It is allowed only for types with successor actions (§13.7).
 bodies, that objects implement with `does` (§14.1).
 
 **role reference** — A value typed by a role. Only the role's actions are
-reachable through it, nothing casts it back to the object, and it does not
+reachable through it. Checked narrowing to another role is possible, but
+nothing casts it back to a concrete object, and it does not
 compare with `==` (§14.3, §4.7).
 
 **runtime error** — A defect found while the program runs, such as an index
@@ -229,7 +236,7 @@ through messages that other tasks send over a channel (§20.6).
 import, such as `std.io.stdout.Stdout()` (§19.2).
 
 **structured await** — The rule that cancelling a task cancels the future it
-is awaiting, if it started it, and waits for that future's cleanup (§20.5).
+is awaiting, if it started it and still owns it unshared, and waits for that future's cleanup (§20.5).
 
 **stub** — The statement `...`, standing for code not written yet. The rest
 of the program is checked as usual, every launch first warns of each stub on
@@ -240,7 +247,8 @@ staged with `^field = value` are replaced, and the rest are copied from the
 receiver (§13.5).
 
 **task** — A unit of concurrency inside one run. One scheduler runs one task
-at a time, switching only at an `await` (§20.3).
+at a time. Await and scope settlement can suspend it; `spawn` starts a new
+task immediately (§20.3).
 
 **test** — A block `test "name" { … }` beside the code it tests, run by
 `okkama run -t`. Inside it, the binding `test` offers the assertions (§15.1,

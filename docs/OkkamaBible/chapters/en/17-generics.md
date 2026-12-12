@@ -177,8 +177,9 @@ let x is Box<Empty<int>> = Box(value: Empty());
 
 The target gives the outer `T = Empty<int>`. The inner `Empty()` stands where an
 `Empty<int>` is expected, so it gets its `int` from there. The compiler does
-not look ahead to later statements, does not try overloads to see which one
-type-checks, and does not search for a type that would make a program compile.
+not look ahead to later statements. It considers constructors that fit the
+call, as described below, but does not search the rest of the program for
+missing type evidence.
 Inference uses only what is visible at the call.
 
 ### Roles as evidence
@@ -325,7 +326,7 @@ What bounds cannot do is as deliberate as what they can:
 
 - **One bound per parameter.** There is no `T: Comparing<T> & Hashing`. A
   parameter that needs two capabilities is better served by a role that
-  composes them.
+  declares both sets of actions.
 - **No category bounds.** There is no `T: number`. Numbers in Okkama do not
   share a supertype, and arithmetic between categories needs explicit
   conversion. Generic arithmetic is written with the operator roles of
@@ -496,9 +497,11 @@ The standard library is the largest user of generics: 189 generic object
 declarations and 18 generic roles. Most of them fall into four groups.
 
 - **Collection views and cursors.** `Taken<T>`, `Sliced<T>`, `Zipped<A, B>`,
-  `Sorted<T: Comparing<T>>`, `SortedBy<T, K: Comparing<K>>` and their cursors
-  implement `Iterating<T>` and `Sequencing<T>`, so they chain with each other
-  and with plain arrays.
+  `Sorted<T: Comparing<T>>` and `SortedBy<T, K: Comparing<K>>`
+  provide iterable views: `Sorted` and `SortedBy` also implement
+  `Sequencing<T>`, while cursors implement `Cursor` of their element type
+  (`Cursor<Pair<A, B>>` for `Zipped`). They compose
+  through the corresponding collection roles and with plain arrays.
 - **Containers with behaviour.** `Cell<T>` (Chapter 13), `Atomic<T>` and
   `Channel<T>` (Chapter 20).
 - **Contracts.** `Comparing<T>`, the operator roles `Adding<T, R>` and its
@@ -511,9 +514,9 @@ declarations and 18 generic roles. Most of them fall into four groups.
 The example uses two of them. `Sorted` is specialized twice, for `int` and for
 `string`, and each specialization gets its `T` from the array it receives.
 `SortedBy` gets `T = Job` from the array and `K = int` from the key's declared
-result. Every element type `T` has to implement `Comparing<T>`, and every key
-type `K` has to implement `Comparing<K>`, and the compiler checks both at the
-call.
+result. `Sorted` requires `T` to implement `Comparing<T>`; `SortedBy` requires
+only its key type `K` to implement `Comparing<K>`. Its element type `T` need
+not be ordered. The compiler checks the relevant bound at the call.
 
 ## 17.10 Okkama among other languages
 
@@ -554,6 +557,6 @@ that disagree.
 
 ## 17.12 What this design costs
 
-Exact identity makes some programs longer. Mixed numbers need explicit conversions, empty collections need a declared type, and an algorithm over `T` becomes an object with a constructor. Polymorphic recursion that requires an unbounded succession of distinct specializations is rejected.
+Exact identity makes some programs longer. Mixed numbers need explicit conversions, empty collections need type evidence from a boundary or neighbour, and an algorithm over `T` becomes an object with a constructor. Polymorphic recursion that requires an unbounded succession of distinct specializations is rejected.
 
 Generic code follows the ordinary object rules: `Least<int>` works with `int`, and a parameter preserves its exact type. Inference has one rule a reader can apply, and a failed inference names the types that disagree.

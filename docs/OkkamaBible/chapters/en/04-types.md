@@ -139,7 +139,10 @@ anonymous action may state it, `(n is int) is int { n * 2; }`.
 
 ## 4.6 The top type `any`
 
-`any` is the one type that every value can enter. It exists for the places
+`any` accepts scalar values, enums, ranges, collections, objects and role
+values, subject to
+the Cell restrictions of Section 18.6. Action values, futures, caps and opaque
+handles cannot enter it. It exists for the places
 where heterogeneity is the point: a database row of mixed columns, a log
 record with fields of different kinds, a generic transport.
 
@@ -158,10 +161,11 @@ narrowing construct can open them.
 
 ## 4.7 Equality and order
 
-`==` asks whether two values are the same value, and the answer depends only
-on what the values are, never on where they live. Okkama has no reference
-equality: there is no "same object" test, because two objects with equal
-fields are interchangeable everywhere a program can observe them.
+`==` uses the equality rule of the values' type. Ordinary objects compare
+by their fields; there is no separate identity operator for them. Action
+values and futures compare by identity, as do objects whose state is held
+by the runtime, such as `Atomic`. Two separate atomics are unequal even
+when they currently hold equal values.
 
 {{example:04-equality}}
 
@@ -289,7 +293,9 @@ float result that stays finite. These are *runtime failures* (Chapter 10):
 precise, located errors that stop the program — or, in the case of typed
 errors, that a caller may catch.
 
-Types are checked before execution; the remaining dynamic checks concern values, such as bounds and divisors.
+Types are checked before execution. Dynamic checks also include explicit
+role-to-role narrowing: a value must actually perform the target role
+(Section 14.4), as well as satisfying bounds and divisor checks.
 
 ## 4.10 A worked example: units the compiler checks
 

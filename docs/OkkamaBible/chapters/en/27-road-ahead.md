@@ -189,7 +189,7 @@ language is, argued where they appear:
   (Sections 2.12, 14.6);
 - no retroactive conformance, and operators that look only to their left
   operand (Section 14.12);
-- no downcast from a role, ever (Section 14.3);
+- no downcast from a role to a concrete object (Section 14.3);
 - more objects and more allocation than in a language with mutation
   (Sections 12.14, 13.17);
 - ceremony wherever a value may be absent (Section 7.13);

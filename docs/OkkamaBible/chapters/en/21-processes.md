@@ -59,7 +59,8 @@ native async dns_addresses(host is string, port is int) is @@string;
 native async udp_receive(origin is SocketState, limit is int) is @byte;
 ```
 
-A call returns a future like any async action. The host operation starts without blocking the scheduler, other tasks run meanwhile, and
+A call returns a lazy future like any async action. When awaited or spawned,
+the host operation starts without blocking the scheduler, other tasks run meanwhile, and
 the future settles when the host reports (Chapter 20). The program never
 sees the host's threads or callbacks.
 
@@ -82,7 +83,7 @@ native close(handle is FileHandle) is bool;
 
 A `native object` is a type with no fields, no actions and no constructor.
 Only its provider can make one. The program can store it, pass it and give
-it back to the natives of the same module, and nothing else: it cannot be
+it back to natives whose signatures accept that handle type, and nothing else: it cannot be
 compared, used as a map key, put into `any`, printed or taken apart. What
 stands behind it — a file descriptor, a socket, a TLS session — never
 becomes a value the program can see.
@@ -99,7 +100,11 @@ Closing a handle is idempotent, and using a closed handle fails safely:
 - If the program forgot `close`, the runtime would close every remaining
   handle when the run ends, however it ends.
 
-Programs rarely hold handles directly. std wraps each in an object with a `destroy` (Chapter 11), so files and connections close when their owner’s scope ends; the handle is a private field.
+Programs rarely hold handles directly. Many std wrappers, including files
+and connections, have a `destroy` (Chapter 11), so they close when their
+owner's scope ends; the handle is a private field. Check each wrapper's
+lifecycle: `Process` and `Port` require explicit `close()` for release before
+the run ends.
 
 ## 21.4 Authority is a value
 
@@ -146,8 +151,8 @@ the library, not a guarantee of the language: a program may still import
 The same discipline covers the two other things a program usually reaches
 for without asking: its environment variables and the time.
 
-`Environment` is a snapshot, not a window. `Environment()` reads the
-process environment exactly once, when it is constructed, and from then on
+`Environment` is a snapshot, not a window. `Environment()` copies the run's
+host environment when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
 does to the process can change what it says. Variables are text: one whose
 name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
@@ -221,8 +226,10 @@ directory when it runs and only then.
 
 `Process` (`os/process`) owns the child of a command: its standard streams,
 `signal`, and `async exit()`, which waits for the child without blocking
-the other tasks. Constructing a `Process` does not start it; its first
-operation does, exactly once. `close()` is idempotent: it stops and reaps a
+the other tasks. Constructing a `Process` does not start it. `streams()`,
+`id()`, `running()`, `exit()`, `signal()` or an actual stream operation start
+it exactly once; merely obtaining a synchronous stream view does not.
+`close()` never starts an unstarted child and is idempotent: it stops and reaps a
 running child and discards what was left unread. A process handle still
 open when the run ends is closed by the runtime like any other
 (Section 21.3), so no child outlives the program by accident.
@@ -236,8 +243,9 @@ let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
 let finished = await Run("make", ["test"]).completion();   // any exit code
 ```
 
-`text()` and `bytes()` want exit code 0. Any other end is
-`CommandFailed.exited(code, errors)`, carrying what the program wrote to
+`text()` and `bytes()` want exit code 0. A nonzero exit is
+`CommandFailed.exited(code, errors)`; termination by a signal is
+`CommandFailed.stopped(kind, errors)`. Both carry what the program wrote to
 standard error, so a tool that failed cannot pass for one that printed
 nothing. Each stream is kept up to 1 MiB; more is `CaptureLimitExceeded`,
 not a silent cut. `Run` inherits the way `InheritedCommand` does, and its
@@ -288,7 +296,8 @@ runtime failure with that text. The failure's object stays in the worker.
 `catch e is ParseError` in the parent does not match a `ParseError` thrown
 in a worker. This is the same rule seen from the other side: the error
 object is an identity too. A worker that should report several kinds of
-outcome returns them as data, an enum of results, which does cross.
+outcome encodes a tag and payload using the supported scalars, arrays or maps.
+An Okkama enum itself cannot cross this worker boundary.
 
 **Cancellation kills the worker.** Unlike an async task, a synchronous worker has no suspension points for cooperative cancellation. Cancelling its future kills it; the future settles as `Cancelled` only after the worker has ended. A worker cancelled before starting is never started. Its `defer`s and `destroy`s do not run. If cleanup matters, pass it a deadline and let it finish cooperatively instead.
 
@@ -376,8 +385,9 @@ catch failure is PortFailure {
   Calls carry ids, so several can be in flight on one helper, and the
   replies may come back in any order. `instances: 2` keeps up to two
   helpers, and each call goes to the one with fewer calls in flight.
-- **Every failure has a type.** Every failure of a call is a
-  `PortFailure`. `refused` is the helper's own answer, with its code and
+- **Helper failures have a type.** Operational failures of the helper are
+  `PortFailure` values. Invalid arguments can instead raise `InvalidArgument`,
+  and cancellation remains `Cancelled`. `refused` is the helper's own answer, with its code and
   message, and the helper keeps serving. `crashed` says how the helper ended
   and what it last wrote on its standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
@@ -669,7 +679,9 @@ nothing else.
 
 A host may also set step, memory and output budgets and interrupt a run. Exhaustion or interruption stops it with an uncatchable report (Chapter 10); cleanup does not run after a budget stop.
 
-A host restricting native groups refuses unclassified natives too. Finer authority, such as access only below one directory, is expressed by passing a `FileRoot` (21.4).
+A host restricting native groups refuses unclassified natives too. Library
+code expresses finer authority by taking a `FileRoot` (21.4). Passing one
+does not remove access to other paths when the `Fs` group is allowed.
 
 ## 21.7 The command line keeps the user's authority
 
@@ -701,7 +713,8 @@ and each native must respect the host’s policy.
   a module from reaching a native its parameters did not grant.
 - **No per-call permissions.** A native group is allowed or not for the
   whole run; there is no "this directory only" at the embedding level. A
-  host that needs it gives the program a `FileRoot` instead.
+  library that needs that discipline takes a `FileRoot`; this does not impose
+  a per-directory restriction on other `Fs` natives.
 - **Process workers need `Process`.** A host that denies child processes
   also denies the `spawn` of a synchronous action (Chapter 20.4).
 - **Natives are looked up at the call.** A program that declares a native

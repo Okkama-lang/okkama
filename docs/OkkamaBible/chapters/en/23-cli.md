@@ -258,12 +258,14 @@ simpler, and is the shape this chapter recommends.
 input whole too, through `Utf8Input(origin: Stdin()).content()`. For a tool
 that counts, this is the simple and honest choice: the result needs every
 line anyway, and the counts are much smaller than the text. Two properties
-of the standard library make it safe:
+of the standard library make decoding and cleanup predictable; whole reads
+still require memory for the input:
 
 - **Decoding is strict.** A file or an input that is not valid UTF-8 is
   refused with the position of the first bad byte. A tool that should read
-  anything can ask for `Stdin(decoding: InputDecoding.lenient)`, which
-  replaces bad bytes with U+FFFD, and say so in its help.
+  anything can instead walk `Stdin(decoding: InputDecoding.lenient)`, whose
+  line reader replaces bad bytes with U+FFFD, and say so in its help.
+  `Utf8Input` remains strict even over that `Stdin` byte source.
 - **Resources close on every path.** The file is closed by `defer` whether
   `lines()` succeeds or throws, and `Utf8Input` is closed the same way
   (Chapter 11).
@@ -311,8 +313,8 @@ The decision belongs at the edge, made once, from facts the program is given:
 
 - `DetectedTerminalCapabilities` decides the colour depth from whether the
   output is a terminal, the environment (`NO_COLOR`, `TERM`) and a policy
-  (`automatic`, `never`, `always`). A pipe and `NO_COLOR=1` both give no
-  colour. A terminal gives what it supports.
+  (`automatic`, `never`, `always`). Under `automatic`, a pipe and
+  `NO_COLOR=1` both give no colour. A terminal gives what it supports.
 - The report is rendered for a depth, so the same `Report` gives plain text,
   coloured text or JSON. The counting code never sees any of this.
 - The facts are passed in. In a real run they come from the terminal session
@@ -361,9 +363,10 @@ safe:
 
 ```okkama
 let interruption = Interruption();
+let tidy = Tidy();
 for files -> file {
     interruption.check();      // throws Interrupted between two files
-    Tidy(file).applied();
+    tidy.applied(tidy.planned(file));
 }
 ```
 
@@ -390,7 +393,8 @@ environment the same way `tally`'s tests pass prepared sources.
 
 - `Environment(values: …)` is a snapshot that contains exactly the given
   variables and nothing of the process, so each case in the example is
-  isolated. A real program passes `Environment()`, read once in `main`.
+  isolated. A real program constructs `Environment()` in `main`, copying the run's
+  host-session snapshot.
 - The precedence is one expression: `call.int("top") else
   (environment.maybe("TALLY_TOP").int() else 3)`. Each `else` is the next
   layer down, and the order can be read off the line.
