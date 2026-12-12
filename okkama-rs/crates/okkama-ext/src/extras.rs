@@ -6,6 +6,8 @@
 //! older host never does. [`revision`] tells which: `None` on an older host. Every extra is optional, and the SDK
 //! keeps its ABI-1 path for each one a host does not offer. Revision 1 (#1289) is the cancellation notification,
 //! which [`Cancel`](crate::Cancel)'s `on_cancel`, `fd` and `wait` use instead of the extension's watcher thread.
+//! Revision 2 (#1300) is the large `@byte` without a copy on the VM thread, which [`HeldBytes`](crate::HeldBytes)
+//! and [`HostBytes`](crate::HostBytes) use.
 use okkama_ext_abi::{okk_extras, OKK_OK};
 use std::{ffi::c_void, ptr::NonNull, sync::atomic::{AtomicPtr, Ordering}};
 
@@ -16,7 +18,7 @@ const HEADER: usize = 8;
 /// The host's table, if it attached one that passes the checks.
 fn table() -> Option<NonNull<okk_extras>> { NonNull::new(TABLE.load(Ordering::Acquire)) }
 
-/// The revision of the extras the loading host implements (1 for Okkama 0.7.10), or
+/// The revision of the extras the loading host implements (2 for Okkama 0.7.10), or
 /// `None` when the host has none: an Okkama before 0.7.10. Ask in any callback, from any thread: a host attaches
 /// before the first one. A revision higher than this SDK knows is fine; the SDK uses only the entries it knows.
 pub fn revision() -> Option<u32> { table().map(|t| unsafe { t.as_ptr().cast::<u32>().add(1).read() }) }
