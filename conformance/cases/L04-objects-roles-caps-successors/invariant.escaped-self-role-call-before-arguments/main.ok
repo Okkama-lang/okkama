@@ -1,0 +1,30 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Reading { read(value is int) is int; }
+
+object Echo {
+    Echo();
+    value() is int {
+        Stdout().writeln("argument");
+        1;
+    }
+}
+
+object Node does Reading {
+    has child is Child;
+    Node() { child = Child(self); }
+    read(value is int) is int { value; }
+}
+
+object Child {
+    Child(node is Reading) { node.read(Echo().value()); }
+}
+
+main() is int {
+    Stdout().writeln("start");
+    Node();
+    Stdout().writeln("unreachable");
+    0;
+}

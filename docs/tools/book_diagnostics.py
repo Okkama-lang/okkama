@@ -139,6 +139,11 @@ CASES = [
      "Future result must be used: an async call runs only when its Future is awaited or spawned, so this one would "
      "never run"),
     ("18.7", M + "object A { A(); f() is int { ... } }\nmain() is int { A().f(); }", "unimplemented at \"main.ok\" line 2"),
+    ("22.3", M + "import \"operators\" take Adding;\nrole Valued { value() is int; }\n"
+     "object Coin does Valued { Coin(); value() is int { 1; } }\n"
+     "object Purse does Adding<Valued, int> { Purse(); plus(other is Valued) is int { other.value(); } }\n"
+     "main() is int { Purse() + Coin(); }",
+     "Operator + on Purse takes a right operand of exactly Valued, got Coin: an operand is not converted implicitly"),
     ("14.4", M + "main() is int { let xs = [1]; let i = 5; let y = xs[i]; 0; }",
      "RuntimeError: Array index out of bounds: index 5, length 1"),
     ("14.4", M + "enum E is Error = (bad(s is string));\nmain() is int { throw E.bad(\"x\".repeat(200000)); }",

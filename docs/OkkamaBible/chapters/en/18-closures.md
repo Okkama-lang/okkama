@@ -269,7 +269,11 @@ receiver `retail`, so calling it later uses that object's rate.
 
   The rule keeps the action's full signature visible at the point where
   the value is made. The same holds for every action value in Okkama
-  (Section 18.3).
+  (Section 18.3). The obligation belongs to the value, not to its first
+  name: `let other = pick;` with no type, an array `[retail.of]` with no
+  written element type, a branch or a generic result that passes the
+  value on, can be called only after a written action type, at a `let`,
+  a parameter, a field, an element type or a result.
 - **It carries its receiver.** `rules["wholesale"]` computes with
   `wholesale`'s rate, 9, though `Report` never sees a `Price`. The receiver
   is borrowed like any capture (Section 18.2), and an action whose

@@ -442,7 +442,8 @@ main() is int {
 (`divided`), `Remaindering` (`remainder`), `Negating<R>` (`negated`, unary
 `-`). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
 Order`). An object has no operator it does not declare; `==` is always
-structural.
+structural. The right operand has exactly the operand type of a declared
+role instance: it is not wrapped into a role or boxed into `any`.
 
 ```okkama,run
 module money;

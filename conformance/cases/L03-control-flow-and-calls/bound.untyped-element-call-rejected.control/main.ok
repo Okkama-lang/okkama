@@ -1,0 +1,15 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Price {
+    has cents is int;
+    Price(:cents);
+    of(n is int) is int { cents * n; }
+}
+
+main() is int {
+    let rules is @(int) is int = [Price(cents: 3).of, Price(cents: 5).of];
+    Stdout().writeln(rules[1](2).string());
+    0;
+}

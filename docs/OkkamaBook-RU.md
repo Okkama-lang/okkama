@@ -3501,9 +3501,11 @@ total > Money(cents: 300);                           // order() == Order.greater
   `a + b` — это `a.plus(b)`. Тип обязан объявить роль: действие `plus` без
   `does Adding<…>` оператора не даёт
   (`Operator + cannot be applied to Plain and Plain: Plain does not do Adding`).
-- Правый операнд проверяется как обычный аргумент, без неявных
-  преобразований, а выбранная перегрузка должна быть экземпляром роли,
-  объявленным типом. Одну роль можно объявить несколько раз с разными
+- У правого операнда должен быть ровно тип экземпляра роли, объявленного
+  типом: неявно ничего не преобразуется, объект не оборачивается в
+  операнд-роль, значение не упаковывается в операнд `any`
+  (`Operator + on Purse takes a right operand of exactly Valued, got Coin: an
+  operand is not converted implicitly`). Одну роль можно объявить несколько раз с разными
   аргументами: `Instant` делает `Subtracting<Duration, Instant>` и
   `Subtracting<Instant, Duration>`, поэтому `later - minute` — момент, а
   `later - start` — длительность.

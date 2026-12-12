@@ -4,6 +4,32 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Bound-action boundary on the value; receiver checked before arguments on every route; exact operator operand (#1473, #1475, #1477, 2026-12-12; settled by me)
+
+- #1473: "written" is a flag of the action type (`ActionTy::written`, outside its identity: `==` and hashing
+  ignore it). A bound action made where no action type is expected is unwritten; the flag travels with the type
+  through aliases, collections, branches (`Ty::unify_all` keeps an unwritten action unwritten), generic inference
+  and results. A written type is the boundary: a typed `let` (its local's type is made written), a parameter, a
+  field, a declared result, a written element type. Calling an unwritten action value is refused. The
+  `Checker::unbounded` list of locals is gone. Bound role actions (`role.action`) keep their old rule (written).
+- #1475: a call through a role (`call.role`) or of an action value (`call.fn`) checks the receiver before its
+  arguments, as a direct call does. Two runtime intrinsics: `okkama.object.ready(role ref, action name)` at a call
+  through a role some object handing out `self` declares (`Ctx::pending_roles`, from `thir::escapes_self`), and
+  `okkama.closure.ready(action value)` at every action-value call when some body makes a bound action of such an
+  object or through such a role (`Ctx::pending_bound`). Its helpers are the functions of the bound actions that may
+  carry an unfinished receiver (a method of an object with `$pending`, a bound role thunk), filled when every body
+  is lowered; then the checks no specialized object with `$pending` can meet are removed
+  (`lowering::settle_ready_checks`). Programs without such objects (all of examples/, std's web stack) get none. The runtime reads `$pending` by descriptor (`Resources::pending`, #1308) and fails with the direct
+  call's text; the action name of a bound action is its function symbol's last segment before `#`
+  (`Node.read#1`, `member.read#3`). A role call on a receiver already known as an object uses `check_constructed`.
+  Not taken: a hidden role slot (changes every role table), a new SPB instruction (format change), a check when the
+  bound action is made (refuses a valid stored-for-later bound action).
+- #1477: classified as a clear rule, not open: #215's approved design (owner, 2026-11-08) reads "an exactly matching
+  right operand type and no implicit conversion", as std/operators.ok and Bible 14.7. The right operand of an
+  operator on an object may not reach the declared operand type by `RoleWrap`, `RoleNarrow` or `Box`; retagging an
+  untyped `[]`/`[:]` and settling a successor (`Take`, `Handoff`) are not conversions. Book 22.3 said "checked like
+  any argument"; it now states the exact rule (EN, RU).
+
 ## `none` is never a binding; a rebind takes the binding names (#1471, 2026-12-12; coordinator's ruling, settled by me)
 
 - `none` stays a member name only: enum cases (`Maybe.none`, `enum E = (none)`), `has` fields, `^field`, shorthand

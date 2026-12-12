@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.invariant.escaped-self-bound-call-before-arguments",
+  "title": "a call of a bound action on an unfinished receiver fails before its arguments",
+  "purpose": "The construct is invalid and must not complete.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.CONSTRUCTOR-INVARIANTS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "start\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.2",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.10"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1475 from the cited contract text",
+    "expected_basis": "Bible 12.10: the run time rejects a call on a receiver whose construction is pending before evaluating its arguments, also through a bound action (#1475). The argument's write must not happen."
+  },
+  "status": "mandatory"
+}

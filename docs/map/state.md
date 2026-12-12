@@ -62,6 +62,22 @@ Worktree p-080-1474, target t-080-1474. Rules in decisions.md (top).
   key_depth_tests.rs (self, two-object, cycle under a 100000 chain, shared deep DAG accepted); t/lang/
   self-holding-keys.ok; OCS L05.map.key-holds-itself-fails. Bible 16.9 EN/RU.
 
+## #1473, #1475, #1477 and lower-case cap names — feature/1473 (2026-12-12, ready for review; base release/080 7d400d39a)
+
+Worktree p-080-1473, target t-080-1473. Rules in decisions.md (top).
+- #1473: the boundary obligation is a flag of the action type (`ActionTy::written`), so an untyped alias, an
+  element, a branch or a generic result of an untyped bound action is refused when called; a typed `let`,
+  parameter, field, result or element type is the boundary.
+- #1475: `call.role` and `call.fn` check an unfinished receiver before their arguments (intrinsics
+  `okkama.object.ready`, `okkama.closure.ready` in sparrow-core); emitted only where an object with `$pending` can
+  be reached, so programs without one (all of examples/) are unchanged.
+- #1477: classified clear by #215's ruling ("exactly matching right operand type"); a right operand wrapped into a
+  role, narrowed or boxed into `any` is refused. Book 22.3 (EN, RU), Bible 14.7 and 18.5 (EN, RU), agents 3.5.
+- OCS: L03.bound.untyped-alias/element-call-rejected (+ controls), L04.invariant.escaped-self-{role,bound}-call-
+  before-arguments, L04.operators.right-operand-{role-wrap,any-box}-rejected (+ controls), L04.caps.lowercase-name.
+- Corpus scan (std, examples, Bible examples, bench, compiler corpus): nothing relied on the old behaviour; only the
+  intended 18-bound-rejected example is refused, as before.
+
 ## Release 0.7.10 (2026-12-12) — release/0710
 
 The last engineering release before 0.8.0 (the first stable). Runtime and performance board (#457, #1173, #1183–#1186,
