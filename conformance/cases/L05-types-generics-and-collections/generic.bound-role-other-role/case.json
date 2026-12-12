@@ -1,0 +1,57 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.bound-role-other-role",
+  "title": "a reference of another role is rejected for a role bound, even when some object does both roles",
+  "purpose": "The construct is invalid and must not complete: T would be Counted, which is not Named; that Both does Counted and Named says nothing about the OnlyCounted behind the value.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.BOUNDS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 35
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4",
+    "#1456"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1456 (Bible sync finding F1, #1428)",
+    "expected_basis": "#1456: a role type satisfies a bound only by being that role (roles declare no other roles), never through the set of objects that do both; before the fix the program compiled and failed at run time with \"Value must be Named, got Counted\". Stage check: settled by running okkama check."
+  },
+  "status": "mandatory",
+  "control_of": "L05.generic.bound-role-other-role.control"
+}
