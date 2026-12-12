@@ -1,0 +1,57 @@
+module t v1.0.0;
+
+// t/lang: #1476 — `Node -> Link.via(Node)` is a key type (#1461), and a
+// constructor that stores `self` in a field makes a Node that holds itself.
+// Every key a map holds is finite, so such a value equals none of them: a
+// lookup finds nothing and ends, directly, through a variant and past the
+// walk's plain stretch (a long finite chain in front of the cycle). Putting
+// it in a map fails; that is the OCS case L05.map.key-holds-itself-fails.
+import "tap" take Tap;
+
+enum Link = (end, via(node is Node));
+
+object Node {
+    has link is Link;
+
+    Node() {
+        link = Link.via(self);
+    }
+
+    Node(:link);
+
+    next() is Link {
+        link;
+    }
+}
+
+object Build {
+    Build();
+
+    // `n` nodes in front of `tail`.
+    before(tail is Node, n is int) is Node {
+        (0..n).reduce(tail) -> rest, i {
+            Node(link: Link.via(rest));
+        };
+    }
+}
+
+main() is int {
+    let t = Tap(8);
+    let build = Build();
+    let end = Node(link: Link.end);
+    let nodes = [end: "end", Node(link: Link.via(end)): "one"];
+    let links = [Link.end: "end", Link.via(end): "one"];
+    let looped = Node();
+    t = t.is(nodes[looped] else "absent", "absent", "a node that holds itself is no key in the map");
+    t = t.ok(!nodes.has(looped), "has() says no");
+    t = t.is(links[Link.via(looped)] else "absent", "absent", "nor is a variant that holds it");
+    t = t.ok(!links.has(looped.next()), "nor its own link");
+    let long = build.before(looped, 5000);
+    t = t.is(nodes[long] else "absent", "absent", "a long chain in front of the cycle ends too");
+    let deep = build.before(end, 5000);
+    let far = [deep: "far"];
+    t = t.is(far[build.before(end, 5000)] else "absent", "far", "a long finite chain is still a key");
+    t = t.is(far[long] else "absent", "absent", "and differs from the looped one");
+    t = t.is(nodes[Node(link: Link.via(end))] else "absent", "one", "finite keys are found as before");
+    t.done();
+}

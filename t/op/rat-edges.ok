@@ -6,7 +6,7 @@ module t v1.0.0;
 import "tap" take Tap;
 
 main() is int {
-    let t = Tap(38);
+    let t = Tap(46);
     // Signs and canonical forms.
     t = t.is(rat(0, -5).string(), "0", "zero is 0/1 whatever the denominator's sign");
     t = t.is((1 / 3 - 1 / 3).string(), "0", "a difference that cancels is canonical zero");
@@ -46,7 +46,18 @@ main() is int {
     t = t.is(((rat(max, 1) + 1.rat()) - 1.rat()).string(), "9223372036854775807", "back inside 64 bits");
     t = t.is((rat(max, 1) + 1.rat()).int(), max + 1, "a big rat converts to a big int");
     // Conversions.
-    t = t.is((1 / 3).float(), 0.3333333333333333, "rat.float() rounds half-even through 34 digits");
+    t = t.is((1 / 3).float(), 0.3333333333333333, "rat.float() is the nearest binary64");
+    // #1474: one rounding, ties to even. Just above the midpoint between 1
+    // and 1 + 2^-52 goes up (34 decimal digits first gave 1.0).
+    let p53 = (2).pow(53);
+    t = t.is((rat(p53 + 1, p53) + rat(1, (10).pow(40))).float(), 1.0000000000000002, "just past a midpoint rounds up");
+    t = t.is(rat(p53 + 1, p53).float(), 1.0, "a midpoint keeps the even neighbour below");
+    t = t.is(rat(p53 + 3, p53).float(), 1.0000000000000004, "a midpoint keeps the even neighbour above");
+    t = t.is(rat(-p53 - 1, p53).float(), -1.0, "and so does a negative one");
+    t = t.is(rat(1, (2).pow(1074)).float(), 5e-324, "the smallest subnormal");
+    t = t.is(rat(3, (2).pow(1076)).float(), 5e-324, "three quarters of it rounds up to it");
+    t = t.is(rat(1, (2).pow(1075)).float(), 0.0, "half of it ties to zero");
+    t = t.is(rat((10).pow(308) * 17 + 3, 10).float(), 1.7e308, "a large exponent");
     t = t.is((-2.5e-7).rat().string(), "-1/4000000", "float.rat() of a small negative");
     t = t.is(0.1.rat(), rat(1, 10), "float.rat() takes the decimal value");
     t = t.is(rat(max, 2).numerator(), max, "numerator of a 64-bit value");

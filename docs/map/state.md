@@ -44,6 +44,23 @@ Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
 - #1472 (same branch, own commit): `self.none = …` parses as a field bind (`is_member_field_bind` takes a `none` field;
   `self.` uses `consume_member_identifier`); `^none = …` already parsed. Tests: parser_statements, analysis; OCS
   `L04.field.named-none` (OBJ.FIELDS boundary, SUCC.DECL normal).
+## #1474 and #1476 — feature/1474 (2026-12-12, ready for review; base release/080 6fc8babae)
+
+Worktree p-080-1474, target t-080-1474. Rules in decisions.md (top).
+- #1474: `Rat::to_float` (okkama-runtime-core rat.rs, the one path of `x.float()`, `float(x)`, the cvt on both
+  engines and constant folding) rounds the exact fraction once to binary64, ties to even: big-int quotient with
+  55–56 bits plus a sticky bit, subnormals at 2⁻¹⁰⁷⁴, a signed zero below half of it, the existing error at or past
+  f64::MAX + half ulp; |n|, d ≤ 2⁵³ take the IEEE quotient. Unit tests: ticket value, ties near 1 and below a
+  power of two, subnormals, the carry into the smallest normal, the overflow midpoint; differential against
+  Rust's f64 parse (4000 decimals), exact float midpoints ±2⁻¹²⁰⁰, and a big-int nearest check on random big
+  fractions. t/op/rat-edges.ok; OCS L02.cast.rat-float-nearest, L02.cast.rat-float-overflow-fails. Bible 5.7.
+- #1476: verified by running (debug and release, JIT and SPARROW_CORE_INTERPRET=1): `[n: 1]` with
+  `Node() { link = Link.via(self); }` never ended (killed at 20 s, constant memory: the pending stack held one
+  object). `==` already ended (visited pairs), true for two such nodes. Fix in sparrow-core ops.rs: the key check
+  walks plainly up to 4096 objects, then again keeping the path, and refuses an object that holds itself
+  (`map key must be a finite value: …`); a lookup (`m[k] else d`, `has`) answers absent. Unit test in
+  key_depth_tests.rs (self, two-object, cycle under a 100000 chain, shared deep DAG accepted); t/lang/
+  self-holding-keys.ok; OCS L05.map.key-holds-itself-fails. Bible 16.9 EN/RU.
 
 ## Release 0.7.10 (2026-12-12) — release/0710
 

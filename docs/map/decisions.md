@@ -33,6 +33,17 @@ the session's memory; older rulings live in the commits and tickets named.
   `… (N more characters)`. The printed report and the embedder's `Uncaught::message` cut alike. No existing limit
   fitted (test output capture is 64 KiB of a stream, in okkama-cli). The program's own `e.text()` is never cut, and
   `inspect` of a failure value is not a report.
+## rat to float rounds once; a key that holds itself is refused (#1474, #1476, 2026-12-12; tickets, settled by me)
+
+- `rat.float()` / `float(rat)` is the nearest binary64 to the exact fraction, ties to even, one rounding (no
+  34-digit decimal step); below half the smallest subnormal it is a zero with the fraction's sign; at or past
+  f64::MAX plus half its ulp it fails as before (`Cannot convert rat to float: …`). One implementation,
+  `okkama_runtime_core::rat::Rat::to_float`, serves every engine.
+- Early self can make an object that holds itself (`Node() { link = Link.via(self); }`), so not every value of a
+  key type is a finite tree. Such a value is no key: inserting it fails at run time (`map key must be a finite
+  value: this object holds itself …`); looking it up answers absent, since every stored key is finite. The
+  compiler still accepts the program (refusing early self into a key-typed field would be a language change;
+  not taken). Value `==` is unchanged (visited pairs, two self-holding nodes compare equal).
 
 ## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
 

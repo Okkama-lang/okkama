@@ -253,52 +253,13 @@ impl Rat {
         divide(&self.num, &self.den).expect("positive denominator").0
     }
 
-    /// Как `BigDecimal.divide(MathContext.DECIMAL128).doubleValue()`: частное,
-    /// округлённое до 34 значащих цифр (half even), затем ближайшее binary64.
+    /// The nearest binary64 to the exact fraction, ties to even (#1474):
+    /// one rounding, never through an intermediate decimal. Below half the
+    /// smallest subnormal the result is a zero with the fraction's sign; at
+    /// or past `f64::MAX` plus half its ulp there is no finite value, and
+    /// that is the error.
     pub fn to_float(&self) -> Result<f64> {
-        let result = if self.num.is_zero() {
-            0.0
-        } else {
-            let magnitude = if self.num.is_negative() {
-                self.num.negated()
-            } else {
-                self.num.clone()
-            };
-            let digits = |value: &IntValue| value.to_string().len() as i64;
-            // Ищем k: 10^33 <= |n| * 10^k / d < 10^34.
-            let mut k = 33 - (digits(&magnitude) - digits(&self.den));
-            let low = pow10(33);
-            let (quotient, rest, divisor) = loop {
-                let (scaled, divisor) = if k >= 0 {
-                    (multiply(&magnitude, &pow10(k as u32)), self.den.clone())
-                } else {
-                    (magnitude.clone(), multiply(&self.den, &pow10((-k) as u32)))
-                };
-                let (quotient, rest) = divide(&scaled, &divisor).expect("positive divisor");
-                if compare(&quotient, &low).is_lt() {
-                    k += 1;
-                } else if quotient.to_string().len() > 34 {
-                    k -= 1;
-                } else {
-                    break (quotient, rest, divisor);
-                }
-            };
-            let twice = multiply(&rest, &IntValue::from_i64(2));
-            let odd = || !divide(&quotient, &IntValue::from_i64(2)).expect("two").1.is_zero();
-            let quotient = match compare(&twice, &divisor) {
-                Ordering::Greater => add(&quotient, &one()),
-                Ordering::Equal if odd() => add(&quotient, &one()),
-                _ => quotient,
-            };
-            let sign = if self.num.is_negative() { "-" } else { "" };
-            format!("{sign}{quotient}e{}", -k)
-                .parse::<f64>()
-                .expect("decimal text is a float")
-        };
-        if !result.is_finite() {
-            return Err("Cannot convert rat to float: expected a finite binary64 value".into());
-        }
-        Ok(result)
+        nearest_binary64(self).ok_or_else(|| "Cannot convert rat to float: expected a finite binary64 value".into())
     }
 
     /// Усечение к нулю, затем 0..255; `context` — номер операнда `@byte()`.
@@ -315,6 +276,94 @@ impl Rat {
                 }
             })
     }
+}
+
+/// `num/den` rounded once to binary64, ties to even; `None` when it rounds
+/// to infinity.
+///
+/// When both parts are exact in binary64 (|n|, d ≤ 2⁵³) their IEEE quotient is
+/// already the correctly rounded one. Otherwise the magnitude is scaled by
+/// `2^shift` so that the integer quotient `q` has 55 or 56 bits; `q`, the
+/// sticky bit (a nonzero remainder) and the exponent then decide the one
+/// rounding, at the precision of a normal number (53 bits) or of a
+/// subnormal (fewer, the last bit worth 2⁻¹⁰⁷⁴).
+fn nearest_binary64(value: &Rat) -> Option<f64> {
+    use num_bigint::BigUint;
+    use num_traits::{ToPrimitive, Zero};
+    const EXACT: u64 = 1 << 53;
+    if value.num.is_zero() {
+        return Some(0.0);
+    }
+    if let Some((n, d)) = small_parts(value)
+        && n.unsigned_abs() <= EXACT
+        && d.unsigned_abs() <= EXACT
+    {
+        return Some(n as f64 / d as f64);
+    }
+    let negative = value.num.is_negative();
+    let num = value.num.as_big();
+    let den = value.den.as_big();
+    let (num, den): (&BigUint, &BigUint) = (num.as_bigint().magnitude(), den.as_bigint().magnitude());
+    // 2^(e-1) < num/den < 2^(e+1).
+    let e = num.bits() as i64 - den.bits() as i64;
+    let sign = if negative { 1u64 << 63 } else { 0 };
+    // At or past 2^1024 (e - 1 >= 1024): no finite value.
+    if e > 1024 {
+        return None;
+    }
+    if e < -1075 {
+        // Below 2⁻¹⁰⁷⁵ (e + 1 <= -1075), half the smallest subnormal: a signed zero.
+        return Some(f64::from_bits(sign));
+    }
+    let shift = 55 - e;
+    let (q, rest) = if shift >= 0 {
+        let scaled: BigUint = num << shift as usize;
+        (&scaled / den, scaled % den)
+    } else {
+        let scaled: BigUint = den << (-shift) as usize;
+        (num / &scaled, num % &scaled)
+    };
+    let q = q.to_u64().expect("the quotient has at most 56 bits");
+    let sticky = !rest.is_zero();
+    let width = 64 - i64::from(q.leading_zeros());
+    // num/den lies in [2^top, 2^(top+1)).
+    let top = width - 1 - shift;
+    // The exponent of the result's last bit: 52 below the top for a normal
+    // number, never below the subnormals' 2⁻¹⁰⁷⁴.
+    let last = (top - 52).max(-1074);
+    let drop = last + shift;
+    debug_assert!(drop >= 2);
+    if drop > width {
+        // Below half the last bit (q < 2^width <= half): a signed zero.
+        return Some(f64::from_bits(sign));
+    }
+    // 2 <= drop <= width <= 56.
+    let drop = drop as u32;
+    let mut mantissa = q >> drop;
+    let rest_bits = q & ((1u64 << drop) - 1);
+    let half = 1u64 << (drop - 1);
+    let up = rest_bits > half || (rest_bits == half && (sticky || mantissa & 1 == 1));
+    if up {
+        mantissa += 1;
+    }
+    let mut last = last;
+    if mantissa == EXACT {
+        // The carry made it 2^53 ulps: one bit wider, the next exponent.
+        mantissa >>= 1;
+        last += 1;
+    }
+    let bits = if mantissa < 1 << 52 {
+        // A subnormal: the exponent field is zero.
+        debug_assert_eq!(last, -1074);
+        mantissa
+    } else {
+        let biased = last + 52 + 1023;
+        if biased >= 2047 {
+            return None;
+        }
+        ((biased as u64) << 52) | (mantissa - (1 << 52))
+    };
+    Some(f64::from_bits(sign | bits))
 }
 
 impl fmt::Display for Rat {
@@ -425,6 +474,203 @@ mod tests {
                 let expected = compare(&multiply(&x.num, &y.den), &multiply(&y.num, &x.den));
                 assert_eq!(x.compare(y), expected, "{x} <=> {y}");
             }
+        }
+    }
+
+    fn big_rat(num: &str, den: &str) -> Rat {
+        Rat::new(&IntValue::parse(num).unwrap(), &IntValue::parse(den).unwrap()).unwrap()
+    }
+
+    fn two_pow(exponent: u32) -> IntValue {
+        IntValue::from_big(crate::bignum::Big::from_u64(2).power(exponent))
+    }
+
+    /// `2^exponent` as a fraction, for either sign of the exponent.
+    fn pow2(exponent: i32) -> Rat {
+        if exponent >= 0 {
+            Rat::normalized(two_pow(exponent as u32), one())
+        } else {
+            Rat::normalized(one(), two_pow(exponent.unsigned_abs()))
+        }
+    }
+
+    /// The exact value of a finite float, as a fraction (not through text).
+    fn exact(value: f64) -> Rat {
+        let bits = value.to_bits();
+        let biased = ((bits >> 52) & 0x7ff) as i32;
+        let fraction = bits & ((1 << 52) - 1);
+        let (mantissa, exponent) =
+            if biased == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased - 1075) };
+        let magnitude = Rat::normalized(IntValue::from_i128(i128::from(mantissa)), one()).mul(&pow2(exponent));
+        if value.is_sign_negative() { magnitude.neg() } else { magnitude }
+    }
+
+    fn distance(a: &Rat, b: &Rat) -> Rat {
+        let d = a.sub(b);
+        if d.sign() < 0 { d.neg() } else { d }
+    }
+
+    /// An independent check of the conversion (#1474): `got` is no farther
+    /// from `r` than either neighbour, and a tie keeps the even mantissa;
+    /// an error means `r` is at least `f64::MAX` plus half its ulp.
+    fn check_nearest(r: &Rat) {
+        let got = r.to_float();
+        let negative = r.sign() < 0;
+        let magnitude = if negative { r.neg() } else { r.clone() };
+        let limit = exact(f64::MAX).add(&pow2(970));
+        let Ok(got) = got else {
+            assert!(magnitude.compare(&limit).is_ge(), "{r}: error below the overflow limit");
+            return;
+        };
+        assert!(magnitude.compare(&limit).is_lt(), "{r}: {got} past the overflow limit");
+        assert_eq!(got.is_sign_negative(), negative, "{r}: sign of {got}");
+        let got = got.abs();
+        let here = distance(&magnitude, &exact(got));
+        let bits = got.to_bits();
+        let mut neighbours = vec![if got == f64::MAX { pow2(1024) } else { exact(f64::from_bits(bits + 1)) }];
+        if bits > 0 {
+            neighbours.push(exact(f64::from_bits(bits - 1)));
+        }
+        for neighbour in neighbours {
+            let there = distance(&magnitude, &neighbour);
+            match here.compare(&there) {
+                Ordering::Less => {}
+                Ordering::Equal => assert_eq!(bits & 1, 0, "{r}: a tie must keep the even mantissa, got {got:e}"),
+                Ordering::Greater => panic!("{r}: {got:e} is not the nearest (neighbour {neighbour})"),
+            }
+        }
+    }
+
+    /// #1474: the exact quotient, rounded once. The ticket's value is just
+    /// above the midpoint between 1 and 1 + 2⁻⁵²; through 34 decimal digits it
+    /// rounded to 1.0.
+    #[test]
+    fn rat_to_float_rounds_once_to_the_nearest_binary64() {
+        let ticket = big_rat("9007199254740993", "9007199254740992")
+            .add(&Rat::normalized(one(), pow10(40)));
+        assert_eq!(ticket.to_float().unwrap(), 1.000_000_000_000_000_2);
+        check_nearest(&ticket);
+        // Ties to even around 1: (2⁵³ + 1)/2⁵³ stays 1, (2⁵³ + 3)/2⁵³ goes up.
+        let ulp = f64::EPSILON;
+        assert_eq!(big_rat("9007199254740993", "9007199254740992").to_float().unwrap(), 1.0);
+        assert_eq!(big_rat("9007199254740995", "9007199254740992").to_float().unwrap(), 1.0 + 2.0 * ulp);
+        assert_eq!(big_rat("-9007199254740993", "9007199254740992").to_float().unwrap(), -1.0);
+        // Just below the tie goes down; just above goes up.
+        let below = big_rat("9007199254740993", "9007199254740992").sub(&Rat::normalized(one(), pow10(60)));
+        assert_eq!(below.to_float().unwrap(), 1.0);
+        // Below a power of two the ulp is half as wide: 1 - 2⁻⁵⁴ is a tie
+        // between 1 - 2⁻⁵³ (odd) and 1 (even).
+        assert_eq!(one_minus(54).to_float().unwrap(), 1.0);
+        assert_eq!(one_minus(53).to_float().unwrap(), 1.0 - ulp / 2.0);
+        assert_eq!(one_minus(55).to_float().unwrap(), 1.0);
+        // Subnormals: 2⁻¹⁰⁷⁴ is the smallest; half of it ties to zero, just
+        // above half rounds up, 3/4 of it rounds up, 3/2 of it ties to 2.
+        let tiny = f64::from_bits(1);
+        assert_eq!(pow2(-1074).to_float().unwrap(), tiny);
+        assert_eq!(pow2(-1075).to_float().unwrap().to_bits(), 0);
+        assert_eq!(pow2(-1075).neg().to_float().unwrap().to_bits(), (-0.0f64).to_bits());
+        assert_eq!(pow2(-1075).add(&pow2(-1200)).to_float().unwrap(), tiny);
+        assert_eq!(pow2(-1076).mul(&Rat::normalized(IntValue::from_i64(3), one())).to_float().unwrap(), tiny);
+        assert_eq!(pow2(-1075).mul(&Rat::normalized(IntValue::from_i64(3), one())).to_float().unwrap(), 2.0 * tiny);
+        assert_eq!(pow2(-5000).to_float().unwrap().to_bits(), 0);
+        assert_eq!(pow2(-1022).to_float().unwrap(), f64::MIN_POSITIVE);
+        // The largest subnormal plus half its ulp ties up to the smallest normal.
+        let carry = exact(f64::from_bits((1 << 52) - 1)).add(&pow2(-1075));
+        assert_eq!(carry.to_float().unwrap(), f64::MIN_POSITIVE);
+        // The top: f64::MAX, then MAX + half ulp is a tie that rounds to
+        // infinity (the odd mantissa goes up), which is the error.
+        assert_eq!(exact(f64::MAX).to_float().unwrap(), f64::MAX);
+        let half_past = exact(f64::MAX).add(&pow2(970));
+        assert!(half_past.to_float().is_err());
+        assert_eq!(half_past.sub(&pow2(-10)).to_float().unwrap(), f64::MAX);
+        assert!(half_past.neg().sub(&pow2(-10)).to_float().is_err());
+        assert_eq!(half_past.neg().add(&pow2(-10)).to_float().unwrap(), -f64::MAX);
+        assert!(pow2(5000).to_float().is_err());
+        assert_eq!(pow2(1023).to_float().unwrap(), 2f64.powi(1023));
+        for r in [ticket, below, carry, half_past, pow2(-1075), pow2(1023)] {
+            check_nearest(&r);
+            check_nearest(&r.neg());
+        }
+    }
+
+    fn one_minus(exponent: i32) -> Rat {
+        Rat::normalized(one(), one()).sub(&pow2(-exponent))
+    }
+
+    /// #1474, differential: a decimal `D·10^k` built as a fraction converts
+    /// exactly as Rust's `f64` parse of the same text (correctly rounded);
+    /// any fraction passes the big-integer nearest check.
+    #[test]
+    fn rat_to_float_agrees_with_independent_conversions() {
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for round in 0..4000 {
+            let length = 1 + (next() % 40) as usize;
+            let mut digits: String = (0..length).map(|_| char::from(b'0' + (next() % 10) as u8)).collect();
+            if round % 5 == 0 {
+                // A run of nines or zeros sits on or near a halfway point.
+                let filler = if next() % 2 == 0 { '9' } else { '0' };
+                digits.push_str(&filler.to_string().repeat(20));
+                digits.push(char::from(b'1' + (next() % 9) as u8));
+            }
+            let exponent = (next() % 700) as i32 - 350 - if round % 7 == 0 { 600 } else { 0 };
+            let negative = next() % 2 == 0;
+            let text = format!("{}{digits}e{exponent}", if negative { "-" } else { "" });
+            // A rational zero has no sign.
+            let expected = if text.parse::<f64>().unwrap() == 0.0 && digits.bytes().all(|b| b == b'0') {
+                0.0
+            } else {
+                text.parse::<f64>().unwrap()
+            };
+            let digits = IntValue::from_decimal_digits(&digits).unwrap();
+            let digits = if negative { digits.negated() } else { digits };
+            let r = if exponent >= 0 {
+                Rat::normalized(multiply(&digits, &pow10(exponent as u32)), one())
+            } else {
+                Rat::normalized(digits, pow10(exponent.unsigned_abs()))
+            };
+            match r.to_float() {
+                Ok(got) => assert_eq!(got.to_bits(), expected.to_bits(), "{text}"),
+                Err(_) => assert!(expected.is_infinite(), "{text}"),
+            }
+        }
+        // Halfway points of random floats, exactly: m·2^e + 2^(e-1).
+        for _ in 0..2000 {
+            let bits = next() & !(1 << 63);
+            let value = f64::from_bits(bits);
+            if !value.is_finite() || value == f64::MAX {
+                continue;
+            }
+            let next_up = f64::from_bits(bits + 1);
+            let middle = exact(value).add(&exact(next_up)).mul(&Rat::normalized(one(), IntValue::from_i64(2)));
+            let even = if bits & 1 == 0 { value } else { next_up };
+            assert_eq!(middle.to_float().unwrap().to_bits(), even.to_bits(), "{middle}");
+            check_nearest(&middle);
+            let nudge = pow2(-1200);
+            assert_eq!(middle.add(&nudge).to_float().unwrap(), next_up);
+            assert_eq!(middle.sub(&nudge).to_float().unwrap(), value);
+        }
+        // Arbitrary fractions with big parts, checked against the neighbours.
+        for _ in 0..1500 {
+            let (a, b) = (1 + next() % 20, 1 + next() % 20);
+            let mut part = |words: u64| {
+                let mut v = IntValue::from_i64(0);
+                for _ in 0..words {
+                    v = add(&multiply(&v, &IntValue::from_i128(1 << 64)), &IntValue::from_i128(i128::from(next())));
+                }
+                if v.is_zero() { one() } else { v }
+            };
+            let r = Rat::normalized(part(a), part(b));
+            check_nearest(&r);
+            check_nearest(&r.neg());
+        }
+        for &(n, d) in &[(1, 3), (2, 3), (1, 10), (i64::MAX, 3), (i64::MIN, 7), (9_007_199_254_740_993, 1)] {
+            check_nearest(&rat_parts(n, d));
         }
     }
 
