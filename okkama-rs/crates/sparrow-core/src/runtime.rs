@@ -206,6 +206,11 @@ pub struct Runtime {
     /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
     /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
     pub emulated_workers: bool,
+    /// #1396: bumped wherever a frame the end proved its own may stop being so (`Runtime::end_changed`): the end's
+    /// memo (`end_memo`) holds for one value of it.
+    pub(crate) end_epoch: u64,
+    /// #1396: the frames the program's end proved its own (`of_the_end`), with its switches and step count.
+    pub(crate) end_memo: Box<crate::tasks::EndMemo>,
 }
 
 /// Budget state of the current run.
@@ -554,6 +559,8 @@ impl Runtime {
             roots: Vec::new(),
             fatal: None,
             uncaught: None,
+            end_epoch: 0,
+            end_memo: Box::new(crate::tasks::EndMemo::new()),
         })
     }
 
@@ -573,6 +580,8 @@ impl Runtime {
     #[inline(never)]
     fn collect_at_safepoint(&mut self, frame: u64, ctx: &Ctx, extra: &[(Word, Repr)]) {
         self.count(|_| "gc collection".into());
+        // #1396: a frame's cell may be reused after this: the end's memo is stale.
+        self.end_changed();
         let started = self.heap.allocations.is_some().then(crate::clock::Instant::now);
         self.prune_spawned();
         #[cfg(feature = "jit")]
@@ -728,8 +737,12 @@ impl Runtime {
                     ])
             })
             .collect();
+        // #1396: the end's walks, when it asked any.
+        let end_steps = self.end_memo.steps.get();
+        let end_walks = (end_steps > 0).then(|| (crate::tasks::END_WALK_STEPS_STAT.to_string(), end_steps));
         let mut entries: Vec<_> = stats
             .iter()
+            .chain(end_walks.iter().map(|(k, v)| (k, v)))
             .chain(extra.iter().map(|(k, v)| (k, v)))
             .chain(helpers.iter().map(|(k, v)| (k, v)))
             .chain(allocations.iter().map(|(k, v)| (k, v)))
@@ -1377,7 +1390,7 @@ impl Runtime {
             let mut closed = primary;
             if ctx.status == OK {
                 // #1367: the end of the program; what it gives up is never resumed (`tasks::End`, `of_the_end`).
-                let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+                let mut end = self.end_new();
                 let awaited;
                 (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, &mut end);
                 if awaited {
@@ -1768,7 +1781,7 @@ mod layout_tests {
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5944;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6272;
+    const PINNED_SIZE: usize = 6288;
 }
 
 #[cfg(test)]

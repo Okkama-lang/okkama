@@ -55,6 +55,11 @@ pub fn drive(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word) -> bool {
             }
         }
     };
+    // #1396: a listener that does not await (a collection, a stream) settles while still listed as a waiter of inputs
+    // that run on: the end's memo is stale.
+    if matches!(step, Done(_) | Failed(_)) && tasks::get(frame, FLAGS) & tasks::INBOX != 0 {
+        runtime.end_changed();
+    }
     match step {
         Pending => {
             tasks::set(frame, FLAGS, tasks::get(frame, FLAGS) | PARKED);
