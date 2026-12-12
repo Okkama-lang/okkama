@@ -17,6 +17,23 @@ Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
   arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
   Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
   ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+## #1460 — feature/1460 (2026-12-12, ready for review)
+
+Worktree p-0710-1460, target t-0710-1460, base release/0710 e34cea2bd. `Port` and `TcpConnecting` take their
+clock from the caller in std's form, `clock is Timing = SystemClock()` (decisions.md, #1460): Port hands it to
+every deadline and `Before` (ask, hello, write, answer, stderr drain); `TcpConnecting(host:, …, clock:)` staggers
+the race on it, and `TcpEndpointRace(origins, clock:)` / `TcpRacing(origins, clock:)` gained the same default.
+SMTP passes its clock. Callers elsewhere keep compiling through the default. Bible 21.5.3 (EN/RU) and the Book's
+TCP line name the clock.
+
+- Tests: "a port's timeouts run on the clock it was given" (ManualClock, one-hour timeout fired by `advance`,
+  bounded by a 10 s real-clock `Within`); "a host's addresses are staggered on the clock the caller gives" (a
+  recording fake `Timing`, the second attempt asks it for 250 ms). Mutations red: Port's answer wait and its
+  deadline on `SystemClock()` → IncompatibleClock; the race on `SystemClock()` → no wait recorded.
+- Checks: module tests ×10 on JIT and interpreter (port, tcp, tcp_racing, smtp_session); t/ both engines;
+  examples 76/76; micro check 779; Bible `--check`; std inventory current (no public declaration changed);
+  `cargo test -p okkama-cli` 690 passed; OCS full-release 1820/1820 on JIT and interpreter; `ocs validate`.
+  Start-up of a program importing net/tcp and os/port: instructions unchanged (29.86M → 29.85M, median of 5).
 
 ## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
 

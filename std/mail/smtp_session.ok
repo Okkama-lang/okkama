@@ -692,7 +692,8 @@ hidden object SmtpOpening {
             TcpConnecting(
                 host: settings.host(),
                 port: settings.port(),
-                resolver: settings.resolver()
+                resolver: settings.resolver(),
+                clock: settings.clock()
             ).connection();
         };
         let bounded is Within<TcpConnection> = Within(

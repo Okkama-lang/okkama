@@ -17,6 +17,18 @@ the session's memory; older rulings live in the commits and tickets named.
   allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
   the right's variant type as its expected type, as the right one does from the left. Only the checking order
   changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+## std objects take their clock from the caller: `Port`, `TcpConnecting` (#1460, 2026-12-12; settled by me)
+
+- The form is std's existing one: a public entry point takes `clock is Timing = SystemClock()` as its last named
+  parameter (as `HttpClient`, `HttpServer`, `MemoryCookieJar`, `JwtToken`, `Now`, `Today`); a hidden object takes
+  `clock is Timing` required. No body in std/os/port.ok or the racing path of std/net/tcp.ok makes a
+  `SystemClock()`; every deadline and its `Before` read the one clock, so a `ManualClock` drives them.
+- `Port(command:, instances:, frame_limit:, clock:)` hands its clock to `PortHelper`, `PortSession` and
+  `PortWaiter` (hello wait, write, answer, the 200 ms drain of stderr).
+- `TcpConnecting` takes `clock:` only in its `host:` constructor, the one that races addresses; the field is
+  `@Timing`, empty for the single-address constructors, which have nothing to stagger (no unused parameter on
+  them). `TcpEndpointRace(origins, clock:)` and `TcpRacing(origins, clock:)` gained the defaulted clock too;
+  SMTP passes its settings' clock to `TcpConnecting(host:)`. Postgres has no clock and keeps the default.
 
 ## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
 

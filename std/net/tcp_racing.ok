@@ -9,7 +9,7 @@ import "net/tcp" take TcpConnection, TcpOptions, TcpEndpointRace, InvalidTcpRace
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "collections/sequence" take Sequencing;
-import "time/clock" take Timing;
+import "time/clock" take Timing, SystemClock;
 import "time/duration" take Duration;
 
 // Happy Eyeballs (RFC 8305): attempts on several addresses, started a stagger
@@ -17,9 +17,10 @@ import "time/duration" take Duration;
 object TcpRacing {
     has race is TcpEndpointRace;
 
-    // Races origins with the default stagger.
-    TcpRacing(origins is Sequencing<IpEndpoint>) {
-        race = TcpEndpointRace(origins);
+    // Races origins with the default stagger on clock (the system's unless
+    // given).
+    TcpRacing(origins is Sequencing<IpEndpoint>, clock is Timing = SystemClock()) {
+        race = TcpEndpointRace(origins: origins, clock: clock);
     }
 
     // Races origins delay apart with options on clock.
