@@ -20,7 +20,12 @@ ghcr.io/okkama-lang/okkama:0.8.0 (run 49017817127, `--version` = okkama 0.8.0); 
 the book checks: #1470–#1479, #1482 (fuzz lock). Site (#1430): branch feat/home-080 in okkama-site, all v0.8.0 download
 links exist, VSIX sha256 matches, Dev Stack Dockerfile built on the real 0.8.0 image and runs the page's main.ok; the
 merge into the site's develop (= production) waits for the owner's review.
-Next: SDK 0.1.1 on crates.io (owner's token), the «парадный» run, the devil books check on leftover tokens.
+SDK 0.1.1 on crates.io (2026-12-13, owner-run publish-sdk.sh from v0.8.0; registry-only smoke green). Site PR
+Okkama-lang/okkama-lang.github.io#25 merged with the owner-approved homepage text (live pages checked); #1430 closed.
+README front door: PR #1483 (docs only, into main, CI green, waits for the owner; #1484). Devil books synced to v0.8.0
+locally (private): refcheck.py, three area passes, new Codex Gigas VI.0 (anatomy of values), AUDIT-0.8.0 per book,
+PDFs rebuilt (Codex Gigas 5780 pages); findings #1485–#1492 in Hotfixes TBD.
+Next: the «парадный» run; owner decisions on #1483 merge, #1491, #1466 item 4.
 
 ## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
 
