@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1186 06-collections: int arrays as GC leaves, learned builder sizes — feature/1186 (2026-12-12)
+
+Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 (with #1185 merged). Design: Fable
+§9, CP0 okkama-docs `docs/design/0710-1186-cp0.md` (go); deviations in decisions.md.
+
+- `heap::SMALLS` (bit 31, the header's last free bit): flat Int arrays of small ints are collector leaves, found
+  by a tag scan when first marked, or born so (slice copy, flat concat, small-int sort, empty, removed/replaced).
+  Debug/stress re-scan. Switch `SPARROW_CORE_SMALLS=0`.
+- Learned builder sizes: JIT `builder.new` sites (`Jit::cold`, renamed from `batches`), hint = last length when the
+  last two agreed within 2×, results ≥ 64 only, room taken at the first push. Switch `SPARROW_CORE_BUILDER_HINTS=0`.
+- `--stats` lines: elements traced / scanned for smalls, arrays marked small, large builder buffers moved and bytes,
+  hinted room unused.
+- Counts, 06-collections, 20 repetitions (base = both switches off → default): elements traced 8 496 920 → 146 558
+  (+4 407 940 scanned once), collections 50 → 41, large-buffer moves 1060 → 106, bytes moved 104 MB → 10 MB.
+- Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
+  (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
+  window's.
+
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 
 Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map

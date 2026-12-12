@@ -923,6 +923,10 @@ pub(crate) fn concat_arrays(runtime: &mut Runtime, repr: Repr, bytes: bool, word
         items.extend_from_slice(&runtime.heap.elements(w));
     }
     let array = runtime.heap.allocate_array(repr, &items);
+    // #1186: small ints from parts that hold only small ints.
+    if words.iter().all(|&w| runtime.heap.is_smalls(w)) {
+        runtime.heap.mark_smalls(array);
+    }
     if shared_arrays() && words.len() > 1 {
         let first = crate::heap::payload(runtime.heap.header_of(words[0])) as usize;
         let last = crate::heap::payload(runtime.heap.header_of(words[words.len() - 1])) as usize;
@@ -952,6 +956,10 @@ pub(crate) fn slice_array(runtime: &mut Runtime, array: Word, start: Word, end: 
     }
     let items: Vec<Word> = runtime.heap.elements(array)[range.clone()].to_vec();
     let slice = runtime.heap.allocate_array(repr, &items);
+    // #1186: a copied range of small ints.
+    if runtime.heap.is_smalls(array) {
+        runtime.heap.mark_smalls(slice);
+    }
     // #1152: the slice's structure index from its parent's, when the parent has one.
     runtime.inherit_slice_structure(array, range, slice);
     Ok(slice)
@@ -978,7 +986,12 @@ pub(crate) fn remove_at(runtime: &mut Runtime, array: Word, index: Word) -> Resu
     let repr = element_repr(runtime, array);
     let mut items = runtime.heap.elements(array).into_owned();
     items.remove(at);
-    Ok(runtime.heap.allocate_array(repr, &items))
+    let copy = runtime.heap.allocate_array(repr, &items);
+    // #1186: small ints less one.
+    if runtime.heap.is_smalls(array) {
+        runtime.heap.mark_smalls(copy);
+    }
+    Ok(copy)
 }
 
 /// `array.replaced(index, item)`: a copy with one
@@ -997,6 +1010,8 @@ pub(crate) fn replace_at(runtime: &mut Runtime, array: Word, index: Word, item: 
     if trie_arrays() && header & crate::heap::TRIE != 0 {
         return Ok(runtime.heap.trie_set(array, at, item));
     }
+    // #1186: small ints with one small int replaced.
+    let smalls = runtime.heap.is_smalls(array) && item & 1 == 1;
     let mut items = runtime.heap.elements(array).into_owned();
     items[at] = item;
     let length = items.len();
@@ -1006,9 +1021,16 @@ pub(crate) fn replace_at(runtime: &mut Runtime, array: Word, index: Word, item: 
         }
         let copy = runtime.heap.allocate_array(repr, &items);
         runtime.heap.mark(copy, crate::heap::REPLACED);
+        if smalls {
+            runtime.heap.mark_smalls(copy);
+        }
         return Ok(copy);
     }
-    Ok(runtime.heap.allocate_array(repr, &items))
+    let copy = runtime.heap.allocate_array(repr, &items);
+    if smalls {
+        runtime.heap.mark_smalls(copy);
+    }
+    Ok(copy)
 }
 
 // ---- structural equality ----
@@ -1251,6 +1273,101 @@ pub(crate) fn builder_new(runtime: &mut Runtime, repr: Repr) -> Word {
     runtime.heap.allocate_builder(repr, 0)
 }
 
+/// #1186: a builder of the `builder.new` site `site`. It starts empty, as `builder_new`'s: its first push
+/// (`rt_builder_push`, where a builder without room goes) makes the room the site learned. A builder that stays
+/// empty (a filter that keeps nothing, the common case) allocates nothing.
+pub(crate) fn builder_learned(runtime: &mut Runtime, repr: Repr, site: u32) -> Word {
+    runtime.heap.allocate_builder_at(repr, 0, site)
+}
+
+/// #1186: a builder without room yet (its first push): the room its site learned, bounded by the cap and the
+/// memory budget as `builder.sized`'s is. The room is a hint only: the result is the same with any room.
+fn reserve_learned(runtime: &mut Runtime, builder: Word) {
+    let site = runtime.heap.builder_site(builder);
+    if site == 0 {
+        return;
+    }
+    let room = (hint_of(runtime, site) as i64).min(SIZED_LIMIT) as usize;
+    if room > 1 && !runtime.would_exceed((room as u64 + 1) * 8) {
+        runtime.heap.builder_reserve(builder, room);
+    }
+}
+
+/// #1186: a hint entry's flag: the site's last two lengths agreed within a factor of two. Only then is the last length
+/// a hint: a site that alternates between long and short results (a helper called on a large array, then a small
+/// one) would otherwise give a short result the long one's room (10-app: 1.7 million unused elements in 20
+/// repetitions). The rest of the entry is the last length (at most `SIZED_LIMIT` is ever used).
+#[cfg(feature = "jit")]
+const HINT_AGREED: u32 = 1 << 31;
+
+/// #1186: the learned length of `site` (0: none, the last two lengths did not agree, or no JIT).
+fn hint_of(runtime: &Runtime, site: u32) -> u32 {
+    #[cfg(feature = "jit")]
+    {
+        let entry = runtime.jit.cold.hints.get(site as usize).copied().unwrap_or(0);
+        if entry & HINT_AGREED != 0 { entry & !HINT_AGREED } else { 0 }
+    }
+    #[cfg(not(feature = "jit"))]
+    {
+        let _ = (runtime, site);
+        0
+    }
+}
+
+/// #1186: `site`'s builder finished with `length` elements: the next one starts with that room. Hinted room the
+/// builder did not use is counted.
+fn learn(runtime: &mut Runtime, site: u32, length: usize, capacity: usize) {
+    if site == 0 {
+        return;
+    }
+    #[cfg(feature = "jit")]
+    {
+        // The common case, without touching the table: a short result in a builder that took no long room. (A
+        // builder that took a long room is the case where a short result must clear its site's entry.)
+        if length < HINT_MIN && capacity < HINT_MIN {
+            return;
+        }
+        let Some(entry) = runtime.jit.cold.hints.get_mut(site as usize) else { return };
+        let old = *entry;
+        // The room the builder took at its first push (the agreed last length) and did not use. An empty builder
+        // took none.
+        if old & HINT_AGREED != 0 && length > 0 {
+            let room = u64::from(old & !HINT_AGREED).min(SIZED_LIMIT as u64);
+            runtime.heap.memory.hinted_unused += room.saturating_sub(length as u64);
+        }
+        // A short result is cheap to grow to: nothing learned, and a site that made a long one before forgets it
+        // (a short result must not get the long room). The common case in real code costs one comparison.
+        if length < HINT_MIN {
+            if old != 0 {
+                *entry = 0;
+            }
+            return;
+        }
+        let last = u64::from(old & !HINT_AGREED);
+        let length = (length as u64).min(u64::from(!HINT_AGREED));
+        let agreed = length <= 2 * last && last <= 2 * length;
+        *entry = length as u32 | if agreed { HINT_AGREED } else { 0 };
+    }
+    #[cfg(not(feature = "jit"))]
+    let _ = (runtime, length, capacity);
+}
+
+/// #1186: results shorter than this are not learned: a builder grows to them through a few small cells, and the
+/// table is not written for the many short builders of real code (10-app: 330 000 a repetition).
+#[cfg(feature = "jit")]
+const HINT_MIN: usize = 64;
+
+#[inline(never)]
+pub extern "C" fn rt_builder_learned(ctx: *mut Ctx, repr: u64, site: u64) -> Word {
+    let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    let ctx = unsafe { &mut *ctx };
+    let word = builder_learned(runtime, Repr::from_bits(repr), site as u32);
+    runtime.safepoint(frame, ctx, &[(word, Repr::Ref)]);
+    word
+}
+
 /// #1171: the most room `builder.sized` makes before the first push (32 MiB of words); past it the builder grows
 /// as it is filled. A larger count still works: a map over a huge range keeps failing at the length limit, without
 /// claiming its memory up front.
@@ -1281,6 +1398,9 @@ pub extern "C" fn rt_builder_sized(ctx: *mut Ctx, repr: u64, count: Word) -> Wor
 
 pub(crate) fn builder_finish(runtime: &mut Runtime, object: Word, packed: bool) -> Outcome {
     let length = runtime.heap.builder_length(object);
+    let site = runtime.heap.builder_site(object);
+    let capacity = runtime.heap.builder_capacity(object);
+    learn(runtime, site, length, capacity);
     // An array or byte array holds at most 2^32 - 1 elements (#985): `map` or `filter` over a huge
     // range fails the program here, before the heap's length check would panic (#1033).
     if crate::heap::passes_length_limit(length) {
@@ -1316,6 +1436,10 @@ fn map_len(runtime: &mut Runtime, map: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> Word {
     let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    // #1186: machine code pushes inline while there is room; a builder's first push comes here.
+    if runtime.heap.builder_capacity(builder) == 0 {
+        reserve_learned(runtime, builder);
+    }
     runtime.heap.builder_push(builder, item);
     builder
 }
@@ -2662,6 +2786,10 @@ mod key_depth_tests;
 #[cfg(test)]
 #[path = "strings_1177_tests.rs"]
 mod strings_1177_tests;
+
+#[cfg(all(test, feature = "jit"))]
+#[path = "smalls_1186_tests.rs"]
+mod smalls_1186_tests;
 
 #[cfg(test)]
 #[path = "strings_1176_tests.rs"]

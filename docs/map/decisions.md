@@ -4,6 +4,34 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Int arrays as collector leaves; builder sizes learned per site (#1186, 2026-12-12; Fable §9 and its CP0 verdict)
+
+- `heap::SMALLS = 1 << 31`, the header's last free bit: a flat Int array (not SHARED, TRIE, BUFFER or PACKED)
+  whose elements are all tagged small ints. Sound because no element of such an array is written after a safepoint
+  can see it (the writer audit, okkama-docs `0710-1186-cp0.md`). One writer, `set_smalls`, which refuses an
+  ineligible array in every build; one contract: any even word (zero included) in a SMALLS array is a violation,
+  checked by the debug/stress re-scan in `mark_and_queue`.
+- Set lazily by marking, when a flat Int array is first marked in a collection (`mark_and_queue`'s ARRAY arms), so
+  before #1185's `long_elements` ever sees it: a tag AND over the elements, stopping at the first even word; clean
+  arrays are marked SMALLS and not queued, others are queued as before (a run past 256, else `trace_object`). Never
+  in `trace_object` (shared with `reachable`/`reached_bytes`). Deviation from the CP0 verdict's "at the pop": the
+  pop-time test cost every popped object a header test (08-roles +0.5%, 11-ownership +1.6% steady instructions,
+  heaps of objects); in the ARRAY arms only arrays pay. Same rule, same order relative to the runs. Set at birth from known-small
+  elements: copied slice, flat concat of SMALLS parts, the small-int sort (`sort_natural` now says when it took that
+  path), the canonical empty Int array, `removed`, `replaced` with a small item. No `builder_finish` scan (not
+  needed by the counts). `SPARROW_CORE_SMALLS=0` is the A/B switch.
+- Learned builder sizes: the JIT numbers each `builder.new` by `(function, pc)` (from 1; 0 = none, the interpreter
+  and the generic path); the site rides in the BUILDER header's payload (every payload reader tests the kind first).
+  The table lives in the JIT's boxed cold state, renamed `Cold` (was #457's `Batches`), so `Runtime` keeps its size.
+  A hint is the last length, used only when the last two lengths agreed within 2× (`HINT_AGREED`, the entry's top
+  bit): without it 10-app gave 1.7 M unused elements per 20 repetitions. The room is taken at the builder's **first
+  push** (the helper a builder without room calls), not at `builder.new`: a builder that stays empty allocates
+  nothing (with room at creation, 10-app allocated 246 000 more buffers and lost 2.7% steady instructions).
+  Results under 64 elements (`HINT_MIN`) are not learned and clear the entry: the table is not written for the
+  many short builders of real code (10-app +1.5% otherwise). `SPARROW_CORE_BUILDER_HINTS=0` is the A/B switch.
+- The two counters (elements traced, elements scanned) are kept only with statistics or devtrace on: reading every
+  popped header for them cost 08-roles and 11-ownership 0.5–1.6% of steady instructions.
+
 ## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
 
 - `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so
