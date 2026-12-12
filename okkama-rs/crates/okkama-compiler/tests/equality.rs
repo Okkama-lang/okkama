@@ -585,3 +585,18 @@ fn generic_selected_payload_obligation_retains_the_variant_path() {
 fn a_refused_search_does_not_cascade_into_its_fallback() {
     assert_eq!(messages("main() is int { let xs is @any = [1]; let at = xs.index_of(1) else -1; 0; }"), ["Cannot compare any and any: any is opaque"]);
 }
+
+/// A bare generic constructor on the left takes its type from the right operand, as the right one does from the left
+/// (#1457, DEC-04 symmetric): `Maybe.none == m` checks like `m == Maybe.none`.
+#[test]
+fn a_bare_constructor_on_the_left_takes_the_right_operands_type() {
+    let setup = "let m is Maybe<int> = Maybe.some(1); let e is Maybe<@int> = Maybe.none;";
+    for expression in ["Maybe.none == m", "Maybe.none != m", "(Maybe.none) == m", "Maybe.some(1) == m", "Maybe.some([]) == e",
+        "m == Maybe.none", "Maybe<int>.none == m"] {
+        accepts(&format!("main() is int {{ {setup} let x = {expression}; 0; }}"));
+    }
+    // Two bare constructors still give no type to infer from.
+    refuses("main() is int { let x = Maybe.none == Maybe.none; 0; }", "Cannot infer type arguments for Maybe.none");
+    // A right operand of another type is still a mismatch, not an inference failure.
+    refuses("main() is int { let x = Maybe.none == 1; 0; }", "Cannot infer type arguments for Maybe.none");
+}

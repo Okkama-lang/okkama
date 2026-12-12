@@ -1887,14 +1887,8 @@ impl<'a> Registry<'a> {
             if arg.is_error() || matches!(arg, Ty::Param(_)) {
                 continue;
             }
-            if !self.assignable(arg, &required) {
-                let message = format!(
-                    "Generic parameter \"{}\" for object \"{}\" has type {}, which does not satisfy {}",
-                    self.params[param.0].name,
-                    self.objects[id.0].name,
-                    self.type_name(arg),
-                    self.type_name(&required)
-                );
+            if !self.satisfies_bound(arg, &required) {
+                let message = self.bound_refusal(self.current, *param, *id, arg, &required);
                 self.error(span, message);
             }
         }
@@ -3533,6 +3527,33 @@ impl<'a> Registry<'a> {
             ),
             _ => false,
         }
+    }
+
+    /// A type argument meets its parameter's role bound (§6.5, #1456). A concrete type meets it by doing the
+    /// role, a parameter through its own bound. A role type meets it only by being that role: a role declares no
+    /// other roles, and that some object of the program does both roles says nothing about the object behind a
+    /// given value. Narrowing (§12.1) is a checked conversion of a value, never evidence for a bound.
+    pub fn satisfies_bound(&self, arg: &Ty, bound: &Ty) -> bool {
+        match arg {
+            Ty::Role(..) => arg == bound || bound.is_error(),
+            Ty::Successor(inner) => self.satisfies_bound(inner, bound),
+            _ => self.assignable(arg, bound),
+        }
+    }
+
+    /// The diagnostic of a type argument that does not meet its parameter's bound, in module `module`.
+    pub fn bound_refusal(&self, module: usize, param: ParamId, object: ObjectId, arg: &Ty, bound: &Ty) -> String {
+        let (name, owner) = (&self.params[param.0].name, &self.objects[object.0].name);
+        let role = matches!(arg, Ty::Role(..));
+        let (arg, bound) = (self.type_name_in(module, arg), self.type_name_in(module, bound));
+        let mut message =
+            format!("Generic parameter \"{name}\" for object \"{owner}\" has type {arg}, which does not satisfy {bound}");
+        if role {
+            message.push_str(&format!(
+                ": role {arg} is not {bound}; that some object does both roles does not make every {arg} a {bound}"
+            ));
+        }
+        message
     }
 
     /// Действия роли с подставленными аргументами.

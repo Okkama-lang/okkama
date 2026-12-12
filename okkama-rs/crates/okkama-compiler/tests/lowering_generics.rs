@@ -83,6 +83,43 @@ fn generic_rule_violations_use_the_interpreter_texts() {
     }
 }
 
+const ROLES: &str = "module app v1.0.0; role Named { name() is string; } \
+    role Counted { name() is string; count() is int; } \
+    object C does Counted, Named { C(); name() is string { \"c\"; } count() is int { 3; } } \
+    object D does Counted { D(); name() is string { \"d\"; } count() is int { 4; } } \
+    object Tagged<T: Named> { has v is T; Tagged(:v); named() is Named { v; } }";
+
+/// A role type meets a role bound only by being that role (#1456). That `C` does both `Counted` and `Named`
+/// says nothing about the object behind a `Counted` value (here a `D`, which is not `Named`), so neither an
+/// inferred nor a written `Tagged<Counted>` is accepted; before, both compiled and failed at run time.
+#[test]
+fn a_role_argument_meets_a_bound_only_by_being_it() {
+    let refusal = "Generic parameter \"T\" for object \"Tagged\" has type Counted, which does not satisfy Named: \
+        role Counted is not Named; that some object does both roles does not make every Counted a Named";
+    for main in [
+        "main() is int { let c is Counted = D(); let t = Tagged(v: c); t.named().name().length(); }",
+        "object Shower { Shower(); show(t is Tagged<Counted>) is int { t.named().name().length(); } } main() is int { 0; }",
+        "main() is int { let c is Counted = C(); let t is Tagged<Counted> = Tagged(v: c); 0; }",
+    ] {
+        let text = format!("{ROLES} {main}");
+        let error = lower(&text).unwrap_err();
+        assert!(matches!(error, LoweringError::Invalid { .. }), "{text}: {error:?}");
+        assert_eq!(error.message(), refusal, "{text}");
+    }
+    for main in [
+        // The bound role itself, after an explicit (run-time checked) narrowing of the value.
+        "main() is int { let c is Counted = C(); let n is Named = c; Tagged(v: n).named().name().length(); }",
+        // A concrete object that does the bound, and a parameter bounded by the bound.
+        "main() is int { Tagged(v: C()).named().name().length(); }",
+        "object Wrap<U: Named> { has t is Tagged<U>; Wrap(v is U) { t = Tagged(v: v); } name() is string { t.named().name(); } } \
+         main() is int { Wrap(v: C()).name().length(); }",
+    ] {
+        let text = format!("{ROLES} {main}");
+        let module = lower(&text).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        ir::verify(&module).expect("valid IR");
+    }
+}
+
 /// A default value naming the declaring object's type parameters (#1294) lowers at each call with that call's type
 /// arguments: `Maybe<T>.none` and a user enum's `Bound<T>.unbounded`, for actions and constructors, in two
 /// specializations and from generic code; before, the default reached lowering with an error type.

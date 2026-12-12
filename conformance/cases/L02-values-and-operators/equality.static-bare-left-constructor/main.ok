@@ -1,0 +1,29 @@
+module ocs/equality v1.0.0;
+import "io/stdout" take Stdout;
+enum Reading<T> = (missing, value(item is T));
+role Pricing { price() is int; }
+object P does Pricing { P(); price() is int { 1; } }
+object Effects {
+    Effects();
+    left() is int { Stdout().writeln("left"); 1; }
+    right() is Maybe<int> { Stdout().writeln("right"); Maybe.some(1); }
+}
+main() is int {
+    let m is Maybe<int> = Maybe.some(1);
+    let absent is Maybe<int> = Maybe.none;
+    let reading is Reading<string> = Reading.missing;
+    let price is Pricing = P();
+    let pricing is Maybe<Pricing> = Maybe.some(price);
+    let empty is Maybe<@int> = Maybe.some([]);
+    let e = Effects();
+    Stdout().writeln((Maybe.none == m).string());
+    Stdout().writeln((Maybe.none != m).string());
+    Stdout().writeln((Maybe.none == absent).string());
+    Stdout().writeln(((Maybe.none) != absent).string());
+    Stdout().writeln((Reading.missing == reading).string());
+    Stdout().writeln((Maybe.none == pricing).string());
+    Stdout().writeln((Maybe.some(1) == m).string());
+    Stdout().writeln((Maybe.some([]) == empty).string());
+    Stdout().writeln((Maybe.some(e.left()) == e.right()).string());
+    0;
+}
