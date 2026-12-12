@@ -15,7 +15,12 @@ construction is a runtime panic, not catchable).
 The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10;
 documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md), the Book, Bible and Sparrow Book EN/RU
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
-Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.
+Published 2026-12-12: v0.8.0 = ce4617c1d (PR #1469), Packages 49010164620 (22 assets, Latest), image
+ghcr.io/okkama-lang/okkama:0.8.0 (run 49017817127, `--version` = okkama 0.8.0); develop = be244934a. Late fixes from
+the book checks: #1470–#1479, #1482 (fuzz lock). Site (#1430): branch feat/home-080 in okkama-site, all v0.8.0 download
+links exist, VSIX sha256 matches, Dev Stack Dockerfile built on the real 0.8.0 image and runs the page's main.ok; the
+merge into the site's develop (= production) waits for the owner's review.
+Next: SDK 0.1.1 on crates.io (owner's token), the «парадный» run, the devil books check on leftover tokens.
 
 ## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
 
