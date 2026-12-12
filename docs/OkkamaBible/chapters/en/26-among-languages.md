@@ -22,7 +22,7 @@ and what is missing.
 | | Java | Kotlin | Go | Rust | Haskell | OCaml | Okkama |
 |---|---|---|---|---|---|---|---|
 | Absence | `null` in every reference type [@gosling2023] | nullable types `T?`, checked [@kotlinspec] | `nil` for pointers, interfaces, maps, slices [@gospec] | `Option` [@klabnik2023] | `Maybe` [@haskell2010] | `option` [@ocamlmanual] | `Maybe` (Chapter 7) |
-| Change | mutable fields; immutable records | `val`/`var`; `copy` on data classes [@kotlindata] | mutable | immutable bindings, `mut` | immutable; `IORef`, `ST` | immutable bindings; mutable fields and `ref` | successors; `Cell` in synchronous code (Chapter 13) |
+| Change | mutable fields; records with final components | `val`/`var`; `copy` on data classes [@kotlindata] | mutable | immutable bindings, `mut` | immutable; `IORef`, `ST` | immutable bindings; mutable fields and `ref` | successors; `Cell` in synchronous code (Chapter 13) |
 | Implementation inheritance | classes, single | classes, final unless `open` [@kotlininheritance] | none; embedding | none | none | classes, rarely used | none (Chapter 2) |
 | Contracts | interfaces, with default methods | interfaces | interfaces, structural | traits | type classes | module signatures | roles, nominal, no bodies (Chapter 14) |
 | Showing state | getters; record accessors [@jep395] | properties | exported fields and methods | `pub` fields, methods | record fields, export lists | record fields, abstract types | caps the object grants (Section 12.8) |
@@ -49,7 +49,7 @@ guarantee. A convention holds as long as every reviewer catches every
 exception to it; in Okkama the compiler does.
 
 Java answers some of the same problems with newer features. Records are
-immutable carriers of data [@gosling2023], close to what Section 27.4 calls
+shallowly immutable carriers of data [@gosling2023], close to what Section 27.4 calls
 a shorthand for data objects. Virtual threads make blocking code cheap
 [@jep444], and structured concurrency, still a preview in Java 21, gives
 tasks a parent scope that waits for them [@jep453]. Java keeps `null`,
@@ -77,9 +77,9 @@ an Okkama program cannot be written any other way.
 ## 26.4 Go
 
 Go and Okkama agree on more than their surfaces suggest. Neither has
-classes or inheritance, both treat errors as values that a function hands
-back rather than throws past its caller, both release resources with
-`defer` [@gospec], and both keep the language small. The
+classes or inheritance, both represent errors as values, and both release resources with
+`defer` [@gospec]. Go returns error values explicitly; Okkama throws typed
+error values past callers until a matching catch. Both keep the language small. The
 disagreements are just as basic. Go's interfaces are structural, satisfied
 by any type with the right methods; Okkama's roles are declared (Section
 14.2). Go's values are mutable and its `nil` reaches pointers, interfaces,
@@ -125,7 +125,7 @@ evaluated when its value is needed, which makes some programs elegant and
 the cost and the order of evaluation harder to see. Okkama is strict, and
 its order of evaluation is fixed and written down (Section 9.7). Haskell's
 purity is enforced by types; Okkama's immutability is enforced by the
-absence of assignment, and its effects are ordinary calls on objects that
+absence of mutable field assignment, and its effects are ordinary calls on objects that
 carry the authority for them (Chapter 21).
 
 ## 26.7 OCaml
@@ -208,8 +208,7 @@ handling every error where it occurs, a process that meets one is allowed
 to crash, and a supervisor that is linked to it restarts it in a known
 state.
 
-Okkama shares the first half of this design: immutable values, no shared
-mutable state between tasks, and the state-owner pattern of Section 20.6,
+Okkama shares the first half of this design: immutable ordinary values and an explicit owner for shared state, and the state-owner pattern of Section 20.6,
 in which one task owns a piece of state and others send it requests over
 a channel, which is how an Erlang process holds state. It differs in the
 second half. Okkama's tasks run in one program and are structured: a
@@ -235,16 +234,16 @@ successors: what changes when "nothing changes". Its answer separates
   value replaces the current one.
 
 Okkama keeps the first half and drops the second. Its values are immutable,
-and its maps and arrays share structure in the same way (Chapter 8). A
+and its maps and arrays also share structure (Chapter 8). A
 successor is Clojure's `assoc` with a name and a type. Okkama has no
 general reference type for identity, though. State that really changes
 lives in a task that owns it (Section 20.6), or in `Atomic` and `Cell`,
-which are ordinary library objects. Clojure makes the reference the central
+which are library objects with runtime intrinsics. Clojure makes the reference the central
 idea, and Okkama makes it a rare tool.
 
 The differences come from typing and from Lisp.
 
-- **Clojure is dynamically typed.** Its data is "just maps" with keyword
+- **Clojure is dynamically typed.** Its data often uses maps with keyword
   keys. Okkama data is named objects whose fields the compiler knows.
 - **`nil` is everywhere in Clojure.** A missing key yields `nil`, and much
   of the core library is written to accept it. Okkama spells absence out
@@ -280,8 +279,9 @@ JavaScript, Python and Rust (Section 20.2).
 
 The difference is the direction of the defaults.
 
-- **Mutability is the default.** A record is immutable, but a class is
-  mutable unless written otherwise.
+- **Mutability remains available.** Records can have mutable members;
+  positional record-class properties are init-only, with shallow immutability.
+  A class is mutable unless written otherwise.
 - **`null` stays.** Nullable reference types produce warnings, and a `!`
   silences them (Section 7.12).
 - **Release is opt-in.** A resource is disposed only where its user wrote
@@ -290,7 +290,7 @@ The difference is the direction of the defaults.
 - **Behaviour is inherited.** Classes inherit implementations, and since
   2019 interfaces can carry default ones.
 - **A task starts at once.** An `async` method begins as soon as it is
-  called, while an Okkama future waits for its first `await`
+  called, while an Okkama async body waits until `await` or `spawn` starts it
   (Section 20.1).
 
 C# shows how far a language can travel toward these ideas while keeping
@@ -401,8 +401,7 @@ Each change in the port is a decision that the Java version left implicit.
   the case it handles and reads its payload instead of parsing a message
   (Chapter 10).
 - **The constructor keeps its check.** Java's `if … throw` becomes
-  `confirm … else throw`, and in neither language can an account exist with
-  a negative balance.
+  `confirm … else throw`, and neither constructor accepts a negative initial balance.
 
 What the port did not need: getters (`shown()` is the one question the
 program asks; a caller that needed a few facts would get a cap, Section 12.8), a `final` keyword (every field is final), and a check that

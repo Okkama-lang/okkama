@@ -30,9 +30,9 @@ value:
 
 - **A route table** (`web/routing`) says which method and path reach which
   endpoint. It is declared, like `cli/command`'s commands in Chapter 23, and
-  it is checked when it is built: two routes with the same shape are refused,
+  it is checked when it is built: two routes for the same method with the same shape are refused,
   a known path with the wrong method answers 405 with `Allow`, and `HEAD`
-  follows `GET`.
+  falls back to `GET` when no `HEAD` route applies.
 - **An endpoint** is any bound action of type
   `async (WebRequest) is Responding`. A controller object keeps its
   dependencies in its fields and offers one action per operation.
@@ -323,8 +323,8 @@ share and replace whole.
 `Shelf`: the next identifier and the map of notes. Adding a note reads the
 shelf, checks that the title is free, builds a new shelf with the note
 added, and publishes it with `compare_and_replace(expected:, revised:)`,
-which succeeds only if no other task published since the read. If one did,
-the loop reads again and decides again. Deleting works the same way. Each
+which succeeds when the current value is structurally equal to `expected`.
+If it differs, the loop reads again and decides again. Deleting works the same way. Each
 operation is one atomic publication of a complete, consistent value, so a
 reader never sees a note without its identifier counted, and two concurrent
 creations never get the same identifier.
@@ -336,7 +336,8 @@ retry checks again against the shelf it will publish over, and the rule
 "titles are unique" holds for every value that is ever published.
 
 When does the retry actually happen? Section 20.3 says that the code of a
-task between two suspension points is never interleaved with another task's.
+task between suspension points runs without another task interleaving, except
+when it explicitly starts another task, for example with `spawn`.
 `MemoryStore.added` is `async` but never awaits, so two requests cannot
 interleave inside it, and as written its loop always succeeds the first time. The
 loop is there for the version that waits: a store that asks a spam filter
@@ -376,8 +377,9 @@ doer of the same role, in a module of its own:
   between two servers: the constraint is checked where the data lives.
 - **Pages come from the index.** `WHERE id > $1 ORDER BY id LIMIT $2` is the
   keyset page of Section 24.4 in SQL. With the primary key's index, the
-  thousandth page reads only its own rows, as the first does. `.all(count)`
-  reads at most the rows it asked for.
+  thousandth page can seek to its starting key rather than discard all
+  earlier pages. `LIMIT` bounds this query's rows; `.all(count)` also
+  refuses a result that exceeds its bound.
 - **Each read takes only what it needs.** `.maybe()` is at most one row,
   `.one()` exactly one, `.all(max_rows)` a bounded list (`db/row`). `removed`
   asks for the deleted row back, `RETURNING id`, so "was there a note" is the
@@ -407,7 +409,8 @@ let service = NotesService(api: NotesApi(store: PostgresStore(pool: pool)));
 
 Building the pool opens nothing; the first connection is made when the
 first request needs one. `PoolOptions` bounds the pool, at most eight
-connections here, replaced after five idle minutes or thirty in service, and
+connections here, retired on reuse after five idle minutes or thirty in
+service (a connection in use is not interrupted), and
 a request that cannot get a connection within five seconds fails with
 `TimedOut`, which reaches the client as a 503, not as a hang.
 
@@ -499,9 +502,9 @@ and then offers HTTP/2 and HTTP/1.1 to clients.
 The service is longer than a script that would answer the same four requests
 with a mutable dictionary and a handler per URL. What the extra length buys:
 
-- **Every request is checked before it reaches the endpoint:** the route,
-  the method, the path and query parameters, the media type and the body
-  size. An endpoint starts with values that already make sense.
+- **The route and method are checked before the endpoint runs.** Typed
+  path and query reads and bounded body reads validate their values when
+  the endpoint asks for them, translating client mistakes into statuses.
 - **Errors have one shape** (RFC 9457) and the right status. A layer's
   refusals are translated in one place, and bugs are not dressed up as
   client mistakes.

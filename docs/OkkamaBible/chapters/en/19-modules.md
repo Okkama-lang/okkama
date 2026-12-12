@@ -403,7 +403,7 @@ does it, and a public entry that hands out the role.
 
 {{example:19-payments}}
 
-The program sees four things: `Payments`, `Payment`, and the four actions
+The program sees `Payments`, `Payment`, and the four actions
 of the role. It does not see `CardPayment`, its constructor, its fields or
 the `Stage` enum. `authorized()` returns a new `Payment`, and the old one
 stays `created`, as every value does (Chapter 13).
@@ -556,7 +556,7 @@ exactly as declared: `web` is not `cmd/web`. With several apps and no name,
 Blade asks for one instead of guessing. Each app compiles only its entry and
 what it imports, so a broken file of the web app does not stop the tool from
 building, and an edit rebuilds the apps that read the file and no others.
-`blade build --all` builds every app, each on its own. `blade run --all`
+`blade build --all` builds every app, each on its own. On Unix, `blade run --all`
 builds every app first, starts none if one fails to build, then runs them
 together: their output lines are marked `[cmd/web]`, an app that ends with
 status 0 ends alone, and one that fails stops the others, and its status is
@@ -591,9 +591,11 @@ generated one, the same bytes every time, so that the compiler knows its
 files belong to the package and not to the project.
 
 Blade checks only `src/**/*.ok`, and refuses a package, naming it and its
-tag, whose modules do not parse, declare a version, are named outside
-`<name>` and `<name>/…`, or declare `native` actions (natives come from the
-runtime, never from a package). Everything else in the repository, examples
+tag, whose modules do not parse, declare a version, or are named outside
+`<name>` and `<name>/…`. Native declarations are refused in ordinary packages;
+a native extension package declares `[native] crate` and requires the root
+project's explicit `[native] allow` consent (Section 21.5.4).
+Everything else in the repository, examples
 and tests included, is copied as it is and never executed, and symbolic
 links are refused anywhere. Installing a package therefore runs none of its
 code: the first line of the package's that executes is one the project
@@ -639,15 +641,15 @@ packages. What a program uses, it lists.
 
 ### The lowest version that satisfies everyone
 
-A requirement is a minimum. `version = "1.4.0"` means 1.4.0 or any later
-1.x; below 1.0 the minor is the breaking part, so `"0.3.1"` means 0.3.1 or a
-later 0.3.x. The version a project gets is the *lowest* one that meets every
+A requirement is a minimum within its major. `version = "1.4.0"` means
+1.4.0 or any later 1.x. Major zero follows the same rule: `"0.3.1"` admits
+0.4.0 as well as later 0.3.x versions. The version a project gets is the *lowest available* one that meets every
 minimum anyone in the project states for that package, and this is the whole
 rule. It is Go's *minimal version selection* [@cox2018], and it has three
 consequences that the other common rule, "the highest version that
 satisfies all requirements", does not have.
 
-Minimal version selection has three consequences. A release upstream changes nothing until a manifest raises a minimum. Every selected version is explicitly required by some manifest. Only dependencies reachable through the selected versions are installed; dependencies unique to a version not selected cannot cause an error.
+Minimal version selection has three consequences. An upstream release does not by itself change an installed selection. Each selection is the lowest available version that meets the greatest required minimum (including locked versions retained during a partial update); it may exceed a minimum for which no tag exists. Only dependencies reachable through the selected versions are installed; dependencies unique to a version not selected cannot cause an error.
 
 The price is the one Go pays. An upgrade is a decision somebody makes:
 `blade add json URL 1.5.0` raises the minimum, and `blade update json`
@@ -675,9 +677,10 @@ in a build and unifies compatible ones.
 ### The lock and sync
 
 `blade.lock` records each installed package: version, source, the git commit
-the tag pointed at, and a SHA-256 of its files. Under minimum version
-selection the lock is not what makes a build reproducible, the manifests
-already do that; it makes it *verifiable* and *offline*. `blade sync`
+the tag pointed at, and a SHA-256 of its files. Manifests state minimum
+requirements; the lock pins the selected versions, commits and file bytes,
+making installation reproducible, *verifiable* and *offline* when the locked
+packages are already present. `blade sync`
 installs exactly what the lock records, and is how a fresh clone gets its
 dependencies:
 
@@ -688,7 +691,9 @@ dependencies:
   checksum, and a commit that is gone is an error that names it;
 - what the lock does not have leaves `pkg/`.
 
-A sync never picks a version. When the lock does not match the manifests,
+With a lock present, sync never picks a new version. Without a lock it
+resolves the initial installation and writes one. When an existing lock
+does not match the manifests,
 it changes nothing and says which command does:
 
 ```
@@ -697,8 +702,10 @@ blade.lock does not match blade.toml:
   util: no longer required — run `blade update`
 ```
 
-`blade build` and `blade run` never touch the network either: a dependency
-that is not installed points to `blade sync`. The only commands that fetch
+`blade build` and `blade run` do not fetch package repositories or resolve
+new versions: a dependency that is not installed points to `blade sync`.
+Building a native extension may separately fetch its Cargo dependencies
+(Section 21.5.4). The commands that fetch
 new versions are the ones that say so, `add` and `update`, and even they stop
 when a tag now points at a different commit than the lock remembers, until
 `blade update NAME` accepts the new state. A moved tag is how a supply
@@ -830,7 +837,7 @@ reader can trust without opening the imported file.
 - **The version lives in two places.** Outside a package, in the module line;
   inside one, never in a module: in `blade.toml` for a project or a local
   package, in the `vX.Y.Z` tag for a package from git. A module moved into a
-  package must lose its version, and a module taken out of one must gain it.
+  package must lose its version; outside a package a module version is optional.
 - **Multi-file modules are listed, not discovered.** A module's files are the
   ones the command line or `blade.toml` names; a forgotten file is a missing
   declaration, not a smaller module.

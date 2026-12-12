@@ -199,7 +199,7 @@ identities, not names.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:
-  `let log = if verbose { File.create(a); } else { File.create(b); };`
+  `let log = if verbose { File(path: a); } else { File(path: b); };`
   (#308; before 0.4.2 the last `let` of a branch lived until the enclosing
   scope ended).
 
@@ -332,13 +332,17 @@ to wait, and Okkama lets it: `async destroy` (#154).
   destroy runs gets `Cancelled` at its next `await`, after the scope has
   closed. Cleanup that can be interrupted halfway is worse than no cleanup.
 - **Only async code may own such an object.** A synchronous scope has
-  nothing to suspend, so owning one there is a compile error:
+  nothing to suspend, so a statically known construction there is a compile
+  error:
 
 {{example:11-async-owner-rejected}}
 
 The rule is transitive. An object that holds an async-destroy resource in a
 field, an array or a map has to be owned in async code too. Borrowing one,
 by passing it to a synchronous action that does not keep it, is fine.
+If a role hides the concrete resource type, the same ownership restriction
+is enforced at release time: synchronous release reports a runtime error
+rather than running the async destroy.
 
 An async destroy replaces a pattern that needed two `defer`s, a `close` and
 an awaited `settled()`. In 0.4.2 the standard library dropped 33 helper
@@ -566,8 +570,8 @@ Deterministic cleanup has limits, and they are worth knowing.
   program that would release a value twice or use it after release. Okkama
   prevents the double release by construction (at most once per identity),
   but a program can still use a closed resource. The `Closing` objects of
-  the standard library answer that with a catchable `already_closed`
-  failure, not with undefined behaviour.
+  the standard library answer that with a catchable domain failure, such as
+  `already_closed`, not with undefined behaviour.
 - **Async destroy constrains the owner.** A synchronous library cannot own
   a resource whose release must wait. It has to borrow one or become
   async.
