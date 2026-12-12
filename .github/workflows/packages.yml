@@ -106,6 +106,7 @@ jobs:
                 | grep -o "GLIBC_[0-9.]*" | sort -t. -k2,2n -k3,3n -u | tail -n 1'
           sudo chown -R "$(id -u):$(id -g)" okkama-rs/target "$HOME/.cargo/registry"
       - name: Package
+        # package.sh sets macOS 12.0 and chained fixups for both Apple targets (#1173).
         run: >
           tools/package.sh
           ${{ matrix.manylinux && '--no-build' || format('--target {0}', matrix.target) }}

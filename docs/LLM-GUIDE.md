@@ -178,6 +178,15 @@ okkama-new/
 
 ## 3. Build, install, run
 
+macOS builds require **macOS 12.0 (Monterey) or newer**, on both Apple Silicon and Intel (#1173,
+owner, 2026-12-12; previously 11.0). `.cargo/config.toml` pins `MACOSX_DEPLOYMENT_TARGET=12.0`.
+The three CLI manifests share `tools/cli-build.rs`, which emits `-Wl,-fixup_chains` for macOS
+executables only. This also covers Make/install, `tools/package.sh` (used by `packages.yml`)
+and both PGO stages, even when they replace `RUSTFLAGS`. Do not force chains on host proc-macro
+dylibs: this CLT can produce a mis-aligned LINKEDIT string pool that `dlopen` refuses (state.md, #1173).
+Keep the normal libSystem umbrella; direct linking to `/usr/lib/system` components was rejected.
+`bench/micro/toolchain.sh` and `tools/docker` build Linux and retain their existing flags.
+
 ```sh
 make build                 # okkama, sparrow, blade — release
 make install               # ./install.sh: build and install into ~/.local
