@@ -13,7 +13,8 @@
 **[▶ Try it in the Playground](https://okkama-lang.github.io/playground/)** ·
 **[Get started](#get-started)** ·
 **[Website](https://okkama-lang.github.io/)** ·
-**[The Book](docs/OkkamaBook.md)**
+**[The Book](docs/OkkamaBook.md)** ·
+**[The Bible](docs/OkkamaBible/OkkamaBible.pdf)**
 
 </div>
 
@@ -32,7 +33,7 @@ built at all.
 
 ## What that looks like
 
-```okkama
+```typescript
 // What an audit may do with an account: read the balance, and nothing else.
 role Audited { balance() is int; }
 
@@ -57,7 +58,7 @@ object Account does Audited {
 }
 ```
 
-```okkama
+```typescript
 let opened = Account(owner: "Ada");
 let account = opened.deposited(500).withdrawn(200);   // account: 300, opened: still 0
 Audit().passes(account);                              // sees only balance()
@@ -130,7 +131,7 @@ fn decode(bytes: &[u8]) -> Result<Image, Failure> {
 
 Okkama declares the native once, wraps it in ordinary objects, and awaits it like any other action:
 
-```okkama
+```typescript
 native async decode(bytes is @byte) is Image;
 
 let picture = await Png(bytes: File(source).binary().bytes()).picture();
@@ -162,7 +163,7 @@ blade new hello && cd hello
 okkama src/main.ok
 ```
 
-```okkama
+```typescript
 module hello v1.0.0;
 
 import "io/stdout" take Stdout;
