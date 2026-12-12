@@ -226,3 +226,25 @@ fn a_session_extension_reuses_the_published_literals() {
     let word = runtime.run_function_with(5, &[], crate::STACK_BYTES).unwrap();
     assert_eq!(runtime.heap.text(word), LABEL);
 }
+
+/// The engine's own failure texts are shared by content: four `unreachable` sites in two functions root one string,
+/// and a site reached still fails with that text.
+#[test]
+fn every_site_of_an_engine_text_roots_one_string() {
+    let function = |index: usize| {
+        format!(
+            "function f{index} \"guarded {index}\" {{\n registers [t1, t0]\n params [r0]\n result t0\n \
+             0: br r0, @1, @2\n 1: unreachable\n 2: br r0, @3, @4\n 3: unreachable\n 4: const r1, int {index}\n \
+             5: ret r1\n}}\n"
+        )
+    };
+    let source = format!("sparrow 20\nmodule \"texts\" \"1.0.0\"\ntype t0 int\ntype t1 bool\n{}{}", function(0), function(1));
+    let mut runtime = runtime(&source);
+    compile(&mut runtime, 0).unwrap();
+    compile(&mut runtime, 1).unwrap();
+    assert_eq!(allocated(&runtime, "string"), 1, "one string for every site of the text");
+    assert_eq!(texts(&runtime), [UNREACHABLE]);
+    runtime.heap.set_stress(true);
+    let error = runtime.run_function_with(1, &[Word::from(true)], crate::STACK_BYTES).expect_err("reached");
+    assert!(error.0.contains(UNREACHABLE), "{}", error.0);
+}
