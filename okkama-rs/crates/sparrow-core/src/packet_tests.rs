@@ -8,12 +8,13 @@ use super::*;
 // Atomic would hold) through which a destroy can reach a newer identity. A Mover's destroy first transfers it out
 // of the region its `home` field names.
 const PROGRAM: &str = "sparrow 20\nmodule \"packets\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\ntype t2 object obj1\n\
-    type t3 region\ntype t4 object obj3\ntype t5 object obj4\n\
+    type t3 region\ntype t4 object obj3\ntype t5 object obj4\ntype t6 object obj5\ntype t7 array t1\n\
     object obj0 \"Res\" {\n field \"n\" t0\n field \"hold\" t2\n destroy f1\n}\n\
     object obj1 \"Node\" {\n field \"r\" t1\n field \"rest\" t2\n field \"other\" t2\n}\n\
     object obj2 \"End\" {\n}\n\
     object obj3 \"Mover\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f3\n}\n\
     object obj4 \"Releaser\" {\n field \"hold\" t2\n field \"home\" t3\n destroy f4\n}\n\
+    object obj5 \"Shelf\" {\n field \"rest\" t6\n field \"items\" t7\n destroy f7\n}\n\
     function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
     function f1 \"Res.destroy\" {\n registers [t1, t3, t2]\n params [r0]\n result void\n\
      0: region.enter r1\n 1: obj.get r2, r0, 1\n 2: region.adopt r1, r2\n 3: region.leave r1, _\n 4: ret _\n}\n\
@@ -26,6 +27,7 @@ const PROGRAM: &str = "sparrow 20\nmodule \"packets\" \"1.0.0\"\ntype t0 int\nty
      4: region.leave r1, r2\n 5: ret _\n}\n\
     function f5 \"lent\" async {\n registers [t1, t0]\n params [r0]\n result t0\n 0: const r1, int 0\n 1: ret r1\n}\n\
     function f6 \"made\" async {\n registers [t2]\n params [r0]\n result t2\n 0: ret r0\n}\n\
+    function f7 \"Shelf.destroy\" {\n registers [t6]\n params [r0]\n result void\n 0: ret _\n}\n\
     entry f0\n";
 
 /// One runtime and the values a test made in it, by index.
@@ -1705,4 +1707,43 @@ fn a_static_resource_a_finished_result_borrows_stays_static() {
     twin.close(scope, &[made]);
     assert_eq!(twin.on.owners()[lamp], "Static");
     assert_eq!(twin.on.destroys(), "");
+}
+
+/// #1444: a scope holds a Shelf (an identity: it has a destroy) whose fields are the End leaf and the shared empty
+/// array; a callee's close then keeps a chain of Shelves over it, which takes the held Shelf into a packet. A held
+/// member whose fields reach nothing hides nothing (`holds_members_of`), so tracking the head keeps the packet
+/// whole. With a resource in the held Shelf's items, the scope's walk would stop at it: the packet is dissolved.
+#[test]
+fn a_held_member_with_only_inert_fields_keeps_its_packet_whole() {
+    for (with_resource, packets) in [(false, 1), (true, 0)] {
+        heap::INERT_OVERRIDE.with(|inert| inert.set(Some(true)));
+        let mut twin = Twin::new();
+        let scope = twin.region();
+        let r = twin.res();
+        let shelf = |twin: &mut Twin, rest: Option<usize>, items: Option<usize>| {
+            twin.both(|side| {
+                let rest = side.word(rest);
+                let items = match items {
+                    Some(r) => side.runtime.heap.allocate_array(Repr::Ref, &[side.objects[r]]),
+                    None => side.runtime.heap.empty_array(2),
+                };
+                let object = side.runtime.heap.object_new(5, &[rest, items]);
+                side.runtime.created(5, object);
+                side.keep(object)
+            })
+        };
+        let inner = shelf(&mut twin, None, with_resource.then_some(r));
+        twin.track(scope, inner);
+        let callee = twin.region();
+        let mut head = inner;
+        for _ in 0..9 {
+            head = shelf(&mut twin, Some(head), None);
+        }
+        twin.track(callee, head);
+        twin.close(callee, &[head]);
+        assert_eq!(twin.token_of(inner), twin.token_of(head), "the callee's close took the held Shelf in");
+        twin.track(scope, head);
+        assert_eq!(twin.packets(), packets, "resource in the held Shelf: {with_resource}");
+        twin.close(scope, &[]);
+    }
 }

@@ -4549,10 +4549,10 @@ impl Emitter<'_, '_> {
         self.pointer_may_reach_identity(value, maybe, never, true);
     }
 
-    /// The header part of the test above, for a word known to be a heap pointer. With `summaries`, a summarized
-    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it); so does an inert
-    /// one (#1183: it reaches none at all). Without (`created`'s test of a new object's fields) INERT is not read:
-    /// identity creation stays as before #1183.
+    /// The header part of the test above, for a word known to be a heap pointer: an inert container goes to `never`
+    /// (#1183: it reaches no identity at all; #1444: `created`'s field test too, as `fields_may_reach_identity`
+    /// decides it in Rust). With `summaries`, so does a summarized container: it reaches no free identity (a walk
+    /// from no region stops at it).
     fn pointer_may_reach_identity(&mut self, value: Value, maybe: Block, never: Block, summaries: bool) {
         let header = self.builder.ins().load(types::I64, MEMORY, value, 0);
         let kind = self.builder.ins().band_imm_u(header, 0xff);
@@ -4563,12 +4563,13 @@ impl Emitter<'_, '_> {
         let identity = self.builder.ins().band_imm_u(header, heap::IDENTITY as i64);
         self.builder.ins().brif(identity, maybe, &[], never, &[]);
         self.builder.switch_to_block(rest);
-        if summaries {
-            let summarized = self.builder.ins().band_imm_u(header, (heap::SUMMARY | heap::INERT) as i64);
-            let open = self.builder.create_block();
-            self.builder.ins().brif(summarized, never, &[], open, &[]);
-            self.builder.switch_to_block(open);
-        }
+        // #1183/#1444: an inert container reaches no identity at all; with `summaries`, neither does a summarized one
+        // reach a free identity.
+        let skip = if summaries { heap::SUMMARY | heap::INERT } else { heap::INERT };
+        let skipped = self.builder.ins().band_imm_u(header, skip as i64);
+        let open = self.builder.create_block();
+        self.builder.ins().brif(skipped, never, &[], open, &[]);
+        self.builder.switch_to_block(open);
         // A reference array (not packed) or a closure, payload, builder or frame may reach one; nothing else can.
         let is_array = self.builder.ins().icmp_imm_u(IntCC::Equal, kind, heap::ARRAY as i64);
         let (array, other) = (self.builder.create_block(), self.builder.create_block());

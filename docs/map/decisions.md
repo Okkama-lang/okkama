@@ -131,6 +131,21 @@ the session's memory; older rulings live in the commits and tickets named.
   1.3 MB on the PGO build. The ≤ 5 MB target therefore depends on which binary is measured (D-1185, owner).
 
 
+## Every may-reach-identity test through `interesting` (#1444, 2026-12-12; Fable's design §8a, implementer)
+
+- `fields_may_reach_identity` (`created_built`, and through it `packets::holds_members_of`), machine code's
+  `pointer_may_reach_identity(…, false)` (same commit), `message_identities` and the `lent.rs` stop walk ask
+  `heap::interesting` for their own kinds; no site widened its kinds. The unbound-reference rule stays.
+- Effects: an object whose fields are only inert containers gets no identity (an empty collection, the shared
+  empties); a held packet member with only inert fields no longer dissolves its packet; a message walk skips
+  inert containers and objects that are no identity (#905), where it descended into every object whose type can
+  reach a destroy.
+- Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the engines cannot
+  disagree on identities; the twin's test is shown by the helper calls it saves.
+- Check mode (`SPARROW_CORE_CHECK_INERT=1`, debug builds): a field skipped only for INERT is checked by a fresh
+  scan; `message_identities` runs the old filter too and compares; the stop walk checks each inert container it
+  skips.
+
 ## The end's walk remembers what it proved, for one epoch (#1396, 2026-12-12; Fable's design §13d, implementer)
 
 - `of_the_end` keeps the frames a true verdict walked (`tasks::EndMemo`, boxed in the cold part of `Runtime`) and
