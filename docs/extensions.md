@@ -340,10 +340,26 @@ allow for a particular extension.
 **Published.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
 are on crates.io since 2026-12-05; an extension names `okkama-ext = "0.1.0"`.
 The repository keeps `publish = false`: a publication is the owner's, from a
-`git archive` of the release commit. The repository's SDK has the extras
-(#1321, #1289) that 0.1.0 lacks; they go out as 0.1.1 with Okkama 0.7.10. A
-checkout works too (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
-at a release tag).
+`git archive` of the release commit. The repository's SDK is 0.1.1, to be
+published with Okkama 0.7.10. A checkout works too
+(`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`, at a
+release tag).
+
+What 0.1.1 adds for an extension (wire ABI 1 unchanged; an extension built
+with it still loads on Okkama 0.6.8–0.7.9, which offer no extras, and keeps the
+0.1.0 behaviour there):
+
+- `extension!` exports `okkama_extension_attach`; a host with extras (0.7.10
+  and later) hands it its `okk_extras` table, and `okkama_ext::extras::revision()`
+  and `size()` say what it offers (`None` on an older host) (#1321).
+- `Cancel::on_cancel`, `fd` and `wait` are woken by the host (extras revision
+  1) instead of the SDK's watcher thread polling `okk_cancel` (#1289).
+- `HeldBytes`, a `@byte` argument a blocking native reads in `execute` without
+  a copy on the VM thread, and `HostBytes`, a `@byte` result written into a
+  block the host adopts without a copy (extras revision 2; a small value, an
+  older host or checked mode copies as `&[u8]` and `Vec<u8>` do) (#1300). The
+  names belong to the SDK: a state may not take them, and a native may not use
+  another type of either name.
 
 Tested combinations: the SDK's contents as packaged from this repository's 0.7.4
 work, with the named host's archive. The 0.7.4 rows and the Linux 0.7.3 row used the

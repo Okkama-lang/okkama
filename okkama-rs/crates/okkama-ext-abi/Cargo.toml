@@ -2,7 +2,7 @@
 name = "okkama-ext-abi"
 description = "The C ABI (version 1) between the Okkama runtime and native extensions, with its C header"
 # The SDK's own version (#1238), apart from the toolchain's (workspace) and the wire ABI's (OKKAMA_EXT_ABI).
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 # The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
 rust-version = "1.97"

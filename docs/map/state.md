@@ -77,6 +77,17 @@ params / stack-mapped params, late → early: 08 189/49 → 116/31, 06 467/144 �
 liveness pass, half the sweeps/end check. Tests: sparrow-core (late and early) green; t/ release sparrow +
 sparrow-interp, and early release sparrow + gc-stress, and early **debug** sparrow + gc-stress: 163 files, 51,334
 checks pass; OCS full-release 1820/1820 on the JIT (late), the JIT under early (debug) and the interpreter.
+## SDK 0.1.1 prepared — feature/sdk-011 from release/0710 (2026-12-12)
+
+okkama-ext-abi, okkama-ext-macros and okkama-ext are 0.1.1 (okkama-ext: abi 0.1.1, macros =0.1.1), the owner's
+decision to ship #1300's HeldBytes/HostBytes with #1321 and #1289. docs/extensions.md says what 0.1.1 adds; the
+okkama-ext README names 0.1.1 and `extras::revision()`; extras.rs's docs say revision 2 for 0.7.10.
+`tools/sdk/check.py --commit ab7751bb4` passed whole: file lists as tools/sdk/package-files.txt, licences,
+`cargo package` with verification, the unpacked packages' tests, the three consumers (guide, README, conformance),
+`ext declare`, the conformance programs plain and checked, the Blade walkthrough (host: this tree's release okkama
+and blade in an installed layout). Candidate sha256: okkama-ext-abi 131f2b26…cde0c, okkama-ext-macros
+98b91aa8…664b4, okkama-ext 10108110…651bb. Not published: the owner's handoff is okkama-work/sdk-publish-0711
+(README.md, publish-sdk.sh with the tag commit and sha256 to fill in after v0.7.10).
 
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 
