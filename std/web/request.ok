@@ -1171,3 +1171,41 @@ test "links fill the parameters of named routes" {
         links.link("user", [RouteParameter(name: "id", value: "")]);
     };
 }
+
+test "the roles of request values: found by name, absent as none, JSON present or not" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+    );
+    let context = HttpRequestContext(
+        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        cancellation: Cancellation().cancelling(),
+        parameters: ["id": "7"]
+    );
+    let request = WebRequest(
+        request: Request(target: OriginTarget(path: "/", query: Maybe.some("page=2"))),
+        context: context
+    );
+    let query is RequestValues = request.query();
+    test.is(query.int("page"), 2);
+    let missing is RequestMaybeValue = query.maybe("size");
+    test.is(missing.text(), Maybe<string>.none);
+    test.is(missing.int(), Maybe<int>.none);
+    let present is RequestMaybeValue = query.maybe("page");
+    test.is(present.text(), Maybe.some("2"));
+    test.is(present.int(), Maybe.some(2));
+    test.throws(Exception) {
+        query.text("size");
+    };
+    let body = RequestJson(ParsedJson("{\"name\":\"Ada\",\"nick\":null}").root());
+    let named is RequestJsonOptional = body.optional("name");
+    test.ok(named.present());
+    test.is(named.pointer(), "/name");
+    test.is(named.text("anon"), "Ada");
+    let absent is RequestJsonOptional = body.optional("age");
+    test.ok(!absent.present());
+    test.is(absent.int(7), 7);
+    test.throws(Exception) {
+        absent.node();
+    };
+}

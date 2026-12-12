@@ -135,3 +135,14 @@ async test "a permit granted to a cancelled task is given back" {
     );
     test.is(semaphore.permits(), 1);
 }
+
+async test "a Permit counts against the semaphore until it is closed" {
+    let semaphore = Semaphore(permits: 2);
+    let first is Permit = await semaphore.permit();
+    test.ok(!first.closed());
+    test.is(semaphore.permits(), 1);
+    first.close();
+    first.close();
+    test.ok(first.closed());
+    test.is(semaphore.permits(), 2);
+}

@@ -1,5 +1,7 @@
 module terminal/error v1.0.0;
 
+import "runtime/application" take terminal_standard, terminal_close, terminal_mode_open;
+
 // Terminal errors.
 
 // There is no terminal to use; reason says why.
@@ -37,4 +39,33 @@ object TerminalProblem {
             }
         }
     }
+}
+
+async test "a native failure becomes the terminal error it means" {
+    let state = await terminal_standard(1);
+    // Without an interactive input the runtime refuses a mode; with one (a
+    // developer's terminal) there is no failure to translate.
+    let refused = try {
+        terminal_mode_open(state, 0);
+        Maybe<TerminalProblem>.none;
+    }
+    catch failure is NativeFailure {
+        Maybe.some(TerminalProblem(failure));
+    };
+    if refused != Maybe<TerminalProblem>.none {
+        let problem is TerminalProblem = refused else panic "a failure was kept";
+        test.ok(try {
+            throw problem.error();
+        }
+        catch error is TerminalFailure {
+            true;
+        }
+        catch error is TerminalClosed {
+            true;
+        }
+        catch error is TerminalUnavailable {
+            true;
+        });
+    }
+    terminal_close(state);
 }

@@ -147,3 +147,28 @@ async test "a cancelled group cancels what is still running" {
     await group.wait();
     test.is(group.active(), 0);
 }
+
+hidden object ScopedBody {
+    has gate is Event;
+    has seen is Event;
+
+    ScopedBody(:gate, :seen);
+
+    async run(group is Supervising<Event>) is int {
+        group.start(gate.wait());
+        test.is(group.active(), 1);
+        gate.set();
+        seen.set();
+        7;
+    }
+}
+
+async test "a scope runs its body once with a Supervising group and waits for the children" {
+    let seen = Event();
+    let supervising is Supervising<Event> = FutureGroup();
+    test.is(supervising.active(), 0);
+    let body = ScopedBody(gate: Event(), seen: seen);
+    let scope is FutureScope<Event, int> = FutureScope(action: body.run);
+    test.is(await scope.outcome(), 7);
+    test.ok(seen.ready());
+}

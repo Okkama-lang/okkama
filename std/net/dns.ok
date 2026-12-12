@@ -344,3 +344,25 @@ async test "system lookup cancellation before start launches no worker" {
         true;
     });
 }
+
+async test "a resolver answers by host and by address, and refuses what it does not know" {
+    let resolver is Resolving = FixedResolution(
+        [HostAddresses(host: HostName("db.local"), addresses: [IpAddress("192.0.2.7")])],
+        [AddressName(address: IpAddress("192.0.2.7"), name: HostName("db.local"))]
+    );
+    let endpoints = await resolver.addresses(HostEndpoint(host: HostName("db.local"), port: 5432));
+    test.is(endpoints.item(0).address().string(), "192.0.2.7");
+    let named is AddressName = AddressName(
+        address: IpAddress("192.0.2.7"),
+        name: HostName("db.local")
+    );
+    test.is(named.address().string(), "192.0.2.7");
+    test.is(named.name().ascii(), "db.local");
+    test.is((await resolver.name(IpAddress("192.0.2.7"))).ascii(), "db.local");
+    test.throws(UnknownAddress) {
+        await resolver.name(IpAddress("192.0.2.8"));
+    };
+    test.throws(UnknownHost) {
+        await resolver.addresses(HostEndpoint(host: HostName("nope.local"), port: 1));
+    };
+}

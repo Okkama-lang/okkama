@@ -515,3 +515,11 @@ test "a style joins attributes and colors; styled text resets after itself" {
         );
     };
 }
+
+test "every color is a TerminalColor that answers its own SGR code" {
+    let colors is @TerminalColor = [DefaultColor(), NamedColor(BasicColor.green), IndexedColor(2)];
+    let codes is @string = colors.map() -> color {
+        color.code(TerminalColorDepth.basic, false);
+    };
+    test.is(codes, ["39", "32", "32"]);
+}

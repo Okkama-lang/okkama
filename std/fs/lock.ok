@@ -2,7 +2,13 @@ module fs/lock v1.0.0;
 
 import "fs/error" take FileError;
 import "io/stream" take Closing;
-import "runtime/fs" take FileLockState, file_lock_closed, file_lock_close;
+import "fs/path" take Path;
+import "fs/directory" take Directory;
+import "fs/temp" take TemporaryDirectory;
+import "runtime/buffer" take BufferState, buffer_state_create, buffer_state_closed,
+    buffer_state_close;
+import "runtime/fs" take FileLockState, file_lock_closed, file_lock_close, file_state_open,
+    file_state_lock, file_state_close, file_state_write_text, path_encode;
 
 // Whole-file advisory locks. A file takes them, and a lock that is in the way
 // is an ordinary branch, not an error:
@@ -57,4 +63,51 @@ object FileLock does Closing {
             throw FileError.failed(failure.code(), failure.message());
         }
     }
+}
+
+// What a lock keeps open: here a flag, as File does in its own way.
+hidden object LockOwner does Closing {
+    has state is BufferState;
+
+    LockOwner() {
+        state = buffer_state_create([]);
+    }
+
+    closed() is bool {
+        buffer_state_closed(state);
+    }
+
+    close() is void {
+        buffer_state_close(state);
+    }
+}
+
+test "a shared lock lets others share, an exclusive one lets none; closing twice is harmless" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-lock-test-");
+    let path = path_encode(scratch.path().child("locked.txt").string());
+    let creating = file_state_open(path, 1, "utf-8");
+    file_state_write_text(creating, [""], false);
+    file_state_close(creating);
+    let first = file_state_open(path, 3, "utf-8");
+    let second = file_state_open(path, 3, "utf-8");
+    let owner = LockOwner();
+    let shared is FileLock = FileLock(state: file_state_lock(first, 0, 1), owner: owner);
+    test.ok(!shared.closed());
+    test.ok(try {
+        file_state_lock(second, 1, 1);
+        false;
+    }
+    catch failure is NativeFailure {
+        failure.code() == "would_block";
+    });
+    shared.close();
+    shared.close();
+    test.ok(shared.closed());
+    let exclusive is FileLock = FileLock(state: file_state_lock(second, 1, 1), owner: LockOwner());
+    test.ok(!exclusive.closed());
+    exclusive.close();
+    test.ok(exclusive.closed());
+    file_state_close(first);
+    file_state_close(second);
+    scratch.close();
 }

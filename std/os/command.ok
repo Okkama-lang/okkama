@@ -241,3 +241,20 @@ test "an inherited command observes the process environment and directory" {
     test.is(command.directory().path(), WorkingDirectory().path());
     test.is(command.arguments(), ["x"]);
 }
+
+test "any Commanding gives the same view of its context" {
+    let env = Environment(values: ["A": "1"]);
+    let here = WorkingDirectory();
+    let command is Commanding = Command(
+        program: Path("ls"),
+        arguments: ["-l"],
+        environment: env,
+        directory: here
+    );
+    test.is(command.program(), Path("ls"));
+    test.is(command.arguments(), ["-l"]);
+    test.ok(command.environment() == env);
+    test.is(command.directory().path(), here.path());
+    let inherited is Commanding = InheritedCommand(program: Path("ls"));
+    test.is(inherited.arguments(), []);
+}

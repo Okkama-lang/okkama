@@ -1833,3 +1833,34 @@ async test "files are served below a path, passing the arounds" {
     root.close();
     scratch.close();
 }
+
+async test "Put and Patch answer their own methods; every route is a WebRouting" {
+    let replace = RoutingProbe("replace");
+    let amend = RoutingProbe("amend");
+    let put is WebRouting = Put(path: "/notes/:id", endpoint: replace.answer);
+    let patch is WebRouting = Patch(path: "/notes/:id", endpoint: amend.answer);
+    test.ok(put.around() == Maybe<Surrounding>.none);
+    test.ok(patch.around() == Maybe<Surrounding>.none);
+    let table = RoutingDispatch(
+        WebRoutes(put, patch, Resource("/tags", Put(replace.answer), Patch(amend.answer)))
+    );
+    test.is(await table.answer(Method.put, "/notes/1"), "replace");
+    test.is(await table.answer(Method.patch, "/notes/1"), "amend");
+    test.is(await table.answer(Method.get, "/notes/1"), "405 PUT, PATCH");
+    test.is(await table.answer(Method.put, "/tags"), "replace");
+    test.is(await table.answer(Method.patch, "/tags"), "amend");
+}
+
+async test "a Surrounding wraps the endpoint, and an ExceptionScope answers what it throws" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let around is Surrounding = TraceAround(name: "log", trace: trace);
+    let scope is ExceptionScope = AroundScope(around);
+    let boom = RoutingProbe("boom");
+    let table = RoutingDispatch(
+        WebRoutes(Get(path: "/boom", endpoint: boom.refusal), Around(around))
+    );
+    test.is(await table.answer(Method.get, "/boom"), "409");
+    test.is(trace.value().join(" "), "log> <log 409");
+}

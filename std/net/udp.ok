@@ -15,7 +15,7 @@ module net/udp v1.0.0;
 // Repeated observations preserve the snapshot; equality includes all metadata.
 
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress, IpVersion;
+import "net/ip" take IpAddress, IpVersion, IpInterface;
 import "net/interface" take NetworkInterface;
 import "io/stream" take ByteSource;
 import "io/decorators" take ByteSnapshot;
@@ -605,4 +605,60 @@ async test "a socket bound by port sends to another" {
     let received = await receiver.datagram(64);
     test.is(received.bytes(), [7.byte(), 8.byte()]);
     test.is(received.source()::Parts::port, sender.local_endpoint()::Parts::port);
+}
+
+async test "a connected socket talks to one peer, whose datagrams it alone hears" {
+    let receiver = await UdpBinding(port: 0).socket();
+    defer receiver.close();
+    let target = receiver.local_endpoint();
+    let connecting = UdpConnecting(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 0),
+        remote: target,
+        options: UdpOptions()
+    );
+    let connection is UdpConnection = await connecting.connection();
+    test.ok(!connection.closed());
+    test.is(connection.endpoints().remote_endpoint()::Parts::port, target::Parts::port);
+    test.is(await connection.send(ByteSnapshot([5.byte()])), 1);
+    let heard = await receiver.datagram(16);
+    test.is(heard.bytes(), [5.byte()]);
+    await receiver.send(
+        connection.endpoints().local_endpoint(),
+        ByteSnapshot([6.byte(), 7.byte()])
+    );
+    test.is((await connection.datagram(16)).bytes(), [6.byte(), 7.byte()]);
+    test.throws(InvalidArgument) {
+        await connection.datagram(0);
+    };
+    connection.close();
+    connection.close();
+    test.ok(connection.closed());
+    test.throws(NetworkClosed) {
+        await connection.send(ByteSnapshot([1.byte()]));
+    };
+}
+
+async test "a membership lease reports closed and leaves once" {
+    let socket = await UdpBinding(port: 0).socket();
+    defer socket.close();
+    let loopback = NetworkInterface(
+        name: "lo0",
+        index: 1,
+        addresses: [IpInterface(address: IpAddress("127.0.0.1"), prefix: 8)],
+        up: true,
+        loopback: true
+    );
+    let lease = try {
+        Maybe.some(socket.membership(IpAddress("239.255.0.2"), loopback, 0, true));
+    }
+    catch error is Error {
+        Maybe<UdpMembership>.none;
+    };
+    if lease != Maybe<UdpMembership>.none {
+        let held is UdpMembership = lease else panic "joined";
+        test.ok(!held.closed());
+        held.close();
+        held.close();
+        test.ok(held.closed());
+    }
 }

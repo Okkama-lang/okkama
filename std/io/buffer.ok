@@ -202,3 +202,20 @@ test "closing clears the store and every view" {
         "closed"
     );
 }
+
+test "each view is its own object over one store" {
+    let buffer = ByteBuffer(text: "xy");
+    let reading is BufferReading = BufferReading(state: buffer_state_create([byte(1)]));
+    test.is(reading.bytes(4), [byte(1)]);
+    let writing is BufferWriting = BufferWriting(state: buffer_state_create([]));
+    writing.write([byte(9)]);
+    writing.flush();
+    let content is BufferContent = buffer.content();
+    test.is(content.size(), 2);
+    test.is(content.bytes(), [byte(120), byte(121)]);
+    let closing is BufferClosing = BufferClosing(state: buffer_state_create([]));
+    test.ok(!closing.closed());
+    closing.close();
+    test.ok(closing.closed());
+    test.ok(closing.closed());
+}

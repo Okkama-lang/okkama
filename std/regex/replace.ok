@@ -440,3 +440,20 @@ test "a regex replaces the way a literal substitution does" {
         );
     }
 }
+
+test "a replacement is chosen per match: literal text or an expanded template" {
+    let found = Regex("(?<first>\\w+) (?<last>\\w+)")
+        .first("Ada Lovelace") else panic "a name matches";
+    let literal is ReplacingRegexMatch = LiteralRegexReplacement("N");
+    test.is(literal.replacement(found), "N");
+    let expanded is ReplacingRegexMatch = ExpandedRegexReplacement("${last}, ${first}");
+    test.is(expanded.replacement(found), "Lovelace, Ada");
+    test.is(
+        RegexSubstitution(
+            origin: "Ada Lovelace",
+            regex: Regex("\\w+"),
+            replacing: LiteralRegexReplacement("N")
+        ).string(),
+        "N N"
+    );
+}
