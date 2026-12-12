@@ -15,7 +15,12 @@ fn run(args: &[&str]) -> Output {
 }
 
 fn run_stdin(args: &[&str], input: &[u8]) -> Output {
+    run_stdin_engine(args, input, &std::env::var("SPARROW_CORE_INTERPRET").unwrap_or_default())
+}
+
+fn run_stdin_engine(args: &[&str], input: &[u8], interpret: &str) -> Output {
     let mut child = okkama()
+        .env("SPARROW_CORE_INTERPRET", interpret)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -4259,14 +4264,16 @@ fn entry_result_report_is_independent_of_integer_magnitude() {
         let source = format!("module app; main() is int {{ {value}; }}");
         let built = run_stdin(&["build", "-", "-o", artifact.path()], source.as_bytes());
         assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
-        for output in [run_stdin(&["run", "-"], source.as_bytes()), run(&["exec", artifact.path()])] {
-            let (code, report) = match value.parse::<u8>() {
-                Ok(code) => (code, String::new()),
-                Err(_) => (1, format!("main() must return an int in 0..255, got {value}\n")),
-            };
-            assert_eq!(output.status.code(), Some(code.into()), "{value}");
-            assert!(output.stdout.is_empty());
-            assert_eq!(stderr(&output), report);
+        for interpret in ["0", "1"] {
+            for output in [run_stdin_engine(&["run", "-"], source.as_bytes(), interpret), okkama().args(["exec", artifact.path()]).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap()] {
+                let (code, report) = match value.parse::<u8>() {
+                    Ok(code) => (code, String::new()),
+                    Err(_) => (1, format!("RuntimeError: main() must return an int in 0..255, got {value}\n")),
+                };
+                assert_eq!(output.status.code(), Some(code.into()), "{value}");
+                assert!(output.stdout.is_empty());
+                assert_eq!(stderr(&output), report);
+            }
         }
     }
 }
@@ -4351,4 +4358,29 @@ fn tests_run_okkama_with_the_std_of_this_tree() {
         .collect();
     assert!(files.len() > 40, "{files:?}");
     assert!(stray.is_empty(), "run the binary through tree::okkama(): {stray:?}");
+}
+
+/// #1458 F2/F4/F5: source locations, rejected fallback statements and conditional builtin actions.
+#[test]
+fn small_diagnostics_name_source_construct_and_import() {
+    let program = TempFile::new("comparison-location.ok", br#"module app;
+role Pricing { price() is int; }
+object Compared<T> { Compared(); equal(a is T, b is T) is bool { a == b; } }
+main() is int { let bad is Compared<Pricing> = panic "unused"; 0; }
+"#);
+    let output = run(&["check", program.path()]);
+    let report = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains(&format!("at {}:3:66", program.path())), "{report}");
+    assert!(report.contains("Pricing is a role"), "{report}");
+    for (statement, name) in [("next", "next"), ("last", "last"), ("return 1", "return")] {
+        let source = format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}");
+        let output = run_stdin(&["check", "-"], source.as_bytes());
+        let report = stderr(&output);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(report.contains(&format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement.")), "{report}");
+    }
+    let output = run_stdin(&["check", "-"], b"module app; main() is int { let c = 'a'.less('b'); 0; }");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("its builtin actions: code, string; import \"compare\" take Order for order"), "{}", stderr(&output));
 }

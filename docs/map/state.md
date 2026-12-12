@@ -1,5 +1,46 @@
 # State (update at the end of every task)
 
+## #1455 / #1458 small diagnostics — feature/1455-1458 (2026-12-12)
+
+Worktree p-0710-1455; target t-0710-1455. No commit or push (owner task).
+Implemented RuntimeError prefix for out-of-range main results (including integers beyond i64), source
+file:line:column for generic comparison witnesses, construct-specific Maybe fallback diagnostics and
+compare/order import guidance in exhaustive scalar builtin-action hints. No grammar or std API change.
+Compiler/CLI unit coverage includes scalar Unicode columns, all rejected exits, accepted block-bearing
+value forms, char.less without compare and run/exec/standalone outcomes on both engines. Shared outcome
+and playground unit expectations are updated. No old expected text found under conformance/, t/ or examples/.
+The requested Bible example 17-compare-rejected.ok is absent on this branch; the generic role fixture
+in the CLI test checks the reported issue independently.
+
+Five source mutations (small result, bigint result, comparison location, fallback, import hint) each
+failed their intended assertion; every source was restored and touched. Focused compiler/CLI/runtime/
+standalone/playground checks pass. Final verification (logs: t-0710-1455/diagnostics):
+
+- Required offline Clippy compiler/CLI, all targets, -D warnings: PASS after removing a needless borrow.
+  The same check for touched runtime-core, sparrow-core, sparrow-cli and sparrow-wasm: PASS.
+- Required offline `cargo test --no-fail-fast -p okkama-compiler -p okkama-cli -p sparrow-core`, -j 4:
+  completed, exit 101, 25 failed tests across 9 targets. All changed diagnostic tests passed.
+  Compiler separately: 947 passed, 2 ignored. Sparrow unit tests: 732 passed, 6 network failures,
+  5 ignored; all 15 integration targets passed, including the initially slow budget test. The budget
+  test also passed on the interpreter with a 240-second watchdog (the first 60-second attempt expired).
+- Failure targets: CLI cli/extensions/parallel_map/signals and Sparrow host network units cannot bind
+  sockets (Operation not permitted); test_workers cannot run ps; native_budgets cannot read peak memory
+  because `/usr/bin/time -l` is denied `sysctl kern.clockrate`; terminal_pty has no controlling terminal.
+  REPL arrow recall failed under inherited TERM=dumb and passed when retried with TERM=xterm-256color.
+  `cargo test -p okkama-cli --test cli --test extensions -- --exact` with the six failed names was
+  requested outside the sandbox; the permission system rejected it with `approval request failed`.
+  Full acceptance requires the coordinator's unrestricted host rerun with TERM=xterm-256color.
+- Release build okkama + sparrow (-j 4, offline, under the shared lock): PASS. Release main=256 reproducer:
+  exact RuntimeError text and status 1 on both engines. `t/`: 163 files, 51,334 checks per configuration,
+  sparrow + sparrow-interp, PASS with this worktree's std.
+- OCS full-release: 1815 PASS / 5 BLOCKED on each engine, no FAIL or TIMEOUT in the final runs. Five
+  loopback TCP/TLS cases are denied by the sandbox. The initial JIT run had 16 timeouts while builds
+  were active; a full repeat at the prescribed default timeout cleared all of them.
+- `./ocs validate` (1820 cases), generated maps check and git diff --check: PASS.
+
+No known implementation work remains within the assigned diagnostics; unrestricted environment checks
+remain blocked as above. Measurements do not apply to these diagnostic-only changes.
+
 ## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
 
 Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7

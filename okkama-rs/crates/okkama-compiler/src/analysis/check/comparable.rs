@@ -225,10 +225,15 @@ impl Checker<'_, '_> {
                     refusal.path.splice(0..0, using.path.iter().cloned());
                     self.module = module;
                     self.reg.set_module(module);
+                    let origin = &self.reg.modules[using.module];
+                    let location = origin.source.map_or_else(
+                        || origin.path.clone(),
+                        |source| format!("{}:{}", source.name(), source.location(using.span.start)),
+                    );
                     let message = format!(
-                        "Generic parameter \"{}\" for {kind} \"{name}\" is compared ({}: {} at {}:{}): {}",
+                        "Generic parameter \"{}\" for {kind} \"{name}\" is compared ({}: {} at {}): {}",
                         self.reg.params[param.0].name,
-                        using.action, using.text, self.reg.modules[using.module].path, using.span,
+                        using.action, using.text, location,
                         self.comparison_error(arg, &refusal)
                     );
                     self.reg.error(span, message);

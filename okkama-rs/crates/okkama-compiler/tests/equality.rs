@@ -498,14 +498,14 @@ fn generic_obligations_include_annotations_without_construction_and_enum_role_si
 
 #[test]
 fn generic_diagnostics_name_first_use_path_and_actionable_span() {
-    let text = "module app v1.0.0; object Holder<T> { has item is T; Holder(:item); } object Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { a == b; } } main() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
+    let text = "module app v1.0.0;\nobject Holder<T> { has item is T; Holder(:item); }\nobject Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { /* é🙂 */ a == b; } }\nmain() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
     let source = SourceFile::new("diagnostic.ok", text.clone()).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
     let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]).unwrap_err();
     let error = errors.iter().find(|error| error.message.contains("is compared")).unwrap();
     assert_eq!(&text[error.span.range()], "Compared<any>");
     assert!(!error.unsupported && !error.internal);
-    for part in ["parameter \"T\"", "object \"Compared\"", "Compared.equal", "comparison of Holder<T>", "Holder.item → any", &format!("app:{}..{}", text.find("a == b").unwrap(), text.find("a == b").unwrap() + 6)] {
+    for part in ["parameter \"T\"", "object \"Compared\"", "Compared.equal", "comparison of Holder<T>", "Holder.item → any", "at diagnostic.ok:3:91"] {
         assert!(error.message.contains(part), "{}", error.message);
     }
 }

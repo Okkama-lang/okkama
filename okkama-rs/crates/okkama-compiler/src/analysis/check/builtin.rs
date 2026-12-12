@@ -729,12 +729,15 @@ impl Checker<'_, '_> {
                     "Builtin action \"{}\" returns {ty} from the module {module}, which this program does not load: add `import \"{module}\" take {ty};`",
                     name.text
                 ),
-                None => format!(
-                    "Type \"{}\" has no builtin action \"{}\"{}",
-                    self.type_name(&receiver),
-                    name.text,
-                    known_actions(&actions(&self.reg.standard, &receiver), &block_forms(category), &name.text)
-                ),
+                None => {
+                    let mut hint = known_actions(&actions(&self.reg.standard, &receiver), &block_forms(category), &name.text);
+                    if hint.starts_with("; its builtin actions:")
+                        && self.reg.standard.order.is_none() && compare_kind(&receiver).is_some()
+                    {
+                        hint.push_str("; import \"compare\" take Order for order");
+                    }
+                    format!("Type \"{}\" has no builtin action \"{}\"{hint}", self.type_name(&receiver), name.text)
+                }
             };
             self.error(name.span, message);
             for arg in args {

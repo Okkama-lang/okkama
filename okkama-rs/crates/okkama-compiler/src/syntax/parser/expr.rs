@@ -54,7 +54,7 @@ impl Parser<'_> {
                 && !matches!(parser.nth(1).kind, TokenKind::LeftBrace | TokenKind::Colon)
             {
                 parser.advance();
-                let fallback = parser.value_or_throw()?;
+                let fallback = parser.fallback()?;
                 expr = Expr {
                     span: expr.span.to(fallback.span),
                     kind: ExprKind::Coalesce {
@@ -68,6 +68,19 @@ impl Parser<'_> {
         self.for_source = enclosing;
         self.confirm_condition = enclosing_confirm;
         result
+    }
+
+    /// A fallback supplies a value; statement exits belong in a match or if (#1458).
+    fn fallback(&mut self) -> PResult<Expr> {
+        if matches!(self.peek_kind(), TokenKind::Next | TokenKind::Last | TokenKind::Return)
+            && !matches!(self.nth(1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
+        {
+            let construct = self.lexeme(self.peek());
+            return Err(self.error_here(format!(
+                "After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. Use \"match\" or \"if\" for control flow."
+            )));
+        }
+        self.value_or_throw()
     }
 
     /// The right side of a fallback (`maybe else …`, `xs[i] else …`, `m[k] else …`) or of a compact match case:
@@ -490,7 +503,7 @@ impl Parser<'_> {
                     && self.nth(1).kind != TokenKind::Colon
                     && self.eat(TokenKind::Else)
                 {
-                    Some(Box::new(self.value_or_throw()?))
+                    Some(Box::new(self.fallback()?))
                 } else {
                     None
                 };
