@@ -1,0 +1,26 @@
+// #7 diagnostic fixture derived from bench/micro/std/db-query-forms.ok and sqlite-session-prepare.ok.
+module bench/blocking v1.0.0;
+import "../micro/support/harness" take Measurement;
+import "async/atomic" take Atomic;
+import "db/sqlite" take SqliteMemory;
+import "db/value" take DbInteger;
+import "db/query" take Query;
+import "db/transaction" take TransactionOptions;
+async main() is int {
+    let measure = Measurement();
+    let db = await SqliteMemory().connection();
+    await db.execution("CREATE TABLE t(id INTEGER PRIMARY KEY, x INTEGER)");
+    await db.execution("WITH RECURSIVE c(k) AS (SELECT 1 UNION ALL SELECT k+1 FROM c WHERE k<1000) INSERT INTO t SELECT k,k FROM c");
+    let select = await db.prepared("SELECT x FROM t WHERE id = ?");
+    let total = Atomic(0);
+    let start = measure.start();
+    for 0..((measure.n() + measure.warmup()) * 128) -> i {
+        let row = await Query(prepared: select, values: [DbInteger(i % 1000 + 1)]).one();
+            total.replace(total.value() + row.int("x"));
+    }
+    select.close();
+    db.close();
+    await db.settled();
+    measure.finish(start, total.value(), 0);
+    0;
+}

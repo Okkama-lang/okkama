@@ -1194,3 +1194,15 @@ mod feature_tests {
 
 /// Native development instruction counters (#1404).
 pub mod startup;
+/// Synchronous measurement hooks compiled out of ordinary runtime builds.
+mod sqlite_audit {
+    #[cfg(feature = "sqlite-audit")]
+    pub(crate) use okkama_allocation_counter::stage as enter;
+    #[cfg(not(feature = "sqlite-audit"))]
+    #[inline(always)]
+    pub(crate) fn enter(_stage: usize) -> Guard { Guard }
+    #[cfg(not(feature = "sqlite-audit"))]
+    pub(crate) struct Guard;
+    #[cfg(not(feature = "sqlite-audit"))]
+    impl Drop for Guard { fn drop(&mut self) {} }
+}

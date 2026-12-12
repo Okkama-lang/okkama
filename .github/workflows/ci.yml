@@ -24,6 +24,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Rust
@@ -65,6 +66,7 @@ jobs:
   debug:
     name: Tests (debug)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       # Line tables are enough for a panic's backtrace; full debug info in some
       # seventy linked test binaries fills the runner's disk (#1100).
@@ -104,6 +106,7 @@ jobs:
   wasm:
     name: Playground wasm
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Rust
@@ -161,6 +164,7 @@ jobs:
         engine: [sparrow]
     # SQLite 3.41+ (std db/sqlite): в Ubuntu 22.04 только 3.37.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Rust
@@ -210,6 +214,7 @@ jobs:
     name: Language rules changed with their tests
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -225,6 +230,7 @@ jobs:
   tools:
     name: Tool tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/test-python.sh
@@ -233,6 +239,7 @@ jobs:
   msrv:
     name: MSRV
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Rust
@@ -258,6 +265,7 @@ jobs:
   std:
     name: std tests (sparrow)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Rust

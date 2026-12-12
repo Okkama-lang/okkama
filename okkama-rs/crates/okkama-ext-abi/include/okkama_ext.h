@@ -158,7 +158,7 @@ struct okk_host {
  * is the number of the last revision this host implements (0: no entries).
  * Entries follow: function pointers only, appended only, never moved, never
  * removed. Revision 0 has none; revision 1 adds cancel_watch and
- * cancel_unwatch.
+ * cancel_unwatch; revision 2 the bytes_ entries.
  * 1. An entry is present when offsetof(entry) + sizeof(pointer) <= extras->size
  *    and the pointer is not null. A host may null an entry it cannot offer on
  *    a platform or in a mode.
@@ -179,7 +179,7 @@ struct okk_host {
  *    a host minor change.
  * attach itself has no call (it cannot use okk_host), must return and must not
  * unwind. Never copy the table or read past size. */
-#define OKK_EXTRAS_REVISION 1
+#define OKK_EXTRAS_REVISION 2
 typedef void (*okk_notify)(void *);
 typedef struct okk_extras {
     uint32_t size, revision;
@@ -202,6 +202,27 @@ typedef struct okk_extras {
      * notify is not running and will not run. The extension calls it before
      * execute returns if it registered. */
     void (*cancel_unwatch)(const okk_cancel *cancel);
+    /* Revision 2 (#1300): large @byte values without a copy on the VM thread.
+     * VM thread, in prepare or a sync callback. Keep value, an immutable
+     * @byte, readable after this callback returns: data and len stay valid
+     * until bytes_release(pin). OKK_UNSUPPORTED when the value is small or not
+     * flat bytes (always in checked mode): copy it as before. The value stays
+     * alive while pinned. */
+    uint32_t (*bytes_retain)(okk_call *call, okk_slot value, const uint8_t **data, size_t *len, void **pin);
+    /* Revision 2. Any thread, exactly once per pin, also after the runtime
+     * ended. After it the bytes may not be read. */
+    void (*bytes_release)(void *pin);
+    /* Revision 2. Any thread. A writable block of len bytes (uninitialised)
+     * and its handle. OKK_UNSUPPORTED for a small len: use bytes_new.
+     * OKK_RANGE past the length limit (4 GiB) or when no memory is left. */
+    uint32_t (*bytes_alloc)(size_t len, uint8_t **data, void **block);
+    /* Revision 2. VM thread, in complete or a sync callback. The first used
+     * bytes of the block become the @byte, without a copy. The block is
+     * consumed whatever the status: OKK_RANGE when used exceeds its length,
+     * OKK_STOPPED past the run's memory budget. */
+    uint32_t (*bytes_finish)(okk_call *call, void *block, size_t used, okk_slot *result);
+    /* Revision 2. Any thread. Give back a block that will not be finished. */
+    void (*bytes_discard)(void *block);
 } okk_extras;
 typedef uint32_t (*okk_attach)(const okk_extras *);
 uint32_t okkama_extension_attach(const okk_extras *extras);

@@ -504,12 +504,12 @@ impl Runtime {
                 return repr == Repr::Ref && word == UNBOUND;
             };
             let header = self.heap.header_of(pointer);
-            match heap::kind(header) {
-                heap::OBJECT => header & heap::IDENTITY != 0,
-                heap::ARRAY => header & heap::PACKED == 0 && Repr::from_bits((header >> 9) & 3) == Repr::Ref,
-                heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => true,
-                _ => false,
+            // #1444: an inert container forces no identity (machine code: `pointer_may_reach_identity`).
+            let reaches = heap::interesting(header);
+            if !reaches && heap::inert_checked() && heap::interesting(header & !heap::INERT) {
+                self.check_inert(pointer, "created");
             }
+            reaches
         })
     }
 
@@ -1205,17 +1205,30 @@ impl Runtime {
 
     /// #915: every identity `value` reaches, whatever its owner (a dead one excluded).
     fn message_identities(&mut self, value: Word) -> Vec<Word> {
+        let found = self.message_identities_by(value, heap::interesting);
+        // #1444: the filter before it, `interesting` without INERT and descending into every object whose type can
+        // reach a destroy, must find the same identities.
+        if heap::inert_checked() {
+            let before = self.message_identities_by(value, |header| {
+                heap::kind(header) == heap::OBJECT || heap::interesting(header & !heap::INERT)
+            });
+            assert_eq!(found, before, "#1444: a message's identities differ from the filter before it");
+        }
+        found
+    }
+
+    /// `message_identities` with `descend`: whether a value of this header is looked into (objects whose type
+    /// cannot reach a destroy never are).
+    fn message_identities_by(&mut self, value: Word, descend: impl Fn(u64) -> bool) -> Vec<Word> {
         let mut found = Vec::new();
         let mut seen: Vec<Word> = Vec::new();
         let mut pending = vec![(value, Repr::Ref)];
         while let Some((word, repr)) = pending.pop() {
             let Some(object) = repr.pointer(word) else { continue };
             let header = self.heap.header_of(object);
-            match heap::kind(header) {
-                heap::OBJECT if !self.resources.flags[heap::payload(header) as usize] => continue,
-                heap::ARRAY if header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref => continue,
-                heap::OBJECT | heap::ARRAY | heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => {}
-                _ => continue,
+            // #1444: an object that is no identity reaches none (#905), an inert container reaches none (#1183).
+            if heap::kind(header) == heap::OBJECT && !self.resources.flags[heap::payload(header) as usize] || !descend(header) {
+                continue;
             }
             if !self.heap.visit(object) {
                 continue;
@@ -1801,6 +1814,16 @@ impl Runtime {
                 heap::ARRAY => {
                     let repr = Repr::from_bits((header >> 9) & 3);
                     let elements = self.heap.elements(object);
+                    // #1183: a region's slots are written in place (a region reached through a field of region type):
+                    // walked every time, never indexed, summarized (no `Walked` record) or inert, and no packet over
+                    // what the walk found.
+                    if self.heap.region_shaped(object) {
+                        if measure && let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
+                        pending.extend(elements.iter().rev().map(|&e| (e, repr)));
+                        continue;
+                    }
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
                         if measure && let Some(info) = whole.as_deref_mut() {
@@ -2002,7 +2025,7 @@ impl Runtime {
 
     /// #1183: a container made inert or skipped as inert must have an empty index by a fresh scan
     /// (`SPARROW_CORE_CHECK_INERT=1`, every debug build); otherwise the run stops with its kind and the site.
-    fn check_inert(&self, container: Word, site: &str) {
+    pub(crate) fn check_inert(&self, container: Word, site: &str) {
         if !heap::inert_checked() {
             return;
         }
@@ -3978,6 +4001,10 @@ mod cause_stack_tests {
 #[cfg(test)]
 #[path = "inert_1183_tests.rs"]
 mod inert_tests;
+
+#[cfg(test)]
+#[path = "predicates_1444_tests.rs"]
+mod predicates_tests;
 
 #[cfg(test)]
 mod structure_tests {

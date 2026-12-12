@@ -24,6 +24,9 @@ fn call(name: &str) -> i64 {
     slot.bits as i64
 }
 
+/// A table whose entries are all null (each revision's entries are optional): all zeroes is a valid `okk_extras`.
+const NO_ENTRIES: okk_extras = unsafe { std::mem::zeroed() };
+
 /// One test, in order: the attach state is the process's.
 #[test]
 fn extras_follow_the_host_that_loaded_the_extension() {
@@ -32,22 +35,21 @@ fn extras_follow_the_host_that_loaded_the_extension() {
     assert_eq!((call("revision"), call("size")), (-1, -1));
 
     // A table without its whole header is ignored: the extension stays on ABI 1 and accepts the host all the same.
-    static SHORT: okk_extras = okk_extras { size: 4, revision: 0, cancel_watch: None, cancel_unwatch: None };
+    static SHORT: okk_extras = okk_extras { size: 4, revision: 0, ..NO_ENTRIES };
     for table in [ptr::null(), &SHORT as *const _] {
         assert_eq!(unsafe { okkama_extension_attach(table) }, OKK_OK);
         assert_eq!((call("revision"), call("size")), (-1, -1));
     }
 
     // A newer host: its table is seen in every call.
-    static HOST: okk_extras = okk_extras { size: size_of::<okk_extras>() as u32, revision: OKK_EXTRAS_REVISION,
-        cancel_watch: None, cancel_unwatch: None };
+    static HOST: okk_extras = okk_extras { size: size_of::<okk_extras>() as u32, revision: OKK_EXTRAS_REVISION, ..NO_ENTRIES };
     assert_eq!(unsafe { okkama_extension_attach(&HOST) }, OKK_OK);
-    assert_eq!((call("revision"), call("size")), (1, size_of::<okk_extras>() as i64));
+    assert_eq!((call("revision"), call("size")), (i64::from(OKK_EXTRAS_REVISION), size_of::<okk_extras>() as i64));
     // From another thread too (a blocking job's execute runs on the host's pool).
-    assert_eq!(std::thread::spawn(okkama_ext::extras::revision).join().unwrap(), Some(1));
+    assert_eq!(std::thread::spawn(okkama_ext::extras::revision).join().unwrap(), Some(OKK_EXTRAS_REVISION));
 
     // The host attaches once; a second table does not replace the first.
-    static LATER: okk_extras = okk_extras { size: 8, revision: 7, cancel_watch: None, cancel_unwatch: None };
+    static LATER: okk_extras = okk_extras { size: 8, revision: 7, ..NO_ENTRIES };
     assert_eq!(unsafe { okkama_extension_attach(&LATER) }, OKK_OK);
-    assert_eq!(call("revision"), 1);
+    assert_eq!(call("revision"), i64::from(OKK_EXTRAS_REVISION));
 }

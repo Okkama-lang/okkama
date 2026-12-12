@@ -60,7 +60,7 @@ fn attach_library() -> Option<&'static PathBuf> {
 }
 
 /// #1321: a library that exports `okkama_extension_attach` is attached once per loaded library, before its
-/// natives are bound, with this host's extras (revision 1: the header and the two cancellation entries), on both engines; also
+/// natives are bound, with this host's extras (revision {EXTRAS_REVISION}: the header and its entries), on both engines; also
 /// when it is named twice and through a symlink. The ABI-1 sample, which has no attach, runs unchanged next to it
 /// (and alone in `c_scalars_views_state_and_async_cross_the_shared_library_boundary`).
 #[test]
@@ -77,7 +77,7 @@ fn a_library_with_attach_receives_the_extras_once() {
             for name in &names { command.arg("--ext").arg(name); }
             let output = command.arg(sample("attached.ok")).output().unwrap();
             assert!(output.status.success(), "{names:?}: {}", String::from_utf8_lossy(&output.stderr));
-            assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision 1\n"), "{names:?}");
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision {EXTRAS_REVISION}\n"), "{names:?}");
         }
         let output = tree::okkama().args(["run", "--ext"]).arg(sample_library).arg("--ext").arg(library)
             .arg(sample("prog.ok")).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
@@ -100,14 +100,15 @@ fn a_hard_link_to_an_attached_library_is_not_attached_again() {
     let output = tree::okkama().args(["run", "--ext"]).arg(&hard).arg("--ext").arg(library).arg(sample("attached.ok"))
         .env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision 1\n"));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision {EXTRAS_REVISION}\n"));
     let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap();
     assert_eq!(events.matches("\"extension attach\"").count(), 1, "{events}");
-    assert!(events.contains("\"revision\":\"1\"") && events.contains("attach-hard.so"), "{events}");
+    assert!(events.contains(&format!("\"revision\":\"{EXTRAS_REVISION}\"")) && events.contains("attach-hard.so"), "{events}");
 }
 
-/// The host's extras table: the 8-byte header and revision 1's two entries (#1289).
-const EXTRAS_SIZE: usize = 8 + 2 * size_of::<usize>();
+/// The host's extras table: the 8-byte header and the entries of revisions 1 (#1289, two) and 2 (#1300, five).
+const EXTRAS_SIZE: usize = 8 + 7 * size_of::<usize>();
+const EXTRAS_REVISION: u32 = 2;
 
 #[test]
 fn a_missing_provider_keeps_the_unregistered_native_text() {
@@ -470,7 +471,7 @@ async main() is int {
     }
 }
 
-/// #1321: an extension built with the SDK sees this host's extras (revision 1, #1289) in a sync call
+/// #1321: an extension built with the SDK sees this host's extras (revision 2) in a sync call
 /// and in a blocking job, on both engines, plain and checked.
 #[test]
 fn rust_extensions_see_the_hosts_extras() {
@@ -485,7 +486,7 @@ async main() is int {
         let output = tree::okkama().args(["run", "--ext"]).arg(rust_library()).arg(&path)
             .env("SPARROW_CORE_INTERPRET", interpret).env("OKKAMA_EXT_CHECK", checked).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout), format!("extras revision 1 size {EXTRAS_SIZE}\n").repeat(2));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), format!("extras revision {EXTRAS_REVISION} size {EXTRAS_SIZE}\n").repeat(2));
     }
 }
 
@@ -553,6 +554,58 @@ fn rust_a_frozen_call_is_released_by_a_run_timeout() {
             let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap_or_default();
             assert_eq!(events.matches("\"extension cancel ticker\"").count(), tickers, "interpret {interpret}, notify {notify}: {events}");
         }
+    }
+}
+
+/// #1300, okkama-image style, both engines: a 68 MiB result and the same value as an argument. With the new types
+/// (`HostBytes`, `HeldBytes`) nothing is copied on the VM thread (devtrace counters `extension byte copies on the VM
+/// thread` and `extension bytes copied on the VM thread`: absent); with the old ones (`Vec<u8>`, `&[u8]`) both cross
+/// by copy, 68 MiB each. With `OKKAMA_EXT_BYTES_VIEW=0` (as on an older
+/// host) and in checked mode the new types copy and still give the same values.
+#[test]
+fn rust_large_bytes_cross_without_a_copy_with_the_new_types() {
+    const LEN: u64 = 68 << 20;
+    let new = rust_program("bytes-new", &format!(r#"
+async main() is int {{
+    let picture = await pixels_block(len: {LEN});
+    confirm pixels_check(value: picture);
+    Stdout().writeln(await probe_view(value: picture));
+    0;
+}}
+"#));
+    let old = rust_program("bytes-old", &format!(r#"
+async main() is int {{
+    let picture = await pixels_vec(len: {LEN});
+    confirm pixels_check(value: picture);
+    Stdout().writeln(await probe_copy(value: picture));
+    0;
+}}
+"#));
+    let copied = |path: &Path, env: &[(&str, &str)]| -> (String, u64, u64) {
+        let out = rust_library().with_file_name(format!("bytes-dev-{}-{}", std::process::id(),
+            path.file_stem().unwrap().to_string_lossy().into_owned() + &env.iter().map(|(k, v)| format!("-{k}{v}")).collect::<String>()));
+        let _ = std::fs::remove_dir_all(&out);
+        let mut command = tree::okkama();
+        command.args(["run", "--ext"]).arg(rust_library()).arg(path).env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out);
+        for (key, value) in env { command.env(key, value); }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{env:?}: {}", String::from_utf8_lossy(&output.stderr));
+        let counters = std::fs::read_to_string(out.join("counters.json")).unwrap();
+        let counter = |name: &str| counters.split(&format!("\"runtime.{name}\":")).nth(1)
+            .map(|rest| rest.split([',', '}']).next().unwrap().trim().parse::<u64>().unwrap()).unwrap_or(0);
+        let counter = (counter("extension byte copies on the VM thread"), counter("extension bytes copied on the VM thread"));
+        (String::from_utf8(output.stdout).unwrap(), counter.0, counter.1)
+    };
+    for interpret in ["0", "1"] {
+        let engine = [("SPARROW_CORE_INTERPRET", interpret)];
+        assert_eq!(copied(&new, &engine), ("1000\n".into(), 0, 0), "new types, interpret {interpret}");
+        assert_eq!(copied(&old, &engine), ("0\n".into(), 2, 2 * LEN), "old types, interpret {interpret}");
+        let off = [("SPARROW_CORE_INTERPRET", interpret), ("OKKAMA_EXT_BYTES_VIEW", "0")];
+        assert_eq!(copied(&new, &off), ("0\n".into(), 2, 2 * LEN), "new types, entries off, interpret {interpret}");
+        let checked = [("SPARROW_CORE_INTERPRET", interpret), ("OKKAMA_EXT_CHECK", "1")];
+        // Checked mode copies every view: the sync check's, and the argument twice (the host's checked copy, then
+        // the job's). The result block is adopted as usual.
+        assert_eq!(copied(&new, &checked), ("0\n".into(), 3, 3 * LEN), "new types, checked, interpret {interpret}");
     }
 }
 

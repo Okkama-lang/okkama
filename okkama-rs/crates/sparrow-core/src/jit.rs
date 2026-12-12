@@ -128,6 +128,7 @@ helpers! {
     resource_leave = crate::failures::rt_resource_leave as (ctx, object: Word); [Allocates, Collects, Reenters, Fails];
     builder_push = crate::ops::rt_builder_push as (ctx, builder: Word, item: Word) -> Word; [Allocates];
     builder_new = crate::ops::rt_builder_new as (ctx, repr: u64) -> Word; [Allocates, Collects];
+    builder_learned = crate::ops::rt_builder_learned as (ctx, repr: u64, site: u64) -> Word; [Allocates, Collects];
     builder_sized = crate::ops::rt_builder_sized as (ctx, repr: u64, count: Word) -> Word; [Allocates, Collects];
     builder_finish = crate::ops::rt_builder_finish as (ctx, builder: Word, packed: u64) -> Word; [Allocates, Collects, Fails];
     rat_new = crate::ops::rt_rat_new as (ctx, left: Word, right: Word) -> Word; [Allocates, Collects, Fails];
@@ -164,15 +165,18 @@ pub struct Jit {
     /// #1147 (step 2): background codegen. `SPARROW_CORE_COMPILE_THREADS` workers (default 1 with a second core; 0: none,
     /// every compile on the VM thread); the pool starts with the first speculation. `pending`: the functions emitted ahead of their first
     /// call and submitted, with the static callees they left lazy (a unit is stale once one of them is published).
-    /// #457: `batches` (boxed, and `compile_threads` a byte: the JIT lies inline in the runtime's hot part, whose
-    /// layout is pinned, `runtime::layout_tests`) holds this state in the slot `compile_threads` had.
-    batches: Box<Batches>,
+    /// #457, #1186: the JIT's cold state (boxed, and `compile_threads` a byte: the JIT lies inline in the runtime's
+    /// hot part, whose layout is pinned, `runtime::layout_tests`), in the slot `compile_threads` had: code batches and
+    /// the learned builder sizes.
+    pub(crate) cold: Box<Cold>,
     isa: cranelift_codegen::isa::OwnedTargetIsa,
     pool: Option<background::Pool>,
     pending: BTreeMap<usize, Vec<usize>>,
     compile_threads: u8,
     /// `SPARROW_CORE_SMALL_INTS=0` compiles no small-int versions (A/B in one binary).
     small_ints: bool,
+    /// #1184: one finiteness test per group of float operations (`SPARROW_CORE_FLOAT_GROUPS`).
+    float_groups: FloatGroups,
     /// Stack map of each call site: return address, the frame's FP-to-SP
     /// distance, and the SP offsets of its live words.
     maps: Vec<(u64, u32, Vec<u32>)>,
@@ -279,6 +283,9 @@ impl Jit {
 mod background;
 #[path = "jit/passes.rs"]
 mod passes;
+#[path = "jit/float_group.rs"]
+mod float_group;
+use float_group::FloatGroups;
 
 /// The target for compiled code, at a Cranelift optimization level.
 fn target(opt_level: &str) -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
@@ -375,6 +382,7 @@ impl Jit {
             Some(1) => Batching::Callees,
             Some(_) => Batching::Page,
         };
+        let float_groups = FloatGroups::from_env().map_err(Error)?;
         let jit_isa = isa.clone();
         let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
         let memory = crate::code_memory::CodeMemory::new(shift);
@@ -399,18 +407,22 @@ impl Jit {
                 || std::thread::available_parallelism().map_or(0, |cores| u8::from(cores.get() > 1)),
                 |threads| u8::try_from(threads).expect("at most 64 compile threads"),
             ),
-            batches: Box::new(Batches {
+            cold: Box::new(Cold {
                 batching,
                 meter,
                 parked: BTreeMap::new(),
                 startup: Startup::from_env()?,
                 #[cfg(test)]
                 refused: std::collections::BTreeSet::new(),
+                builder_hints: crate::env_switch::enabled_or("SPARROW_CORE_BUILDER_HINTS", true),
+                builder_sites: BTreeMap::new(),
+                hints: vec![0],
             }),
             isa: jit_isa,
             pool: None,
             pending: BTreeMap::new(),
             small_ints: crate::env_switch::enabled_or("SPARROW_CORE_SMALL_INTS", true),
+            float_groups,
             maps: Vec::new(),
             ranges: Vec::new(),
             dispatch: BTreeMap::new(),
@@ -736,7 +748,7 @@ fn compile_ordinary(runtime: &mut Runtime, function: usize) -> Result<u64, Error
     if let Some(address) = take_parked(runtime, function, background)? {
         return Ok(address);
     }
-    let batch = background && runtime.jit.batches.batching != Batching::Off;
+    let batch = background && runtime.jit.cold.batching != Batching::Off;
     if background && let Some(address) = take_pending(runtime, function, batch)? {
         return Ok(address);
     }
@@ -771,11 +783,18 @@ const RIDERS: usize = 16;
 /// A rider starts on a cache line of its own: its offset in the line does not depend on the code before it.
 const RIDER_ALIGNMENT: u64 = 64;
 
+/// The JIT's cold state.
+///
 /// #457: code batches (`SPARROW_CORE_CODE_BATCH`, a prototype, off by default; only with background codegen). A first
 /// compile is finalized together with small static callees whose code fits in the room left on its last page
 /// (`meter`, from the code memory). `parked`: such callees, placed but not called yet; each is published at its
 /// first call.
-struct Batches {
+///
+/// #1186: learned builder sizes (`SPARROW_CORE_BUILDER_HINTS=0`: off). Each `builder.new` the JIT emits is a site,
+/// numbered by its `(function, pc)` from 1 (an inlined copy is its callee's site; a recompilation finds the same
+/// number); `hints[site]` is the length its last builder finished with, the room the next one starts with when the
+/// two lengths before agreed within a factor of two (`ops::HINT_AGREED`, the entry's top bit).
+pub(crate) struct Cold {
     batching: Batching,
     meter: crate::code_memory::Meter,
     parked: BTreeMap<usize, Parked>,
@@ -784,6 +803,22 @@ struct Batches {
     /// Tests: functions whose definition fails, as a frame over the limit fails it.
     #[cfg(test)]
     refused: std::collections::BTreeSet<usize>,
+    builder_hints: bool,
+    builder_sites: BTreeMap<(usize, usize), u32>,
+    /// Index 0 is no site.
+    pub(crate) hints: Vec<u32>,
+}
+
+impl Cold {
+    /// #1186: the site number of the `builder.new` at `pc` of `function`.
+    pub(crate) fn builder_site(&mut self, function: usize, pc: usize) -> u32 {
+        let next = u32::try_from(self.hints.len()).expect("builder sites fit a u32");
+        let site = *self.builder_sites.entry((function, pc)).or_insert(next);
+        if site == next {
+            self.hints.push(0);
+        }
+        site
+    }
 }
 
 /// #1404 (Part B): first compiles without the work a short run never uses. Each is a process switch, on by default
@@ -838,7 +873,7 @@ struct Parked {
 /// polling since), and none when it is stale; then the placed code stays unused and the function is compiled
 /// again under a definition of its own.
 fn take_parked(runtime: &mut Runtime, function: usize, background: bool) -> Result<Option<u64>, Error> {
-    let Some(parked) = runtime.jit.batches.parked.remove(&function) else { return Ok(None) };
+    let Some(parked) = runtime.jit.cold.parked.remove(&function) else { return Ok(None) };
     let stale = parked.lazy.iter().any(|&callee| runtime.invocations[callee].code != 0);
     if background && !stale {
         okkama_devtrace::count!("jit", "batch: riders called");
@@ -905,7 +940,7 @@ const SPECULATION_PENDING: usize = 64;
 fn speculable(runtime: &Runtime, function: usize) -> bool {
     let source = &runtime.loaded.program.functions[function];
     runtime.invocations[function].code == 0
-        && !runtime.jit.batches.parked.contains_key(&function)
+        && !runtime.jit.cold.parked.contains_key(&function)
         && !source.is_async
         && source.native.is_none()
         && source.intrinsic.is_none()
@@ -920,7 +955,7 @@ fn speculable(runtime: &Runtime, function: usize) -> bool {
 /// and not a unit that would be stale at its call: one whose lazy calls include `compiling` or a function emitted
 /// ahead already, both published before it in the order calls run (`SPARROW_CORE_SKIP_STALE=0` keeps them).
 fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[usize], depth: usize) {
-    let Startup { skip_cold, skip_stale, .. } = runtime.jit.batches.startup;
+    let Startup { skip_cold, skip_stale, .. } = runtime.jit.cold.startup;
     let cold = if skip_cold { cold_callees(&runtime.loaded.program.functions[caller]) } else { Vec::new() };
     for &callee in callees {
         if runtime.jit.pending.len() >= SPECULATION_PENDING {
@@ -949,7 +984,7 @@ fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[
         runtime.jit.pending.insert(callee, lazy.clone());
         let jit = &mut runtime.jit;
         let (threads, isa, unoptimized, cheap) =
-            (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.batches.startup.cheap_isa.clone());
+            (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
         jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).submit(callee, unit);
         if depth + 1 < SPECULATION_DEPTH {
             speculate(runtime, compiling, callee, &lazy, depth + 1);
@@ -1012,7 +1047,7 @@ fn cold_callees(source: &okkama_sparrow::Function) -> Vec<usize> {
 /// is stale (its first call compiles it again). One still queued is taken out of the queue before a worker compiles it.
 fn cancel_stale(runtime: &mut Runtime, published: usize) {
     let jit = &mut runtime.jit;
-    if !jit.batches.startup.skip_stale || jit.pending.is_empty() {
+    if !jit.cold.startup.skip_stale || jit.pending.is_empty() {
         return;
     }
     let Some(pool) = jit.pool.as_ref() else { return };
@@ -1082,7 +1117,7 @@ fn codegen(jit: &Jit, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
     if jit.profile.is_none() {
         passes::install();
     }
-    let isa: &dyn cranelift_codegen::isa::TargetIsa = match (&jit.unoptimized_isa, &jit.batches.startup.cheap_isa) {
+    let isa: &dyn cranelift_codegen::isa::TargetIsa = match (&jit.unoptimized_isa, &jit.cold.startup.cheap_isa) {
         (Some(isa), _) if unit.unoptimized => &**isa,
         (_, Some(isa)) if unit.cheap => &**isa,
         _ => jit.module.isa(),
@@ -1227,7 +1262,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     let mut context = jit.module.make_context();
     context.func.signature = jit.signature(params);
     // #1404: the builder's context of the previous emission, when reuse keeps it.
-    let mut frontend = jit.batches.startup.frontend.take().unwrap_or_default();
+    let mut frontend = jit.cold.startup.frontend.take().unwrap_or_default();
     // #1404 (F2): the closure entries this emission asks for, from here on in the requests.
     let requested = jit.closure_requests.len();
     let call_sites;
@@ -1276,6 +1311,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             small: general_code,
             entry_args: Vec::new(),
             restart: None,
+            float_group: None,
         };
         emit.body(version != Version::General)?;
         call_sites = emit.call_sites;
@@ -1296,12 +1332,12 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         builder.finalize(config);
     }
     // Finalized, the builder's context is empty again.
-    if jit.batches.startup.reuse_contexts {
-        jit.batches.startup.frontend = Some(frontend);
+    if jit.cold.startup.reuse_contexts {
+        jit.cold.startup.frontend = Some(frontend);
     }
     // #1404 (F2): held with the unit, released when it is installed; a unit emitted ahead and never called asks for
     // no closure entry.
-    let closures = if jit.batches.startup.held_closures { jit.closure_requests.split_off(requested) } else { Vec::new() };
+    let closures = if jit.cold.startup.held_closures { jit.closure_requests.split_off(requested) } else { Vec::new() };
     mark!();
     // Sample before codegen, only for the diagnostic report (#481).
     let clif = profiling.then(|| {
@@ -1341,8 +1377,8 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         blocks = context.func.layout.blocks().count(),
         block_parameters = context.func.layout.blocks().map(|b| context.func.dfg.block_params(b).len()).sum::<usize>());
     let unoptimized = jit.unoptimized_isa.is_some() && jit.unoptimized.has(symbol);
-    let reuse = jit.batches.startup.reuse_contexts;
-    let cheap = jit.batches.startup.cheap_codegen.is_some_and(|size| context.func.dfg.num_insts() >= size && !has_loop(source));
+    let reuse = jit.cold.startup.reuse_contexts;
+    let cheap = jit.cold.startup.cheap_codegen.is_some_and(|size| context.func.dfg.num_insts() >= size && !has_loop(source));
     let symbol = symbol.to_string();
     Ok(Emitted::Unit(Unit { function, captures, version, id, context, code: None, call_sites, clif, started, marks, dump, unoptimized, cheap, reuse, symbol, lazy, closures }))
 }
@@ -1393,7 +1429,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
         let address = jit.module.get_finalized_function(rider.id) as u64;
         okkama_devtrace::event!("jit", "code placed", fn = rider.symbol.as_str(), address = format!("{address:#x}"), bytes = size, rider = true);
         register_code(&mut jit.maps, &mut jit.ranges, address, size, fp_to_sp, maps);
-        jit.batches.parked.insert(rider.function, Parked { address, lazy: rider.lazy });
+        jit.cold.parked.insert(rider.function, Parked { address, lazy: rider.lazy });
         jit.closure_requests.extend(rider.closures);
     }
     let safepoints = maps.len();
@@ -1456,7 +1492,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
             *stats.entry(key).or_default() += value;
         }
         // #457: whole pages; without background codegen (as under `--stats`) every function has pages of its own.
-        stats.insert("machine code, committed bytes".to_string(), jit.batches.meter.committed() as u64);
+        stats.insert("machine code, committed bytes".to_string(), jit.cold.meter.committed() as u64);
     }
     // #1404 (F2): its closure entries, compiled after it (`compile`).
     jit.closure_requests.extend(closures);
@@ -1478,7 +1514,7 @@ fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
         return Err(Error(format!("{}: machine frame of {fp_to_sp} bytes exceeds the {} KiB limit", unit.symbol, MAX_FRAME >> 10)));
     }
     #[cfg(test)]
-    if jit.batches.refused.contains(&unit.function) {
+    if jit.cold.refused.contains(&unit.function) {
         return Err(Error(format!("{}: refused by the test", unit.symbol)));
     }
     jit.module
@@ -1534,7 +1570,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
     let mut queue: std::collections::VecDeque<usize> = lazy.iter().copied().collect();
     let mut seen = std::collections::BTreeSet::from([function]);
     while let Some(callee) = queue.pop_front() {
-        let room = runtime.jit.batches.meter.room() as u64;
+        let room = runtime.jit.cold.meter.room() as u64;
         if room == 0 || riders.len() == RIDERS {
             break;
         }
@@ -1554,7 +1590,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
                 Some(unit) => unit,
                 None => continue,
             }
-        } else if runtime.jit.batches.batching == Batching::Page {
+        } else if runtime.jit.cold.batching == Batching::Page {
             let Ok(Emitted::Unit(mut unit)) = emit_unit(runtime, callee, None, Version::Ordinary) else { continue };
             // Emitted just now, it calls lazily only what is unpublished: if that includes `function`, published
             // next, the rider would be stale at its call. Its own call compiles it.
@@ -1609,7 +1645,7 @@ fn give_back(runtime: &mut Runtime, unit: Unit) {
     let jit = &mut runtime.jit;
     jit.pending.insert(unit.function, unit.lazy.clone());
     let (threads, isa, unoptimized, cheap) =
-        (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.batches.startup.cheap_isa.clone());
+        (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
     jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).give_back(unit.function, unit);
 }
 
@@ -1719,6 +1755,8 @@ struct Emitter<'a, 'b> {
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
+    /// #1184: the float group being emitted.
+    float_group: Option<float_group::FloatGroup>,
 }
 
 /// An inlined callee's exits (#926): its `ret` jumps to `ok` with the result; a failure or a stop jumps to
@@ -3093,6 +3131,11 @@ impl Emitter<'_, '_> {
                     I::FloatMul { .. } => (self.builder.ins().fmul(l, r), crate::scalar::FLOAT_MUL),
                     _ => (self.builder.ins().fdiv(l, r), crate::scalar::FLOAT_DIV),
                 };
+                // #1184: in a group, the group's one test after its last operation stands for this check.
+                if self.float_grouped(pc, op, l, r, value) {
+                    self.set(&dst.0, value);
+                    return Ok(false);
+                }
                 // #1105: `x - x` is 0 for a finite x and NaN for an infinity or NaN, so one subtraction and an
                 // ordered self-comparison check finiteness (no `fabs`, no constant load). `Ordered` is one
                 // condition on x86-64, where `Equal` is two (Z and NP).
@@ -3116,12 +3159,10 @@ impl Emitter<'_, '_> {
                 self.set(&dst.0, value);
             }
             I::FloatNeg { dst, operand } | I::FloatAbs { dst, operand } => {
-                let value = self.get(operand);
-                let value = if matches!(instruction, I::FloatNeg { .. }) {
-                    self.builder.ins().fneg(value)
-                } else {
-                    self.builder.ins().fabs(value)
-                };
+                let operand = self.get(operand);
+                let neg = matches!(instruction, I::FloatNeg { .. });
+                let value = if neg { self.builder.ins().fneg(operand) } else { self.builder.ins().fabs(operand) };
+                self.float_carried(pc, neg, operand, value);
                 self.set(&dst.0, value);
             }
             I::FloatCmp { op, dst, left, right } => {
@@ -4130,7 +4171,14 @@ impl Emitter<'_, '_> {
                 };
                 let repr = Kind::of(program, *element).repr();
                 let repr = self.iconst(repr as i64);
-                let result = self.helper(|h| h.builder_new, &[ctx, repr]).expect("result");
+                // #1186: a builder of a numbered site starts with the room its site's last builder finished with.
+                let result = if self.jit.cold.builder_hints {
+                    let site = self.jit.cold.builder_site(self.function, pc);
+                    let site = self.iconst(i64::from(site));
+                    self.helper(|h| h.builder_learned, &[ctx, repr, site]).expect("result")
+                } else {
+                    self.helper(|h| h.builder_new, &[ctx, repr]).expect("result")
+                };
                 self.check(pc);
                 self.set(&dst.0, result);
             }
@@ -4728,10 +4776,10 @@ impl Emitter<'_, '_> {
         self.pointer_may_reach_identity(value, maybe, never, true);
     }
 
-    /// The header part of the test above, for a word known to be a heap pointer. With `summaries`, a summarized
-    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it); so does an inert
-    /// one (#1183: it reaches none at all). Without (`created`'s test of a new object's fields) INERT is not read:
-    /// identity creation stays as before #1183.
+    /// The header part of the test above, for a word known to be a heap pointer: an inert container goes to `never`
+    /// (#1183: it reaches no identity at all; #1444: `created`'s field test too, as `fields_may_reach_identity`
+    /// decides it in Rust). With `summaries`, so does a summarized container: it reaches no free identity (a walk
+    /// from no region stops at it).
     fn pointer_may_reach_identity(&mut self, value: Value, maybe: Block, never: Block, summaries: bool) {
         let header = self.builder.ins().load(types::I64, MEMORY, value, 0);
         let kind = self.builder.ins().band_imm_u(header, 0xff);
@@ -4742,12 +4790,13 @@ impl Emitter<'_, '_> {
         let identity = self.builder.ins().band_imm_u(header, heap::IDENTITY as i64);
         self.builder.ins().brif(identity, maybe, &[], never, &[]);
         self.builder.switch_to_block(rest);
-        if summaries {
-            let summarized = self.builder.ins().band_imm_u(header, (heap::SUMMARY | heap::INERT) as i64);
-            let open = self.builder.create_block();
-            self.builder.ins().brif(summarized, never, &[], open, &[]);
-            self.builder.switch_to_block(open);
-        }
+        // #1183/#1444: an inert container reaches no identity at all; with `summaries`, neither does a summarized one
+        // reach a free identity.
+        let skip = if summaries { heap::SUMMARY | heap::INERT } else { heap::INERT };
+        let skipped = self.builder.ins().band_imm_u(header, skip as i64);
+        let open = self.builder.create_block();
+        self.builder.ins().brif(skipped, never, &[], open, &[]);
+        self.builder.switch_to_block(open);
         // A reference array (not packed) or a closure, payload, builder or frame may reach one; nothing else can.
         let is_array = self.builder.ins().icmp_imm_u(IntCC::Equal, kind, heap::ARRAY as i64);
         let (array, other) = (self.builder.create_block(), self.builder.create_block());
@@ -5034,6 +5083,8 @@ mod batch_tests;
 mod shared_constants_tests;
 #[cfg(test)]
 mod startup_tests;
+#[cfg(test)]
+mod float_group_tests;
 
 /// #1108: registering functions' maps by splicing gives what the old full sort gave, whatever the order in which
 /// code addresses come, and the code ranges stay ordered for `in_code`.

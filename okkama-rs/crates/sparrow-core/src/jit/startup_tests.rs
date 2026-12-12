@@ -47,8 +47,8 @@ fn a_speculated_unit_asks_for_its_closure_entries_only_when_installed() {
     for held in [true, false] {
         let mut runtime = runtime(CLOSURE);
         runtime.jit.compile_threads = 1;
-        runtime.jit.batches.batching = Batching::Off;
-        runtime.jit.batches.startup.held_closures = held;
+        runtime.jit.cold.batching = Batching::Off;
+        runtime.jit.cold.startup.held_closures = held;
         compile(&mut runtime, 2).unwrap();
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1], "make emitted ahead");
         let entry = runtime.jit.closure_entries.get(&(0, 1)).map_or(0, |slot| **slot);
@@ -75,7 +75,7 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
 fn reused_contexts_compile_the_same_code() {
     let mut runtime = runtime(CLOSURE);
     runtime.jit.compile_threads = 0;
-    runtime.jit.batches.startup.reuse_contexts = true;
+    runtime.jit.cold.startup.reuse_contexts = true;
     for function in [1, 2, 0, 1] {
         let Emitted::Unit(mut unit) = emit_unit(&mut runtime, function, None, Version::Ordinary).unwrap() else { panic!("published") };
         assert!(unit.reuse);
@@ -88,7 +88,7 @@ fn reused_contexts_compile_the_same_code() {
         assert_eq!(unit.context.func.params.user_named_funcs().len(), fresh.func.params.user_named_funcs().len());
         assert_eq!(COMPILER.with(|compiler| compiler.borrow().func.dfg.num_insts()), 0);
     }
-    assert!(runtime.jit.batches.startup.frontend.is_some(), "the builder's context is kept");
+    assert!(runtime.jit.cold.startup.frontend.is_some(), "the builder's context is kept");
     assert_eq!(runtime.run_function_with(2, &[word::small(4).unwrap()], 2 << 20).unwrap(), word::small(8).unwrap());
 }
 
@@ -144,8 +144,8 @@ fn speculation_passes_over_cold_callees() {
     for skip in [true, false] {
         let mut runtime = runtime(COLD);
         runtime.jit.compile_threads = 1;
-        runtime.jit.batches.batching = Batching::Off;
-        runtime.jit.batches.startup.skip_cold = skip;
+        runtime.jit.cold.batching = Batching::Off;
+        runtime.jit.cold.startup.skip_cold = skip;
         compile(&mut runtime, 3).unwrap();
         let expected = if skip { vec![0, 2] } else { vec![0, 1, 2] };
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), expected, "skip {skip}");
@@ -186,8 +186,8 @@ fn speculation_drops_a_unit_that_calls_one_emitted_ahead() {
     for skip in [true, false] {
         let mut runtime = runtime(STALE);
         runtime.jit.compile_threads = 1;
-        runtime.jit.batches.batching = Batching::Off;
-        runtime.jit.batches.startup.skip_stale = skip;
+        runtime.jit.cold.batching = Batching::Off;
+        runtime.jit.cold.startup.skip_stale = skip;
         compile(&mut runtime, 2).unwrap();
         let expected = if skip { vec![0] } else { vec![0, 1] };
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), expected, "skip {skip}");
@@ -246,8 +246,8 @@ fn a_unit_emitted_ahead_leaves_the_pool_when_a_callee_it_calls_lazily_is_publish
     for skip in [true, false] {
         let mut runtime = runtime(CHAIN);
         runtime.jit.compile_threads = 1;
-        runtime.jit.batches.batching = Batching::Off;
-        runtime.jit.batches.startup.skip_stale = skip;
+        runtime.jit.cold.batching = Batching::Off;
+        runtime.jit.cold.startup.skip_stale = skip;
         compile(&mut runtime, 4).unwrap();
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1, 2, 3], "skip {skip}");
         runtime.jit.pool.as_ref().unwrap().settle();
@@ -299,8 +299,8 @@ fn cheap_codegen_takes_only_loop_free_units() {
         let mut runtime = runtime(CHEAP);
         runtime.jit.compile_threads = 0;
         runtime.jit.small_ints = false;
-        runtime.jit.batches.startup.cheap_isa = cheap.map(|_| cheap_target().unwrap());
-        runtime.jit.batches.startup.cheap_codegen = cheap;
+        runtime.jit.cold.startup.cheap_isa = cheap.map(|_| cheap_target().unwrap());
+        runtime.jit.cold.startup.cheap_codegen = cheap;
         assert_eq!(runtime.run_function_with(0, &[word::small(3).unwrap()], 2 << 20).unwrap(), word::small(24).unwrap());
         assert_eq!(runtime.run_function_with(1, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
         [0, 1].map(|function| {
@@ -359,8 +359,8 @@ fn a_unit_known_stale_from_its_bytecode_is_not_emitted_ahead() {
         runtime.jit.compile_threads = 1;
         // `g` waits as an ordinary unit, not as a small-int version compiled at its call.
         runtime.jit.small_ints = false;
-        runtime.jit.batches.batching = Batching::Off;
-        runtime.jit.batches.startup.skip_stale = skip;
+        runtime.jit.cold.batching = Batching::Off;
+        runtime.jit.cold.startup.skip_stale = skip;
         compile(&mut runtime, 2).unwrap();
         assert_eq!(runtime.jit.emitted.contains_key(&1), !skip, "skip {skip}");
         assert_eq!(runtime.run_function_with(2, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());

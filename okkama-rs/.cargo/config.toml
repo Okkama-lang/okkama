@@ -7,11 +7,9 @@
 [target.'cfg(not(target_vendor = "apple"))']
 rustflags = ["-C", "force-frame-pointers=yes"]
 
-# #1173 (owner, 2026-12-12): macOS 12+ on arm64 and Intel.
-# The deployment variable is consumed only by Darwin toolchains, including C dependencies.
-[env]
-MACOSX_DEPLOYMENT_TARGET = { value = "12.0", force = true }
-
-# tools/cli-build.rs enables chained fixups on the three CLI binaries only,
-# including Makefile/package/PGO builds that replace RUSTFLAGS. Keep the linker
-# default for host tools such as proc-macro dylibs (CLT LINKEDIT alignment defect).
+# #1173 (owner, 2026-12-12): the shipped executables need macOS 12+ (arm64 and Intel)
+# and chained fixups. tools/cli-build.rs sets both for the three CLI packages only,
+# including Makefile/package/PGO builds that replace RUSTFLAGS. No workspace-wide
+# MACOSX_DEPLOYMENT_TARGET here: it reached host proc-macro dylibs, which a 12.0
+# target links with chained fixups and the CLT linker then fails on (mis-aligned
+# LINKEDIT string pool, #1446). Other crates keep rustc's default target.

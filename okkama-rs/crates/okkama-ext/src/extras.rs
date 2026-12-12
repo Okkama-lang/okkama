@@ -86,34 +86,42 @@ mod tests {
     unsafe extern "C" fn offered() {}
     type Probe = Option<unsafe extern "C" fn()>;
     const P: usize = size_of::<*const c_void>();
+    /// The entries this SDK knows end here; the tests' own entries come after them.
+    const KNOWN: usize = size_of::<okk_extras>();
+    const SLOTS: usize = (KNOWN - HEADER) / P + 4;
 
-    /// A table of a later revision than this SDK knows, as a newer host would build it: the header, then entries.
-    /// Read through a pointer to `okk_extras`, as the host hands it over; its `size` says how much is the host's.
+    /// A table of a later revision than this SDK knows, as a newer host would build it: the header, this SDK's
+    /// entries (null here), then four more. Read through a pointer to `okk_extras`, as the host hands it over; its
+    /// `size` says how much is the host's.
     #[repr(C)]
-    struct Later { size: u32, revision: u32, entries: [Probe; 4] }
+    struct Later { size: u32, revision: u32, entries: [Probe; SLOTS] }
     impl Later {
+        /// After the known entries: First offered, Second known but null, Third and Fourth offered.
+        fn new(size: usize) -> Self {
+            let mut entries = [None; SLOTS];
+            let first = (KNOWN - HEADER) / P;
+            entries[first] = Some(offered as unsafe extern "C" fn());
+            entries[first + 2] = Some(offered);
+            entries[first + 3] = Some(offered);
+            Self { size: size as u32, revision: 99, entries }
+        }
         fn table(&self) -> NonNull<okk_extras> { NonNull::from(self).cast() }
     }
-    // Entries after revision 1's two, which this SDK does not have, for the tests only.
-    struct First; struct Second; struct Third; struct Fourth;
-    unsafe impl Entry for First { const OFFSET: usize = 8 + 2 * P; type Fn = unsafe extern "C" fn(); }
-    unsafe impl Entry for Second { const OFFSET: usize = 8 + 3 * P; type Fn = unsafe extern "C" fn(); }
-    unsafe impl Entry for Third { const OFFSET: usize = 8 + 4 * P; type Fn = unsafe extern "C" fn(); }
-    unsafe impl Entry for Fourth { const OFFSET: usize = 8 + 5 * P; type Fn = unsafe extern "C" fn(); }
-    // A table with room for Third: revision 1's entries null, then First offered and Second known but null.
-    #[repr(C)]
-    struct Longer { size: u32, revision: u32, entries: [Probe; 6] }
+    // Entries after this SDK's, for the tests only.
+    struct First; struct Second; struct Third; struct Fourth; struct Fifth;
+    unsafe impl Entry for First { const OFFSET: usize = KNOWN; type Fn = unsafe extern "C" fn(); }
+    unsafe impl Entry for Second { const OFFSET: usize = KNOWN + P; type Fn = unsafe extern "C" fn(); }
+    unsafe impl Entry for Third { const OFFSET: usize = KNOWN + 2 * P; type Fn = unsafe extern "C" fn(); }
+    unsafe impl Entry for Fourth { const OFFSET: usize = KNOWN + 3 * P; type Fn = unsafe extern "C" fn(); }
+    unsafe impl Entry for Fifth { const OFFSET: usize = KNOWN + 4 * P; type Fn = unsafe extern "C" fn(); }
 
-    fn later(size: usize) -> Longer {
-        Longer { size: size as u32, revision: 4, entries: [None, None, Some(offered), None, Some(offered), Some(offered)] }
-    }
-    fn at(table: &Longer, offset: usize) -> Option<usize> {
-        unsafe { entry(NonNull::from(table).cast(), offset) }.map(|p| p.as_ptr() as usize)
+    fn at(table: &Later, offset: usize) -> Option<usize> {
+        unsafe { entry(table.table(), offset) }.map(|p| p.as_ptr() as usize)
     }
 
     #[test]
     fn a_table_needs_its_header() {
-        let check = |size| { let t = Later { size, revision: 0, entries: [None; 4] }; unsafe { usable(t.table().as_ptr()) } };
+        let check = |size| { let t = Later::new(size); unsafe { usable(t.table().as_ptr()) } };
         assert!(check(8) && check(4096));
         assert!(!check(7) && !check(0), "shorter than the header");
         assert!(unsafe { !usable(std::ptr::null()) });
@@ -127,29 +135,28 @@ mod tests {
     #[test]
     fn an_entry_is_present_only_inside_the_hosts_size_and_not_null() {
         let offered = offered as unsafe extern "C" fn() as usize;
-        let full = later(8 + 5 * P);
+        let full = Later::new(KNOWN + 4 * P);
         assert_eq!(at(&full, First::OFFSET), Some(offered));
         assert_eq!(at(&full, Second::OFFSET), None, "known but not offered");
-        assert_eq!(at(&full, Third::OFFSET), Some(offered));
-        assert_eq!(at(&full, Fourth::OFFSET), None, "past the table");
+        assert_eq!((at(&full, Third::OFFSET), at(&full, Fourth::OFFSET)), (Some(offered), Some(offered)));
+        assert_eq!(at(&full, Fifth::OFFSET), None, "past the table");
         for odd in [0, 4, 9, usize::MAX - 3] { assert_eq!(at(&full, odd), None, "offset {odd}"); }
         // Older hosts: the same memory, a smaller size.
-        assert_eq!((at(&later(8), First::OFFSET), at(&later(8), Third::OFFSET)), (None, None), "revision 0");
-        let middle = later(8 + 3 * P);
+        assert_eq!(at(&Later::new(8), First::OFFSET), None, "revision 0");
+        let middle = Later::new(KNOWN + P);
         assert_eq!((at(&middle, First::OFFSET), at(&middle, Third::OFFSET)), (Some(offered), None));
-        assert_eq!(at(&later(8 + 3 * P - 1), First::OFFSET), None, "a size that ends inside the entry");
+        assert_eq!(at(&Later::new(KNOWN + P - 1), First::OFFSET), None, "a size that ends inside the entry");
     }
 
     /// The typed accessor over the table a host attached. The only test in this binary that attaches: the table
-    /// is the process's. Revision 1's cancellation entries are null in it, so the other tests' `Cancel`s keep to
-    /// the watcher thread.
+    /// is the process's. This SDK's entries are null in it, so the other tests keep to their ABI 1 paths.
     #[test]
     fn get_answers_by_the_attached_table() {
         assert_eq!((revision(), get::<First>().is_some()), (None, false), "no host table yet: not offered");
-        static TABLE_OF_A_LATER_HOST: Later = Later { size: (8 + 4 * P) as u32, revision: 3,
-            entries: [None, None, Some(offered), None] };
-        assert_eq!(unsafe { attach(TABLE_OF_A_LATER_HOST.table().as_ptr()) }, OKK_OK);
-        assert_eq!((revision(), size()), (Some(3), Some(8 + 4 * P)));
+        static TABLE_OF_A_LATER_HOST: std::sync::OnceLock<Later> = std::sync::OnceLock::new();
+        let table = TABLE_OF_A_LATER_HOST.get_or_init(|| Later::new(KNOWN + 2 * P));
+        assert_eq!(unsafe { attach(table.table().as_ptr()) }, OKK_OK);
+        assert_eq!((revision(), size()), (Some(99), Some(KNOWN + 2 * P)));
         assert_eq!(get::<First>().map(|f| f as usize), Some(offered as unsafe extern "C" fn() as usize));
         assert!(get::<Second>().is_none() && get::<Third>().is_none() && get::<Fourth>().is_none());
     }
