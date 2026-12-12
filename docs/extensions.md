@@ -27,6 +27,11 @@ hold opaque call-scoped tokens. NONE represents void or an absent Maybe.
 `@byte` is an ARRAY with a bulk byte view. Large integers use signed magnitudes;
 rationals use normalized integer numerator and denominator. Arrays have one
 element shape and maps one key and value shape. A `Maybe<T>` is NONE or T's slot.
+ABI 1 has no `any`: an extension native's declaration that takes or returns
+`any`, also inside an array, a map or a `Maybe`, is refused when the module is
+checked (`Extension native "opaque": parameter "value" is any, and extension
+ABI 1 has no any`, #1463); a library's export of that shape is refused when it
+is bound.
 
 Callbacks receive an `okk_call`; `call->host` is the only host table they use.
 It reads text/byte views and collections, constructs values, reads or constructs

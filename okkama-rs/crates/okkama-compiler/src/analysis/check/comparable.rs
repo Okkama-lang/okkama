@@ -215,9 +215,13 @@ impl Checker<'_, '_> {
             }
             if !changed { break; }
         }
+        // One message per instance and module, at its first use in the source (#1463): an annotation and the
+        // constructor that takes its type from it are one instance, and one error.
+        let mut uses = uses;
+        uses.sort_by_key(|(module, _, span)| (*module, span.start, span.end));
         let mut reported = std::collections::HashSet::new();
         for (module, ty, span) in uses {
-            if !reported.insert((module, ty.clone(), span)) { continue; }
+            if !reported.insert((module, ty.clone())) { continue; }
             let Some((params, args, kind, name)) = self.equality_instance(&ty) else { continue; };
             for (param, arg) in params.iter().zip(args) {
                 let Some(using) = self.reg.params[param.0].compared.clone() else { continue; };

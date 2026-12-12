@@ -203,6 +203,9 @@ pub struct ObjectInfo<'a> {
     pub params: Vec<ParamId>,
     pub fields: Vec<FieldInfo<'a>>,
     pub ctors: Vec<CtorInfo<'a>>,
+    /// A constructor was refused, or none was declared, with its own error: a construction no constructor fits
+    /// is that error's echo and is not reported again (#1463).
+    pub ctors_refused: bool,
     pub methods: Vec<MethodInfo<'a>>,
     /// Роли объекта с аргументами (в терминах параметров объекта).
     pub does: Vec<(RoleId, Vec<Ty>)>,
@@ -1075,6 +1078,7 @@ impl<'a> Registry<'a> {
                 params: Vec::new(),
                 fields: Vec::new(),
                 ctors: Vec::new(),
+                ctors_refused: false,
                 methods: methods.into_iter().map(getter).collect(),
                 does: vec![(RoleId(0), Vec::new())],
                 destroy: None,
@@ -1184,6 +1188,7 @@ impl<'a> Registry<'a> {
                         params,
                         fields: Vec::new(),
                         ctors: Vec::new(),
+                        ctors_refused: false,
                         methods: Vec::new(),
                         does: Vec::new(),
                         destroy: None,
@@ -2132,10 +2137,13 @@ impl<'a> Registry<'a> {
 
     /// Payload error enum — значения, которые `text()` умеет показать: строки,
     /// числа, `bool`, enum (в том числе другие ошибки) с такими же payload.
+    /// The error enum itself, met again in its payloads, is not judged here: a recursive error enum is refused
+    /// once, by `check_variant_recursion` (#1463).
     fn check_error_payloads(&mut self) {
-        fn shown(reg: &Registry<'_>, ty: &Ty, depth: usize) -> bool {
+        fn shown(reg: &Registry<'_>, ty: &Ty, depth: usize, this: EnumId) -> bool {
             match ty {
                 Ty::Str | Ty::Int | Ty::Byte | Ty::Float | Ty::Rat | Ty::Bool | Ty::Enum(_) => true,
+                Ty::Variant(id, _) if *id == this => true,
                 Ty::Variant(id, args) if depth < 64 => {
                     let decl = &reg.enums[id.0];
                     let env: Vec<(ParamId, Ty)> =
@@ -2143,7 +2151,7 @@ impl<'a> Registry<'a> {
                     decl.payloads
                         .iter()
                         .flatten()
-                        .all(|(_, field)| shown(reg, &field.subst(&env), depth + 1))
+                        .all(|(_, field)| shown(reg, &field.subst(&env), depth + 1, this))
                 }
                 Ty::Error => true,
                 _ => false,
@@ -2155,7 +2163,7 @@ impl<'a> Registry<'a> {
             }
             let decl = self.enums[index].clone();
             for (field, ty) in decl.payloads.iter().flatten() {
-                if !shown(self, ty, 0) {
+                if !shown(self, ty, 0, EnumId(index)) {
                     self.current = decl.module;
                     let message = format!(
                         "Payload \"{field}\" of error enum \"{}\" has type {}; error payloads are limited to string, int, byte, float, rat, bool and enums with such payloads",
@@ -2399,6 +2407,38 @@ impl<'a> Registry<'a> {
         }
     }
 
+    /// A native the runtime's table does not name is an extension's (#1463): its types are those of the
+    /// extension ABI 1, which has no `any`. Refused here, at the declaration; the binder's refusal at load stays
+    /// as the backstop for an SPB made elsewhere.
+    fn check_extension_any(&mut self, module: usize, decl: &ast::NativeActionDecl, params: &[(String, Ty)], result: Option<&Ty>) {
+        let symbol = format!(
+            "{}@{}::{}/{}",
+            self.modules[module].name,
+            self.modules[module].program.module.major(),
+            decl.name.text,
+            params.len()
+        );
+        if okkama_sparrow::abi::Native::resolve(&symbol).is_some() {
+            return;
+        }
+        let name = &decl.name.text;
+        for (param, (_, ty)) in decl.params.iter().zip(params) {
+            if mentions_any(ty) {
+                let message = format!(
+                    "Extension native \"{name}\": parameter \"{}\" is {}, and extension ABI 1 has no any",
+                    param.name.text,
+                    self.type_name(ty)
+                );
+                self.error(param.name.span, message);
+            }
+        }
+        if let Some(ty) = result.filter(|ty| mentions_any(ty)) {
+            let message =
+                format!("Extension native \"{name}\": the result is {}, and extension ABI 1 has no any", self.type_name(ty));
+            self.error(decl.result.span(), message);
+        }
+    }
+
     fn collect_signatures(&mut self, module: usize) {
         let program = self.modules[module].program;
         let root = self.is_root(module);
@@ -2444,6 +2484,7 @@ impl<'a> Registry<'a> {
                             ),
                         );
                     }
+                    self.check_extension_any(module, decl, &params, result.as_ref());
                     let native = &mut self.natives[index];
                     native.params = params;
                     native.variadic = variadic;
@@ -2764,6 +2805,7 @@ impl<'a> Registry<'a> {
                 decl.name.span,
                 format!("Object \"{name}\" must declare a constructor"),
             );
+            self.objects[id.0].ctors_refused = true;
         }
         let mut ctors: Vec<CtorInfo<'a>> = Vec::new();
         for ctor in &ctor_decls {
@@ -2781,6 +2823,7 @@ impl<'a> Registry<'a> {
                     ),
                 };
                 self.error(ctor.name.span, message);
+                self.objects[id.0].ctors_refused = true;
                 continue;
             }
             let shape = match &ctor.form {
@@ -2824,6 +2867,7 @@ impl<'a> Registry<'a> {
                         indices.push(index);
                     }
                     if !valid {
+                        self.objects[id.0].ctors_refused = true;
                         continue;
                     }
                     if body.is_none() {
@@ -2853,6 +2897,7 @@ impl<'a> Registry<'a> {
                                     ),
                                 ),
                             }
+                            self.objects[id.0].ctors_refused = true;
                             continue;
                         }
                     }
@@ -3351,6 +3396,7 @@ impl<'a> Registry<'a> {
                 params,
                 fields,
                 ctors: Vec::new(),
+                ctors_refused: false,
                 methods,
                 does,
                 destroy: None,
@@ -3838,6 +3884,18 @@ fn overload_twin<'m, 'a>(methods: &'m [MethodInfo<'a>], method: &MethodInfo<'_>)
 
 /// Does a value of `ty` hold an action value anywhere: also under the type
 /// arguments of an enum or a cap and inside a Future (#987).
+/// Whether `ty` is `any` or is made of it (#1463).
+fn mentions_any(ty: &Ty) -> bool {
+    match ty {
+        Ty::Any => true,
+        Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => mentions_any(inner),
+        Ty::Future(Some(inner)) => mentions_any(inner),
+        Ty::Map(key, value) => mentions_any(key) || mentions_any(value),
+        Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => args.iter().any(mentions_any),
+        _ => false,
+    }
+}
+
 fn contains_action(ty: &Ty) -> bool {
     match ty {
         Ty::Action(_) => true,
