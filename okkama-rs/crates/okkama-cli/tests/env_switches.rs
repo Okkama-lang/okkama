@@ -90,3 +90,32 @@ fn stats_switch_controls_runtime_report() {
         if !expected { assert!(stderr.is_empty(), "{setting:?}: {stderr}"); }
     }
 }
+
+/// #1467: invalid UTF-8 in the environment never panics the CLI. A switch whose value cannot be read is the error
+/// that names it (#1205), as any other unreadable value; any other variable that is not UTF-8 is left out of the
+/// program's environment and the program runs, under `okkama run` and `okkama exec` alike.
+#[cfg(unix)]
+#[test]
+fn invalid_utf8_in_the_environment_never_panics() {
+    use std::os::unix::ffi::OsStrExt;
+    let invalid = std::ffi::OsStr::from_bytes(b"\xff");
+    let dir = std::env::temp_dir().join(format!("okkama-env-utf8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (source, built) = (dir.join("env.ok"), dir.join("env.spb"));
+    std::fs::write(&source, "module app;\nimport \"io/stdout\" take Stdout;\nimport \"os/environment\" take Environment;\n\
+        main() is int { let vars = Environment().variables(); \
+        Stdout().writeln((vars[\"PLAIN_1467\"] else \"none\") + \" \" + (vars[\"JUNK_1467\"] else \"none\")); 0; }\n").unwrap();
+    let build = tree::okkama().arg("build").arg(&source).arg("-o").arg(&built).output().unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    for (command, file) in [("run", &source), ("exec", &built)] {
+        let output = tree::okkama().arg(command).arg(file).env("SPARROW_CORE_CONTRACT_CELLS", invalid).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stderr),
+                   "okkama: SPARROW_CORE_CONTRACT_CELLS: expected one of scan, got \"\u{FFFD}\"\n", "{command}");
+        let output = tree::okkama().arg(command).arg(file).env("JUNK_1467", invalid).env("PLAIN_1467", "kept")
+            .output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{command}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "kept none\n", "{command}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

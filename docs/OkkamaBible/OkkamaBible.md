@@ -20102,7 +20102,8 @@ for without asking: its environment variables and the time.
 `Environment` is a snapshot, not a window. `Environment()` reads the
 process environment exactly once, when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
-does to the process can change what it says. `Environment(values: …)` makes
+does to the process can change what it says. Variables are text: one whose
+name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
 one that never looked at the process at all. `addition(name, value)` and
 `difference(name)` return new snapshots and leave the receiver as it was,
 which is how a child process gets an environment of its own (Section 21.5)

@@ -1,5 +1,23 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+The newest entries are at the top of each section. Each one gives its date, who decided, and where the details
+are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
+the session's memory; older rulings live in the commits and tickets named.
+
+## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
+
+- `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason
+  (`Extension native "opaque": parameter "value" is any, and extension ABI 1 has no any`), as it already refuses
+  invalid parameter names: the command never writes a module that does not check. Skipping with a warning was not
+  chosen, because a module missing an export would bind no symbol for it and say nothing at run time.
+- The host's environment snapshot (`okkama_runtime_core::host::Context::process`) reads `vars_os` and leaves out a
+  variable whose name or value is not UTF-8 (`std::env::vars` panicked). A program and its children see only text
+  variables (std/os/environment.ok, Bible 21.4.1). Switches read the process through `env_switch` (`var_os`), so an
+  unreadable switch value is still its #1205 error naming the switch.
+- The #1350 obligation place was already `file:line:col` on every reporting path since #1458 (check, run, build, ir,
+  stdin, a module the root imports); #1467 adds the test. A module analysed without a SourceFile (the library's
+  `lower_program`) names its module path alone, never a byte range.
+
 ## REPL stubs and build sidecars (#1459, #1462, 2026-12-12; owner tickets)
 
 - Stub sites in an append-only session match occurrences of (file, line), retaining old cells and duplicate
@@ -25,10 +43,6 @@
   calls with contextual keyword names and expressions containing blocks remain valid syntax.
 - A scalar's exhaustive missing-action hint names the compare import that adds order when Order is
   not loaded. Existing near-name suggestions and the direct order call's import diagnostic remain.
-
-The newest entries are at the top of each section. Each one gives its date, who decided, and where the details
-are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
-the session's memory; older rulings live in the commits and tickets named.
 
 ## Formatter placement by tokens; Blade edits apps' dependencies; option failures after a reset (#1464, #1466, #1465, 2026-12-12; settled by me)
 
