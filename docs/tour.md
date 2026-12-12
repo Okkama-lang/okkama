@@ -6,17 +6,24 @@ reason, [the Bible](OkkamaBible/OkkamaBible.md).
 
 ## How the model works
 
-A **role** is a named contract. In the job example, `Queued` has `start()` and `Running` has `complete()`. The caller sees the contract for its current stage, not every action on the implementation.
+A **role** is a named contract. In the payment example below, `Authorized` has `capture()` and `Captured` has `refund()`. The caller sees the contract for its current stage.
 
-A **successor** is the value returned by a state-changing action. It represents the next state without modifying the old value, and the compiler requires the caller to use the result. The `^` in a signature such as `start() is ^Running` marks that obligation. There is no need to learn the syntax to read the three calls above; the [workflow tutorial](https://okkama-lang.github.io/tutorial/) builds it up step by step.
+A **successor** is the value returned by a state-changing action. It represents the next state without modifying the old value, and the compiler requires the caller to use the result. The `^` in a signature such as `capture() is ^Captured` marks that obligation. The [workflow tutorial](https://okkama-lang.github.io/tutorial/) builds it up step by step.
 
 Immutable objects and composition draw on Yegor Bugayenko’s *Elegant Objects*. See [The Okkama Book](OkkamaBook.md) for the design trade-offs and [state views](#state-views--typestate-without-new-syntax) for the detailed example.
 
 ## A taste of the language
 
+These are illustrative fragments, not standalone files: declarations go at
+module scope and statements inside `main() is int { ...; 0; }`. Names such as
+`repo`, `patch` and `cache` stand for application objects; `report`,
+`reconnect` and `log` in the error example are local action values. Supply
+these application definitions when trying a fragment. The state-view program
+below is complete. For standalone programs see [examples](../examples/).
+
 ### Enums with payloads — and the compiler counts the cases
 
-```okkama
+```typescript
 enum Shape = (
     circle(radius is float),
     rect(width is float, height is float),
@@ -42,17 +49,18 @@ Variants are values: they compare by case and payload
 
 ### No null — absence is a type you have to open
 
-```okkama
+```typescript
 let name = user.nickname() else "anonymous";      // Maybe<string> → string, lazily
 
 let prices is %string:int = ["apple": 120];
 prices["fig"] else 0;                              // a missing key is never null
 
 // PATCH semantics: "not sent", "sent as null" and "sent a value" are three states
-patch.email()
-    ?? .some(value): "set to " + value
-    !! .none: "cleared"
-    !! .missing: "unchanged";
+match patch.email() {
+    case Presence.some(value): "set to " + value;
+    case Presence.none: "cleared";
+    case Presence.missing: "unchanged";
+};
 
 let email = patch.email().fold() else "default";  // merge missing + none explicitly
 ```
@@ -63,7 +71,7 @@ implicitly: an empty string, `0` and `false` are present values, and
 
 ### Compact match cases
 
-```okkama
+```typescript
 let label = if stock > 0 { "in stock"; } else { "sold out"; };   // a typed if expression
 
 let text = match cache.lookup(key) { case Maybe.some(hit): hit; case Maybe.none: "miss"; };
@@ -84,7 +92,7 @@ must agree — no implicit common type, no truthiness.
 
 ### Errors are enums — catch by case, recover with `try?`
 
-```okkama
+```typescript
 enum DbError is Error = (
     connection(host is string),
     query(sql is string, code is int),
@@ -93,7 +101,7 @@ enum DbError is Error = (
 enum RepoError is Error = (db(cause is DbError), missing(id is int));
 
 let user = try? repo.find(id) else "nobody";      // any thrown error → Maybe.none
-let config = try! Config.parse(text);             // "cannot fail" → panic if it does
+let config = try! Config().parse(text);             // "cannot fail" → panic if it does
 
 try {
     repo.find(id);
@@ -109,7 +117,7 @@ A thrown value of the right type but another case falls through to the next
 
 ### Immutable objects and successors
 
-```okkama
+```typescript
 object Bottle {
     has opened is bool = false;
     Bottle();
@@ -133,7 +141,7 @@ roles they give [state views](#state-views--typestate-without-new-syntax).
 <details>
 <summary><b>Object capabilities (`cap`): computed consumer contracts</b></summary>
 
-```okkama
+```typescript
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
@@ -161,19 +169,24 @@ and Capabilities 0.0.1 guide.
 <details>
 <summary><b>Roles: contracts that ship their own test double</b></summary>
 
-```okkama
+```typescript
 role Package {
     open() is ^Package;
     is_open() is bool;
 
-    fake {                              // every contract carries its reference fake
+    fake {                              // this contract carries its reference fake
         has opened is bool = false;
         open() is ^Package { ^opened = true; }
         is_open() is bool { opened; }
     }
 }
 
-object Bottle does Package { /* ... */ }   // conformance checked at registration
+object Bottle does Package {
+    has opened is bool = false;
+    Bottle();
+    open() is ^Bottle { ^opened = true; }
+    is_open() is bool { opened; }
+}                                       // conformance checked at registration
 
 test "a package can be opened" {
     let package is Package = Package.fake();   // test mode only — no mock libraries
@@ -194,7 +207,7 @@ See the role example and
 <details>
 <summary><b>Functional collections — eager, immutable, deterministic</b></summary>
 
-```okkama
+```typescript
 let total = [0, 2..=4, 9]                     // ranges expand in literals
     .filter() -> value { value.greater(1); }
     .map()    -> value { value * 2; }
@@ -206,7 +219,7 @@ let total = [0, 2..=4, 9]                     // ranges expand in literals
 <details>
 <summary><b>Anonymous actions — object-shaped lexical computations</b></summary>
 
-```okkama
+```typescript
 object Apply {
     has input is int;
     Apply(:input);
@@ -232,7 +245,9 @@ See anonymous actions and action types for the full syntax.
 <details>
 <summary><b>Deterministic cleanup — scope owns resources</b></summary>
 
-```okkama
+Illustrative cleanup fragment: `File` and `report` are application-defined resources.
+
+```typescript
 {
     let file = File(path: "data.txt");
     defer report.flush();       // LIFO, on scope exit
@@ -248,48 +263,123 @@ guarded by `if (status == ...)` checks at runtime. In Okkama the existing
 pieces — **roles**, **successors** and **enums** — compose into a typestate
 pattern where an invalid transition simply does not type-check.
 
-```okkama
+```typescript
+module payments;
+
 // 1. One role per state: a state exposes only what is valid in it.
-role Created    { id() is string; authorize(approve is bool) is Authorization; }
-role Authorized { id() is string; capture() is ^Captured; }
-role Captured   { id() is string; refund() is ^Refunded; }
-role Refunded   { id() is string; }
-role Declined   { id() is string; reason() is string; }
+role Created {
+    id() is string;
+    authorize(approve is bool) is Authorization;
+}
+
+role Authorized {
+    id() is string;
+    capture() is ^Captured;
+}
+
+role Captured {
+    id() is string;
+    refund() is ^Refunded;
+}
+
+role Refunded {
+    id() is string;
+}
+
+role Declined {
+    id() is string;
+    reason() is string;
+}
 
 // 2. Alternative outcomes are an enum whose payloads are different views.
 enum Authorization = (approved(payment is Authorized), declined(payment is Declined));
 
 // 3. The real state: a private field of this enum, checked by every transition.
 hidden enum Stage = (created, authorized, captured, refunded, declined(reason is string));
+
 enum PaymentError is Error = (invalid_transition(action is string));
 
 // 4. One immutable class implements every view — hidden: other modules cannot name it.
 hidden object Payment does Created, Authorized, Captured, Refunded, Declined {
     has key is string;
-    has stage is Stage = Stage.created;      // not in the constructor: unforgeable
+    has stage is Stage = Stage.created; // not in the constructor: unforgeable
+
     Payment(:key);
 
-    capture() is ^Payment {                  // implements `capture() is ^Captured`
+    capture() is ^Payment {
+        // implements `capture() is ^Captured`
         confirm stage == Stage.authorized else throw PaymentError.invalid_transition("capture");
         ^stage = Stage.captured;
     }
-    // ... authorize(), refund(), reason(), id()
 
-    hidden approved() is ^Payment { ^stage = Stage.authorized; }     // internal transitions
-    hidden rejected(reason is string) is ^Payment { ^stage = Stage.declined(reason); }
+    authorize(approve is bool) is Authorization {
+        confirm stage == Stage.created else throw PaymentError.invalid_transition("authorize");
+        if approve {
+            Authorization.approved(self.approved());
+        }
+        else {
+            Authorization.declined(self.rejected("declined"));
+        }
+    }
+
+    refund() is ^Payment {
+        confirm stage == Stage.captured else throw PaymentError.invalid_transition("refund");
+        ^stage = Stage.refunded;
+    }
+
+    id() is string {
+        key;
+    }
+
+    reason() is string {
+        match stage {
+            case Stage.declined(value): value;
+            case _: "";
+        };
+    }
+
+    hidden approved() is ^Payment {
+        ^stage = Stage.authorized;
+    } // internal transitions
+
+    hidden rejected(reason is string) is ^Payment {
+        ^stage = Stage.declined(reason);
+    }
 }
 
-// 5. Callers only ever hold views.
-match Payments().open("p-1").authorize(true) {
-    case Authorization.approved(payment) { payment.capture().refund().id(); }
-    case Authorization.declined(payment) { payment.reason(); }
+object Payments {
+    Payments();
+
+    open(key is string) is Created {
+        Payment(key: key);
+    }
+}
+
+main() is int {
+    // 5. Callers only ever hold views.
+    match Payments().open("p-1").authorize(true) {
+        case Authorization.approved(payment) {
+            payment.capture().refund().id();
+        }
+        case Authorization.declined(payment) {
+            payment.reason();
+        }
+    }
+
+    let declined = Payments().open("p-2").authorize(false);
+    confirm match declined {
+        case Authorization.declined(payment): payment.reason() == "declined";
+        case _: false;
+    };
+    0;
 }
 ```
 
 The trick is a covariant successor: the role promises `capture() is ^Captured`,
 the class implements it as `^Payment`, and a call through the role hands back a
 **restricted `^Captured` view** of the new immutable object. Everything below
-is rejected by `okkama check` — these are the compiler's actual messages:
+is rejected by `okkama check` — these are the compiler's primary messages
+(paths, source excerpts and additional constructor notes omitted):
 
 | You write | The compiler says |
 |---|---|
@@ -322,11 +412,13 @@ backend in 0.6.0 (#585); its last frozen version is tag `v0.5.8`.
 The compiler lowers Okkama to OIR, then generates Sparrow bytecode (SPB). The [conformance suite](../conformance/) checks output, errors and
 exit status against the same expectations.
 
+With the complete `hello.ok` program from [installation](install.md) saved locally:
+
 ```sh
 okkama hello.ok                              # Sparrow JIT (default), in-process
 okkama build hello.ok -o hello.spb && sparrow hello.spb
 ```
 
-Sparrow (its current version, since 0.6.0, is called Tweed) compiles every function to machine code
-(Cranelift) before it runs; calls are direct, async frames are stackless and the collector is precise. The
+Sparrow (its current version, since 0.6.0, is called Tweed) compiles functions to machine code
+(Cranelift) when needed; calls use the runtime's compiled entries, async frames are stackless and the collector is precise. The
 interpreter runs the same bytecode where no machine code may be generated, such as the browser Playground.
