@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Blocking native execution: research only (#7, owner D-7(a), 2026-12-12)
+
+- Release 0.7.10 schedules measurements and an approval plan; implementation remains HOLD. PostgreSQL and
+  server databases keep priority. The historical 2026-11-08/09 ownership, fairness and cancellation rules stand.
+- No migration of an active SQLite prepare/step/fetch, no transparent replay after interrupt. Keep the
+  connection-owned worker, 50 µs spin and PREFETCH_FIRST_PAGE=false. Counter instrumentation is the only
+  runtime change authorized by this investigation. A standalone scheduling probe is not a VM inline A/B.
+- Plan and the owner questions: `/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+  Static short-class admission, call-history prediction and worker-first improvements are alternatives for
+  approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
+  under D-7(a)'s narrower runtime-edit boundary.
+
 ## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
 
 - `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so

@@ -1,5 +1,44 @@
 # State (update at the end of every task)
 
+## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
+
+Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:
+`/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+Only runtime additions are gated SQLite devtrace counters + a mutation-tested unit test. No execution-policy,
+50 µs spin, PREFETCH_FIRST_PAGE=false, ownership, cancellation or public API change. Standalone scheduling
+example + fixtures/runner are under `sparrow-core/examples/blocking_counts.rs` and `bench/blocking/`.
+
+Counts (release/fat LTO/one codegen unit, compile threads=0, lockf bench.lock, two independent groups of
+seven N=4/12 differences): VM prepared point SELECT 245,560–248,563 instructions/query; API-unprepared
+(warm implicit statement cache) 266,086–271,065; INSERT 89,615–90,155; batch100 8.13–8.29 M; scan1000
+12.95–12.98 M. SHA-256(8 B) 6,359–6,475; streaming zlib 118,884–119,150; Zstd round trip 86,723–86,843;
+1 KiB file write/open/close 496,868–504,679, with sync 706,505–716,464. Instructions are process-wide,
+worker included. First VM pass mistakenly used --stats; archived for heap/GC only and repeated without it.
+Normal instruction binaries are preserved separately from the allocation-stats build. Host-tools-only
+CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=1 bypasses the local CLT tokio-macros LINKEDIT alignment defect.
+
+Prepared point query: 2 awaited requests/replies + 1 release job; scan1000: 18 + 1; batch100: 102 + 0.
+Both worker and VM already spin 50 µs. Actual VM prepared point query adds ~0.023 OS context switches/query
+in group A, not a sleep/wake per message. The standalone cached native point operation: 3.34–3.94k inline,
+36.93–38.00k sleeping worker, 26.88–40.68k spinning worker (+51% base/base spread). It is not an inline VM
+A/B; the historical "quarter of time" remains unverified. Rust allocation/reallocation requests per VM
+point query: ~157 prepared / ~168 API-unprepared; native transport alone adds ~1.032 requests / 96.23 bytes.
+Recommendation: separately approve a scoped worker-first allocation/publication audit; history alone cannot
+admit SQLite safely. Class limits, budgets/fairness targets, prefetch diagnostics and any implementation need owner decisions.
+
+Artifacts: `t-0710-7/blocking/` — 1,316 instruction samples + hashes/preserved binaries, 658 separate allocation
+samples, 84 diagnostic trace samples, tables, heap/GC pass, OCS and t-suite logs. Checksums independently
+validated; native modes agree. Clippy passes; 638 core unit + 66 integration tests pass with six sandbox
+socket failures excluded (unfiltered cargo test reports those failures; 5 ignored); doc tests zero/pass;
+12 SQLite unit tests pass; counter mutation red/restore green; measurement/counter Python checks pass.
+t/: 163 files / 51,334 checks on both engines pass. OCS SQLite subset 11/11 per engine passes including
+throughput-lifetime; other 1,809 full-profile cases NOT_RUN, not a full gate pass. OCS validate/maps/diff checks pass.
+The native fs subset was rerun on the same SamsungSSD volume as the VM fixture; final datasets and
+checksums were revalidated, including the exact 1,024-byte VM file payload.
+Quiet-window decomposition, idle CPU, p99/p99.9 fairness and the historical full implementation gates remain
+future approval gates. No commits/push/CHANGELOG/Docker/PostgreSQL/MySQL work.
+
+
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 
 Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map

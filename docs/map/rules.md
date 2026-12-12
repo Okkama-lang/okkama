@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (133)
+## Tags in one layer (135)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -61,6 +61,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_MAPS — other: `heap.rs`
 - OKKAMA_OWNERSHIP_PROTOTYPE — lower: `lowering/mod.rs`
 - OKKAMA_OWNERSHIP_REPORT — lower: `lowering/mod.rs`
+- OKKAMA_SQLITE_COUNTER_CHILD — sparrow: `host/native_sqlite.rs`
 - OKKAMA_STDLIB_DIR — cli: `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
@@ -69,6 +70,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OUT_DIR — other: `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`
 - PR-N — other: `catalogue.rs`
+- PROBE_ALLOCS — other: `sparrow-core/examples/blocking_counts.rs`
 - QUESTION_DOT — front: `syntax/token.rs`
 - RIGHT_BRACE — front: `syntax/token.rs`
 - RIGHT_BRACKET — front: `syntax/token.rs`
