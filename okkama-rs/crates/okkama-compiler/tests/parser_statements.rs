@@ -420,6 +420,17 @@ fn none_is_refused_in_every_binding_position() {
     );
 }
 
+/// #1472: a field named `none` is assigned like any other member name.
+#[test]
+fn a_field_named_none_is_assigned_through_self_and_successors() {
+    assert_eq!(
+        body_sexpr("self.none = input; ^none = 2;"),
+        "(SelfFieldBindStatement name=none value=input); (SuccessorAssignStatement name=none value=2)"
+    );
+    // Another receiver is still refused, as for any field.
+    assert_rejects(&wrap("other.none = 1;"), "Only \"self.field\" may be assigned; object fields are not mutable.");
+}
+
 /// #1471: a rebinding accepts exactly the names a binding accepts.
 #[test]
 fn rebinding_accepts_every_binding_name() {

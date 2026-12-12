@@ -9,6 +9,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - `none` stays a member name only: enum cases (`Maybe.none`, `enum E = (none)`), `has` fields, `^field`, shorthand
   `O(:field)`, `.none`. In every binding position it is refused with the `let none` message at its token.
 - A rebind `name = expr;` takes exactly the names `let` takes (BINDING, any case); A.3 says so.
+- A field named `none` is assigned like any other: `self.none = …` in a constructor, `^none = …` in a successor (#1472).
 
 ## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
 

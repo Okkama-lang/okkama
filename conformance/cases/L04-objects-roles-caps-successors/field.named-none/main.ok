@@ -1,0 +1,25 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Tally {
+    has none is int;
+    has some is int;
+    Tally(start is int) {
+        self.none = start;
+        some = start * 10;
+    }
+    missed() is ^Tally { ^none = self.none + 1; }
+    count() is int { self.none; }
+    total() is int { self.none + some; }
+}
+
+main() is int {
+    let out = Stdout();
+    let tally = Tally(start: 2);
+    tally = tally.missed();
+    tally = tally.missed();
+    out.writeln(tally.count().string());
+    out.writeln(tally.total().string());
+    0;
+}

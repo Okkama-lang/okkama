@@ -1071,6 +1071,18 @@ fn a_rebind_takes_every_name_a_binding_takes() {
     );
 }
 
+/// #1472: a field named `none` is bound through `self.none =` and replaced
+/// through `^none =`, as any other field.
+#[test]
+fn a_field_named_none_is_bound_and_replaced() {
+    let found = messages(
+        "object T { has none is int; T(start is int) { self.none = start; } \
+         missed() is ^T { ^none = self.none + 1; } count() is int { self.none; } } \
+         main() is int { let t = T(start: 1); t = t.missed(); t.count(); }",
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn constructor_fields_are_checked_before_lowering() {
     for (object, expected) in [

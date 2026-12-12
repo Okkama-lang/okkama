@@ -19,7 +19,9 @@ Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
 - Tests: parser_statements (`none_is_refused_in_every_binding_position`, `rebinding_accepts_every_binding_name`),
   analysis (`a_rebind_takes_every_name_a_binding_takes`); OCS `L01.lex.removed.none-parameter` (+ control),
   `L04.rebind.uppercase-local`. Corpus scan: no `none` binding in std/examples/t/conformance/Bible examples.
-- Open: `self.none = …` is not parsed as a field bind (`is_member_field_bind` takes no `none`; before this change too).
+- #1472 (same branch, own commit): `self.none = …` parses as a field bind (`is_member_field_bind` takes a `none` field;
+  `self.` uses `consume_member_identifier`); `^none = …` already parsed. Tests: parser_statements, analysis; OCS
+  `L04.field.named-none` (OBJ.FIELDS boundary, SUCC.DECL normal).
 
 ## Release 0.7.10 (2026-12-12) — release/0710
 

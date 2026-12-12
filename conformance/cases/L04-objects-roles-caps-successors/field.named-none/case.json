@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.field.named-none",
+  "title": "a field named `none` is assigned through `self.none =` and `^none =`",
+  "purpose": "A member keeps the name `none` (as Maybe.none does): a field so named is bound in a constructor through self and replaced in a successor like any other field.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.FIELDS",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "SUCC.DECL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "4\n24\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.1",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.2",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "#1472"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1472 (found while fixing #1471)",
+    "expected_basis": "Bible A.1: none is still accepted as a member name; #1472: a member named none is assignable like any other field. Exact calculation: none = 2, two successors give 4; some = 20, so 4 + 20 = 24. Before the fix `self.none = start;` was a syntax error."
+  },
+  "status": "mandatory"
+}

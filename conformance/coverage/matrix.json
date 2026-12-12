@@ -10131,10 +10131,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
      "mandatory_cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
@@ -29766,6 +29768,7 @@
     "normal": {
      "cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -29778,6 +29781,7 @@
      ],
      "mandatory_cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -35259,5 +35263,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "9571cc82a1ce73ef5958507055c1170c895659a04d62a09afa627f2414de42f5"
+ "suite_tree_sha256": "d0b7f0fa8325f2986c9b96b8a3e8202342ab4ec764ff2eb8d0ec2c89915fa7f5"
 }

@@ -640,8 +640,8 @@ impl<'s> Parser<'s> {
         Ok(name)
     }
 
-    /// A lower-case member name in a declaration: a field (`has`, `^`,
-    /// constructor shorthand) or an enum case. `none` stays a member
+    /// A lower-case member name in a declaration: a field (`has`, `self.`,
+    /// `^`, constructor shorthand) or an enum case. `none` stays a member
     /// name, so `Maybe.none` and `enum E = (none)` keep working (#1471).
     fn consume_member_identifier(&mut self, message: &str) -> PResult<Name> {
         if self.check(TokenKind::None) {

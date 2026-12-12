@@ -234,7 +234,7 @@ impl Parser<'_> {
         }
         let receiver = self.advance().span;
         self.consume(TokenKind::Dot, "Expect \".\" after \"self\".")?;
-        let name = self.consume_identifier("Expect field name after \"self.\".")?;
+        let name = self.consume_member_identifier("Expect field name after \"self.\".")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after receiver field.")?;
         let value = self.expression()?;
         self.consume(
@@ -280,15 +280,17 @@ impl Parser<'_> {
 
     /// `receiver "." name "="` where the receiver is `self` or any name.
     /// Only `self.field = ...` is valid; other receivers get an explicit
-    /// error instead of being parsed as an expression.
+    /// error instead of being parsed as an expression. The field may be a
+    /// member named `none` (#1472).
     fn is_member_field_bind(&self) -> bool {
         if self.pos + 3 >= self.tokens.len() {
             return false;
         }
         let receiver = &self.tokens[self.pos];
+        let field = &self.tokens[self.pos + 2];
         (receiver.kind == TokenKind::SelfKw || self.is_name_token(receiver))
             && self.tokens[self.pos + 1].kind == TokenKind::Dot
-            && self.is_name_token(&self.tokens[self.pos + 2])
+            && (self.is_name_token(field) || field.kind == TokenKind::None)
             && self.tokens[self.pos + 3].kind == TokenKind::Equal
     }
 
