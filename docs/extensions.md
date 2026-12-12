@@ -28,12 +28,14 @@ hold opaque call-scoped tokens. NONE represents void or an absent Maybe.
 rationals use normalized integer numerator and denominator. Arrays have one
 element shape and maps one key and value shape. A `Maybe<T>` is NONE or T's slot.
 
-Callbacks receive an `okk_call`; `call->host` is the only host table they use.
-It reads text/byte views and collections, constructs values, reads or constructs
+Sync, prepare and complete callbacks receive an `okk_call`; `call->host`
+provides the ordinary call-scoped host operations. It reads text/byte views and collections, constructs values, reads or constructs
 big integers and rationals, manages states, reports failure, and checks
 interruption. `bytes_reserve` gives zeroed writable result storage until return.
-Input buffers passed to constructors are copied. Tokens, views, and call pointers
-expire when the callback returns: never keep them in global data or a job.
+Input buffers passed to constructors are copied. Tokens, ordinary host-table
+views, and call pointers expire when the callback returns: never keep them in
+global data or a job. Revision 2 retained byte views have a separate lifetime
+contract, described below.
 
 | Status | Meaning |
 |---|---|
@@ -73,13 +75,13 @@ not change. A newer host can still offer more, as *extras*, by name. An
 extension may export a second, optional function:
 
 ```c
-uint32_t okkama_extension_attach(const okk_extras *extras);
-
+/* Layout sketch only: include okkama_ext.h rather than redeclaring this. */
 typedef struct okk_extras {
     uint32_t size;      /* bytes of this table as this host built it */
     uint32_t revision;  /* the number of the last revision this host implements; 0: no entries */
     /* entries follow: function pointers only, appended only, never moved, never removed */
 } okk_extras;
+uint32_t okkama_extension_attach(const okk_extras *extras);
 ```
 
 A host that knows it calls it once per process for this library, on the thread
@@ -154,7 +156,7 @@ void (*cancel_unwatch)(const okk_cancel *cancel);
 
 The Rust SDK uses them for `Cancel`'s `on_cancel`, `fd` and `wait` (below) and
 falls back to its watcher thread on a host without them.
-`OKKAMA_EXT_CANCEL_WATCH=0` makes this host offer revision 1 with both entries
+`OKKAMA_EXT_CANCEL_WATCH=0` makes this host keep revision 2 but offer both cancellation entries
 null, as an older host would behave, so both paths run on one binary.
 
 Three things hold under every ABI number: the first 8 bytes of a descriptor
@@ -167,7 +169,8 @@ the ABI.
 **Keep VM-thread callbacks below 1 ms.** Longer work belongs in an async export:
 
 1. `prepare` runs on the VM thread on first poll of the cold Future; copy inputs
-   and retain independently owned state references.
+   or use a revision 2 retained byte view, and retain independently owned state
+   references.
 2. `execute` runs on the blocking pool without VM access. Poll `okk_cancel` when
    appropriate. Never call the host table here.
 3. `complete` runs on the VM thread in a new scope, constructing the result.
@@ -195,53 +198,19 @@ on the server, close the connection) and never reuse a connection left in the
 middle of a protocol exchange. An `execute` that ignores the flag still delays
 the cancelled Future until it returns.
 
-**`@byte` crosses the boundary by copy, on the VM thread** (#1300). ABI 1 has no
+**The ABI 1 byte-copy path, on the VM thread** (#1300). The frozen `okk_host` table has no
 byte view that outlives a callback and no constructor that adopts an extension's
-buffer. An async export therefore copies each `@byte` argument into its job in
+buffer; optional extras revision 2 adds the paths described below. On the
+fallback path, an async export copies each `@byte` argument into its job in
 `prepare` and each `@byte` result into an Okkama array in `complete`, while no
 other task runs: timers and other tasks wait that long.
 
-What it costs depends on the machine and above all on whether the memory is
-fresh: every page touched for the first time faults, and on a virtual machine a
-fault is expensive. The argument is copied into memory the extension allocates
-(for a Rust extension, the system `malloc`). On Linux, glibc maps a block of
-32 MiB or more anew for every call and unmaps it afterwards, so such an argument
-pays the faults on every call; smaller blocks are reused after the first call
-of a size. The result's array comes from the host's allocator (mimalloc), which
-keeps freed memory; `complete` also frees the extension's vector, which on Linux
-unmaps a block of 32 MiB or more.
-
-Measured on 2026-12-05 (#1334) with `tools/sdk/copy-cost`: an extension that
-does nothing but the two copies, and the host's own timing of the two callbacks,
-10 calls per size, three runs; the 0.7.4 candidate. "First" is the first call of
-a size in a process, "later" the calls after it. The GitHub runners are shared
-virtual machines: a run gets whatever CPU it is given (the Linux runner's two
-CPUs below differ by a factor of 2.5) and single calls spike.
-
-| VM thread per call | macOS arm64, Apple M2 Max, local machine | macOS arm64, GitHub `macos-15` runner (Apple M1, virtual) | Linux x86_64, glibc 2.39, GitHub `ubuntu-24.04` runner (Intel Xeon 6975P-C / AMD EPYC 7763) |
-|---|---|---|---|
-| argument, under 32 MiB | 0.022 ms/MiB | 0.07–0.1 ms/MiB (16 MiB 1.1–1.7 ms) | first 0.37–0.43 / 0.45–0.65 ms/MiB (16 MiB 6.6–6.9 / 9.3–10.5 ms), later 0.07–0.1 ms/MiB (16 MiB 1.2–1.6 ms) |
-| argument, 32 MiB and more | 0.022 ms/MiB (64 MiB 1.3–1.8 ms) | 0.07–0.1 ms/MiB (64 MiB 4–6.5 ms, single calls to 10 ms) | every call 0.42 / 1.05 ms/MiB (48 MiB 20 / 51 ms, 64 MiB 27 / 68 ms) |
-| result | first 0.07–0.09 ms/MiB (64 MiB 4.5–6 ms), later 0.022 ms/MiB (64 MiB 1.4–1.5 ms) | first 0.2–0.5 ms/MiB (16 MiB 4.7–7.8 ms, 64 MiB 14–23 ms), later about 0.05 ms/MiB (64 MiB 2.7–3.4 ms) | first 0.22–0.29 ms/MiB (16 MiB 3.6–4.7 ms, 64 MiB 14–18 ms), later 0.08–0.1 ms/MiB under 32 MiB, 0.16 ms/MiB from 32 MiB (64 MiB 10–11 ms) |
-| 1 ms reached at | argument about 45 MiB; result about 12 MiB first, 45 MiB later | argument about 8–16 MiB; result about 4 MiB first (single calls from 1 MiB), about 20 MiB later | argument about 2–3 MiB first, 10–14 MiB later, every call from 32 MiB; result about 4 MiB first, about 12 MiB later |
-
-A 1 MiB `@byte` stayed under 1 ms in every run on the local Mac and the Linux
-runner; the macOS runner had single 1 MiB calls of 1.0–1.1 ms. Other machines
-differ; the figures are for orientation, and `python3 tools/sdk/copy-cost/run.py
---okkama PATH` (a development or CI build, which reports every callback over
-1 ms) repeats them on yours. An `@byte` that is not a flat byte array (built
-element by element) and `OKKAMA_EXT_CHECK=1` add one copy more. A sync export's
-`&[u8]` parameter is a borrowed view, without a copy, but the whole sync call
-runs on the VM thread. For large data:
-
-- keep it native: a `native object` owns the buffer and the program passes the
-  object, not the bytes (an image package's decoded picture);
-- pass a path and let `execute` read the file;
-- do the steps in one call (decode, resize and encode in one job) so that only
-  the input and the small result cross;
-- exchange it in chunks of a MiB or two (an `append` or `read_range` on a native
-  object), so that other tasks run between the calls; on Linux keep chunks well
-  under 32 MiB, where each call maps fresh memory.
+Copying large inputs and results in `prepare` and `complete` keeps the VM thread
+busy, delaying other tasks. A sync `&[u8]` parameter borrows a view, but the
+whole sync callback still runs on that thread. Prefer `HeldBytes` and
+`HostBytes` where possible. Other options are to keep data in a native state,
+pass a path for `execute` to read, combine processing stages in one job, or
+exchange bounded chunks between calls.
 
 **Without the copies: revision 2 of the extras** (#1300). A host with the
 [extras](#extras-what-a-newer-host-adds-to-abi-1-1321)' revision 2 (Okkama
@@ -280,11 +249,6 @@ void (*bytes_discard)(void *block);
   the devtrace counters `extension byte copies on the VM thread` and
   `extension bytes copied on the VM thread` (`OKKAMA_DEV=runtime`) count what
   the host and the jobs copied there.
-
-Checked (`OKKAMA_DEV=runtime`, macOS arm64), okkama-image style: a 68 MiB
-result returned and passed back as an argument cross with no copy on the VM
-thread with `HostBytes` and `HeldBytes`, against two copies (68 MiB each) with
-`Vec<u8>` and `&[u8]`, on both engines.
 
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
 headroom (`OKKAMA_EXT_STACK`). `OKKAMA_DEV=runtime` reports sync calls over 1 ms.
@@ -337,11 +301,12 @@ drafted; it is not in effect, and until it is, the runtime's license has no
 exception. This page describes the files and fields, not what the licenses
 allow for a particular extension.
 
-**Published.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
-are on crates.io since 2026-12-05; an extension names `okkama-ext = "0.1.0"`.
+**SDK version and availability.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
+were published on 2026-12-05 (historical release record).
 The repository keeps `publish = false`: a publication is the owner's, from a
 `git archive` of the release commit. The repository's SDK is 0.1.1, to be
-published with Okkama 0.7.10. A checkout works too
+published with Okkama 0.7.10; publication was not verified in this offline
+audit. To use 0.1.1 before registry availability, use a matching checkout
 (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`, at a
 release tag).
 
@@ -356,8 +321,9 @@ with it still loads on Okkama 0.6.8–0.7.9, which offer no extras, and keeps th
   1) instead of the SDK's watcher thread polling `okk_cancel` (#1289).
 - `HeldBytes`, a `@byte` argument a blocking native reads in `execute` without
   a copy on the VM thread, and `HostBytes`, a `@byte` result written into a
-  block the host adopts without a copy (extras revision 2; a small value, an
-  older host or checked mode copies as `&[u8]` and `Vec<u8>` do) (#1300). The
+  block the host adopts without a copy (extras revision 2; small values and
+  older hosts fall back to copying; checked mode copies retained arguments
+  but still adopts host result blocks) (#1300). The
   names belong to the SDK: a state may not take them, and a native may not use
   another type of either name.
 
@@ -379,7 +345,12 @@ Other hosts and platforms are untested; extensions load on Unix only.
 
 ### From an empty project to a Blade package
 
-This is the path checked for SDK 0.1.0 with the released
+The blocks below preserve the complete, checked SDK 0.1.0 consumer fixture
+(`tools/sdk/fixtures/guide`); it also builds against the checkout's SDK 0.1.1
+by replacing only the dependency with its absolute `path`. For a new 0.1.1
+registry consumer, use `okkama-ext = "0.1.1"` after verifying availability.
+
+Historical registry check: this path was checked for SDK 0.1.0 with the released
 [Okkama 0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) (its
 macOS arm64 archive, `okkama` and `blade`) and Rust 1.97.0 and 1.97.1, outside any
 checkout of the repository, with an empty environment (its
@@ -387,7 +358,7 @@ own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
 only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
 the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
 
-**Where `okkama-ext = "0.1.0"` comes from.** Now from crates.io. Before the
+**Historical registry setup for `okkama-ext = "0.1.0"`.** Before the
 publication, Cargo had to find the packaged crates in a registry that
 replaces crates.io; the check used (and `tools/sdk/check.py` still uses) a Cargo
 [local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
@@ -643,7 +614,7 @@ add the line.
 
 The in-repository examples (`examples/extensions/imagekit/native`) depend on
 the SDK by relative path and also patch `num-bigint` with the repository's
-faster copy; an extension needs neither.
+vendored copy; an extension needs neither.
 
 ### Macros, states and types
 
@@ -654,13 +625,15 @@ begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it, and so are exporte
 symbols that begin with `okkama_extension`: `extension!` exports the descriptor
 `okkama_extension` and `okkama_extension_attach`. `okkama_ext::extras::revision()`
 answers what the host offers beyond ABI 1: `None` on a host without extras
-(Okkama 0.7.9 and older), otherwise the revision it implements (0 for 0.7.10).
+(Okkama 0.7.9 and older), otherwise the revision it implements (2 for 0.7.10 and 0.8.0).
 Ask it in any callback, from any thread; the SDK keeps its ABI 1 fallback for
 every extra a host does not offer. Use unwinding builds: `panic = "abort"`
 ends the process. `#[native(blocking)]` copies borrowed inputs into the job and
 publishes its result on the VM thread. It accepts `Shared<T>` for states, with
 `T: Send + Sync`. To see cancellation, take `cancel: &Cancel` as the last
 parameter and check `cancel.requested()` (see *Cancellation is a request* above):
+
+The following is a driver sketch, not a complete crate.
 
 ```rust
 // `start`, `poll` and `kill` stand for the driver's own calls.
@@ -685,11 +658,14 @@ function cannot see cancellation and must return for it to settle.
 socket read, `connect`) does not see the flag until the syscall returns.
 Instead of a helper thread per call, register with `Cancel`. On a host that
 offers the extras' notification (revision 1, Okkama 0.7.10 and later) the host
-tells the call: at once for a task cancellation, a limit or teardown, within
-2 ms for a run interruption, and the extension starts no thread. On an older
+tells the call directly for a task cancellation, a limit or teardown. For run
+interruptions its ticker polls every 2 ms; scheduling can delay notification.
+The extension starts no watcher thread. On an older
 host ABI 1's flag can only be polled: the extension's one watcher thread polls
 the flags of registered calls every `CANCEL_TICK` (2 ms) and sleeps while none
 is registered. The code is the same either way:
+
+The following is a socket-driver sketch; supply the named driver types and imports.
 
 ```rust
 // `Conn`, `request` and `io_failure` stand for the extension's own code.
@@ -713,14 +689,9 @@ fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failur
   any executor (`tokio::select!` inside `block_on`); the SDK depends on no runtime.
 
 All registrations end before the function returns, even a leaked guard's,
-because the borrow of the host's flag ends there. With the watcher, latency is
-at most one tick (median 1.2 ms, max 2.4 ms measured). A registration costs
-about 0.2 µs and an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of
-100 ms around a read that would block for good returns after 102–105 ms, for
-one call and for 32 concurrent ones, with one watcher thread. With the host's
-notification no watcher thread starts; a `future.cancel()` of a call frozen in
-a socket read settled in 0.3–0.8 ms against 0.5–2.8 ms with the watcher
-(macOS arm64, a debug build on a busy machine: orientation only).
+because the borrow of the host's flag ends there. The polling interval on the
+fallback path is `CANCEL_TICK`; scheduling and native cleanup can delay
+settlement. Cancellation remains cooperative.
 
 **Values taken from a source** (#1290). A function that *takes* something (a
 consumer poll, a queue pop, a stream read) has already moved the source's
@@ -729,6 +700,8 @@ be gone. That happens after a cancellation, also one that arrives after the
 function returned, or when the host refuses an allocation while it writes the
 value. Return `Taken<T>` (or `Result<Taken<T>, Failure>`) with the way to put
 the value back:
+
+Illustrative queue-driver fragment (`Queue`, `Record`, and their operations are application code):
 
 ```rust
 #[native(blocking)]
@@ -808,9 +781,10 @@ The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
 `&[u8]`/`Vec<u8>`, `HeldBytes`/`HostBytes` (#1300), `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
-`Vec<u8>` arguments, every argument of a `#[native(blocking)]` function and all
-`@byte` results are copied, on the VM thread; a sync `&[u8]` parameter is a view
-(see [Async and threads](#async-and-threads) for the cost and the alternatives).
+`Vec<u8>` arguments, borrowed byte arguments of a `#[native(blocking)]`
+function, and `Vec<u8>` results are copied on the VM thread; a sync `&[u8]`
+parameter is a view (see [Async and threads](#async-and-threads)).
+Scalars do not require a byte-buffer copy; `Shared<T>` retains an Arc.
 For large values use the two types of #1300 instead:
 
 - `HeldBytes`, an argument: the host's retained view, readable in `execute`
@@ -827,9 +801,13 @@ For large values use the two types of #1300 instead:
   vector is used only where the host offers no block (a small size, an older
   host).
 
-Each falls back to a copy, with the same values, for a small value, on a host
-without revision 2 (Okkama 0.7.9 and older, or `OKKAMA_EXT_BYTES_VIEW=0`) and
-in checked mode.
+Both fall back to a copy, with the same values, for a small value or on a host
+without the revision 2 entries (Okkama 0.7.9 and older, or
+`OKKAMA_EXT_BYTES_VIEW=0`). Checked mode disables retained argument views;
+`HostBytes` result blocks are still adopted.
+
+Illustrative decoder fragment; supply `header_width`, `decoded_size`, `decode_into`
+and the SDK imports in the extension crate:
 
 ```rust
 #[native(blocking)]
@@ -855,6 +833,7 @@ has one `extension!`, and the module's major version is always 0
 
 ## Okkama declarations
 
+The following declaration/wrapper fragment needs the matching native library to run.
 `okkama ext declare` gives a skeleton; a module can also be written by hand. For
 a library exporting `create`, `uppercase` and `release` over a shared `Text`:
 
@@ -902,10 +881,12 @@ okkama ext declare path/to/libsmall_extension.so > native.ok
 
 This loads a trusted library and prints an editable module skeleton with native
 objects and parameter names. Add author documentation and wrappers yourself.
-It supports one export module per library. Loading can run OS constructors even
-though no native callback is called. macOS libraries normally end in `.dylib`.
+It supports one export module per library. Loading can run OS constructors and
+the optional `okkama_extension_attach`; it does not execute exported native actions. macOS libraries normally end in `.dylib`.
 
 ## Loading and Blade packages
+
+Command templates: replace the library and program paths with your built artifacts.
 
 ```sh
 okkama run --ext path/to/library.so main.ok
@@ -949,8 +930,10 @@ from there; a path dependency must remain valid from the installed tree. Prebuil
 
 ## Limits and trust
 
-ABI 1 has no callbacks into Okkama, actions/closures, `any`, ordinary object
-layouts, or persistent VM references. Nested Maybe is not representable. The C
+The frozen ABI 1 host table has no callbacks into Okkama, actions/closures,
+`any`, ordinary object layouts, or persistent VM references. Revision 2 extras
+add only the retained byte views and result blocks described above, not
+arbitrary persistent value handles. Nested Maybe is not representable. The C
 ABI supports `rat`, but the Rust SDK has no rational type mapping yet. Use a
 byte payload such as CBOR for deep application structures.
 

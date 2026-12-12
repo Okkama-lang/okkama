@@ -1,42 +1,62 @@
 # Installing Okkama
 
-Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel)** and **Linux x86_64**
+Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64**
 are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
-tagged versions and a rolling `nightly` built from `develop`. Each package
-contains `okkama`, `sparrow`, `blade`, the standard library and the host
-crypto library.
+tagged versions and dated nightly pre-releases built from `develop`
+(`okkama-nightly-YYYY-MM-DD`). Each package
+contains `okkama`, `sparrow`, `blade`, the standard library and host
+cryptography built into Sparrow.
 
 | Platform | Installer | Archive |
 |---|---|---|
 | macOS, Apple Silicon | `okkama-<version>-macos-aarch64.pkg` | `okkama-<version>-macos-aarch64.tar.gz` |
 | macOS, Intel | `okkama-<version>-macos-x86_64.pkg` | `okkama-<version>-macos-x86_64.tar.gz` |
-| Linux x86_64 (glibc 2.35+) | `okkama-<version>-linux-x86_64.deb`, `okkama-<version>-linux-x86_64.rpm` | `okkama-<version>-linux-x86_64.tar.gz` |
+| Linux x86_64 (glibc 2.17+) | `okkama-<version>-linux-x86_64.deb`, `okkama-<version>-linux-x86_64.rpm` | `okkama-<version>-linux-x86_64.tar.gz` |
+
+Replace `<version>` with the downloaded release version in the command templates below.
 
 ```sh
 # Debian / Ubuntu
-sudo apt install ./okkama-<version>-linux-x86_64.deb
+sudo apt install "./okkama-<version>-linux-x86_64.deb"
 
-# Fedora 36+, RHEL 10, openSUSE Tumbleweed (glibc 2.35+)
-sudo dnf install ./okkama-<version>-linux-x86_64.rpm
+# RPM-based distributions (glibc 2.17+)
+sudo dnf install "./okkama-<version>-linux-x86_64.rpm"
 
 # macOS: the .pkg installs into /usr/local; or, without root, from the archive:
-tar -xzf okkama-<version>-macos-aarch64.tar.gz
-./okkama-<version>-macos-aarch64/install.sh        # into ~/.local (--prefix DIR)
+tar -xzf "okkama-<version>-macos-aarch64.tar.gz"
+"./okkama-<version>-macos-aarch64/install.sh"        # into ~/.local (--prefix DIR)
 ```
 
-Every file has a `.sha256` next to it. The macOS packages are not signed yet:
+Each package and archive has a `.sha256` file next to it. Check it with
+`shasum -a 256 -c FILE.sha256` (replace `FILE` with the asset filename).
+The macOS packages are not signed yet:
 open the `.pkg` with right-click → *Open*, and for an archive downloaded in a
 browser run `xattr -dr com.apple.quarantine okkama-*` once.
 
-**From source** (Rust 1.97+; macOS requires 12.0 or newer):
+**From source** requires Rust 1.97+, Cargo, Git, Make, Bash, `rsync`, and a
+C/C++ build toolchain. On macOS 12.0+, install Xcode Command Line Tools.
+On Linux, install your distribution's compiler/linker tools; if aws-lc selects
+its CMake backend, CMake is needed too. From a terminal:
 
 ```sh
 git clone https://github.com/Okkama-lang/okkama.git && cd okkama
 make install                      # into ~/.local; PREFIX=/opt/okkama make install
 ```
 
-`okkama` finds the standard library and ICU next to itself; host cryptography
-is built into Sparrow. `okkama env` shows the installed locations.
+Add `~/.local/bin` (or your prefix's `bin`) to `PATH`:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+okkama --version
+okkama env
+```
+
+`make install` also tries to install the VS Code extension when VS Code and
+npm are available. ICU 76.1 is optional: build it with
+`tools/build-icu-collation.sh` before installation to enable `locale/collation`;
+otherwise those natives report `unsupported`. `okkama` finds the standard
+library and any installed ICU relative to its executable. `okkama env` shows
+the installed locations.
 
 ## Your first program
 
@@ -45,10 +65,14 @@ blade new hello && cd hello       # project skeleton: src/main.ok
 okkama src/main.ok                # run it
 ```
 
+The generated skeleton prints `hello from okkama`.
+
+Replace `src/main.ok` with the following complete program. The module has no
+version here: Blade takes it from `blade.toml`.
 `main() is int` is the entry point; its result is the process exit status.
 
 ```okkama
-module hello v1.0.0;
+module hello;
 
 import "io/stdout" take Stdout;
 
@@ -56,23 +80,35 @@ main() is int {
     Stdout().writeln("Hello, Okkama!");
     0;
 }
+
+test "a greeting can be assembled" {
+    test.ok("Hello, " + "Okkama!" == "Hello, Okkama!");
+}
 ```
 
 ```sh
-okkama hello.ok                   # run (Sparrow JIT)
-okkama -t hello.ok                # run the file's `test` blocks
-okkama fmt -w hello.ok            # format in place
-okkama lint hello.ok              # errors, warnings, lint findings
-okkama build hello.ok -o hello.spb && sparrow hello.spb
+okkama src/main.ok                   # run (Sparrow JIT)
+okkama -t src/main.ok                # run the file's `test` blocks
+okkama fmt -w src/main.ok            # format in place
+okkama lint src/main.ok              # errors, warnings, lint findings
+okkama build src/main.ok -o hello.spb && sparrow hello.spb
 ```
+
+The program prints `Hello, Okkama!` and exits with status 0. `-t` runs inline
+`test` blocks instead of `main`; this file has one. With no tests, `-t` exits
+with `okkama: Test run requires at least one test` (status 4).
 
 ## Editor support
 
-The [`vscode-okkama`](../vscode-okkama/) extension provides highlighting and the
+The [`vscode-okkama`](../vscode-okkama/) extension (VS Code 1.91+)
+provides highlighting and the
 `okkama lsp` language server — diagnostics, completion, signatures,
 references, rename and formatting. Each GitHub release carries it as
 `okkama-vscode-<version>.vsix` (**Extensions: Install from VSIX…**, or
-`code --install-extension <file> --force`); it does not include Okkama, which
+`code --install-extension FILE.vsix --force`); it does not include Okkama, which
 the release's packages install. From a checkout, `make vscode` packages and
-installs it. Any TextMate-compatible editor can use
+installs it when the VS Code CLI is available (requires Node.js 22.12+ and npm);
+otherwise install the generated VSIX manually. Set `okkama.serverPath` to the
+executable if automatic discovery selects another installation, and `okkama.stdlibPath` to
+the matching std directory if needed. Any TextMate-compatible editor can use
 [`okkama.tmLanguage.json`](../vscode-okkama/syntaxes/okkama.tmLanguage.json).

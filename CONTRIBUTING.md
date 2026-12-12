@@ -10,20 +10,27 @@
 
 ## Building and testing
 
+Install Rust 1.97+, Cargo, Make and a C/C++ build toolchain (Xcode Command
+Line Tools on macOS 12+, your distribution's compiler/linker tools on Linux).
+Run from the repository root:
+
 ```sh
 make build                        # okkama, sparrow, blade, host cryptography built in (release)
-make test                         # cargo test --workspace
+make test                         # cargo test --release --workspace
 make dist                         # packages for this machine into dist/
 cd conformance && ./ocs run --adapter adapters/rust/adapter.json --profile full-release -j 8
 ```
+
+When running an uninstalled build, use `okkama-rs/target/release/okkama` and
+set `OKKAMA_STDLIB_DIR="$PWD/std"`.
 
 `tools/build-icu-collation.sh` builds the pinned ICU 76.1 into `.runtime/`
 for `locale/collation`; without it those natives report `unsupported`.
 
 GitHub Actions run the tests on Linux and macOS and the conformance suite on
-Sparrow for each push and pull request ([CI](.github/workflows/ci.yml)).
+Sparrow for pushes to `main`, `develop`, `release/**` and for pull requests ([CI](.github/workflows/ci.yml)).
 [Packages](.github/workflows/packages.yml) are built for every platform on
-each push to `develop` (the `nightly` pre-release) and published as a release
+each push to `develop` (dated `okkama-nightly-YYYY-MM-DD` pre-releases) and published as a release
 for each `vX.Y.Z` tag, which must match the version in `okkama-rs/Cargo.toml`.
 
 ```text
