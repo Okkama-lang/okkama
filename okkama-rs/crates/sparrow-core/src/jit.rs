@@ -277,14 +277,26 @@ impl Jit {
 
 #[path = "jit/background.rs"]
 mod background;
+#[path = "jit/passes.rs"]
+mod passes;
 
 /// The target for compiled code, at a Cranelift optimization level.
 fn target(opt_level: &str) -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
+    target_with(opt_level, "backtracking")
+}
+
+/// #1404 (item 5): the target of cheap codegen: no optimizations, single-pass register allocation.
+fn cheap_target() -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
+    target_with("none", "single_pass")
+}
+
+fn target_with(opt_level: &str, regalloc: &str) -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
     let mut flags = settings::builder();
     let set = |flags: &mut settings::Builder, name: &str, value: &str| {
         flags.set(name, value).map_err(|e| Error(format!("JIT flag {name}: {e}")))
     };
     set(&mut flags, "opt_level", opt_level)?;
+    set(&mut flags, "regalloc_algorithm", regalloc)?;
     set(&mut flags, "is_pic", "false")?;
     set(&mut flags, "use_colocated_libcalls", "false")?;
     // The collector walks frame records to find each frame's stack map.
@@ -389,6 +401,7 @@ impl Jit {
                 batching,
                 meter,
                 parked: BTreeMap::new(),
+                startup: Startup::from_env()?,
                 #[cfg(test)]
                 refused: std::collections::BTreeSet::new(),
             }),
@@ -731,7 +744,7 @@ fn compile_ordinary(runtime: &mut Runtime, function: usize) -> Result<u64, Error
     };
     if background {
         let lazy = unit.lazy.clone();
-        speculate(runtime, function, &lazy, 0);
+        speculate(runtime, function, function, &lazy, 0);
     }
     let symbol = unit.symbol.clone();
     codegen(&runtime.jit, &mut unit, &symbol)?;
@@ -764,9 +777,55 @@ struct Batches {
     batching: Batching,
     meter: crate::code_memory::Meter,
     parked: BTreeMap<usize, Parked>,
+    /// #1404: the start-up switches and the reusable compile state, boxed here too so that `Jit`'s size stays pinned.
+    startup: Startup,
     /// Tests: functions whose definition fails, as a frame over the limit fails it.
     #[cfg(test)]
     refused: std::collections::BTreeSet<usize>,
+}
+
+/// #1404 (Part B): first compiles without the work a short run never uses. Each is a process switch, on by default
+/// unless said otherwise, so that one binary gives both sides of an A/B.
+struct Startup {
+    /// `SPARROW_CORE_HELD_CLOSURES=0` turns it off. The closure entries a unit's emission asks for are compiled when
+    /// the unit is installed: a unit emitted ahead (speculation) and never called asks for none (F2).
+    held_closures: bool,
+    /// `SPARROW_CORE_REUSE_CONTEXTS=0` turns it off. Emission takes a cleared Cranelift context (with its register
+    /// allocator's) and the builder's context from here, and installation gives the context back, instead of
+    /// allocating both for every unit.
+    reuse_contexts: bool,
+    contexts: Vec<cranelift_codegen::Context>,
+    frontend: Option<FunctionBuilderContext>,
+    /// `SPARROW_CORE_SKIP_COLD=0` turns it off: speculation passes over callees called only on a way to a throw.
+    skip_cold: bool,
+    /// `SPARROW_CORE_SKIP_STALE=0` turns it off: speculation drops a unit that would be stale at its call, and a
+    /// queued unit that became stale leaves the queue (`cancel_stale`).
+    skip_stale: bool,
+    /// `SPARROW_CORE_CHEAP_CODEGEN=<n>`, off by default (item 5; it changes compiled code, so the owner decides after
+    /// a quiet-window A/B): a unit with no loop and at least `n` CLIF instructions is compiled without Cranelift's
+    /// optimizations and with its single-pass register allocator (`cheap_isa`).
+    cheap_codegen: Option<usize>,
+    cheap_isa: Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>,
+}
+
+/// The most cleared contexts kept for reuse: one emitted while one waits for its codegen. Each keeps the capacity of
+/// the largest function it compiled.
+const REUSED_CONTEXTS: usize = 2;
+
+impl Startup {
+    fn from_env() -> Result<Self, Error> {
+        let cheap_codegen = crate::env_switch::count("SPARROW_CORE_CHEAP_CODEGEN", usize::MAX).map_err(Error)?;
+        Ok(Self {
+            held_closures: crate::env_switch::enabled_or("SPARROW_CORE_HELD_CLOSURES", true),
+            reuse_contexts: crate::env_switch::enabled_or("SPARROW_CORE_REUSE_CONTEXTS", true),
+            contexts: Vec::new(),
+            frontend: None,
+            skip_cold: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_COLD", true),
+            skip_stale: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_STALE", true),
+            cheap_codegen,
+            cheap_isa: cheap_codegen.map(|_| cheap_target()).transpose()?,
+        })
+    }
 }
 
 /// #457: a function a caller's batch placed, waiting for its first call.
@@ -820,6 +879,8 @@ fn take_pending(runtime: &mut Runtime, function: usize, batch: bool) -> Result<O
         None => return Ok(None),
         Some(_) if stale => {
             okkama_devtrace::count!("jit", "background units stale");
+            okkama_devtrace::event!("jit", "unit stale", fn = runtime.loaded.program.functions[function].symbol.as_str(), function = function,
+                callee = lazy.iter().find(|&&callee| runtime.invocations[callee].code != 0).copied().unwrap_or(0));
             return Ok(None);
         }
         Some(background::Taken::Queued(mut unit)) => {
@@ -853,10 +914,16 @@ fn speculable(runtime: &Runtime, function: usize) -> bool {
         && !(runtime.jit.small_ints && small_eligible(&runtime.loaded, function))
 }
 
-/// Emit `callees` (static, synchronous, not compiled, not waiting yet) ahead of their first call and submit them,
-/// with their own lazy callees to `SPECULATION_DEPTH`. Never `compiling`, the function whose compile speculates: a
-/// callee that calls it back reaches it, and its code is being made now (#1442).
-fn speculate(runtime: &mut Runtime, compiling: usize, callees: &[usize], depth: usize) {
+/// Emit `callees` (static, synchronous, not compiled, not waiting yet) of `caller` ahead of their first call and
+/// submit them, with their own lazy callees to `SPECULATION_DEPTH`. Never `compiling`, the function whose compile
+/// speculates: a callee that calls it back reaches it, and its code is being made now (#1442).
+///
+/// #1404 (Part B): not a callee `caller` calls only on its way to a throw (`SPARROW_CORE_SKIP_COLD=0` keeps them),
+/// and not a unit that would be stale at its call: one whose lazy calls include `compiling` or a function emitted
+/// ahead already, both published before it in the order calls run (`SPARROW_CORE_SKIP_STALE=0` keeps them).
+fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[usize], depth: usize) {
+    let Startup { skip_cold, skip_stale, .. } = runtime.jit.batches.startup;
+    let cold = if skip_cold { cold_callees(&runtime.loaded.program.functions[caller]) } else { Vec::new() };
     for &callee in callees {
         if runtime.jit.pending.len() >= SPECULATION_PENDING {
             return;
@@ -864,16 +931,68 @@ fn speculate(runtime: &mut Runtime, compiling: usize, callees: &[usize], depth: 
         if callee == compiling || runtime.jit.pending.contains_key(&callee) || !speculable(runtime, callee) {
             continue;
         }
+        if cold.contains(&callee) {
+            okkama_devtrace::count!("jit", "speculation: cold callees skipped");
+            continue;
+        }
         let Ok(Emitted::Unit(unit)) = emit_unit(runtime, callee, None, Version::Ordinary) else { continue };
         okkama_devtrace::count!("jit", "background units emitted");
+        if skip_stale && unit.lazy.iter().any(|lazy| *lazy == compiling || runtime.jit.pending.contains_key(lazy)) {
+            okkama_devtrace::count!("jit", "speculation: units dropped, stale ahead");
+            continue;
+        }
         let lazy = unit.lazy.clone();
-        okkama_devtrace::event!("jit", "unit speculated", function = callee);
+        okkama_devtrace::event!("jit", "unit speculated", function = callee, caller = caller, depth = depth,
+            lazy = format!("{lazy:?}"));
         runtime.jit.pending.insert(callee, lazy.clone());
         let jit = &mut runtime.jit;
-        let (threads, isa, unoptimized) = (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone());
-        jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized)).submit(callee, unit);
+        let (threads, isa, unoptimized, cheap) =
+            (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.batches.startup.cheap_isa.clone());
+        jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).submit(callee, unit);
         if depth + 1 < SPECULATION_DEPTH {
-            speculate(runtime, compiling, &lazy, depth + 1);
+            speculate(runtime, compiling, callee, &lazy, depth + 1);
+        }
+    }
+}
+
+/// #1404 (Part B): the functions `source` calls statically only on a way to a throw: every such call is followed,
+/// through unconditional jumps, by a throw, raise, panic or trap before any branch or return (an error made and
+/// thrown). A run that does not fail never calls them.
+fn cold_callees(source: &okkama_sparrow::Function) -> Vec<usize> {
+    let cold = |pc: usize| {
+        let mut at = pc + 1;
+        for _ in 0..16 {
+            match source.code.get(at) {
+                Some(I::Throw { .. } | I::Raise { .. } | I::Panic { .. } | I::Trap { .. } | I::Unreachable {}) => return true,
+                Some(I::Jump { target }) => at = target.pc as usize,
+                Some(instruction) if !instruction.is_terminator() => at += 1,
+                _ => return false,
+            }
+        }
+        false
+    };
+    let mut sites: BTreeMap<usize, bool> = BTreeMap::new();
+    for (pc, instruction) in source.code.iter().enumerate() {
+        if let I::Call { function, .. } = instruction {
+            *sites.entry(function.0 as usize).or_insert(true) &= cold(pc);
+        }
+    }
+    sites.into_iter().filter_map(|(function, cold)| cold.then_some(function)).collect()
+}
+
+/// #1404 (Part B, `SPARROW_CORE_SKIP_STALE`): `published` has code now, so a unit emitted ahead that calls it lazily
+/// is stale (its first call compiles it again). One still queued is taken out of the queue before a worker compiles it.
+fn cancel_stale(runtime: &mut Runtime, published: usize) {
+    let jit = &mut runtime.jit;
+    if !jit.batches.startup.skip_stale || jit.pending.is_empty() {
+        return;
+    }
+    let Some(pool) = jit.pool.as_ref() else { return };
+    let stale: Vec<usize> = jit.pending.iter().filter(|(_, lazy)| lazy.contains(&published)).map(|(&function, _)| function).collect();
+    for function in stale {
+        if pool.cancel(function) {
+            okkama_devtrace::count!("jit", "speculation: queued units cancelled, stale");
+            jit.pending.remove(&function);
         }
     }
 }
@@ -907,9 +1026,13 @@ struct Unit {
     dump: bool,
     /// `SPARROW_CORE_UNOPTIMIZED` names it.
     unoptimized: bool,
+    /// #1404 (item 5): large and without a loop, under `SPARROW_CORE_CHEAP_CODEGEN`.
+    cheap: bool,
     symbol: String,
     /// #1147: the static callees its calls left lazy (not compiled when it was emitted).
     lazy: Vec<usize>,
+    /// #1404 (F2): the closure entries (function, captures) its code asked for, requested when it is installed.
+    closures: Vec<(usize, usize)>,
 }
 
 // One value per compile, moved straight into codegen: boxing the unit would only add an allocation.
@@ -923,8 +1046,12 @@ enum Emitted {
 /// Cranelift's code generation of an emitted unit, at the JIT's level (or without optimizations where
 /// `SPARROW_CORE_UNOPTIMIZED` says so).
 fn codegen(jit: &Jit, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
-    let isa: &dyn cranelift_codegen::isa::TargetIsa = match &jit.unoptimized_isa {
-        Some(isa) if unit.unoptimized => &**isa,
+    if jit.profile.is_none() {
+        passes::install();
+    }
+    let isa: &dyn cranelift_codegen::isa::TargetIsa = match (&jit.unoptimized_isa, &jit.batches.startup.cheap_isa) {
+        (Some(isa), _) if unit.unoptimized => &**isa,
+        (_, Some(isa)) if unit.cheap => &**isa,
         _ => jit.module.isa(),
     };
     codegen_with(isa, unit, symbol)
@@ -1039,9 +1166,12 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     let frame_live = (source.is_async && !resident).then(|| okkama_sparrow::live_sets(source).map(std::sync::Arc::new)).flatten();
     let root_live = if explicit && !resident { frame_live.clone() } else { None };
     let config = jit.module.target_config();
-    let mut context = jit.module.make_context();
+    // #1404: a cleared context and builder context when reuse keeps them (`recycle`).
+    let mut context = jit.batches.startup.contexts.pop().unwrap_or_else(|| jit.module.make_context());
     context.func.signature = jit.signature(params);
-    let mut frontend = FunctionBuilderContext::new();
+    let mut frontend = jit.batches.startup.frontend.take().unwrap_or_default();
+    // #1404 (F2): the closure entries this emission asks for, from here on in the requests.
+    let requested = jit.closure_requests.len();
     let call_sites;
     let lazy;
     {
@@ -1107,6 +1237,13 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         builder.seal_all_blocks();
         builder.finalize(config);
     }
+    // Finalized, the builder's context is empty again.
+    if jit.batches.startup.reuse_contexts {
+        jit.batches.startup.frontend = Some(frontend);
+    }
+    // #1404 (F2): held with the unit, released when it is installed; a unit emitted ahead and never called asks for
+    // no closure entry.
+    let closures = if jit.batches.startup.held_closures { jit.closure_requests.split_off(requested) } else { Vec::new() };
     mark!();
     // Sample before codegen, only for the diagnostic report (#481).
     let clif = profiling.then(|| {
@@ -1140,13 +1277,15 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         context.set_disasm(true);
     }
     okkama_devtrace::event!("jit", "unit emitted", fn = symbol, function = function, closure = captures.is_some(), captures = captures.unwrap_or(0),
+        has_loop = has_loop(source),
         version = match version { Version::Ordinary => "ordinary", Version::Small => "small", Version::General => "general" },
         instructions = context.func.dfg.num_insts(),
         blocks = context.func.layout.blocks().count(),
         block_parameters = context.func.layout.blocks().map(|b| context.func.dfg.block_params(b).len()).sum::<usize>());
     let unoptimized = jit.unoptimized_isa.is_some() && jit.unoptimized.has(symbol);
+    let cheap = jit.batches.startup.cheap_codegen.is_some_and(|size| context.func.dfg.num_insts() >= size && !has_loop(source));
     let symbol = symbol.to_string();
-    Ok(Emitted::Unit(Unit { function, captures, version, id, context, call_sites, clif, started, marks, dump, unoptimized, symbol, lazy }))
+    Ok(Emitted::Unit(Unit { function, captures, version, id, context, call_sites, clif, started, marks, dump, unoptimized, cheap, symbol, lazy, closures }))
 }
 
 /// #1147: the second half of a compile: the compiled unit's code defined, finalized, registered and published.
@@ -1160,7 +1299,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     let _instructions = okkama_devtrace::instruction_span!(format!("install {}", unit.symbol));
     let alignment = code_alignment(&runtime.jit, &unit);
     define(&mut runtime.jit, &unit, alignment)?;
-    let Unit { function, captures, version, id, context, call_sites, clif, started, mut marks, dump, lazy, .. } = unit;
+    let Unit { function, captures, version, id, context, call_sites, clif, started, mut marks, dump, lazy, closures, .. } = unit;
     let profiling = runtime.jit.profile.is_some();
     macro_rules! mark {
         () => {
@@ -1196,6 +1335,8 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
         okkama_devtrace::event!("jit", "code placed", fn = rider.symbol.as_str(), address = format!("{address:#x}"), bytes = size, rider = true);
         register_code(&mut jit.maps, &mut jit.ranges, address, size, fp_to_sp, maps);
         jit.batches.parked.insert(rider.function, Parked { address, lazy: rider.lazy });
+        jit.closure_requests.extend(rider.closures);
+        recycle(jit, rider.context);
     }
     let safepoints = maps.len();
     let (root_words, traced, omitted) = if dump || profiling || stats.is_some() {
@@ -1220,6 +1361,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
         (None, _) => invocations[function].code = address,
         (Some(captures), _) => **jit.closure_entries.entry((function, captures)).or_insert_with(|| Box::new(0)) = address,
     }
+    let published = captures.is_none() && version != Version::General;
     mark!();
     if let Some(passes) = jit.profile.as_mut() {
         let clif = clif.expect("profiling sampled CLIF before codegen");
@@ -1258,7 +1400,22 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
         // #457: whole pages; without background codegen (as under `--stats`) every function has pages of its own.
         stats.insert("machine code, committed bytes".to_string(), jit.batches.meter.committed() as u64);
     }
+    // #1404 (F2): its closure entries, compiled after it (`compile`).
+    jit.closure_requests.extend(closures);
+    recycle(jit, context);
+    if published {
+        cancel_stale(runtime, function);
+    }
     Ok(address)
+}
+
+/// #1404: an installed unit's context back for the next emission, cleared; its allocations (and its register
+/// allocator's) stay.
+fn recycle(jit: &mut Jit, mut context: cranelift_codegen::Context) {
+    if jit.batches.startup.reuse_contexts && jit.batches.startup.contexts.len() < REUSED_CONTEXTS {
+        jit.module.clear_context(&mut context);
+        jit.batches.startup.contexts.push(context);
+    }
 }
 
 /// #457: a compiled unit's code defined in the JIT module, to be finalized with its batch. A machine frame over the
@@ -1395,8 +1552,9 @@ fn take_unit(runtime: &mut Runtime, function: usize) -> Option<Unit> {
 fn give_back(runtime: &mut Runtime, unit: Unit) {
     let jit = &mut runtime.jit;
     jit.pending.insert(unit.function, unit.lazy.clone());
-    let (threads, isa, unoptimized) = (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone());
-    jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized)).give_back(unit.function, unit);
+    let (threads, isa, unoptimized, cheap) =
+        (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.batches.startup.cheap_isa.clone());
+    jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).give_back(unit.function, unit);
 }
 
 /// Register a compiled function's stack maps and code range (#1108). A function's code is one range that no other
@@ -4808,6 +4966,8 @@ mod placement_tests;
 mod batch_tests;
 #[cfg(test)]
 mod shared_constants_tests;
+#[cfg(test)]
+mod startup_tests;
 
 /// #1108: registering functions' maps by splicing gives what the old full sort gave, whatever the order in which
 /// code addresses come, and the code ranges stay ordered for `in_code`.

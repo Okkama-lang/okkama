@@ -45,15 +45,15 @@ impl std::fmt::Debug for Pool {
 }
 
 impl Pool {
-    /// `threads` workers compiling with `isa` (`unoptimized` for units that ask for it).
-    pub(super) fn new(threads: usize, isa: OwnedTargetIsa, unoptimized: Option<OwnedTargetIsa>) -> Self {
+    /// `threads` workers compiling with `isa` (`unoptimized` and `cheap`, #1404, for units that ask for them).
+    pub(super) fn new(threads: usize, isa: OwnedTargetIsa, unoptimized: Option<OwnedTargetIsa>, cheap: Option<OwnedTargetIsa>) -> Self {
         let shared = Arc::new(Shared { state: Mutex::new(State::default()), changed: Condvar::new() });
         let workers = (0..threads.max(1))
             .map(|index| {
-                let (shared, isa, unoptimized) = (shared.clone(), isa.clone(), unoptimized.clone());
+                let (shared, isa, unoptimized, cheap) = (shared.clone(), isa.clone(), unoptimized.clone(), cheap.clone());
                 std::thread::Builder::new()
                     .name(format!("sparrow-compile-{index}"))
-                    .spawn(move || work(&shared, &isa, unoptimized.as_ref()))
+                    .spawn(move || work(&shared, &isa, unoptimized.as_ref(), cheap.as_ref()))
                     .expect("a compile worker thread")
             })
             .collect();
@@ -72,6 +72,26 @@ impl Pool {
         let mut state = self.shared.state.lock().expect("compile pool");
         state.done.insert(function, Ok(unit));
         self.shared.changed.notify_all();
+    }
+
+    /// Tests: wait until the workers have compiled every unit submitted.
+    #[cfg(test)]
+    pub(super) fn settle(&self) {
+        let mut state = self.shared.state.lock().expect("compile pool");
+        while !state.queue.is_empty() || !state.running.is_empty() {
+            state = self.shared.changed.wait(state).expect("compile pool");
+        }
+    }
+
+    /// #1404: drop the unit of `function`, stale before its call: true when it was still queued or done (no worker
+    /// compiles it any more), false when a worker runs it (its function's call waits for it and discards it).
+    pub(super) fn cancel(&self, function: usize) -> bool {
+        let mut state = self.shared.state.lock().expect("compile pool");
+        if let Some(position) = state.queue.iter().position(|(queued, _)| *queued == function) {
+            state.queue.remove(position);
+            return true;
+        }
+        state.done.remove(&function).is_some()
     }
 
     /// The unit of `function`, back from the pool: still queued (taken out), or done (waited for while a worker
@@ -108,7 +128,8 @@ impl Drop for Pool {
     }
 }
 
-fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetIsa>) {
+fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetIsa>, cheap: Option<&OwnedTargetIsa>) {
+    super::passes::install();
     loop {
         let (function, mut unit) = {
             let mut state = shared.state.lock().expect("compile pool");
@@ -123,8 +144,9 @@ fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetI
                 state = shared.changed.wait(state).expect("compile pool");
             }
         };
-        let target = match unoptimized {
-            Some(unoptimized) if unit.unoptimized => &**unoptimized,
+        let target = match (unoptimized, cheap) {
+            (Some(unoptimized), _) if unit.unoptimized => &**unoptimized,
+            (_, Some(cheap)) if unit.cheap => &**cheap,
             _ => &**isa,
         };
         let symbol = unit.symbol.clone();

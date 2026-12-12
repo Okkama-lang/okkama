@@ -385,6 +385,28 @@ hidden object CliSyntaxValidation {
                 old;
             }
         };
+        // The checks of flags and of operands are methods of their own, called only when there are any: a run
+        // compiles only the code its declarations use (#1404).
+        let conflict = if flags.size() == 0 {
+            incompatible;
+        }
+        else {
+            self.flag_conflict(keys, incompatible);
+        };
+        for (0..declarations) -> index {
+            confirm index != lookup.duplicate_index()
+                else throw InvalidCommandSyntax.because("duplicate option name");
+            confirm index != conflict.index()
+                else throw InvalidCommandSyntax.because(conflict.reason());
+        }
+        let declared = SettingKeyIndex(keys);
+        if operands.size() > 0 {
+            self.operand_order(declared);
+        }
+    }
+
+    // The earliest pair of flag alternatives that share a key and a value, else incompatible.
+    hidden flag_conflict(keys is @SettingKey, incompatible is CliKeyFailure) is CliKeyFailure {
         let alternatives is @CliFlagAlternative = (0..flags.size()).map() -> index {
             CliFlagAlternative(
                 identity: keys[index + options.size()],
@@ -393,7 +415,7 @@ hidden object CliSyntaxValidation {
             );
         };
         let ordered = alternatives.ordering();
-        let conflict = (0..ordered.size()).reduce(incompatible) -> old, index {
+        (0..ordered.size()).reduce(incompatible) -> old, index {
             if index > 0
                 && ordered[index - 1].key().order(ordered[index].key()) == Order.equal
                 && ordered[index - 1].present() == ordered[index].present() {
@@ -406,13 +428,10 @@ hidden object CliSyntaxValidation {
                 old;
             }
         };
-        for (0..declarations) -> index {
-            confirm index != lookup.duplicate_index()
-                else throw InvalidCommandSyntax.because("duplicate option name");
-            confirm index != conflict.index()
-                else throw InvalidCommandSyntax.because(conflict.reason());
-        }
-        let declared = SettingKeyIndex(keys);
+    }
+
+    // Operand keys are new and distinct; a repeated operand is last; no required operand follows an optional one.
+    hidden operand_order(declared is SettingKeyIndex) is void {
         let operand_keys is @SettingKey = operands.map() -> operand {
             operand.key();
         };
@@ -1067,86 +1086,96 @@ hidden object CliParsing {
         syntax.value().flag_index(name);
     }
 
+    // The long and the short spellings are methods of their own: a run compiles only the ones its arguments
+    // use (#1404).
     hidden option(token is string, at is int) is void {
         if token.starts_with("--") {
-            let name = token.split("=").first();
-            let option = self.option_index(name);
-            let flag = self.flag_index(name);
-            if option >= 0 {
-                let descriptor = syntax.value().options().item(option);
-                if token.length() > name.length() {
-                    self.value_option(
-                        descriptor,
-                        token.slice(name.length() + 1, token.length()),
-                        at
-                    );
-                    position.replace(at + 1);
-                }
-                else {
-                    self.following_value(descriptor, at);
-                }
-            }
-            else if flag >= 0 {
-                confirm token == name
-                    else throw CliFailure.detailed(at, token, "flags cannot take a value");
-                self.flag(syntax.value().flags().item(flag));
-                position.replace(at + 1);
-            }
-            else {
-                throw CliFailure.detailed(
-                    at,
-                    token,
-                    "unknown option" + self.option_hint(token: token, exact: false)
-                );
-            }
+            self.long_option(token, at);
         }
         else {
-            let exact_option = self.option_index(token);
-            let exact_flag = self.flag_index(token);
-            if exact_option >= 0 {
-                self.following_value(syntax.value().options().item(exact_option), at);
-            }
-            else if exact_flag >= 0 {
-                self.flag(syntax.value().flags().item(exact_flag));
+            self.short_option(token, at);
+        }
+    }
+
+    hidden long_option(token is string, at is int) is void {
+        let name = token.split("=").first();
+        let option = self.option_index(name);
+        let flag = self.flag_index(name);
+        if option >= 0 {
+            let descriptor = syntax.value().options().item(option);
+            if token.length() > name.length() {
+                self.value_option(
+                    descriptor,
+                    token.slice(name.length() + 1, token.length()),
+                    at
+                );
                 position.replace(at + 1);
-            }
-            else if try {
-                Number(token).float();
-                true;
-            }
-            catch e is Error {
-                false;
-            } {
-                self.operand(token, at);
             }
             else {
-                position.replace(at + 1);
-                for (1..token.length()) -> index {
-                    let name = "-" + token.slice(index, index + 1);
-                    let option = self.option_index(name);
-                    let flag = self.flag_index(name);
-                    if option >= 0 {
-                        confirm index == token.length() - 1
-                            else throw CliFailure.detailed(
-                                at,
-                                token,
-                                "value option must be final in a short cluster" + self.option_hint(
-                                    token: token,
-                                    exact: true
-                                )
-                            );
-                        self.following_value(syntax.value().options().item(option), at);
-                    }
-                    else if flag >= 0 {
-                        self.flag(syntax.value().flags().item(flag));
-                    }
-                    else {
-                        throw CliFailure.detailed(
+                self.following_value(descriptor, at);
+            }
+        }
+        else if flag >= 0 {
+            confirm token == name
+                else throw CliFailure.detailed(at, token, "flags cannot take a value");
+            self.flag(syntax.value().flags().item(flag));
+            position.replace(at + 1);
+        }
+        else {
+            throw CliFailure.detailed(
+                at,
+                token,
+                "unknown option" + self.option_hint(token: token, exact: false)
+            );
+        }
+    }
+
+    hidden short_option(token is string, at is int) is void {
+        let exact_option = self.option_index(token);
+        let exact_flag = self.flag_index(token);
+        if exact_option >= 0 {
+            self.following_value(syntax.value().options().item(exact_option), at);
+        }
+        else if exact_flag >= 0 {
+            self.flag(syntax.value().flags().item(exact_flag));
+            position.replace(at + 1);
+        }
+        else if try {
+            Number(token).float();
+            true;
+        }
+        catch e is Error {
+            false;
+        } {
+            self.operand(token, at);
+        }
+        else {
+            position.replace(at + 1);
+            for (1..token.length()) -> index {
+                let name = "-" + token.slice(index, index + 1);
+                let option = self.option_index(name);
+                let flag = self.flag_index(name);
+                if option >= 0 {
+                    confirm index == token.length() - 1
+                        else throw CliFailure.detailed(
                             at,
                             token,
-                            "unknown short option" + self.option_hint(token: token, exact: false)
+                            "value option must be final in a short cluster" + self.option_hint(
+                                token: token,
+                                exact: true
+                            )
                         );
-                    }
+                    self.following_value(syntax.value().options().item(option), at);
+                }
+                else if flag >= 0 {
+                    self.flag(syntax.value().flags().item(flag));
+                }
+                else {
+                    throw CliFailure.detailed(
+                        at,
+                        token,
+                        "unknown short option" + self.option_hint(token: token, exact: false)
+                    );
                 }
             }
         }

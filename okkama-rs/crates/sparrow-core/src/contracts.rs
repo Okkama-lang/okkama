@@ -551,6 +551,7 @@ impl Check<'_> {
 
 /// Check every intrinsic function and cell use of `loaded`.
 pub fn check(loaded: &Loaded) -> Result<(), Error> {
+    let _instructions = okkama_devtrace::instruction_span!("core contracts");
     // The cases of a variant are consecutive objects: the JIT reads a case
     // number as the difference of descriptors (#290).
     for variant in &loaded.program.variants {
