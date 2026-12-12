@@ -175,8 +175,10 @@ pub struct okk_extras {
     /// Revision 1 (#1289). Any thread, while `execute` of the call that got `cancel` runs. Ask to be told when the
     /// cancellation is requested. `notify(data)` is called at most once: at once, inside this call, when it is
     /// already requested; otherwise on the thread that requests it. It must be short, must not block and must not
-    /// call the host. OK: registered, or already told. UNSUPPORTED: this call cannot notify; poll as before.
-    /// One registration per call; a second replaces the first.
+    /// call the host; it must not call `cancel_watch` or `cancel_unwatch` (it runs under the registration's lock, so
+    /// either would hang; the host refuses them there). OK: registered, or already told. UNSUPPORTED: this call
+    /// cannot notify; poll as before. RANGE: a null `cancel` or `notify`, or a call from inside a `notify`; nothing
+    /// registered. One registration per call; a second replaces the first.
     pub cancel_watch: Option<unsafe extern "C" fn(*const okk_cancel, Option<okk_notify>, *mut c_void) -> u32>,
     /// Revision 1 (#1289). Any thread. Ends the registration. When it returns, `notify` is not running and will not
     /// run. The extension calls it before `execute` returns if it registered.

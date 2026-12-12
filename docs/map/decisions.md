@@ -17,6 +17,10 @@ the session's memory; older rulings live in the commits and tickets named.
   when execute returns. Run interruption: one process ticker thread (`sparrow-ext-cancel`, 2 ms), only for watched
   calls of runs with an interrupt flag, sleeping on a condvar otherwise; devtrace `extension cancel ticker`. If the
   thread cannot start, `cancel_watch` answers UNSUPPORTED.
+- Fable's review (2026-12-12): accepted with two contract additions, done. `notify` must not call `cancel_watch` or
+  `cancel_unwatch` (it runs under the registration's lock); the host refuses them from inside a `notify` (a
+  thread-local flag: `OKK_RANGE` and nothing) instead of hanging; `OKK_RANGE` is listed among `cancel_watch`'s
+  statuses. The null rule (`OKK_RANGE`) and the #1321 SDK header-size fix were accepted.
 - `OKKAMA_EXT_CANCEL_WATCH=0` (default on): the host offers revision 1 with both entries null (rule 1, "in a mode"),
   so the old-host path runs on one binary (tests, the coordinator's A/B).
 - SDK (`watch.rs`): `Entry::sync` registers with the host when both entries are present and OK comes back, else with

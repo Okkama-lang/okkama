@@ -134,10 +134,13 @@ void (*cancel_unwatch)(const okk_cancel *cancel);
   runs. Ask to be told when the cancellation is requested. `notify(data)` is
   called at most once: at once, inside this call, when it is already
   requested; otherwise on the thread that requests it. It must be short, must
-  not block and must not call the host. `OKK_OK`: registered, or already told.
-  `OKK_UNSUPPORTED`: this call cannot notify; poll as before. One registration
-  per call; a second replaces the first. A null `notify` registers nothing and
-  returns `OKK_RANGE`.
+  not block and must not call the host. **`notify` must not call
+  `cancel_watch` or `cancel_unwatch`**: it runs under the registration's lock,
+  so either call would hang, on the VM thread for a task cancellation; the host
+  refuses them there (`OKK_RANGE`, and nothing). Statuses: `OKK_OK`, registered
+  or already told; `OKK_UNSUPPORTED`, this call cannot notify, poll as before;
+  `OKK_RANGE`, a null `cancel` or `notify`, or a call from inside a `notify`,
+  nothing registered. One registration per call; a second replaces the first.
 - `cancel_unwatch`: any thread. Ends the registration. When it returns,
   `notify` is not running and will not run. The extension calls it before
   `execute` returns if it registered; the host drops a registration left when

@@ -187,9 +187,14 @@ typedef struct okk_extras {
      * cancel runs. Ask to be told when the cancellation is requested.
      * notify(data) is called at most once: at once, inside this call, when it
      * is already requested; otherwise on the thread that requests it. It must
-     * be short, must not block and must not call the host. OKK_OK: registered,
-     * or already told. OKK_UNSUPPORTED: this call cannot notify; poll as
-     * before. One registration per call; a second replaces the first. A host
+     * be short, must not block and must not call the host. notify must not
+     * call cancel_watch or cancel_unwatch: it runs under the registration's
+     * lock, so either would hang (on the VM thread for a task cancellation);
+     * the host refuses them there (OKK_RANGE, and nothing). OKK_OK:
+     * registered, or already told. OKK_UNSUPPORTED: this call cannot notify;
+     * poll as before. OKK_RANGE: a null cancel or notify, or a call from
+     * inside a notify; nothing registered. One registration per call; a
+     * second replaces the first. A host
      * tells a task cancellation at once and a run interruption (timeout,
      * interrupt) within 2 ms. */
     uint32_t (*cancel_watch)(const okk_cancel *cancel, okk_notify notify, void *data);

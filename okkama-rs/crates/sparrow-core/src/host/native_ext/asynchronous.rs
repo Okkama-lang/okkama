@@ -67,7 +67,9 @@ impl Cancellation {
     fn tell(&self, notify: okk_notify, data: usize) {
         static TRACE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
         let started = TRACE.on().then(std::time::Instant::now);
+        let outer = TELLING.replace(true);
         unsafe { notify(data as *mut c_void) };
+        TELLING.set(outer);
         if let Some(started) = started {
             let elapsed = started.elapsed();
             if elapsed > std::time::Duration::from_millis(1) {
@@ -84,10 +86,17 @@ impl Cancellation {
     }
 }
 
+thread_local! {
+    /// This thread runs a `notify`, under a registration's lock: `cancel_watch` and `cancel_unwatch` from it would
+    /// hang on that lock (on the VM thread, for a task cancellation). The contract forbids them; the host refuses
+    /// them instead of hanging.
+    static TELLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// `okk_extras.cancel_watch` (#1289, revision 1).
 pub(super) unsafe extern "C" fn cancel_watch(public: *const okk_cancel, notify: Option<okk_notify>, data: *mut c_void) -> u32 {
     let Some(notify) = notify else { return OKK_RANGE };
-    if public.is_null() { return OKK_RANGE; }
+    if public.is_null() || TELLING.get() { return OKK_RANGE; }
     // The host lent this pointer as `Arc::as_ptr` of the call's cancellation (`Job::execute`), which stays alive while
     // execute runs: a counted reference to it can be made for the ticker.
     let state = unsafe { &*public.cast::<Cancellation>() };
@@ -113,7 +122,7 @@ pub(super) unsafe extern "C" fn cancel_watch(public: *const okk_cancel, notify: 
 
 /// `okk_extras.cancel_unwatch` (#1289, revision 1).
 pub(super) unsafe extern "C" fn cancel_unwatch(public: *const okk_cancel) {
-    if public.is_null() { return; }
+    if public.is_null() || TELLING.get() { return; }
     let state = unsafe { &*public.cast::<Cancellation>() };
     let mut listener = state.lock();
     listener.notify = None;
@@ -328,6 +337,35 @@ mod watch_tests {
         assert_eq!(told.count.load(Ordering::SeqCst), 0);
         assert_eq!(unsafe { cancel_watch(raw(&state), None, std::ptr::null_mut()) }, OKK_RANGE);
         assert_eq!(unsafe { cancel_watch(std::ptr::null(), Some(notify), std::ptr::null_mut()) }, OKK_RANGE);
+    }
+
+    /// A `notify` that calls `cancel_watch` or `cancel_unwatch` (which the contract forbids) is refused instead of
+    /// hanging on the registration's lock: `OKK_RANGE`, and nothing. Run on a thread with a deadline, so a hang
+    /// fails the test.
+    #[test]
+    fn notify_calling_watch_or_unwatch_is_refused_not_hung() {
+        static INSIDE: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+        unsafe extern "C" fn reentrant(data: *mut c_void) {
+            let state = data.cast_const().cast::<okk_cancel>();
+            let status = unsafe { cancel_watch(state, Some(reentrant), data) };
+            unsafe { cancel_unwatch(state) };
+            *INSIDE.lock().unwrap() = Some(status);
+        }
+        let (done, finished) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let state = call(None);
+            assert_eq!(unsafe { cancel_watch(raw(&state), Some(reentrant), raw(&state).cast_mut().cast()) }, OKK_OK);
+            state.request();
+            // Already requested: told inside watch, also refused there.
+            assert_eq!(unsafe { cancel_watch(raw(&state), Some(reentrant), raw(&state).cast_mut().cast()) }, OKK_OK);
+            done.send(()).unwrap();
+        });
+        finished.recv_timeout(Duration::from_secs(5)).expect("a re-entrant notify hung");
+        assert_eq!(*INSIDE.lock().unwrap(), Some(OKK_RANGE));
+        // Outside a notify the calls work as before.
+        let (state, told) = (call(None), Told::default());
+        assert_eq!(watch(&state, &told), OKK_OK);
+        unsafe { cancel_unwatch(raw(&state)) };
     }
 
     /// Fable's stress: register, request and unwatch race from three threads; `notify` never runs after an
