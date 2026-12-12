@@ -594,6 +594,9 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
         runtime.jit.compile_threads = threads;
         // Units waiting for their calls, not placed with their caller (#457, `batch_tests`).
         runtime.jit.cold.batching = Batching::Off;
+        // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
+        // it is emitted ahead.
+        runtime.jit.cold.startup.skip_stale = false;
         compile(&mut runtime, 2).unwrap();
         if threads > 0 {
             assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![0, 1], "g and f emitted ahead");
@@ -631,6 +634,57 @@ fn a_runtime_with_units_in_flight_drops_cleanly() {
         compile(&mut runtime, 2).unwrap();
         drop(runtime);
     }
+}
+
+/// #1442 under the default switches (#1404): the situation above no longer arises. `odd`, emitted ahead, would call
+/// `even` (being compiled) lazily, so it is dropped: no unit waits for `even` or `odd`, and `odd` is compiled at its
+/// call with a direct call of the published `even`.
+#[test]
+fn by_default_no_unit_is_emitted_ahead_for_the_function_being_compiled() {
+    const MUTUAL: &str = r#"
+sparrow 20
+module "mutual" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "even" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 1
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f1, [r3]
+ 8: ret r3
+}
+function f1 "odd" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 0
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f0, [r3]
+ 8: ret r3
+}
+"#;
+    let mut runtime = runtime(MUTUAL, false);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Off;
+    assert!(runtime.jit.cold.startup.skip_stale, "the default switch");
+    compile(&mut runtime, 0).unwrap();
+    assert!(runtime.jit.pending.is_empty(), "nothing waits: neither even nor odd");
+    for (n, parity) in [(10, 1), (7, 0)] {
+        assert_eq!(runtime.run_function_with(0, &[word::small(n).unwrap()], 2 << 20).unwrap(), word::small(parity).unwrap());
+    }
+    assert_eq!(compiles(&runtime, 1), 0, "odd calls the published even directly");
 }
 
 /// #1442: `even` and `odd` call each other. Compiling `even` speculates `odd`, whose call of `even` is lazy, but never
@@ -675,6 +729,9 @@ function f1 "odd" {
         let mut runtime = runtime(MUTUAL, false);
         runtime.jit.compile_threads = threads;
         runtime.jit.cold.batching = Batching::Off;
+        // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
+        // it is emitted ahead.
+        runtime.jit.cold.startup.skip_stale = false;
         compile(&mut runtime, 0).unwrap();
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1], "threads {threads}");
         for (n, parity) in [(10, 1), (7, 0)] {

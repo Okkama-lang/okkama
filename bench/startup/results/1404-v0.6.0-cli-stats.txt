@@ -1,0 +1,977 @@
+      458752 heap bytes allocated
+      304176 machine code, bytes
+       75068 run, microseconds
+       72487 compile, microseconds
+       26720 machine code cli.command::CliSyntaxValidation.validate, bytes
+       23188 machine code cli.command::CliParsing.option, bytes
+       14784 machine code cli.command::CliAliasIndex.new#0, bytes
+       12400 machine code cli.command::CliCommand.new#0, bytes
+       11992 machine code main, bytes
+       11364 machine code cli.command::CliParsing.finish_operands, bytes
+        8936 machine code cli.command::CommandSyntax.new#0, bytes
+        8684 machine code cli.command::CliParsing.value_option, bytes
+        8496 alloc runtime string, bytes
+        7552 machine code cli.command::CliParsing.invocation, bytes
+        7024 invocation metadata, bytes
+        6940 machine code config.source::SettingOverlayBalance.node, bytes
+        6297 compile cli.command::CliSyntaxValidation.validate, microseconds
+        6144 machine code config.source::SettingOverlayNode.updated, bytes
+        5536 machine code config.source::SettingKeyIndex.new#0, bytes
+        5340 machine code cli.command::CliOptionName.new#0, bytes
+        5228 machine code config.source::SettingOverlayNode.items, bytes
+        5224 stack map root words, static sum
+        5172 machine code cli.command::CliTreeBudget.new#0, bytes
+        4972 machine code config.key::SettingKey.new#1, bytes
+        4804 machine code config.source::SettingEntry.new#0, bytes
+        4724 machine code cli.command::CliArgumentSnapshot.strings, bytes
+        4688 machine code config.source::Settings.new#0, bytes
+        4668 machine code cli.command::Invocation.option_key, bytes
+        4463 compile cli.command::CliParsing.option, microseconds
+        4456 machine code config.key::SettingKey.order, bytes
+        4256 machine code config.source::SettingKeyIndex.valid, bytes
+        4024 machine code fs.file::FileOpening.state, bytes
+        3804 machine code cli.arguments::ProcessArguments.strings, bytes
+        3548 machine code cli.arguments::ArgumentSnapshot.new#0, bytes
+        3484 compile cli.command::CliAliasIndex.new#0, microseconds
+        3460 machine code cli.command::CliParsing.new#0, bytes
+        3384 machine code config.source::SettingOverlay.replaced, bytes
+        3340 machine code json::ParsedJson.root, bytes
+        3332 machine code cli.command::Invocation.values, bytes
+        3127 compile cli.command::Invocation.option_key, microseconds
+        2892 machine code fs.file::FileText.content, bytes
+        2890 compile main, microseconds
+        2884 machine code fs.file::File.close, bytes
+        2871 compile cli.command::CliCommand.new#0, microseconds
+        2844 machine code json::Json.get, bytes
+        2704 machine code fs.file::FileText.new#0, bytes
+        2644 machine code cli.command::CliParsing.following_value, bytes
+        2532 machine code collections.ordering::LowerBound<string>.search, bytes
+        2496 machine code config.source::SettingOverlay.entries, bytes
+        2448 machine code fs.file::File.text, bytes
+        2441 compile cli.command::CliParsing.finish_operands, microseconds
+        2440 machine code fs.file::FileEncoding.supported, bytes
+        2232 machine code config.source::SettingKeyIndex.position, bytes
+        2180 machine code cli.command::Option.new#0, bytes
+        2180 machine code collections.ordering::LowerBound<SettingKey>.search, bytes
+        2160 machine code cli.command::CliAliasIndex.position, bytes
+        2032 alloc runtime array, bytes
+        1865 compile cli.command::CommandSyntax.new#0, microseconds
+        1772 machine code cli.command::Invocation.text, bytes
+        1704 alloc runtime payload, bytes
+        1704 machine code io.stdout::Stdout.writeln, bytes
+        1700 machine code cli.command::CliSpellings.names, bytes
+        1697 compile cli.command::CliParsing.value_option, microseconds
+        1676 machine code json::Json.position, bytes
+        1653 compile cli.command::CliParsing.invocation, microseconds
+        1632 machine code json::Json.text#1, bytes
+        1520 machine code fs.path::Path.new#0, bytes
+        1510 compile fs.file::FileText.content, microseconds
+        1504 machine code cli.command::CliCommand.invocation, bytes
+        1444 machine code config.source::Settings.entry, bytes
+        1432 machine code config.source::SettingOverlayNode.new#0, bytes
+        1386 stack map sites
+        1362 compile config.source::SettingKeyIndex.new#0, microseconds
+        1316 machine code cli.arguments::ArgumentParts.added, bytes
+        1313 compile config.source::SettingOverlayBalance.node, microseconds
+        1303 compile cli.command::CliOptionName.new#0, microseconds
+        1232 compile config.source::SettingOverlayNode.items, microseconds
+        1225 compile config.key::SettingKey.new#1, microseconds
+        1220 machine code cli.command::CliSyntaxValidation.key, bytes
+        1187 compile config.source::SettingOverlayNode.updated, microseconds
+        1158 compile cli.command::CliTreeBudget.new#0, microseconds
+        1156 machine code cli.arguments::ProcessArguments.new#0, bytes
+        1150 compile config.key::SettingKey.order, microseconds
+        1124 machine code fs.file::File.new#0, bytes
+        1088 compile config.source::SettingEntry.new#0, microseconds
+        1054 compile cli.command::CliArgumentSnapshot.strings, microseconds
+        1013 compile config.source::SettingKeyIndex.valid, microseconds
+         999 compile config.source::Settings.new#0, microseconds
+         980 machine code config.source::SettingOverlay.membership, bytes
+         968 machine code encoding.utf::Utf8Decoded.string, bytes
+         961 roots cli.command::CliSyntaxValidation.validate, stack-map words
+         904 machine code cli.command::CliAliasSlot.order, bytes
+         868 compile cli.arguments::ProcessArguments.strings, microseconds
+         840 machine code collections.ordering::LowerBound<SettingKey>.index, bytes
+         840 machine code collections.ordering::LowerBound<string>.index, bytes
+         838 compile cli.arguments::ArgumentSnapshot.new#0, microseconds
+         822 compile cli.command::Invocation.values, microseconds
+         786 compile fs.file::FileOpening.state, microseconds
+         772 machine code io.stdout::Stdout.write_bytes, bytes
+         764 machine code io.stdout::Stdout.write_text, bytes
+         760 machine code config.source::SettingOverlayNode.position, bytes
+         758 compile fs.file::FileText.new#0, microseconds
+         726 compile cli.command::CliParsing.new#0, microseconds
+         724 compile config.source::SettingOverlay.replaced, microseconds
+         708 machine code cli.command::CommandSyntax.option_index, bytes
+         680 machine code cli.command::CliParsing.flag_index, bytes
+         680 machine code cli.command::CliParsing.option_index, bytes
+         672 largest machine frame, bytes
+         660 machine code cli.command::CliSyntaxValidation.new#0, bytes
+         656 compile json::ParsedJson.root, microseconds
+         656 machine code core::ScalarOrder<string>.order, bytes
+         632 machine code cli.command::CommandSyntax.flag_index, bytes
+         616 compile fs.file::File.close, microseconds
+         608 machine code core::ArraySequence<@byte, @byte>.item, bytes
+         608 machine code core::ArraySequence<Option, Option>.item, bytes
+         608 machine code core::ArraySequence<SettingEntry, SettingEntry>.item, bytes
+         608 machine code core::ArraySequence<SettingKey, SettingKey>.item, bytes
+         608 machine code core::ArraySequence<string, string>.item, bytes
+         604 compile cli.command::CliParsing.following_value, microseconds
+         602 compile fs.file::File.text, microseconds
+         592 machine code config.source::Settings.membership, bytes
+         591 owned Rust bytes charged, estimate
+         577 compile collections.ordering::LowerBound<string>.search, microseconds
+         561 compile json::Json.get, microseconds
+         558 compile config.source::SettingOverlay.entries, microseconds
+         522 compile fs.file::FileEncoding.supported, microseconds
+         520 machine code collections.list::LinkedList<CliAliasSlot>.prefix, bytes
+         519 compile config.source::SettingKeyIndex.position, microseconds
+         518 compile cli.command::Option.new#0, microseconds
+         516 compile collections.ordering::LowerBound<SettingKey>.search, microseconds
+         504 machine code collections.ordering::Ranked<int, SettingKey>.order, bytes
+         497 compile cli.command::CliAliasIndex.position, microseconds
+         496 alloc site core::ArraySequence<string, string>.new:0 obj.new core::ArraySequence<string, string>, bytes
+         488 machine code collections.list::LinkedListCursor<CliAliasSlot>.successor, bytes
+         484 machine code config.source::SettingOverlayBalance.height, bytes
+         479 roots cli.command::CliParsing.option, stack-map words
+         476 machine code collections.list::LinkedList<CliAliasSlot>.cursor, bytes
+         472 machine code collections.list::EmptyList<CliAliasSlot>.prefix, bytes
+         472 machine code config.source::Settings.index, bytes
+         468 machine code core::ArraySequence<CliCommand, CliCommand>.cursor, bytes
+         468 machine code core::ArraySequence<Operand, Operand>.cursor, bytes
+         468 machine code json::ParsedJson.new#0, bytes
+         464 machine code config.key::SettingKey.segments, bytes
+         460 machine code collections.list::EmptyList<CliAliasSlot>.cursor, bytes
+         422 roots cli.command::CliAliasIndex.new#0, stack-map words
+         411 compile cli.command::Invocation.text, microseconds
+         410 compile io.stdout::Stdout.writeln, microseconds
+         405 compile config.source::SettingOverlayNode.new#0, microseconds
+         366 roots cli.command::CliCommand.new#0, stack-map words
+         353 compile cli.command::CliSpellings.names, microseconds
+         348 compile cli.command::CliSyntaxValidation.key, microseconds
+         348 machine code cli.arguments::ArgumentParts.new#0, bytes
+         348 machine code config.source::SettingOverlaySlot.order, bytes
+         346 compile fs.path::Path.new#0, microseconds
+         344 machine code config.source::SettingOverlay.new#0, bytes
+         343 compile json::Json.position, microseconds
+         320 compile config.source::Settings.entry, microseconds
+         314 compile json::Json.text#1, microseconds
+         308 machine code encoding.utf::Utf8Encoded.bytes, bytes
+         300 machine code fs.file::FileOpening.new#0, bytes
+         296 compile cli.arguments::ArgumentParts.added, microseconds
+         296 compile cli.command::CliCommand.invocation, microseconds
+         288 machine code cli.command::Invocation.new#0, bytes
+         288 machine code collections.list::LinkedList<CliAliasSlot>.new#0, bytes
+         288 machine code config.source::SettingOverlayBalance.new#0, bytes
+         288 machine code config.source::SettingOverlaySlot.new#0, bytes
+         288 machine code config.source::SettingOverlayUpdate.new#0, bytes
+         288 machine code config.source::SettingSource.new#0, bytes
+         276 machine code cli.command::CliAliasSlot.new#0, bytes
+         276 machine code cli.command::CliKeyFailure.new#0, bytes
+         276 machine code cli.command::CliOperandPrefix.new#0, bytes
+         276 machine code cli.command::CliSpellings.new#0, bytes
+         276 machine code collections.list::LinkedListCursor<CliAliasSlot>.new#0, bytes
+         276 machine code collections.ordering::LowerBound<SettingKey>.new#0, bytes
+         276 machine code collections.ordering::LowerBound<string>.new#0, bytes
+         276 machine code collections.ordering::Ranked<int, SettingKey>.new#0, bytes
+         276 machine code config.source::SettingIndexSlot.new#0, bytes
+         276 machine code core::ArrayCursor<CliCommand, CliCommand>.new, bytes
+         276 machine code core::ArrayCursor<Operand, Operand>.new, bytes
+         276 machine code json::Json.new#11, bytes
+         272 machine code json::Json.new#10, bytes
+         268 compile config.source::SettingOverlay.membership, microseconds
+         268 machine code fs.file::NativeFileMode.new#0, bytes
+         264 machine code cli.command::CliArgumentSnapshot.new#0, bytes
+         264 machine code collections.iteration::CursorItems<CliAliasSlot>.new#0, bytes
+         264 machine code collections.list::EmptyListCursor<CliAliasSlot>.new#0, bytes
+         264 machine code core::ArraySequence<@byte, @byte>.new, bytes
+         264 machine code core::ArraySequence<CliCommand, CliCommand>.new, bytes
+         264 machine code core::ArraySequence<Flag, Flag>.new, bytes
+         264 machine code core::ArraySequence<Operand, Operand>.new, bytes
+         264 machine code core::ArraySequence<Option, Option>.new, bytes
+         264 machine code core::ArraySequence<SettingEntry, SettingEntry>.new, bytes
+         264 machine code core::ArraySequence<SettingKey, SettingKey>.new, bytes
+         264 machine code core::ArraySequence<string, string>.new, bytes
+         264 machine code core::ScalarOrder<string>.new, bytes
+         264 machine code encoding.utf::Utf8Decoded.new#0, bytes
+         264 machine code encoding.utf::Utf8Encoded.new#0, bytes
+         264 machine code fs.file::FileEncoding.new#0, bytes
+         261 roots cli.command::CliParsing.finish_operands, stack-map words
+         261 roots main, stack-map words
+         255 compile cli.command::CliAliasSlot.order, microseconds
+         248 machine code config.source::SettingIndexSlot.order, bytes
+         244 machine code cli.command::CommandSyntax.operands, bytes
+         244 machine code collections.list::EmptyList<CliAliasSlot>.new#0, bytes
+         244 machine code config.source::SettingEntry.values, bytes
+         244 machine code io.stdout::Stdout.new#0, bytes
+         243 compile cli.arguments::ProcessArguments.new#0, microseconds
+         240 machine code cli.command::CommandSyntax.options, bytes
+         240 machine code fs.file::File.destroy, bytes
+         238 roots cli.command::CommandSyntax.new#0, stack-map words
+         233 alloc runtime string, count
+         231 compile collections.ordering::Ranked<int, SettingKey>.order, microseconds
+         230 compile fs.file::File.new#0, microseconds
+         227 compile config.source::SettingOverlayNode.position, microseconds
+         208 compile encoding.utf::Utf8Decoded.string, microseconds
+         204 compile cli.command::CommandSyntax.option_index, microseconds
+         200 alloc runtime bytes, bytes
+         193 compile json::ParsedJson.new#0, microseconds
+         192 machine code core::ArrayCursor<CliCommand, CliCommand>.available, bytes
+         192 machine code core::ArrayCursor<Operand, Operand>.available, bytes
+         188 machine code fs.file::NativeFileMode.code, bytes
+         187 call dispatch lazy static, sites
+         179 compile core::ArraySequence<string, string>.item, microseconds
+         178 compile collections.ordering::LowerBound<SettingKey>.index, microseconds
+         178 compile collections.ordering::LowerBound<string>.index, microseconds
+         177 compile cli.command::CliParsing.option_index, microseconds
+         171 roots cli.command::CliParsing.value_option, stack-map words
+         170 compile io.stdout::Stdout.write_bytes, microseconds
+         167 compile cli.command::CommandSyntax.flag_index, microseconds
+         165 compile core::ArraySequence<Option, Option>.item, microseconds
+         161 compile core::ArraySequence<SettingKey, SettingKey>.item, microseconds
+         161 compile io.stdout::Stdout.write_text, microseconds
+         160 alloc site config.source::SettingKeyIndex.new#0:46 obj.new config.source::SettingKeyIndex, bytes
+         160 compile cli.command::CliSyntaxValidation.new#0, microseconds
+         160 compile core::ArraySequence<SettingEntry, SettingEntry>.item, microseconds
+         157 compile core::ScalarOrder<string>.order, microseconds
+         154 compile core::ArraySequence<@byte, @byte>.item, microseconds
+         153 compile config.source::SettingOverlayBalance.height, microseconds
+         151 compile config.source::Settings.membership, microseconds
+         148 compile cli.command::CliParsing.flag_index, microseconds
+         145 compile config.key::SettingKey.segments, microseconds
+         144 alloc site config.source::SettingIndexSlot.new#0:0 obj.new config.source::SettingIndexSlot, bytes
+         143 helper compile
+         132 compile collections.list::LinkedList<CliAliasSlot>.prefix, microseconds
+         128 alloc site cli.command::Option.new#0:7 obj.new cli.command::Option, bytes
+         128 alloc site collections.list::LinkedList<CliAliasSlot>.new#0:0 obj.new collections.list::LinkedList<CliAliasSlot>, bytes
+         128 alloc site core::ScalarOrder<string>.new:0 obj.new core::ScalarOrder<string>, bytes
+         120 alloc site config.source::SettingOverlayNode.new#0:26 obj.new config.source::SettingOverlayNode, bytes
+         120 compile core::ArraySequence<CliCommand, CliCommand>.cursor, microseconds
+         119 compile config.source::SettingOverlaySlot.order, microseconds
+         118 compile collections.list::EmptyList<CliAliasSlot>.prefix, microseconds
+         116 compile core::ArraySequence<Operand, Operand>.cursor, microseconds
+         111 roots cli.command::CliParsing.new#0, stack-map words
+         110 compile config.source::Settings.index, microseconds
+         109 alloc runtime array, count
+         108 compile collections.list::LinkedListCursor<CliAliasSlot>.successor, microseconds
+         108 machine code core::ArraySequence<@byte, @byte>.size, bytes
+         108 machine code core::ArraySequence<Flag, Flag>.size, bytes
+         108 machine code core::ArraySequence<Operand, Operand>.size, bytes
+         108 machine code core::ArraySequence<Option, Option>.size, bytes
+         108 machine code core::ArraySequence<SettingEntry, SettingEntry>.size, bytes
+         108 machine code core::ArraySequence<SettingKey, SettingKey>.size, bytes
+         108 machine code core::ArraySequence<string, string>.size, bytes
+         108 roots cli.command::CliParsing.invocation, stack-map words
+         106 compile collections.list::LinkedList<CliAliasSlot>.cursor, microseconds
+         106 roots cli.command::Invocation.option_key, stack-map words
+         105 compile config.source::SettingOverlay.new#0, microseconds
+         101 roots config.source::SettingOverlayNode.items, stack-map words
+          96 alloc site cli.arguments::ArgumentParts.added:10 obj.next, bytes
+          96 alloc site cli.command::CliAliasSlot.new#0:0 obj.new cli.command::CliAliasSlot, bytes
+          96 alloc site collections.list::LinkedListCursor<CliAliasSlot>.new#0:0 obj.new collections.list::LinkedListCursor<CliAliasSlot>, bytes
+          96 alloc site collections.ordering::LowerBound<SettingKey>.new#0:0 obj.new collections.ordering::LowerBound<SettingKey>, bytes
+          96 alloc site collections.ordering::LowerBound<string>.new#0:0 obj.new collections.ordering::LowerBound<string>, bytes
+          96 alloc site collections.ordering::Ranked<int, SettingKey>.new#0:0 obj.new collections.ordering::Ranked<int, SettingKey>, bytes
+          94 roots config.source::SettingKeyIndex.new#0, stack-map words
+          92 compile collections.list::EmptyList<CliAliasSlot>.cursor, microseconds
+          92 machine code cli.command::Option::Spec.name, bytes
+          92 machine code collections.iteration::CursorItems<CliAliasSlot>.cursor, bytes
+          92 machine code collections.list::EmptyListCursor<CliAliasSlot>.available, bytes
+          92 machine code collections.list::LinkedListCursor<CliAliasSlot>.available, bytes
+          92 machine code collections.list::LinkedListCursor<CliAliasSlot>.item, bytes
+          91 compile cli.command::CliSpellings.new#0, microseconds
+          90 compile config.source::SettingIndexSlot.new#0, microseconds
+          88 alloc site cli.command::CliParsing.new#0:27 obj.new cli.command::CliParsing, bytes
+          88 compile core::ArraySequence<string, string>.new, microseconds
+          88 roots config.source::SettingEntry.new#0, stack-map words
+          85 compile cli.arguments::ArgumentParts.new#0, microseconds
+          84 compile config.source::SettingIndexSlot.order, microseconds
+          84 compile config.source::SettingOverlayBalance.new#0, microseconds
+          84 compile json::Json.new#10, microseconds
+          84 roots config.source::SettingOverlayBalance.node, stack-map words
+          83 compile cli.command::Invocation.new#0, microseconds
+          83 compile config.source::SettingOverlaySlot.new#0, microseconds
+          83 compile core::ArraySequence<Option, Option>.new, microseconds
+          81 compile fs.file::NativeFileMode.code, microseconds
+          81 helper exec
+          80 alloc site cli.command::CliSyntaxValidation.new#0:1 obj.new cli.command::CliSyntaxValidation, bytes
+          80 alloc site cli.command::CommandSyntax.new#0:68 obj.new cli.command::CommandSyntax, bytes
+          80 alloc site encoding.utf::Utf8Encoded.new#0:0 obj.new encoding.utf::Utf8Encoded, bytes
+          80 compile encoding.utf::Utf8Encoded.new#0, microseconds
+          79 compile collections.ordering::LowerBound<string>.new#0, microseconds
+          79 compile config.source::SettingSource.new#0, microseconds
+          78 compile cli.command::CliOperandPrefix.new#0, microseconds
+          78 compile encoding.utf::Utf8Encoded.bytes, microseconds
+          77 compile cli.command::CommandSyntax.operands, microseconds
+          77 compile collections.ordering::Ranked<int, SettingKey>.new#0, microseconds
+          77 compile json::Json.new#11, microseconds
+          76 compile cli.command::CliAliasSlot.new#0, microseconds
+          76 compile cli.command::CliKeyFailure.new#0, microseconds
+          76 compile collections.list::EmptyList<CliAliasSlot>.new#0, microseconds
+          76 compile core::ArrayCursor<Operand, Operand>.new, microseconds
+          76 compile core::ArraySequence<SettingKey, SettingKey>.new, microseconds
+          76 compile fs.file::FileOpening.new#0, microseconds
+          75 compile core::ArrayCursor<CliCommand, CliCommand>.new, microseconds
+          74 compile collections.list::LinkedList<CliAliasSlot>.new#0, microseconds
+          73 compile config.source::SettingOverlayUpdate.new#0, microseconds
+          73 compile core::ScalarOrder<string>.new, microseconds
+          72 alloc site config.source::SettingOverlayUpdate.new#0:0 obj.new config.source::SettingOverlayUpdate, bytes
+          72 compile core::ArraySequence<@byte, @byte>.new, microseconds
+          72 compile core::ArraySequence<SettingEntry, SettingEntry>.new, microseconds
+          72 compile encoding.utf::Utf8Decoded.new#0, microseconds
+          71 alloc runtime payload, count
+          70 compile fs.file::NativeFileMode.new#0, microseconds
+          69 compile collections.ordering::LowerBound<SettingKey>.new#0, microseconds
+          69 compile fs.file::File.destroy, microseconds
+          69 compile fs.file::FileEncoding.new#0, microseconds
+          68 compile cli.command::CliArgumentSnapshot.new#0, microseconds
+          68 compile collections.list::LinkedListCursor<CliAliasSlot>.new#0, microseconds
+          68 compile core::ArrayCursor<CliCommand, CliCommand>.available, microseconds
+          67 compile core::ArrayCursor<Operand, Operand>.available, microseconds
+          67 compile io.stdout::Stdout.new#0, microseconds
+          67 helper builder_push
+          66 compile core::ArraySequence<Flag, Flag>.new, microseconds
+          64 alloc site cli.command::CliAliasIndex.new#0:116 obj.new cli.command::CliAliasIndex, bytes
+          64 alloc site config.source::SettingEntry.new#0:38 obj.new config.source::SettingEntry, bytes
+          64 alloc site config.source::SettingOverlaySlot.new#0:0 obj.new config.source::SettingOverlaySlot, bytes
+          64 alloc site core::ArraySequence<Option, Option>.new:0 obj.new core::ArraySequence<Option, Option>, bytes
+          64 alloc site core::ArraySequence<SettingKey, SettingKey>.new:0 obj.new core::ArraySequence<SettingKey, SettingKey>, bytes
+          64 alloc site encoding.utf::Utf8Decoded.new#0:0 obj.new encoding.utf::Utf8Decoded, bytes
+          64 compile config.source::SettingEntry.values, microseconds
+          63 compile cli.command::CommandSyntax.options, microseconds
+          62 compile collections.iteration::CursorItems<CliAliasSlot>.new#0, microseconds
+          62 compile core::ArraySequence<CliCommand, CliCommand>.new, microseconds
+          61 roots cli.command::CliTreeBudget.new#0, stack-map words
+          60 compile core::ArraySequence<Operand, Operand>.new, microseconds
+          60 roots cli.arguments::ArgumentSnapshot.new#0, stack-map words
+          60 roots config.key::SettingKey.order, stack-map words
+          59 roots cli.arguments::ProcessArguments.strings, stack-map words
+          58 compile collections.list::EmptyListCursor<CliAliasSlot>.new#0, microseconds
+          58 roots config.key::SettingKey.new#1, stack-map words
+          57 roots config.source::SettingOverlayNode.updated, stack-map words
+          57 roots config.source::Settings.new#0, stack-map words
+          56 alloc site cli.command::CliCommand.new#0:108 obj.new cli.command::CliCommand, bytes
+          55 roots cli.command::CliArgumentSnapshot.strings, stack-map words
+          54 compile cli.command::Option::Spec.name, microseconds
+          52 call dispatch dynamic, sites
+          51 helper builder_finish
+          51 helper builder_new
+          51 roots config.source::SettingKeyIndex.valid, stack-map words
+          50 exec str.cmp
+          49 call dispatch ready static, sites
+          48 alloc runtime object async.atomic::Atomic<bool>, bytes
+          48 alloc runtime object async.atomic::Atomic<int>, bytes
+          48 alloc site cli.command::CliKeyFailure.new#0:0 obj.new cli.command::CliKeyFailure, bytes
+          48 alloc site cli.command::CliOperandPrefix.new#0:0 obj.new cli.command::CliOperandPrefix, bytes
+          48 alloc site cli.command::CliSpellings.new#0:0 obj.new cli.command::CliSpellings, bytes
+          48 alloc site config.source::SettingOverlay.replaced:38 obj.next, bytes
+          48 alloc site core::ArraySequence<Operand, Operand>.new:0 obj.new core::ArraySequence<Operand, Operand>, bytes
+          48 compile core::ArraySequence<Option, Option>.size, microseconds
+          47 roots cli.command::Option.new#0, stack-map words
+          45 compile core::ArraySequence<@byte, @byte>.size, microseconds
+          45 compile core::ArraySequence<SettingEntry, SettingEntry>.size, microseconds
+          45 compile core::ArraySequence<string, string>.size, microseconds
+          45 roots collections.ordering::LowerBound<string>.search, stack-map words
+          42 compile core::ArraySequence<SettingKey, SettingKey>.size, microseconds
+          40 alloc site fs.file::File.new#0:3 obj.new fs.file::File, bytes
+          39 roots config.source::SettingOverlay.replaced, stack-map words
+          39 roots fs.file::FileOpening.state, stack-map words
+          38 compile core::ArraySequence<Flag, Flag>.size, microseconds
+          38 roots fs.file::FileText.content, stack-map words
+          37 roots cli.command::CliSyntaxValidation.validate, traced registers
+          37 roots fs.file::File.close, stack-map words
+          36 roots cli.command::Invocation.values, stack-map words
+          36 roots collections.ordering::LowerBound<SettingKey>.search, stack-map words
+          34 roots cli.command::CliAliasIndex.new#0, traced registers
+          34 roots cli.command::CliParsing.finish_operands, traced registers
+          34 roots fs.file::FileText.new#0, stack-map words
+          33 compile collections.iteration::CursorItems<CliAliasSlot>.cursor, microseconds
+          32 alloc site cli.command::CliOptionName.new#0:106 obj.new cli.command::CliOptionName, bytes
+          32 alloc site cli.command::Invocation.new#0:0 obj.new cli.command::Invocation, bytes
+          32 alloc site cli.command::Invocation.option_key:38 variant.new, bytes
+          32 alloc site cli.command::Invocation.option_key:5 variant.new, bytes
+          32 alloc site cli.command::Invocation.text:12 variant.new, bytes
+          32 alloc site collections.iteration::CursorItems<CliAliasSlot>.new#0:0 obj.new collections.iteration::CursorItems<CliAliasSlot>, bytes
+          32 alloc site collections.list::EmptyList<CliAliasSlot>.new#0:0 obj.new collections.list::EmptyList<CliAliasSlot>, bytes
+          32 alloc site collections.list::EmptyListCursor<CliAliasSlot>.new#0:0 obj.new collections.list::EmptyListCursor<CliAliasSlot>, bytes
+          32 alloc site config.key::SettingKey.new#1:44 obj.new config.key::SettingKey, bytes
+          32 alloc site config.source::SettingOverlayBalance.new#0:0 obj.new config.source::SettingOverlayBalance, bytes
+          32 alloc site core::ArraySequence<Flag, Flag>.new:0 obj.new core::ArraySequence<Flag, Flag>, bytes
+          32 alloc site fs.file::FileOpening.new#0:0 obj.new fs.file::FileOpening, bytes
+          32 alloc site fs.file::FileText.new#0:9 obj.new fs.file::FileText, bytes
+          32 compile core::ArraySequence<Operand, Operand>.size, microseconds
+          31 alloc site core::ArraySequence<string, string>.new:0 obj.new core::ArraySequence<string, string>, count
+          31 roots cli.command::CliCommand.new#0, traced registers
+          31 roots main, traced registers
+          30 roots cli.command::CliParsing.following_value, stack-map words
+          29 compile collections.list::LinkedListCursor<CliAliasSlot>.available, microseconds
+          29 compile collections.list::LinkedListCursor<CliAliasSlot>.item, microseconds
+          29 helper array
+          29 roots cli.command::CliOptionName.new#0, stack-map words
+          29 roots json::ParsedJson.root, stack-map words
+          28 compile collections.list::EmptyListCursor<CliAliasSlot>.available, microseconds
+          28 helper native
+          28 roots config.source::SettingKeyIndex.position, stack-map words
+          26 roots cli.command::CliParsing.new#0, traced registers
+          26 roots cli.command::CliParsing.option, traced registers
+          26 roots cli.command::CommandSyntax.new#0, traced registers
+          26 roots config.source::SettingOverlayNode.new#0, stack-map words
+          25 roots cli.command::CliAliasIndex.position, stack-map words
+          24 alloc runtime object async.atomic::Atomic<@CliCommand>, bytes
+          24 alloc runtime object async.atomic::Atomic<@CliOperandToken>, bytes
+          24 alloc runtime object async.atomic::Atomic<CliCommand>, bytes
+          24 alloc runtime object async.atomic::Atomic<CommandSyntax>, bytes
+          24 alloc runtime object async.atomic::Atomic<SettingOverlay>, bytes
+          24 alloc site cli.arguments::ArgumentParts.new#0:1 obj.new cli.arguments::ArgumentParts, bytes
+          24 alloc site config.source::SettingOverlay.new#0:2 obj.new config.source::SettingOverlay, bytes
+          24 alloc site config.source::SettingSource.new#0:0 obj.new config.source::SettingSource, bytes
+          24 alloc site config.source::Settings.new#0:38 obj.new config.source::Settings, bytes
+          24 alloc site core::ArrayCursor<CliCommand, CliCommand>.new:0 obj.new core::ArrayCursor<CliCommand, CliCommand>, bytes
+          24 alloc site core::ArrayCursor<Operand, Operand>.new:0 obj.new core::ArrayCursor<Operand, Operand>, bytes
+          24 alloc site fs.path::Path.new#0:13 obj.new fs.path::Path, bytes
+          24 alloc site json::Json.new#10:0 obj.new json::Json, bytes
+          24 alloc site json::Json.new#11:0 obj.new json::Json, bytes
+          23 roots fs.file::File.text, stack-map words
+          22 helper intrinsic
+          22 roots cli.command::CliParsing.invocation, traced registers
+          21 roots cli.command::CliParsing.value_option, traced registers
+          21 roots json::Json.get, stack-map words
+          20 alloc runtime sparrow_core::ops::Rational, count
+          20 exec cvt
+          20 helper rat_new
+          20 roots io.stdout::Stdout.writeln, stack-map words
+          18 roots config.source::SettingKeyIndex.new#0, traced registers
+          17 roots cli.command::Invocation.option_key, traced registers
+          17 roots config.source::SettingOverlay.entries, stack-map words
+          16 alloc site cli.arguments::ArgumentSnapshot.new#0:32 obj.new cli.arguments::ArgumentSnapshot, bytes
+          16 alloc site cli.arguments::ProcessArguments.new#0:7 obj.new cli.arguments::ProcessArguments, bytes
+          16 alloc site cli.command::CliArgumentSnapshot.new#0:0 obj.new cli.command::CliArgumentSnapshot, bytes
+          16 alloc site cli.command::CliTreeBudget.new#0:36 obj.new cli.command::CliTreeBudget, bytes
+          16 alloc site core::ArraySequence<@byte, @byte>.new:0 obj.new core::ArraySequence<@byte, @byte>, bytes
+          16 alloc site core::ArraySequence<CliCommand, CliCommand>.new:0 obj.new core::ArraySequence<CliCommand, CliCommand>, bytes
+          16 alloc site core::ArraySequence<SettingEntry, SettingEntry>.new:0 obj.new core::ArraySequence<SettingEntry, SettingEntry>, bytes
+          16 alloc site fs.file::FileEncoding.new#0:0 obj.new fs.file::FileEncoding, bytes
+          16 alloc site fs.file::NativeFileMode.new#0:0 obj.new fs.file::NativeFileMode, bytes
+          16 alloc site io.stdout::Stdout.new#0:0 obj.new io.stdout::Stdout, bytes
+          16 alloc site json::ParsedJson.new#0:2 obj.new json::ParsedJson, bytes
+          16 roots cli.arguments::ProcessArguments.strings, traced registers
+          15 roots config.source::Settings.new#0, traced registers
+          14 roots cli.command::CliTreeBudget.new#0, traced registers
+          14 roots fs.file::FileOpening.state, traced registers
+          14 roots json::Json.text#1, stack-map words
+          13 roots config.source::SettingEntry.new#0, traced registers
+          13 roots config.source::SettingOverlayNode.updated, traced registers
+          12 roots cli.arguments::ArgumentParts.added, stack-map words
+          12 roots cli.command::CliArgumentSnapshot.strings, traced registers
+          12 roots cli.command::CliSpellings.names, stack-map words
+          12 roots cli.command::Invocation.values, traced registers
+          12 roots config.source::SettingOverlay.entries, traced registers
+          12 roots config.source::SettingOverlay.replaced, traced registers
+          12 roots config.source::SettingOverlayBalance.node, traced registers
+          12 roots config.source::SettingOverlayNode.items, traced registers
+          11 helper region_add
+          11 region add
+          11 roots cli.arguments::ArgumentSnapshot.new#0, traced registers
+          11 roots config.key::SettingKey.new#1, traced registers
+          11 roots json::Json.position, stack-map words
+          10 alloc runtime bytes, count
+          10 roots cli.arguments::ArgumentParts.added, traced registers
+          10 roots cli.command::CliAliasIndex.position, traced registers
+          10 roots cli.command::CliSyntaxValidation.new#0, stack-map words
+          10 roots cli.command::Option.new#0, traced registers
+          10 roots collections.ordering::LowerBound<string>.search, traced registers
+          10 roots config.source::SettingKeyIndex.position, traced registers
+          10 roots config.source::SettingKeyIndex.valid, traced registers
+          10 roots fs.file::File.close, traced registers
+          10 roots fs.file::FileText.content, traced registers
+          10 roots json::Json.get, traced registers
+           9 roots cli.command::CliCommand.invocation, stack-map words
+           9 roots cli.command::CliParsing.following_value, traced registers
+           9 roots collections.ordering::LowerBound<SettingKey>.search, traced registers
+           9 roots config.key::SettingKey.order, traced registers
+           9 roots fs.file::File.new#0, stack-map words
+           9 roots json::Json.position, traced registers
+           9 roots json::Json.text#1, traced registers
+           9 roots json::ParsedJson.root, traced registers
+           8 alloc site core::ScalarOrder<string>.new:0 obj.new core::ScalarOrder<string>, count
+           8 roots cli.command::CliAliasSlot.order, stack-map words
+           8 roots cli.command::CliOptionName.new#0, omitted registers
+           8 roots cli.command::CliSyntaxValidation.key, traced registers
+           8 roots cli.command::Invocation.text, stack-map words
+           8 roots config.source::Settings.entry, stack-map words
+           8 roots fs.file::File.text, traced registers
+           8 roots fs.file::FileText.new#0, traced registers
+           7 helper concat
+           7 roots cli.command::CliOptionName.new#0, traced registers
+           7 roots cli.command::CliParsing.finish_operands, omitted registers
+           7 roots cli.command::CliSpellings.names, traced registers
+           7 roots cli.command::CommandSyntax.option_index, stack-map words
+           7 roots config.source::Settings.entry, traced registers
+           6 alloc site config.source::SettingIndexSlot.new#0:0 obj.new config.source::SettingIndexSlot, count
+           6 roots cli.command::CliAliasSlot.order, traced registers
+           6 roots cli.command::CliCommand.invocation, traced registers
+           6 roots cli.command::CommandSyntax.flag_index, traced registers
+           6 roots cli.command::Invocation.option_key, omitted registers
+           6 roots cli.command::Invocation.text, traced registers
+           6 roots config.source::SettingOverlayNode.new#0, traced registers
+           6 roots config.source::SettingOverlayNode.position, traced registers
+           6 roots core::ArraySequence<@byte, @byte>.item, traced registers
+           6 roots core::ArraySequence<Option, Option>.item, traced registers
+           6 roots core::ArraySequence<SettingEntry, SettingEntry>.item, traced registers
+           6 roots core::ArraySequence<SettingKey, SettingKey>.item, traced registers
+           6 roots fs.file::FileEncoding.supported, stack-map words
+           6 roots fs.path::Path.new#0, stack-map words
+           5 alloc site config.source::SettingKeyIndex.new#0:46 obj.new config.source::SettingKeyIndex, count
+           5 alloc site encoding.utf::Utf8Encoded.new#0:0 obj.new encoding.utf::Utf8Encoded, count
+           5 exec str.slice
+           5 intrinsic okkama.array.ordering#383
+           5 native runtime.utf::utf8_encode
+           5 roots cli.arguments::ProcessArguments.new#0, traced registers
+           5 roots cli.command::CliParsing.flag_index, traced registers
+           5 roots cli.command::CliParsing.option_index, traced registers
+           5 roots cli.command::CliSyntaxValidation.key, stack-map words
+           5 roots cli.command::CliSyntaxValidation.new#0, traced registers
+           5 roots cli.command::CommandSyntax.option_index, traced registers
+           5 roots collections.list::LinkedList<CliAliasSlot>.cursor, traced registers
+           5 roots collections.list::LinkedList<CliAliasSlot>.prefix, traced registers
+           5 roots collections.ordering::LowerBound<SettingKey>.index, stack-map words
+           5 roots collections.ordering::LowerBound<string>.index, stack-map words
+           5 roots config.source::SettingOverlay.membership, stack-map words
+           5 roots config.source::SettingOverlay.membership, traced registers
+           5 roots config.source::SettingOverlayNode.position, stack-map words
+           5 roots core::ArraySequence<string, string>.item, traced registers
+           5 roots encoding.utf::Utf8Decoded.string, traced registers
+           5 roots fs.file::File.new#0, traced registers
+           5 roots fs.path::Path.new#0, traced registers
+           5 roots io.stdout::Stdout.writeln, traced registers
+           4 alloc site cli.arguments::ArgumentParts.added:10 obj.next, count
+           4 alloc site cli.command::CliAliasSlot.new#0:0 obj.new cli.command::CliAliasSlot, count
+           4 alloc site collections.list::LinkedList<CliAliasSlot>.new#0:0 obj.new collections.list::LinkedList<CliAliasSlot>, count
+           4 alloc site collections.list::LinkedListCursor<CliAliasSlot>.new#0:0 obj.new collections.list::LinkedListCursor<CliAliasSlot>, count
+           4 alloc site collections.ordering::LowerBound<SettingKey>.new#0:0 obj.new collections.ordering::LowerBound<SettingKey>, count
+           4 alloc site collections.ordering::LowerBound<string>.new#0:0 obj.new collections.ordering::LowerBound<string>, count
+           4 alloc site collections.ordering::Ranked<int, SettingKey>.new#0:0 obj.new collections.ordering::Ranked<int, SettingKey>, count
+           4 alloc site core::ArraySequence<Option, Option>.new:0 obj.new core::ArraySequence<Option, Option>, count
+           4 alloc site core::ArraySequence<SettingKey, SettingKey>.new:0 obj.new core::ArraySequence<SettingKey, SettingKey>, count
+           4 alloc site encoding.utf::Utf8Decoded.new#0:0 obj.new encoding.utf::Utf8Decoded, count
+           4 exec arr.concat
+           4 helper region_leave
+           4 native runtime.utf::utf8_decode
+           4 native runtime.utf::utf8_valid_prefix
+           4 region leave
+           4 roots cli.command::CliParsing.invocation, omitted registers
+           4 roots cli.command::CliParsing.option, omitted registers
+           4 roots cli.command::CommandSyntax.operands, traced registers
+           4 roots cli.command::CommandSyntax.options, traced registers
+           4 roots cli.command::Invocation.new#0, traced registers
+           4 roots collections.list::EmptyList<CliAliasSlot>.cursor, traced registers
+           4 roots collections.list::EmptyList<CliAliasSlot>.prefix, traced registers
+           4 roots collections.list::LinkedList<CliAliasSlot>.new#0, traced registers
+           4 roots collections.ordering::LowerBound<SettingKey>.index, traced registers
+           4 roots collections.ordering::LowerBound<string>.index, traced registers
+           4 roots collections.ordering::Ranked<int, SettingKey>.order, traced registers
+           4 roots config.key::SettingKey.segments, traced registers
+           4 roots config.source::SettingEntry.values, traced registers
+           4 roots config.source::SettingIndexSlot.order, traced registers
+           4 roots config.source::SettingKeyIndex.valid, omitted registers
+           4 roots config.source::SettingOverlayBalance.height, traced registers
+           4 roots config.source::SettingOverlayBalance.new#0, traced registers
+           4 roots config.source::SettingOverlaySlot.new#0, traced registers
+           4 roots config.source::SettingOverlaySlot.order, traced registers
+           4 roots config.source::Settings.index, traced registers
+           4 roots core::ArraySequence<CliCommand, CliCommand>.cursor, traced registers
+           4 roots core::ArraySequence<Operand, Operand>.cursor, traced registers
+           4 roots encoding.utf::Utf8Decoded.string, stack-map words
+           4 roots io.stdout::Stdout.write_bytes, traced registers
+           4 roots io.stdout::Stdout.write_text, stack-map words
+           4 roots io.stdout::Stdout.write_text, traced registers
+           3 alloc site config.source::SettingOverlayNode.new#0:26 obj.new config.source::SettingOverlayNode, count
+           3 alloc site config.source::SettingOverlayUpdate.new#0:0 obj.new config.source::SettingOverlayUpdate, count
+           3 alloc site core::ArraySequence<Operand, Operand>.new:0 obj.new core::ArraySequence<Operand, Operand>, count
+           3 helper failure_op
+           3 roots cli.arguments::ArgumentParts.new#0, stack-map words
+           3 roots cli.arguments::ArgumentParts.new#0, traced registers
+           3 roots cli.arguments::ProcessArguments.new#0, stack-map words
+           3 roots cli.command::CliAliasSlot.new#0, traced registers
+           3 roots cli.command::CliKeyFailure.new#0, traced registers
+           3 roots cli.command::CliOperandPrefix.new#0, traced registers
+           3 roots cli.command::CliParsing.flag_index, stack-map words
+           3 roots cli.command::CliParsing.option_index, stack-map words
+           3 roots cli.command::CliSpellings.new#0, traced registers
+           3 roots cli.command::CliSyntaxValidation.validate, omitted registers
+           3 roots cli.command::CliTreeBudget.new#0, omitted registers
+           3 roots cli.command::CommandSyntax.flag_index, stack-map words
+           3 roots cli.command::Invocation.new#0, stack-map words
+           3 roots collections.list::LinkedList<CliAliasSlot>.new#0, stack-map words
+           3 roots collections.list::LinkedListCursor<CliAliasSlot>.new#0, traced registers
+           3 roots collections.list::LinkedListCursor<CliAliasSlot>.successor, traced registers
+           3 roots collections.ordering::LowerBound<SettingKey>.new#0, traced registers
+           3 roots collections.ordering::LowerBound<string>.new#0, traced registers
+           3 roots collections.ordering::Ranked<int, SettingKey>.new#0, traced registers
+           3 roots config.source::SettingIndexSlot.new#0, traced registers
+           3 roots config.source::SettingOverlayBalance.new#0, stack-map words
+           3 roots config.source::SettingOverlaySlot.new#0, stack-map words
+           3 roots config.source::Settings.membership, traced registers
+           3 roots core::ArrayCursor<CliCommand, CliCommand>.available, traced registers
+           3 roots core::ArrayCursor<CliCommand, CliCommand>.new, traced registers
+           3 roots core::ArrayCursor<Operand, Operand>.available, traced registers
+           3 roots core::ArrayCursor<Operand, Operand>.new, traced registers
+           3 roots core::ScalarOrder<string>.order, traced registers
+           3 roots encoding.utf::Utf8Encoded.bytes, traced registers
+           3 roots fs.file::FileEncoding.supported, traced registers
+           3 roots fs.file::FileOpening.new#0, traced registers
+           3 roots io.stdout::Stdout.write_bytes, stack-map words
+           3 roots json::Json.new#11, traced registers
+           3 roots json::ParsedJson.new#0, traced registers
+           2 alloc runtime object async.atomic::Atomic<bool>, count
+           2 alloc runtime object async.atomic::Atomic<int>, count
+           2 alloc site cli.command::CliAliasIndex.new#0:116 obj.new cli.command::CliAliasIndex, count
+           2 alloc site cli.command::CliKeyFailure.new#0:0 obj.new cli.command::CliKeyFailure, count
+           2 alloc site cli.command::CliOperandPrefix.new#0:0 obj.new cli.command::CliOperandPrefix, count
+           2 alloc site cli.command::CliOptionName.new#0:106 obj.new cli.command::CliOptionName, count
+           2 alloc site cli.command::CliSpellings.new#0:0 obj.new cli.command::CliSpellings, count
+           2 alloc site cli.command::CliSyntaxValidation.new#0:1 obj.new cli.command::CliSyntaxValidation, count
+           2 alloc site cli.command::CommandSyntax.new#0:68 obj.new cli.command::CommandSyntax, count
+           2 alloc site cli.command::Invocation.option_key:38 variant.new, count
+           2 alloc site cli.command::Invocation.option_key:5 variant.new, count
+           2 alloc site cli.command::Invocation.text:12 variant.new, count
+           2 alloc site cli.command::Option.new#0:7 obj.new cli.command::Option, count
+           2 alloc site collections.iteration::CursorItems<CliAliasSlot>.new#0:0 obj.new collections.iteration::CursorItems<CliAliasSlot>, count
+           2 alloc site collections.list::EmptyList<CliAliasSlot>.new#0:0 obj.new collections.list::EmptyList<CliAliasSlot>, count
+           2 alloc site collections.list::EmptyListCursor<CliAliasSlot>.new#0:0 obj.new collections.list::EmptyListCursor<CliAliasSlot>, count
+           2 alloc site config.key::SettingKey.new#1:44 obj.new config.key::SettingKey, count
+           2 alloc site config.source::SettingEntry.new#0:38 obj.new config.source::SettingEntry, count
+           2 alloc site config.source::SettingOverlay.replaced:38 obj.next, count
+           2 alloc site config.source::SettingOverlaySlot.new#0:0 obj.new config.source::SettingOverlaySlot, count
+           2 alloc site core::ArraySequence<Flag, Flag>.new:0 obj.new core::ArraySequence<Flag, Flag>, count
+           2 exec str.split
+           2 helper created
+           2 intrinsic async.atomic::Atomic<bool>.new#0
+           2 intrinsic async.atomic::Atomic<int>.new#0
+           2 intrinsic okkama.array.ordering#293
+           2 intrinsic okkama.array.ordering#300
+           2 intrinsic okkama.array.ordering#377
+           2 native runtime.fs::file_state_close
+           2 native runtime.stdio::stdout_write
+           2 roots cli.arguments::ProcessArguments.new#0, omitted registers
+           2 roots cli.command::CliAliasIndex.new#0, omitted registers
+           2 roots cli.command::CliAliasSlot.new#0, stack-map words
+           2 roots cli.command::CliArgumentSnapshot.new#0, traced registers
+           2 roots cli.command::CliArgumentSnapshot.strings, omitted registers
+           2 roots cli.command::CliCommand.new#0, omitted registers
+           2 roots cli.command::CliKeyFailure.new#0, stack-map words
+           2 roots cli.command::CliOperandPrefix.new#0, stack-map words
+           2 roots cli.command::CliSpellings.new#0, stack-map words
+           2 roots cli.command::Invocation.text, omitted registers
+           2 roots cli.command::Option::Spec.name, traced registers
+           2 roots collections.iteration::CursorItems<CliAliasSlot>.cursor, traced registers
+           2 roots collections.iteration::CursorItems<CliAliasSlot>.new#0, traced registers
+           2 roots collections.list::EmptyList<CliAliasSlot>.prefix, stack-map words
+           2 roots collections.list::EmptyListCursor<CliAliasSlot>.new#0, traced registers
+           2 roots collections.list::LinkedList<CliAliasSlot>.cursor, stack-map words
+           2 roots collections.list::LinkedList<CliAliasSlot>.prefix, stack-map words
+           2 roots collections.list::LinkedListCursor<CliAliasSlot>.item, traced registers
+           2 roots collections.list::LinkedListCursor<CliAliasSlot>.new#0, stack-map words
+           2 roots collections.ordering::LowerBound<SettingKey>.new#0, stack-map words
+           2 roots collections.ordering::LowerBound<SettingKey>.search, omitted registers
+           2 roots collections.ordering::LowerBound<string>.new#0, stack-map words
+           2 roots collections.ordering::LowerBound<string>.search, omitted registers
+           2 roots collections.ordering::Ranked<int, SettingKey>.new#0, stack-map words
+           2 roots collections.ordering::Ranked<int, SettingKey>.order, stack-map words
+           2 roots config.key::SettingKey.new#1, omitted registers
+           2 roots config.source::SettingEntry.new#0, omitted registers
+           2 roots config.source::SettingIndexSlot.new#0, stack-map words
+           2 roots config.source::SettingOverlay.entries, omitted registers
+           2 roots config.source::SettingOverlay.new#0, traced registers
+           2 roots config.source::SettingOverlayNode.items, omitted registers
+           2 roots config.source::SettingOverlayNode.position, omitted registers
+           2 roots config.source::SettingOverlaySlot.order, stack-map words
+           2 roots config.source::SettingOverlayUpdate.new#0, traced registers
+           2 roots config.source::SettingSource.new#0, traced registers
+           2 roots config.source::Settings.index, stack-map words
+           2 roots config.source::Settings.membership, stack-map words
+           2 roots core::ArrayCursor<CliCommand, CliCommand>.new, stack-map words
+           2 roots core::ArrayCursor<Operand, Operand>.new, stack-map words
+           2 roots core::ArraySequence<@byte, @byte>.new, traced registers
+           2 roots core::ArraySequence<@byte, @byte>.size, traced registers
+           2 roots core::ArraySequence<CliCommand, CliCommand>.new, traced registers
+           2 roots core::ArraySequence<Flag, Flag>.new, traced registers
+           2 roots core::ArraySequence<Flag, Flag>.size, traced registers
+           2 roots core::ArraySequence<Operand, Operand>.new, traced registers
+           2 roots core::ArraySequence<Operand, Operand>.size, traced registers
+           2 roots core::ArraySequence<Option, Option>.new, traced registers
+           2 roots core::ArraySequence<Option, Option>.size, traced registers
+           2 roots core::ArraySequence<SettingEntry, SettingEntry>.new, traced registers
+           2 roots core::ArraySequence<SettingEntry, SettingEntry>.size, traced registers
+           2 roots core::ArraySequence<SettingKey, SettingKey>.new, traced registers
+           2 roots core::ArraySequence<SettingKey, SettingKey>.size, traced registers
+           2 roots core::ArraySequence<string, string>.new, traced registers
+           2 roots core::ArraySequence<string, string>.size, traced registers
+           2 roots core::ScalarOrder<string>.new, traced registers
+           2 roots core::ScalarOrder<string>.order, stack-map words
+           2 roots encoding.utf::Utf8Decoded.new#0, traced registers
+           2 roots encoding.utf::Utf8Encoded.new#0, traced registers
+           2 roots fs.file::FileEncoding.new#0, traced registers
+           2 roots fs.file::FileOpening.new#0, stack-map words
+           2 roots fs.path::Path.new#0, omitted registers
+           2 roots io.stdout::Stdout.writeln, omitted registers
+           2 roots json::Json.new#10, traced registers
+           2 roots json::Json.new#11, stack-map words
+           1 alloc runtime object async.atomic::Atomic<@CliCommand>, count
+           1 alloc runtime object async.atomic::Atomic<@CliOperandToken>, count
+           1 alloc runtime object async.atomic::Atomic<CliCommand>, count
+           1 alloc runtime object async.atomic::Atomic<CommandSyntax>, count
+           1 alloc runtime object async.atomic::Atomic<SettingOverlay>, count
+           1 alloc runtime sparrow_core::ops::Builder, count
+           1 alloc site cli.arguments::ArgumentParts.new#0:1 obj.new cli.arguments::ArgumentParts, count
+           1 alloc site cli.arguments::ArgumentSnapshot.new#0:32 obj.new cli.arguments::ArgumentSnapshot, count
+           1 alloc site cli.arguments::ProcessArguments.new#0:7 obj.new cli.arguments::ProcessArguments, count
+           1 alloc site cli.command::CliArgumentSnapshot.new#0:0 obj.new cli.command::CliArgumentSnapshot, count
+           1 alloc site cli.command::CliCommand.new#0:108 obj.new cli.command::CliCommand, count
+           1 alloc site cli.command::CliParsing.new#0:27 obj.new cli.command::CliParsing, count
+           1 alloc site cli.command::CliTreeBudget.new#0:36 obj.new cli.command::CliTreeBudget, count
+           1 alloc site cli.command::Invocation.new#0:0 obj.new cli.command::Invocation, count
+           1 alloc site config.source::SettingOverlay.new#0:2 obj.new config.source::SettingOverlay, count
+           1 alloc site config.source::SettingOverlayBalance.new#0:0 obj.new config.source::SettingOverlayBalance, count
+           1 alloc site config.source::SettingSource.new#0:0 obj.new config.source::SettingSource, count
+           1 alloc site config.source::Settings.new#0:38 obj.new config.source::Settings, count
+           1 alloc site core::ArrayCursor<CliCommand, CliCommand>.new:0 obj.new core::ArrayCursor<CliCommand, CliCommand>, count
+           1 alloc site core::ArrayCursor<Operand, Operand>.new:0 obj.new core::ArrayCursor<Operand, Operand>, count
+           1 alloc site core::ArraySequence<@byte, @byte>.new:0 obj.new core::ArraySequence<@byte, @byte>, count
+           1 alloc site core::ArraySequence<CliCommand, CliCommand>.new:0 obj.new core::ArraySequence<CliCommand, CliCommand>, count
+           1 alloc site core::ArraySequence<SettingEntry, SettingEntry>.new:0 obj.new core::ArraySequence<SettingEntry, SettingEntry>, count
+           1 alloc site fs.file::File.new#0:3 obj.new fs.file::File, count
+           1 alloc site fs.file::FileEncoding.new#0:0 obj.new fs.file::FileEncoding, count
+           1 alloc site fs.file::FileOpening.new#0:0 obj.new fs.file::FileOpening, count
+           1 alloc site fs.file::FileText.new#0:9 obj.new fs.file::FileText, count
+           1 alloc site fs.file::NativeFileMode.new#0:0 obj.new fs.file::NativeFileMode, count
+           1 alloc site fs.path::Path.new#0:13 obj.new fs.path::Path, count
+           1 alloc site io.stdout::Stdout.new#0:0 obj.new io.stdout::Stdout, count
+           1 alloc site json::Json.new#10:0 obj.new json::Json, count
+           1 alloc site json::Json.new#11:0 obj.new json::Json, count
+           1 alloc site json::ParsedJson.new#0:2 obj.new json::ParsedJson, count
+           1 allocation slow path
+           1 helper allocate
+           1 helper region_new
+           1 intrinsic async.atomic::Atomic<@CliCommand>.new#0
+           1 intrinsic async.atomic::Atomic<@CliOperandToken>.new#0
+           1 intrinsic async.atomic::Atomic<CliCommand>.new#0
+           1 intrinsic async.atomic::Atomic<CommandSyntax>.new#0
+           1 intrinsic async.atomic::Atomic<SettingOverlay>.new#0
+           1 intrinsic okkama.array.ordering#345
+           1 intrinsic okkama.array.ordering#72
+           1 native runtime.fs::file_state_open
+           1 native runtime.fs::file_state_read_text
+           1 native runtime.fs::path_encode
+           1 native runtime.json::json_member_position
+           1 native runtime.json::json_member_text
+           1 native runtime.json::json_member_value
+           1 native runtime.json::json_parse_root
+           1 native runtime.json::json_parse_state
+           1 native runtime.json::json_parse_valid
+           1 native runtime.process::process_arguments
+           1 native runtime.system::system_platform
+           1 region region.transfer in fs.file::FileText.new#0
+           1 region role.narrow in cli.command::CliParsing.finish_operands
+           1 region role.narrow in cli.command::CliTreeBudget.new#0
+           1 resource fs.file::File
+           1 resource fs.file::FileText
+           1 roots cli.arguments::ProcessArguments.strings, omitted registers
+           1 roots cli.command::CliArgumentSnapshot.new#0, stack-map words
+           1 roots cli.command::CliParsing.following_value, omitted registers
+           1 roots cli.command::CliParsing.new#0, omitted registers
+           1 roots cli.command::CliParsing.value_option, omitted registers
+           1 roots cli.command::CliSyntaxValidation.key, omitted registers
+           1 roots cli.command::CommandSyntax.flag_index, omitted registers
+           1 roots cli.command::CommandSyntax.option_index, omitted registers
+           1 roots cli.command::Invocation.values, omitted registers
+           1 roots collections.iteration::CursorItems<CliAliasSlot>.new#0, stack-map words
+           1 roots collections.list::EmptyList<CliAliasSlot>.cursor, stack-map words
+           1 roots collections.list::EmptyList<CliAliasSlot>.new#0, traced registers
+           1 roots collections.list::EmptyList<CliAliasSlot>.prefix, omitted registers
+           1 roots collections.list::EmptyListCursor<CliAliasSlot>.available, traced registers
+           1 roots collections.list::EmptyListCursor<CliAliasSlot>.new#0, stack-map words
+           1 roots collections.list::LinkedList<CliAliasSlot>.prefix, omitted registers
+           1 roots collections.list::LinkedListCursor<CliAliasSlot>.available, traced registers
+           1 roots collections.list::LinkedListCursor<CliAliasSlot>.successor, stack-map words
+           1 roots collections.ordering::LowerBound<SettingKey>.index, omitted registers
+           1 roots collections.ordering::LowerBound<string>.index, omitted registers
+           1 roots config.key::SettingKey.order, omitted registers
+           1 roots config.key::SettingKey.segments, stack-map words
+           1 roots config.source::SettingKeyIndex.new#0, omitted registers
+           1 roots config.source::SettingOverlay.membership, omitted registers
+           1 roots config.source::SettingOverlay.new#0, omitted registers
+           1 roots config.source::SettingOverlay.new#0, stack-map words
+           1 roots config.source::SettingOverlay.replaced, omitted registers
+           1 roots config.source::SettingOverlayBalance.height, omitted registers
+           1 roots config.source::SettingOverlayBalance.height, stack-map words
+           1 roots config.source::SettingOverlayNode.new#0, omitted registers
+           1 roots config.source::SettingOverlayNode.updated, omitted registers
+           1 roots config.source::SettingOverlayUpdate.new#0, stack-map words
+           1 roots config.source::SettingSource.new#0, stack-map words
+           1 roots config.source::Settings.entry, omitted registers
+           1 roots config.source::Settings.membership, omitted registers
+           1 roots config.source::Settings.new#0, omitted registers
+           1 roots core::ArrayCursor<CliCommand, CliCommand>.available, omitted registers
+           1 roots core::ArrayCursor<Operand, Operand>.available, omitted registers
+           1 roots core::ArraySequence<@byte, @byte>.item, stack-map words
+           1 roots core::ArraySequence<@byte, @byte>.new, stack-map words
+           1 roots core::ArraySequence<@byte, @byte>.size, omitted registers
+           1 roots core::ArraySequence<CliCommand, CliCommand>.cursor, omitted registers
+           1 roots core::ArraySequence<CliCommand, CliCommand>.cursor, stack-map words
+           1 roots core::ArraySequence<CliCommand, CliCommand>.new, stack-map words
+           1 roots core::ArraySequence<Flag, Flag>.new, stack-map words
+           1 roots core::ArraySequence<Flag, Flag>.size, omitted registers
+           1 roots core::ArraySequence<Operand, Operand>.cursor, omitted registers
+           1 roots core::ArraySequence<Operand, Operand>.cursor, stack-map words
+           1 roots core::ArraySequence<Operand, Operand>.new, stack-map words
+           1 roots core::ArraySequence<Operand, Operand>.size, omitted registers
+           1 roots core::ArraySequence<Option, Option>.item, stack-map words
+           1 roots core::ArraySequence<Option, Option>.new, stack-map words
+           1 roots core::ArraySequence<Option, Option>.size, omitted registers
+           1 roots core::ArraySequence<SettingEntry, SettingEntry>.item, stack-map words
+           1 roots core::ArraySequence<SettingEntry, SettingEntry>.new, stack-map words
+           1 roots core::ArraySequence<SettingEntry, SettingEntry>.size, omitted registers
+           1 roots core::ArraySequence<SettingKey, SettingKey>.item, stack-map words
+           1 roots core::ArraySequence<SettingKey, SettingKey>.new, stack-map words
+           1 roots core::ArraySequence<SettingKey, SettingKey>.size, omitted registers
+           1 roots core::ArraySequence<string, string>.item, stack-map words
+           1 roots core::ArraySequence<string, string>.new, stack-map words
+           1 roots core::ArraySequence<string, string>.size, omitted registers
+           1 roots core::ScalarOrder<string>.new, stack-map words
+           1 roots encoding.utf::Utf8Decoded.new#0, stack-map words
+           1 roots encoding.utf::Utf8Decoded.string, omitted registers
+           1 roots encoding.utf::Utf8Encoded.new#0, stack-map words
+           1 roots fs.file::File.destroy, traced registers
+           1 roots fs.file::FileEncoding.new#0, stack-map words
+           1 roots fs.file::NativeFileMode.code, omitted registers
+           1 roots fs.file::NativeFileMode.code, traced registers
+           1 roots fs.file::NativeFileMode.new#0, traced registers
+           1 roots io.stdout::Stdout.new#0, traced registers
+           1 roots io.stdout::Stdout.write_bytes, omitted registers
+           1 roots json::Json.get, omitted registers
+           1 roots json::Json.new#10, stack-map words
+           1 roots json::ParsedJson.new#0, omitted registers
+           1 roots json::ParsedJson.new#0, stack-map words
+           1 roots main, omitted registers
+           0 alloc runtime sparrow_core::ops::Builder, bytes
+           0 alloc runtime sparrow_core::ops::Rational, bytes
+           0 collection around it in the runtime, microseconds
+           0 collection marking, microseconds
+           0 collection sweep, microseconds
+           0 collection, microseconds
+           0 collections
+           0 collections triggered by owned Rust memory
+           0 heap live bytes, mean after collection
+           0 owned Rust bytes live after the last collection, estimate
+           0 roots cli.arguments::ArgumentParts.added, omitted registers
+           0 roots cli.arguments::ArgumentParts.new#0, omitted registers
+           0 roots cli.arguments::ArgumentSnapshot.new#0, omitted registers
+           0 roots cli.command::CliAliasIndex.position, omitted registers
+           0 roots cli.command::CliAliasSlot.new#0, omitted registers
+           0 roots cli.command::CliAliasSlot.order, omitted registers
+           0 roots cli.command::CliArgumentSnapshot.new#0, omitted registers
+           0 roots cli.command::CliCommand.invocation, omitted registers
+           0 roots cli.command::CliKeyFailure.new#0, omitted registers
+           0 roots cli.command::CliOperandPrefix.new#0, omitted registers
+           0 roots cli.command::CliParsing.flag_index, omitted registers
+           0 roots cli.command::CliParsing.option_index, omitted registers
+           0 roots cli.command::CliSpellings.names, omitted registers
+           0 roots cli.command::CliSpellings.new#0, omitted registers
+           0 roots cli.command::CliSyntaxValidation.new#0, omitted registers
+           0 roots cli.command::CommandSyntax.new#0, omitted registers
+           0 roots cli.command::CommandSyntax.operands, omitted registers
+           0 roots cli.command::CommandSyntax.operands, stack-map words
+           0 roots cli.command::CommandSyntax.options, omitted registers
+           0 roots cli.command::CommandSyntax.options, stack-map words
+           0 roots cli.command::Invocation.new#0, omitted registers
+           0 roots cli.command::Option.new#0, omitted registers
+           0 roots cli.command::Option::Spec.name, omitted registers
+           0 roots cli.command::Option::Spec.name, stack-map words
+           0 roots collections.iteration::CursorItems<CliAliasSlot>.cursor, omitted registers
+           0 roots collections.iteration::CursorItems<CliAliasSlot>.cursor, stack-map words
+           0 roots collections.iteration::CursorItems<CliAliasSlot>.new#0, omitted registers
+           0 roots collections.list::EmptyList<CliAliasSlot>.cursor, omitted registers
+           0 roots collections.list::EmptyList<CliAliasSlot>.new#0, omitted registers
+           0 roots collections.list::EmptyList<CliAliasSlot>.new#0, stack-map words
+           0 roots collections.list::EmptyListCursor<CliAliasSlot>.available, omitted registers
+           0 roots collections.list::EmptyListCursor<CliAliasSlot>.available, stack-map words
+           0 roots collections.list::EmptyListCursor<CliAliasSlot>.new#0, omitted registers
+           0 roots collections.list::LinkedList<CliAliasSlot>.cursor, omitted registers
+           0 roots collections.list::LinkedList<CliAliasSlot>.new#0, omitted registers
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.available, omitted registers
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.available, stack-map words
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.item, omitted registers
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.item, stack-map words
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.new#0, omitted registers
+           0 roots collections.list::LinkedListCursor<CliAliasSlot>.successor, omitted registers
+           0 roots collections.ordering::LowerBound<SettingKey>.new#0, omitted registers
+           0 roots collections.ordering::LowerBound<string>.new#0, omitted registers
+           0 roots collections.ordering::Ranked<int, SettingKey>.new#0, omitted registers
+           0 roots collections.ordering::Ranked<int, SettingKey>.order, omitted registers
+           0 roots config.key::SettingKey.segments, omitted registers
+           0 roots config.source::SettingEntry.values, omitted registers
+           0 roots config.source::SettingEntry.values, stack-map words
+           0 roots config.source::SettingIndexSlot.new#0, omitted registers
+           0 roots config.source::SettingIndexSlot.order, omitted registers
+           0 roots config.source::SettingIndexSlot.order, stack-map words
+           0 roots config.source::SettingKeyIndex.position, omitted registers
+           0 roots config.source::SettingOverlayBalance.new#0, omitted registers
+           0 roots config.source::SettingOverlayBalance.node, omitted registers
+           0 roots config.source::SettingOverlaySlot.new#0, omitted registers
+           0 roots config.source::SettingOverlaySlot.order, omitted registers
+           0 roots config.source::SettingOverlayUpdate.new#0, omitted registers
+           0 roots config.source::SettingSource.new#0, omitted registers
+           0 roots config.source::Settings.index, omitted registers
+           0 roots core::ArrayCursor<CliCommand, CliCommand>.available, stack-map words
+           0 roots core::ArrayCursor<CliCommand, CliCommand>.new, omitted registers
+           0 roots core::ArrayCursor<Operand, Operand>.available, stack-map words
+           0 roots core::ArrayCursor<Operand, Operand>.new, omitted registers
+           0 roots core::ArraySequence<@byte, @byte>.item, omitted registers
+           0 roots core::ArraySequence<@byte, @byte>.new, omitted registers
+           0 roots core::ArraySequence<@byte, @byte>.size, stack-map words
+           0 roots core::ArraySequence<CliCommand, CliCommand>.new, omitted registers
+           0 roots core::ArraySequence<Flag, Flag>.new, omitted registers
+           0 roots core::ArraySequence<Flag, Flag>.size, stack-map words
+           0 roots core::ArraySequence<Operand, Operand>.new, omitted registers
+           0 roots core::ArraySequence<Operand, Operand>.size, stack-map words
+           0 roots core::ArraySequence<Option, Option>.item, omitted registers
+           0 roots core::ArraySequence<Option, Option>.new, omitted registers
+           0 roots core::ArraySequence<Option, Option>.size, stack-map words
+           0 roots core::ArraySequence<SettingEntry, SettingEntry>.item, omitted registers
+           0 roots core::ArraySequence<SettingEntry, SettingEntry>.new, omitted registers
+           0 roots core::ArraySequence<SettingEntry, SettingEntry>.size, stack-map words
+           0 roots core::ArraySequence<SettingKey, SettingKey>.item, omitted registers
+           0 roots core::ArraySequence<SettingKey, SettingKey>.new, omitted registers
+           0 roots core::ArraySequence<SettingKey, SettingKey>.size, stack-map words
+           0 roots core::ArraySequence<string, string>.item, omitted registers
+           0 roots core::ArraySequence<string, string>.new, omitted registers
+           0 roots core::ArraySequence<string, string>.size, stack-map words
+           0 roots core::ScalarOrder<string>.new, omitted registers
+           0 roots core::ScalarOrder<string>.order, omitted registers
+           0 roots encoding.utf::Utf8Decoded.new#0, omitted registers
+           0 roots encoding.utf::Utf8Encoded.bytes, omitted registers
+           0 roots encoding.utf::Utf8Encoded.bytes, stack-map words
+           0 roots encoding.utf::Utf8Encoded.new#0, omitted registers
+           0 roots fs.file::File.close, omitted registers
+           0 roots fs.file::File.destroy, omitted registers
+           0 roots fs.file::File.destroy, stack-map words
+           0 roots fs.file::File.new#0, omitted registers
+           0 roots fs.file::File.text, omitted registers
+           0 roots fs.file::FileEncoding.new#0, omitted registers
+           0 roots fs.file::FileEncoding.supported, omitted registers
+           0 roots fs.file::FileOpening.new#0, omitted registers
+           0 roots fs.file::FileOpening.state, omitted registers
+           0 roots fs.file::FileText.content, omitted registers
+           0 roots fs.file::FileText.new#0, omitted registers
+           0 roots fs.file::NativeFileMode.code, stack-map words
+           0 roots fs.file::NativeFileMode.new#0, omitted registers
+           0 roots fs.file::NativeFileMode.new#0, stack-map words
+           0 roots io.stdout::Stdout.new#0, omitted registers
+           0 roots io.stdout::Stdout.new#0, stack-map words
+           0 roots io.stdout::Stdout.write_text, omitted registers
+           0 roots json::Json.new#10, omitted registers
+           0 roots json::Json.new#11, omitted registers
+           0 roots json::Json.position, omitted registers
+           0 roots json::Json.text#1, omitted registers
+           0 roots json::ParsedJson.root, omitted registers

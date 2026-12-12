@@ -1802,10 +1802,11 @@ mod layout_tests {
         assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
     }
 
+    // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_COLD: usize = 5944;
+    const PINNED_COLD: usize = 5952;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6296;
+    const PINNED_SIZE: usize = 6304;
 }
 
 #[cfg(test)]
@@ -2049,4 +2050,10 @@ mod trace_tests {
             assert_eq!(omitted, u64::from(count) - 8, "{count}");
         }
     }
+}
+
+// #1404: compiled only into diagnostic JIT entries (OKKAMA_DEV=jit-calls).
+#[cfg(feature = "jit")]
+pub extern "C" fn rt_dev_call(_ctx: *mut Ctx, function: u64, closure: u64) {
+    okkama_devtrace::count!("jit-calls", format!("{} {function}", if closure == 0 { "entry" } else { "closure" }));
 }

@@ -424,3 +424,84 @@ fn entry_result_report_is_independent_of_integer_magnitude() {
         }
     }
 }
+
+// #1404: phase attribution must cover native codegen, not just CLIF emission. Entry counting is opt-in and
+// uses a separate run because the counting calls change machine code.
+#[test]
+fn startup_devtrace_separates_compilation_from_execution() {
+    let file = File::new(&value("0"));
+    for interpret in [false, true] {
+        let directory = file.0.with_extension(if interpret { "interp-trace" } else { "jit-trace" });
+        let result = Command::new(env!("CARGO_BIN_EXE_sparrow"))
+            .arg(&file.0)
+            .env("OKKAMA_DEV", "jit,jit-calls")
+            .env("OKKAMA_DEV_OUT", &directory)
+            .env("SPARROW_CORE_INTERPRET", if interpret { "1" } else { "0" })
+            .env("SPARROW_CORE_COMPILE_THREADS", "0")
+            .output().unwrap();
+        assert!(result.status.success(), "{:?}", result.stderr);
+        assert!(result.stdout.is_empty());
+        let events = std::fs::read_to_string(directory.join("events.jsonl")).unwrap();
+        let counts = std::fs::read_to_string(directory.join("counters.json")).unwrap();
+        for phase in ["main entry", "run returned", "before devtrace finish"] {
+            assert!(events.contains(phase), "missing {phase}: {events}");
+        }
+        for phase in ["read SPB", "decode and verify SPB", "runtime construction", "execute inclusive", "runtime drop"] {
+            assert!(events.contains(phase), "missing {phase}: {events}");
+        }
+        if interpret {
+            assert!(!events.contains("unit emitted"));
+            assert!(!counts.contains("jit-calls.entry"));
+        } else {
+            assert!(events.contains("unit emitted"));
+            assert!(events.contains("block_parameters"));
+            assert!(counts.contains("\"jit-calls.entry 0\":1"), "{counts}");
+            assert!(counts.contains("jit.codegen"), "missing codegen timer: {counts}");
+            // Unsupported counters are explicitly marked, rather than invented as zero work.
+            if !events.contains("instruction counter unavailable") {
+                for phase in ["emit main", "codegen main", "install main", "first-call compilation inclusive"] {
+                    assert!(counts.contains(phase), "missing {phase}: {counts}");
+                }
+            }
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[test]
+fn startup_calls_do_not_count_a_small_int_restart_twice() {
+    let mut program = main(3, vec![
+        Instruction::Const { dst: Dst(Register(0)), value: Constant::Int("4611686018427387903".into()) },
+        Instruction::Const { dst: Dst(Register(1)), value: Constant::Int("1".into()) },
+        Instruction::Call { dst: Some(Dst(Register(2))), function: FuncRef(1), args: vec![Register(0), Register(1)] },
+        Instruction::Const { dst: Dst(Register(0)), value: Constant::Int("0".into()) },
+        Instruction::Return { value: Some(Register(0)) },
+    ]);
+    program.functions.push(Function {
+        symbol: "sum".into(), is_async: false, native: None, intrinsic: None,
+        registers: vec![TypeRef(0); 3], params: vec![Register(0), Register(1)], result: Some(TypeRef(0)),
+        code: vec![Instruction::IntAdd { dst: Dst(Register(2)), left: Register(0), right: Register(1) },
+                   Instruction::Return { value: Some(Register(2)) }], handlers: Vec::new(),
+    });
+    let file = File::new(&okkama_sparrow::encode(&program).unwrap());
+    for no_inline in [true, false] {
+        let directory = file.0.with_extension(if no_inline { "restart-trace" } else { "inline-trace" });
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sparrow"));
+        command.arg(&file.0).env("OKKAMA_DEV", "jit,jit-calls").env("OKKAMA_DEV_OUT", &directory)
+            .env("SPARROW_CORE_COMPILE_THREADS", "0").env("SPARROW_CORE_INTERPRET", "0");
+        if no_inline { command.env("SPARROW_CORE_NO_INLINE", "*"); }
+        else { command.env_remove("SPARROW_CORE_NO_INLINE"); }
+        let result = command.output().unwrap();
+        assert!(result.status.success(), "{:?}", result.stderr);
+        let counts = std::fs::read_to_string(directory.join("counters.json")).unwrap();
+        let events = std::fs::read_to_string(directory.join("events.jsonl")).unwrap();
+        if no_inline {
+            assert!(events.contains("\"version\":\"general\""), "the call must restart: {events}");
+        } else {
+            assert!(counts.contains("\"jit.calls inlined\":1"), "the call must inline: {counts}");
+            assert!(counts.contains("\"jit.functions placed\":1"), "only main is placed: {counts}");
+        }
+        assert!(counts.contains("\"jit-calls.entry 1\":1"), "{counts}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}

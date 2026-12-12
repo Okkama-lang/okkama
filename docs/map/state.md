@@ -1,5 +1,69 @@
 # State (update at the end of every task)
 
+## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
+
+Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7
+samples alternating, first round dropped; traced run per config). Evidence `bench/startup/results/1404-partb-*.json`.
+
+- Missing measurements (Fable §11): default config 617.4M, 102 units emitted / 83 placed, 58 speculated, 6 stale,
+  13 never demanded, 0 closure entries (the fixture has no capturing closures, so F2 is 0 here). Fit at worker=0
+  over 83 units: codegen ≈ −0.24M + 14.1k × CLIF (r² 0.99), emission ≈ −0.17M + 3.6k × CLIF: no fixed part.
+  Loop units 30 (75% of CLIF). Cranelift split (instructions, self): regalloc 46.8%, egraph 21.3%, lowering 9.8%,
+  pass glue 8.3%, emission 7.1%, domtree/CFG/const-phi 5.5%.
+- CLI fixture, native retired instructions, median of 7 (base all switches off and base std):
+  default 617.4M → 541.4M (−12.3%): speculation rules −38.2M, contract cells −3.3M, std split −34.5M;
+  worker=0 537.5M → 466.6M (−13.2%). Units default 102/83 → 99/83, stale 6 → 0, never demanded 13 → 12.
+  Footprint default 18.1 → 16.0 MiB, worker=0 12.0 → 10.2 MiB. Off by default: cheap codegen ≥300 CLIF −28.6M
+  more; context reuse −4.4M.
+- Ladder cold (11 + 00-hello, default config, 5 samples): all within −1.9%…+0.21% (10-app +0.21%, range 0.29%);
+  06-collections −1.9%. Placed units' CLIF identical with switches on/off; code sizes within address noise.
+- Checks: clippy sparrow-core; sparrow-core tests 559 passed (host:: and the budget stall skipped, as Phase A);
+  t/ both engines; cli/command module tests on both engines and with cheap codegen for all loop-free units; std
+  fmt/inventory; ocs validate; maps; OCS full-release 1820/1820 PASS on JIT and on the interpreter (prebuilt
+  release binary; the adapter's per-case build under bench.lock was skipped). Mutations of each rule red,
+  restored, touched.
+- Fable's review (§11): a parked rider's held closure entries are now requested at its publication (`take_parked`,
+  which also cancels units made stale by it); default-switch tests of the stale path for a finished pool unit and
+  for a parked rider (both compiled again as a synchronous run compiles them) and of #1442's new behaviour; merged
+  origin/release/0710 d1259183c (`jit.batches` → `jit.cold`).
+- Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
+  SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
+  warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
+  `SPARROW_CORE_REUSE_CONTEXTS`.
+
+## #1404 Phase A — feature/1404 (2026-12-12, evidence ready; acceptance blocked)
+
+Worktree p-0710-1404, target t-0710-1404, base 5d77f8ab0. Owner D-1404(a). No commits, default changes,
+Part B optimization or tier implementation. Report/tracker: `bench/startup/1404-phase-a.md`; exact raw counts,
+phase table, historical paired runs and test evidence: `bench/startup/results/1404-*`.
+
+- Gated `jit` process counters: main/read/decode+verify/runtime/execute/drop; inclusive first-call compile,
+  per-function emit/codegen/install and new codegen timer (#F5); CLIF instructions/blocks/parameters.
+  Separate `jit-calls` profiles entries, inline entries and once-only small-int restarts. Default code has no
+  profiling entry hooks. #1173's C child counter copied unchanged; `counts.py`, `pair_counts.py` are reproducible.
+- Native plain-release, worker=0, median 3×7: CLI JIT 540.393M instructions, interpreter 61.358M (8.81×).
+  Profiled JIT total 556.041M: emit 91.804M, codegen 380.821M, install 9.498M, JIT orchestration/probes 5.417M;
+  first-call compilation 87.68%. Tables reconcile within 0.132% (2% gate); CLI probe overhead +2.90% explicitly
+  recorded. Base-against-base batch-median range 0.017% JIT / 0.109% interpreter. Peak physical footprint
+  12.42/4.84 MiB; no RSS claim. 83 emitted/placed/entered compiled functions, 33 entered exactly once;
+  with inline entries 111 logical functions, 42 once. Worker-on 104/83 and speculation are Fable's reference,
+  not re-measured against the binding worker=0 rule.
+- Historical unchanged fixtures, own compiler/std, offline tag rebuilds (GitHub artifact download blocked):
+  v0.5.8 764.650M → v0.6.0 669.242M CLI instructions, alternating 3×7 pairs, −12.47%, 5% material threshold.
+  High whole-process cost predates Tweed; no known-good v0.6.0 and no fabricated interior/commit bisection.
+  SPB 15/16/20 are not interchanged. Only CLI-flag adaptation: 0.5.8 requires --target sparrow; 0.6.0 removed it.
+- Clippy 3 crates/all targets passed; devtrace/CLI 31 tests passed; core non-host units 462 passed/4 ignored;
+  14 integration targets 65 passed; t/ 163 files/51,334 checks on both engines; no-default-features check;
+  OCS validate and generated maps. Mutations: missing codegen read, duplicated general restart, missing inline
+  entry and double-counted compilation fail and are restored/touched.
+- OCS full-release each engine: 1815 PASS, 5 BLOCKED (same TCP/TLS loopback cases, sandbox denies bind), zero FAIL.
+  Full host-unit tests likewise blocked; escalation requests failed `approval request failed`. Separate existing
+  budget integration test stalls on both #1222 and current binaries (repro/report in Phase A record); not fixed.
+  Full acceptance is not claimed. Coordinator must rerun unrestricted checks and diagnose the separate stall.
+- Tier proposal: `okkama-docs/docs/design/1404-tier-design.md`, with lazy entries, bridge roots/loans, traces,
+  handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
+  Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
+
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 
 Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a

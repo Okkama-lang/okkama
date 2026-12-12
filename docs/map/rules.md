@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (141)
+## Tags in one layer (147)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -81,12 +81,14 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SHIFT_UNSIGNED — front: `syntax/token.rs`
 - SO_LISTENQLIMIT — sparrow: `host/native_network.rs`
 - SPARROW_CORE_BUILDER_HINTS — sparrow: `jit.rs`
+- SPARROW_CORE_CHEAP_CODEGEN — sparrow: `jit.rs`
 - SPARROW_CORE_CHECK_END — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_CHECK_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_CLOSURE_BRIDGE — sparrow: `runtime.rs`
 - SPARROW_CORE_CODE_BATCH — sparrow: `jit.rs`
 - SPARROW_CORE_CODE_SHIFT — sparrow: `jit.rs`
 - SPARROW_CORE_COMPILE_THREADS — sparrow: `jit.rs`
+- SPARROW_CORE_CONTRACT_CELLS — sparrow: `contracts.rs`
 - SPARROW_CORE_DUMP — sparrow: `jit.rs`
 - SPARROW_CORE_END_MEMO — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_FLOAT_GROUPS — sparrow: `jit/float_group.rs`
@@ -94,6 +96,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_FS_FAULTS — sparrow: `host/native_fs.rs`
 - SPARROW_CORE_GC_AGES — sparrow: `heap.rs`
 - SPARROW_CORE_GC_STRESS — sparrow: `runtime.rs`
+- SPARROW_CORE_HELD_CLOSURES — sparrow: `jit.rs`
 - SPARROW_CORE_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_INTERPRET — sparrow: `lib.rs`, `runtime.rs`
 - SPARROW_CORE_INT_RANGE — sparrow: `program.rs`
@@ -106,6 +109,9 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_POINTER_FREE — sparrow: `program.rs`
 - SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`
 - SPARROW_CORE_RELOADS — sparrow: `jit.rs`
+- SPARROW_CORE_REUSE_CONTEXTS — sparrow: `jit.rs`
+- SPARROW_CORE_SKIP_COLD — sparrow: `jit.rs`
+- SPARROW_CORE_SKIP_STALE — sparrow: `jit.rs`
 - SPARROW_CORE_SMALLS — sparrow: `runtime.rs`
 - SPARROW_CORE_SMALL_INTS — sparrow: `jit.rs`
 - SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`

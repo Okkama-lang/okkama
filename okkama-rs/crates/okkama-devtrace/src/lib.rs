@@ -23,6 +23,7 @@
 //! is off when unset, empty, `0`/`false`/`off`/`no` (the [`env_switch`] rule) or when it names nothing after trimming
 //! (`" "`, `" , "`, #1094).
 pub mod env_switch;
+pub mod instructions;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -37,7 +38,8 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("runtime", "runtime events: identities, region helpers, resource walks, structure indexes, allocation; adds counting calls to machine code, so its timings are not comparable"),
     ("cleanup-count", "cleanup helper calls (separate from timing)"),
     ("cleanup-time", "cleanup helper inclusive timings (diagnostic runs only)"),
-    ("jit", "JIT compilation"),
+    ("jit", "JIT compilation and native process instruction deltas (#1404)"),
+    ("jit-calls", "count executed JIT entries; changes machine code, use separately from attribution"),
     ("interp", "the interpreter (SPARROW_CORE_INTERPRET): entries from Rust, async bodies resumed, functions planned, failures caught"),
     ("gc", "collections"),
     ("async", "timer batches of the scheduler, Within/Before decisions (how far the origin had got, what became of it)"),

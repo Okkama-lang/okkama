@@ -4,6 +4,32 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
+
+- Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind
+  its own switch on one binary; per-function code is compared by CLIF counts and by bytes against a fresh context
+  (machine-code sizes vary ±4 bytes between runs with embedded addresses, so sizes alone are no proof).
+- On by default (`=0` turns each off): `SPARROW_CORE_SKIP_STALE` (a unit whose never-inlined call reaches the
+  function being compiled or one emitted ahead is not emitted ahead; an emitted one whose lazy calls include one is
+  dropped; a queued unit leaves the pool when a callee it calls lazily is published), `SPARROW_CORE_SKIP_COLD`
+  (callees called only on the way to a throw/raise/panic/trap are not speculated), `SPARROW_CORE_HELD_CLOSURES`
+  (closure entries are requested when their unit is installed, F2). Contracts find runtime cells once
+  (`SPARROW_CORE_CONTRACT_CELLS=scan` is the old walk).
+- Off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
+  `a + b × CLIF` has no fixed part (a < 0, b ≈ 14k host instructions per CLIF instruction for codegen, 3.6k for
+  emission, r² 0.99), so it saves only ~0.7% for +1.1–1.4 MiB footprint. `SPARROW_CORE_CHEAP_CODEGEN=<n>`
+  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changes compiled code: the owner
+  decides after the quiet-window A/B.
+- std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
+  and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
+  instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
+- The stale path stays reachable with the default switches (a unit a worker is compiling cannot leave the pool; a
+  callee may be published through a call no bytecode rule sees, and a parked rider is not in the pool): #1147's
+  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults. A rider's
+  closure entries are requested at its publication, like any unit's at installation (Fable's review, 2026-12-12).
+- Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
+  covers the rules.
+
 ## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
 
 - Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation
@@ -189,6 +215,24 @@ the session's memory; older rulings live in the commits and tickets named.
   (fix of 2026-12-12, found by the region tripwire in the interpreter-only build).
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
+
+## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
+
+- 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;
+  building the tier is a next-release epic. Phase A's table is reviewed before Part B.
+- Proof on the shared machine is native retired instructions and deterministic counters, not wall time.
+  Compile-worker-dependent attribution sets `SPARROW_CORE_COMPILE_THREADS=0`; separate call-count instrumentation
+  changes emitted code, so it runs apart from the phase samples. `jit compile` is emission; `jit codegen` is new
+  separate telemetry. Packaged builds retain the existing devtrace compiled-out contract.
+- Historical controls must exist in that release: v0.5.8/v0.6.0 lack a Sparrow interpreter and worker. An ignored
+  env switch is not an engine comparison; mark it missing. Match each runtime with its compiler and stdlib.
+- Research result: repeated native retired-instruction pairs v0.5.8 → v0.6.0 decrease 764.650M → 669.242M
+  (−12.47%; 5% material criterion). High whole-process CLI cost predates Tweed; no known-good v0.6.0 is invented
+  for a binary search. Current worker=0 is 540.393M JIT / 61.358M interpreter; measured first-call compilation
+  is 87.68% of the separately instrumented total. No Part B fix is claimed from historical improvements.
+- The tier document is a proposal, not approval of thresholds, defaults or an ABI change. #1147's once-called
+  long-loop objection remains: call-only promotion is insufficient; a complete design includes back-edge OSR.
+
 
 ## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7, CP0 and CP1 rulings)
 

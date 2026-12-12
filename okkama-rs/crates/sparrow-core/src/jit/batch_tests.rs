@@ -254,6 +254,9 @@ function f1 "odd" {
 }
 "#;
     let mut runtime = runtime(MUTUAL, 1, Batching::Page);
+    // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
+    // it is emitted ahead.
+    runtime.jit.cold.startup.skip_stale = false;
     compile(&mut runtime, 0).unwrap();
     assert!(runtime.jit.cold.parked.is_empty());
     assert!(runtime.jit.pending.contains_key(&1), "`odd` waits for its call");
