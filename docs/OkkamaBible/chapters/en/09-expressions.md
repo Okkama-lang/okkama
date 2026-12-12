@@ -173,10 +173,14 @@ several values, and `else` takes the rest. There is no fall-through and no
 values in one `case`, as `case "A", "B"` does above.
 
 A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such; a condition on a value belongs in `if`. A
-`match` that produces a value needs an `else`, unless its cases cover every
-possibility, which only enums can do (Chapter 16). All its branches must have
-one type.
+range and is rejected as such. A condition on a value is a *guard*, written
+after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
+value matches and its guard is `true`; otherwise the next case is tried. A
+guard is a `bool`, it cannot `await`, and a guarded case never counts toward
+covering every possibility. A `match` that produces a value needs an `else`,
+unless its cases cover every possibility, which enums and `bool` can do:
+`case true` and `case false` need no `else` (issue #1241, Chapter 16). All
+its branches must have one type.
 
 ### Compact cases
 
@@ -433,8 +437,3 @@ semantic error: Undefined variable "break"; Okkama leaves a loop with `last`
 
 - **One binding per `for`.** An index comes from a range, not from a second
   binding.
-
-Writing this chapter turned up three more: messages for `while`, `+=` and
-`break` that did not name the Okkama form, `else if` that worked only where
-`if` was a statement, and `return` and `throw` without a postfix condition.
-All three were fixed in 0.4.1 (issues #256, #257, #258).

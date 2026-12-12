@@ -35,7 +35,8 @@ common way those operations fail.
 Okkama has no null. The words `null`, `nil` and a bare `none` do not parse;
 the compiler stops with "Null/none/nil values are not part of Okkama v1.0
 syntax", even where `none` would only have been a variable name (Chapter 3).
-`none` exists only as a case, written `Maybe.none` or `.none` in a choice. Instead, each of the five situations has its own construct.
+`none` exists only as a case named after its enum, `Maybe.none` or
+`Presence.none`. Instead, each of the five situations has its own construct.
 
 | Situation | Okkama construct | Chapter |
 |---|---|---|
@@ -165,15 +166,19 @@ applies to it.
 
 - **Equality is structural.** `Maybe.some(3) == Maybe.some(3)` is true, and so
   is `Maybe<int>.none == Maybe<int>.none`. An array of `Maybe` values answers
-  `contains` and `index_of` by the same equality.
+  `contains` and `index_of` by the same equality. Against the written case,
+  `m == Maybe.none` asks only whether `m` is absent, whatever it would hold
+  (Section 4.7). The comparison is symmetric: `Maybe.none == m` asks the same,
+  and the bare case takes its type from `m` on either side.
 - **It can be a field.** An object may hold `has note is Maybe<string>;` for
   data that is genuinely optional, and give it a meaning in one place:
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
   the field.
-- **It is not a map key.** Map keys must be scalars or key objects (Chapter
-  8); a field `has index is %Maybe<int>:string;` is rejected with "Map key
-  type Maybe<int> is not a scalar key type". A map that needs "no key" as a key is usually two
-  structures: the map and the value for the missing case.
+- **It can be a map key.** A variant is a key when every payload of every
+  case is a key type (Section 8.3), so `%Maybe<int>:string` is a map whose
+  keys are `Maybe.some(1)`, `Maybe.some(2)` and `Maybe<int>.none`, in that
+  order: by case, in the order `Maybe` declares them, then by payload. A
+  `Maybe<@int>` is not a key, because an array is not one.
 - **It owns what it holds.** A `Maybe` that holds an object with a `destroy`
   is that object's owner: the object is destroyed when the `Maybe` goes out of
   scope, like any other owner (Chapter 11).
@@ -357,14 +362,13 @@ characters and large in culture: the shortest way to get a value out of a
 
 ## 7.14 Limits
 
-- `Maybe` has no library of combinators such as `map`, `and_then` or `filter`
-  in the language today; chained optional computations are written with
-  `match`, often in its compact form. Whether to add them is an open question:
-  each is convenient, and each is another way to say what `match` already says.
-- A `Maybe` cannot be a map key, and a fallback cannot carry control flow:
-  `else return` and `else next` do not exist. Both are deliberate, and both
-  occasionally cost a few lines.
-- Standard-library APIs are not yet uniform: some modules return `Maybe`,
-  some throw a typed error for a missing value, some take an explicit
-  fallback. The json module's style is the reference the library is being
-  aligned with.
+- `Maybe` has no combinators such as `map`, `and_then` or `filter`; chained
+  optional computations are written with `match`, often in its compact form.
+  Each combinator would be convenient, and each would be another way to say
+  what `match` already says; Section 27.4 keeps the question open.
+- A fallback cannot carry control flow: `else return` and `else next` do
+  not exist. This is deliberate, and it occasionally costs a few lines.
+- Each standard-library API chooses how it reports a missing value: a
+  `Maybe`, a typed error, or an explicit fallback, and its documentation
+  (`okkama man`) says which. Section 27.3 discusses one style for the whole
+  library.

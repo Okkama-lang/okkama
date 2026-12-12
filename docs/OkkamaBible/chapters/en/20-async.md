@@ -385,6 +385,11 @@ The rest of a channel's contract is short:
   and then `item()` throws `ChannelClosed` too;
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
+- a value nobody received is destroyed once, with the channel, when nothing
+  outside the channel's messages can reach it any more: usually when the
+  scope that made the channel closes. An endpoint that a child outliving that
+  scope holds keeps the unread values until the child's group closes, or, for
+  a spawned task, until the end of the program (Section 20.9);
 - cancelling a task blocked in `send` or `item()` ends its wait,
   and the next value goes to the next waiter. A hand-off that the other side
   has already committed is finished and not undone: the cancelled task's
@@ -443,7 +448,7 @@ owns them all. `async/collect` and `async/timeout` provide them:
   waits for what the courier actually does. Here the cancellation stops it:
   its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
   thrown. `TimedOut` means that the deadline's cancellation stopped the
-  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  courier, with the two exceptions named below. A courier that settled before `Within` saw its timer, one that
   finishes anyway because its last `await` had already finished when it was
   cancelled (Section 20.5), and one that catches the `Cancelled` and returns
   a fallback or throws keep their outcome: `Within` returns the value or
@@ -589,9 +594,12 @@ carrying anything:
 - `Barrier` (`async/barrier`) releases a group of tasks together, once the
   last of them has arrived.
 - `Atomic<T>` (`async/atomic`) is a cell with `value()`, `replace()` and
-  `compare_and_replace()`. It is the one place in the standard library where a
-  value can be changed in place, and it exists for coordination, not for
-  application state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()`. It is the one value that several tasks can share
+  and change in place (a `Cell` changes in place too, but never leaves its
+  frame, Section 18.6), and it exists for coordination, not for application
+  state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()` compares, so calling it needs a `T` that compares
+  (Section 17.6).
 - `Cancellation` (`async/cancellation`) is a token that long synchronous
   loops check between steps, because cancellation reaches a task only at a
   suspension point and a loop that never suspends would never see it.
@@ -668,6 +676,14 @@ when it closes (issue #154):
 - The cleanup is *shielded*: cancellation does not interrupt it. The job's
   future settles only after the lease has been returned, so `await job`
   throws `Cancelled` after `lease: returned to the pool`, never before.
+
+Shielding belongs to `async destroy`. A `defer await` (Section 11.3) is
+ordinary code of the task: a cancellation that arrives while it waits is
+delivered at that `await`, the deferred work stops there, and the task ends
+`Cancelled`. Cleanup that must finish whatever happens belongs in an `async
+destroy`. And a cancellation that arrives after the body has produced its
+value, while only its scope's `async destroy` still runs, changes nothing: the
+destroy finishes and the task keeps its value.
 
 An `async destroy` can only belong to an object owned by an async scope. A
 synchronous action cannot await, so it cannot own an object whose cleanup
@@ -791,8 +807,8 @@ the same way.
 
 ### What in the standard library is async
 
-About a hundred std modules have async actions, and they are where a program
-waits for the world:
+More than a hundred std modules have async actions, and they are where a
+program waits for the world:
 
 - **networks**: `net/tcp`, `net/udp`, `net/unix`, `net/tls`, `net/dns`, and
   `net/tcp_racing`, which races connection attempts to several addresses;
@@ -806,9 +822,9 @@ waits for the world:
 
 Reading and writing ordinary files, JSON, text and everything that only
 computes are synchronous: they do not wait for anything another task could
-use the time for. The standard library is due to be rewritten (planned for
-0.7.0), and which of its operations suspend is one of the things the rewrite
-will decide again; the language rules of this chapter do not depend on it.
+use the time for. Which operations of the library suspend is the library's
+decision and may change between releases; the language rules of this chapter
+do not depend on it.
 
 ## 20.11 Async in roles, generics and tests
 
@@ -1030,13 +1046,13 @@ an effect: the place where the rest of the program may change things.
 - **No cancellation in synchronous code.** Cancellation is delivered at a
   suspension point. A long synchronous loop sees it only if it checks a
   `Cancellation` token.
-- **Parts of std are still synchronous.** Since 0.5.5 a server reads rooted
+- **Some std I/O is synchronous.** Since 0.5.5 a server reads rooted
   files off the program's thread (issue #121), a child process's pipes are
   asynchronous (issue #196), and CSV streams are walked with `for await`
   (issue #204). Since 0.6.2 the I/O decorators have asynchronous forms such
   as `LimitedAsyncReading` (issue #131), several channels are waited on with
   `SelectedReceiving` (issue #509), and nine cleanup guards of the HTTP and
-  TCP modules are `async destroy` objects (issue #329). Other modules still
+  TCP modules are `async destroy` objects (issue #329). The other modules
   read and write synchronously.
 
 ## 20.16 What this design costs
@@ -1050,9 +1066,8 @@ only way to use two cores is a worker process, which copies its arguments and
 its result and cannot share objects. Structured await costs a waiting caller
 the time the child takes to clean up when it is cancelled.
 
-A suspended task holds a few hundred bytes; ten thousand waiting tasks are
-cheap. The values those tasks retain still count: a task holding a large
-collection keeps that collection alive while it waits.
+A suspended task keeps what it holds: a task holding a large collection
+keeps that collection alive while it waits.
 
 What they buy is a program in which every point where other code can run is
 written down as `await`, in which no child that a task waits for outlives it,

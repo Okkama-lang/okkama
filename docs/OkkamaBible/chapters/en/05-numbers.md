@@ -102,8 +102,8 @@ other, in every base: `0x8000_0000_0000_0000` is 2⁶³, exact, so
 
 **Comparisons.** `==`, `!=`, `<`, `<=`, `>` and `>=` compare two values of one
 category, and so do the methods `less`, `greater`, `less_or_equal` and
-`greater_or_equal`. `min`, `max` and `clamp` give one of their operands back:
-`7.min(3)` is 3 and `7.clamp(0, 5)` is 5. Comparing an `int` with a `float` or
+`greater_or_equal`. On `int` and `float`, `min`, `max` and `clamp` give one
+of their operands back: `7.min(3)` is 3 and `7.clamp(0, 5)` is 5. Comparing an `int` with a `float` or
 a `byte` is a compile-time error, like adding them. The program converts one
 side, and that conversion says which comparison was meant (Section 5.7).
 

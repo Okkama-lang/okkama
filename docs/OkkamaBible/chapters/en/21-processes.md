@@ -97,7 +97,7 @@ Closing a handle is idempotent, and using a closed handle fails safely:
   crash: it fails with a `NativeFailure` whose code is `already_closed`,
   which an ordinary `catch` takes.
 - If the program forgot `close`, the runtime would close every remaining
-  handle when the run ends, however it ends, at the end of the run.
+  handle when the run ends, however it ends.
 
 Programs rarely hold handles directly. std wraps each in an object with a `destroy` (Chapter 11), so files and connections close when their owner’s scope ends; the handle is a private field.
 
@@ -192,10 +192,9 @@ std keeps the discipline (issue #1460): every std object that waits,
 measures or checks a date takes its clock from its caller, with the
 system's as a default the signature shows, and hands it to the parts it is
 made of, so a test gives a whole HTTP client, TLS handshake or helper port
-one manual clock. For the environment it does not yet: `os/command` reads
-`Environment()` to pass it on, so a test of such code cannot hand it a
-fake one. Making every module take its environment as a value is one of
-the principles of the standard library's review after 0.5.3 (issue #352).
+one manual clock. `InheritedCommand` and `Run` read `Environment()` because inheriting it is
+what they are for. Making every module take its clock and its environment as
+values is a principle of the standard library's review (issue #352).
 
 ## 21.5 Running other programs
 
@@ -277,8 +276,9 @@ the parent and decoded in the child: `int`, `float`, `string`, `char`,
 `byte`, `bool`, and arrays and maps of them. An object cannot cross, because
 an object is an identity (Chapter 12), and an identity does not survive a
 copy into another address space; a future, a closure or a native handle is
-the same kind of thing, and a `spawn` given one fails at once with
-`spawn cannot transfer …`, before any process starts. A worker that
+the same kind of thing, and the compiler refuses a `spawn` given one, or
+given an `any` that might hold one: `spawn cannot transfer value of type
+P`. A worker that
 needs a file gets the path, not the open `File`. It opens the file itself,
 with the authority it was started with.
 
@@ -378,13 +378,15 @@ catch failure is PortFailure {
   helpers, and each call goes to the one with fewer calls in flight.
 - **Every failure has a type.** Every failure of a call is a
   `PortFailure`. `refused` is the helper's own answer, with its code and
-  message, and the helper keeps serving. `crashed` carries the exit status
-  and the last of the helper's standard error. `malformed` is a helper that
+  message, and the helper keeps serving. `crashed` says how the helper ended
+  and what it last wrote on its standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
   timeout, 30 seconds unless the call says otherwise. Timeouts run on the
   port's clock: the system's, unless `Port(command:, clock:)` is given one,
   so a test drives them with a `ManualClock`. `unavailable` is a helper
-  that could not be started, and `closed` is a port that was closed.
+  that could not be started, and `closed` is a port that was closed. `incompatible`, `unsupported` and `wrong_codec` are a helper that speaks
+  another protocol version, does not accept the codec, or answered in the
+  other one.
 - **A failed helper is replaced.** A helper that crashed, broke the protocol
   or did not answer in time is stopped. A hung helper would hold up every
   call after it, so a timeout stops the helper too. The calls in flight on
@@ -399,8 +401,8 @@ side. What the helper does with its own memory and threads is the
 operating system's business. The authority is explicit too. A helper is a
 `Command` like any other (Section 21.5): the program names its path,
 arguments and environment. An embedder that denies the `Process` group
-(Section 21.6) denies helpers with it. For now Blade does not carry helper
-binaries, so a project builds its helper and names the path.
+(Section 21.6) denies helpers with it. Blade does not carry helper
+binaries: a project builds its helper and names the path.
 
 **A helper can be written in any language.** `docs/port-protocol.md`
 specifies the protocol:
@@ -415,19 +417,19 @@ Python. A helper in Rust is a few lines with the crate `okkama-port`:
 `okkama_port::serve(|call| …)` hands every call to one function, reads the
 payload into a serde type and sends a reply or a failure back.
 
-**The price.** A call costs a few tens of microseconds: two writes to a pipe
-and the encoding. Data is copied both ways. That is nothing next to
-resizing an image or asking a model, and too much for an inner loop over
-numbers. The playground cannot start processes, so it has no helpers
-either. For code that must share the program's memory and calls, the
-answer is a native extension (issue #1083). A native extension is faster,
-but the program has to trust it completely.
+**The price.** Every call is encoded, written to a pipe and answered the
+same way, and data is copied both ways. That suits work such as resizing an
+image or asking a model, not an inner loop over numbers. The playground
+cannot start processes, so it has no helpers either. For code that must
+share the program's memory and calls, the answer is a native extension
+(issue #1083). A native extension needs no process boundary, but the
+program has to trust it completely.
 
 ### 21.5.4 Native extensions
 
-Sometimes std has no operation a program needs, and a helper process is too
-slow for frequent small calls or too coarse for a typed interface to a
-library. A **native extension** (issue #1083) supplies that interface inside
+Sometimes std has no operation a program needs, and a helper process, with
+a round trip through a pipe for every call, does not suit frequent small
+calls or a typed interface to a library. A **native extension** (issue #1083) supplies that interface inside
 the program's process. The package declares its natives in its own module;
 it does not add declarations to std. Here is part of imagekit's
 `src/native.ok`:
@@ -510,9 +512,9 @@ paths to Okkama. `blade run --no-native` skips both native builds and
 loading. Adding a dependency alone grants no permission to load its code.
 
 **An extension from scratch.** The Rust SDK, `okkama-ext`, turns ordinary
-Rust functions into natives. It is not on crates.io yet: a crate depends on
-it by path, in a checkout of the Okkama repository at the release tag (here
-`v0.6.8`). A minimal library is one `cdylib` crate:
+Rust functions into natives. It is published on crates.io, so a crate names
+it as `okkama-ext = "0.1.0"`; a checkout of the Okkama repository at a
+release tag works too, by path. A minimal library is one `cdylib` crate:
 
 ```toml
 # native/Cargo.toml
@@ -525,7 +527,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+okkama-ext = "0.1.0"
 ```
 
 ```rust
@@ -556,8 +558,8 @@ state types (none here) and writes the descriptor the host reads.
 `cargo build --release` in `native/` leaves the library in
 `target/release/`: `libgreet.dylib` on macOS, `libgreet.so` on Linux.
 
-`okkama ext declare` reads that descriptor, calling nothing, and prints a
-module to start from:
+`okkama ext declare` loads the library, reads that descriptor without calling
+any of its natives, and prints a module to start from:
 
 ```sh
 $ okkama ext declare native/target/release/libgreet.dylib > greet.ok
@@ -632,9 +634,9 @@ cancellation requires its cooperation. The playground and restricted runs
 refuse extensions. For code that may crash or needs isolation, use a port
 (Section 21.5.3) and operating-system isolation.
 
-**The price.** A call costs about as much as a std native call, plus the
-work the library does. Strings, byte arrays and other data still incur
-copies at the boundary; this is not a promise of free bulk transfer.
+**The price.** A call crosses the same boundary as a std native call: the
+library receives values for the length of the call and gives values back,
+and holds nothing of the program's once the call has returned.
 Ports pay for communication between processes and keep failures separate;
 extensions save that communication and give up that separation. For
 writing an extension in C or Rust, its interface and packaging, see
@@ -649,7 +651,7 @@ A program run by `okkama run` may use every native. A host running plug-ins or u
 | `Fs` | files, directories, file snapshots, SQLite databases |
 | `Net` | sockets, TLS, PostgreSQL |
 | `Process` | child processes, and the process workers of Chapter 20 |
-| `Env` | environment variables, users and groups, host facts, the local time zone |
+| `Env` | environment variables, users and groups, host facts, the preferred languages, the system's certificates |
 | `Clock` | wall and monotonic clocks, sleeping |
 | `Random` | secure random bytes |
 | `Terminal` | the controlling terminal and standard input |
@@ -709,6 +711,6 @@ and each native must respect the host’s policy.
 
 ## 21.9 What this design costs
 
-The narrow native boundary costs copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
+The narrow native boundary can cost copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
 
 The design gives a short answer to “what can this program do”: the natives its imports reach, filtered by the groups its host allows.

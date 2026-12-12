@@ -3,31 +3,49 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: 19 July 2026 — Okkama 1.0 implementation line
-Companion documents (okkama-docs): `docs/okkama-spec-11072026.md` (language
-specification), `docs/okkama-grammar-1.0.md` (EBNF grammar),
-`docs/okkama-llm-context-1.0.md` (code-generation context pack). Where any of
-them disagrees with the implementation, the implementation is right.
+Edition: Okkama 0.8.0, the first stable release. An even minor version (0.8,
+0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,
 explains *why* Okkama is shaped the way it is, and walks through every part of
 the language: its philosophy, types, objects, roles, and constructs. Where the
 book and the implementation disagree, the implementation is right: the
 compiler and runtime in `okkama-rs/crates/`, the standard library in `std/`,
-and the executable conformance cases in `conformance/cases/`.
+and the executable conformance cases in `conformance/cases/`. Every rule with
+its reason is in [the Okkama Bible](OkkamaBible/OkkamaBible.md); a shorter
+first look is [the tour](tour.md).
 
-## Rust toolchain commands
+**About the examples.** A code block that starts with `module` is a complete
+program: it compiles and runs as shown, or fails with the diagnostic its text
+names. Other blocks are fragments of a program. Most of them are checked
+inside a generated module (`docs/tools/book_examples.py` runs every block of
+both editions); the rest are illustrative, such as signatures shown alone.
+
+## Getting started
+
+Install Okkama from a release package or from source as
+[the install guide](install.md) describes, then:
 
 ```sh
-okkama run test.ok
-okkama build test.ok -o out.spb
-sparrow out.spb
+blade new hello && cd hello       # a project: blade.toml and src/main.ok
+okkama src/main.ok                # run it (short for `okkama run src/main.ok`)
+okkama -t src/main.ok             # run its `test` blocks
 ```
 
-`run` executes source on Sparrow (JIT) by default, including inline tests
-with `run -t`. Sparrow is the only Okkama engine (#584); the IR interpreter
-was removed, and the JVM backend was removed in 0.6.0 (#585;
-0.5.8 is the last release with it).
+The commands of the toolchain:
+
+```sh
+okkama run test.ok                # compile and run on Sparrow (JIT)
+okkama run -t test.ok             # run the module's tests
+okkama check test.ok              # report every compile-time error
+okkama build test.ok -o out.spb   # compile to Sparrow bytecode
+sparrow out.spb                   # run the bytecode (also `okkama exec out.spb`)
+```
+
+`okkama help` lists the rest: `fmt`, `lint`, `man`, `repl`, `lsp`, `env`,
+`agents` and the inspection commands `tokens`, `ast` and `ir`. Programs run on
+Sparrow Tweed: Sparrow is Okkama's only engine, and Tweed is the name of its
+current release.
 
 `okkama repl` is an interactive session (#588). Enter statements, expressions,
 declarations (`object`, `enum`, `role`) or imports; a trailing expression's
@@ -52,11 +70,12 @@ okkama> total + 2
 - **Terminal input:** the arrows move the cursor and walk the history
   (`~/.okkama_history`), and Ctrl-R searches it. Without a terminal, stdin is
   read line by line, so scripts can be piped in.
-`build` emits Sparrow
-bytecode, the only target; the `sparrow` binary runs `.spb` on the Sparrow runtime (its current
-version, since 0.6.0, is called Tweed). `sparrow check out.spb` verifies without execution.
-See the [Rust implementation guide](../okkama-rs/README.md) for building the
-tools and current runtime coverage.
+
+`build` emits Sparrow bytecode, the only target, and beside it `out.spb.map`,
+the source places of its instructions, from which `okkama exec` draws the
+stack of a failure. `sparrow check out.spb` verifies a file without running
+it. See the [Rust implementation guide](../okkama-rs/README.md) for building
+the tools.
 
 Sparrow can bound a run, for untrusted programs or services (`okkama exec`,
 `okkama run`, `sparrow run`). Every budget is
@@ -233,6 +252,7 @@ and version, and the combined module may declare at most one `main`.
 Every Okkama source file starts with a module declaration, and every
 executable module declares `main`:
 
+<!-- check: run exit=42 -->
 ```okkama
 module app v1.0.0;
 
@@ -249,7 +269,8 @@ Rules to remember:
 - The version is optional (`module app;`); when present it must be spelled
   `vMAJOR.MINOR.PATCH`. Modules of a blade project declare none: their
   version is set in `blade.toml`.
-- Executable modules must declare `main()`. Library modules may omit it.
+- Executable modules must declare `main()`. Library modules may omit it;
+  `okkama run` on a module without `main` is a compile error.
 - Only *declarations* are allowed at module scope: objects, roles, enums,
   constants, native declarations, test blocks, module-level caps and the
   entry point `main`. Every other action belongs to an object (`Only main()
@@ -275,6 +296,7 @@ statement's value remains the result in actions, `main`, branches and blocks.
 
 ### 2.2 A real program
 
+<!-- check: run -->
 ```okkama
 module app v1.0.0;
 
@@ -315,6 +337,7 @@ Everything essential about Okkama is already visible here:
 
 Okkama supports line comments and (non-nesting) block comments:
 
+<!-- check: decls -->
 ```okkama
 // a line comment runs to the end of the line
 
@@ -362,6 +385,7 @@ design review.
 
 The runtime-supported literals are:
 
+<!-- check: fragment -->
 ````okkama
 10          // int
 3.14        // float
@@ -383,6 +407,7 @@ a trailing lone backslash are lexer errors.
 
 Three backticks provide a fenced raw spelling for the same `string` type:
 
+<!-- check: body -->
 ````okkama
 let document = ```
 {
@@ -439,6 +464,7 @@ strict category checking for built-in values: `int`, `float`, `rat` and
 `byte` never mix, and the compiler rejects every place where they would. The public type
 spellings you can write in source are:
 
+<!-- check: fragment -->
 ```okkama
 int          // integer
 byte         // integer restricted to 0..255, a distinct category
@@ -522,11 +548,14 @@ Use `T(value)` for one primitive value and `@T(...)` for an immutable array.
 The supported targets are `int`, `float`, `byte`, and `string`; a scalar
 cast also has `char`:
 
+<!-- check: body -->
 ```okkama
 let label is string = string(101);        // "101"
 let whole is int = int(-3.9);             // -3
+let fraction is float = float(101);       // float
+let octet is byte = byte(112);            // byte
 let packet = @byte(122, 11, 22);           // @byte
-let singleton = @byte(112);               // one-element @byte
+let one = @byte(112);                     // one-element @byte
 let empty = @byte();                      // typed empty @byte
 let labels = @string(101, byte(2), true);  // ["101", "2", "true"]
 ```
@@ -560,17 +589,22 @@ back. Failures use the runtime type-error channel, not nominal `Error` values.
 
 `int("101")` does not parse text; `@byte("abc")` does not encode text;
 `@byte([1, 2])` does not spread arrays. Ranges are not expanded, `any` is not
-unboxed, and object methods are not invoked. Existing cast methods share these
-rules, including range checks; byte also supports `.float()`. Ordinary literals
+unboxed, and object methods are not invoked. For an existing array use an
+explicit `map`:
+
+<!-- check: body -->
+```okkama
+let source is @int = [1, 2, 3];
+let packet is @byte = source.map() -> item { byte(item); };
+```
+
+Existing cast methods share these rules, including range checks; byte also supports `.float()`. Ordinary literals
 and typed boundaries retain strict type checks without implicit casts.
 Bare primitive calls take precedence over same-named locals; native declarations
 cannot reuse these four names. Member methods retain ordinary action dispatch.
 The two-argument `rat(numerator, denominator)` constructor is unchanged.
 
-Run primitive-casts.ok (okkama-docs `examples/primitive-casts.ok`) for a complete example.
-The [specification](okkama-spec-11072026.md#661-primitive-cast-calls-and-array-casts)
-has the full conversion table; the compiler's behaviour described here is the
-reference where they differ.
+Chapter 5.7 of the Bible ("Conversions") gives the reasons behind these rules.
 
 ### 5.2 `rat` — an exact rational
 
@@ -602,6 +636,7 @@ These conversions are required when strict equality needs aligned categories:
 exists for binary data — file contents, network payloads, raw paths — and it
 is deliberately *not* a small `int`:
 
+<!-- check: body -->
 ```okkama
 let zero is byte = byte(0);
 let maximum is byte = byte(255);
@@ -654,6 +689,7 @@ decimal literals (`0x8000_0000_0000_0000` is 2^63); `_` is allowed only
 between digits. Bitwise `int` operands must fit signed 64-bit range, so
 `0x8000_0000_0000_0000 & 1` fails at run time. These rules do not redefine overflow for ordinary arithmetic.
 
+<!-- check: body -->
 ```okkama
 let enabled = 0b1010 | (1 << 2);        // 14
 let cleared = enabled & ~(1 << 2);     // 10
@@ -670,8 +706,7 @@ width. `rotate_left(count)`, `rotate_right(count)`, `reverse_bits()`, and
 like shifts. `swap_bytes()` reverses eight bytes for `int` and leaves `byte`
 unchanged. Arguments are positional only; the receiver is never modified.
 
-See Section 11.1 for precedence and evaluation, and the
-[bitwise guide (Russian)](bitwise-guide.md) for the complete contract.
+See Section 11.1 for precedence and evaluation.
 
 ## Chapter 6. Strings and Characters
 
@@ -680,6 +715,7 @@ value. They are separate categories: `'a' == "a"` is a compile-time error.
 
 Strings concatenate with `+`, and only with other strings:
 
+<!-- check: error "Operator + cannot be applied to string and int" wrap=body -->
 ```okkama
 "foo" + "bar";   // "foobar"
 "n = " + 1;      // compile-time error: no implicit stringification
@@ -690,6 +726,7 @@ no interpolation in 1.0.
 
 Portable builtin behaviors are available on every string (Chapter 10):
 
+<!-- check: body -->
 ```okkama
 "héllo".length();      // 5 — counts Unicode code points, not bytes
 "hello".slice(1, 3);   // "el" — end-exclusive, code-point indexed
@@ -711,6 +748,7 @@ A `char` is one code point. `"Жук".characters()` is the `@char` of a string,
 text, and `char(1046)` the character back — a value outside the Unicode scalar
 values (above `0x10FFFF` or a surrogate) is a runtime error:
 
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
 ```okkama
 for "Жук".characters() -> letter {
     out.writeln(letter.string() + " " + letter.code().string());
@@ -757,6 +795,7 @@ spell or store that value; it is not a language-level null.
 
 ### 8.1 Arrays
 
+<!-- check: body -->
 ```okkama
 let xs = [1, 2, 3];
 let typed is @int = [1, 2, 3,];   // trailing comma allowed
@@ -775,6 +814,7 @@ let empty = [];
 
 Map literals use **brackets**, not braces, and the keys are *expressions*:
 
+<!-- check: body -->
 ```okkama
 let prices is %string:int = ["apple": 120, "pear": 140];
 let empty_map = [:];
@@ -802,14 +842,19 @@ let empty_map = [:];
   `2 / 4` are one key, and `keys()` orders rat keys by value. Numeric
   categories never mix, so `%rat:int` takes no `int` key — write `1.rat()`
   (#296).
+- An **enum** is a key. A payload-free enum always is; an enum with payloads
+  (a *variant*, `Maybe<T>`, `Presence<T>` and error enums included) is one
+  when every payload of every case is a key type, recursively (#289):
+  `[Reading.value(1): "one"]`, `%Maybe<int>:string`. Variant keys compare by
+  case and payloads, and `keys()` orders them by the order the cases are
+  declared in, then by their payloads.
 - A **value object** is a key when every field is a scalar (`byte`
-  included), a plain enum or another such object, and it has no `destroy`
-  block and no capabilities. A plain enum is one without payloads, type
-  parameters or `is Error`; an enum with payloads cannot be a key, directly or
-  as a field, even when the case in hand has no payload. Objects are immutable, so a key compares by its fields
-  exactly like `==`, and `keys()` orders object keys field by field in
+  included), a key enum or another such object, and it has no `destroy`
+  block and no capabilities. Objects are immutable, so a key compares by its
+  fields exactly like `==`, and `keys()` orders object keys field by field in
   declaration order:
 
+  <!-- check: mixed decl="enum Suit = (hearts, spades);" -->
   ```okkama
   object Card {
       has rank is int;
@@ -829,6 +874,7 @@ let empty_map = [:];
   passed on to a key parameter (`Wrap<U> { has inner is Index<U>; }`) is one
   as well. The compiler checks it:
 
+  <!-- check: error "Generic parameter \"T\" for object \"Index\" is a map key" wrap=mixed -->
   ```okkama
   object Index<T> {
       has entries is %T:int;
@@ -850,6 +896,7 @@ let empty_map = [:];
 
 Arrays and maps of exactly the same type combine with `+` and `-`:
 
+<!-- check: body -->
 ```okkama
 let all = [1, 2] + [3] + [4, 5];          // [1, 2, 3, 4, 5]
 let rest = [1, 2, 3, 2] - [2];            // [1, 3]: every equal element goes
@@ -881,6 +928,7 @@ first boundary establishes its type.
 
 ### 8.4 Ranges
 
+<!-- check: fragment -->
 ```okkama
 1..5     // exclusive: 1, 2, 3, 4
 1..=5    // inclusive: 1, 2, 3, 4, 5
@@ -902,22 +950,54 @@ first boundary establishes its type.
 - objects compare by concrete type and all declared fields, including
   private ones; the value a `once let` keeps is not a field and does not take
   part;
-- runtime-owned effect capabilities compare by intrinsic state identity;
-  detached BarrierState snapshots compare their four observed coordinates;
-- Futures and action values compare by handle identity without running them.
-  Aliases remain equal after completion; separate invocations, closures and
-  independently obtained bound references are distinct;
+- variants compare by case and payload. Against an explicit enum constructor
+  the comparison is directed by it, on either side: `x == Payment.pending`,
+  `m == Maybe.none` or `Maybe.none == m` compares the case only, and `x == Shape.circle(1.0)`
+  compares the case and then that case's fields, so the payloads of other
+  cases need not be comparable. A binding, a constant or a call is not a
+  constructor;
+- runtime-owned capabilities (`Cell`, `Atomic`, channel endpoints) compare by
+  identity; Futures and action values compare by handle identity without
+  running them. Aliases remain equal after completion; separate invocations,
+  closures and independently obtained bound references are distinct;
 - elements and fields compare exactly as they would on their own: a `float`
   numerically at any depth, so `[-0.0] == [0.0]` is `true`, as `-0.0 == 0.0`
   is. `contains`, `index_of` and array `-` use the same equality;
 - operands of different types are a compile-time error (`Cannot compare
   @int and @float`), never `false`.
 
+Some values do not compare at all (#1348–#1350). A value of a **role** type
+has no `==`: a consumer that receives a `Pricing` must not observe the fields
+of whatever object stands behind it. The same holds for `any`, caps and opaque
+native handles, and for anything that holds one at a statically visible depth
+— an object field, an array element, a map value, a variant payload, a generic
+argument. The message names the path to the leaf:
+
+<!-- check: decls -->
+```okkama
+role Pricing { price() is int; }
+
+object Order {
+    has pricing is Pricing;
+    Order(:pricing);
+}
+
+// order == other    → Cannot compare Order and Order: Order.pricing → Pricing is a role
+```
+
+The rule covers every place that compares: `contains`, `index_of`, array `-`,
+`test.is` and `test.isnt`, value patterns in `match`, and
+`Atomic.compare_and_replace`. Compare what the role declares instead:
+`a.price() == b.price()`. A generic object or enum whose body compares a `T`
+requires a comparable argument wherever it is specialized: `Atomic<T>` itself
+takes any `T`, but a call of `compare_and_replace` needs a comparable one.
+
 ## Chapter 9. The Top Type `any`
 
 `any` is the explicit top type — a transport boundary for heterogeneous APIs,
 *not* a switch to dynamic typing:
 
+<!-- check: body -->
 ```okkama
 let value is any = 42;
 let values is @any = [1, "two", 3.0];
@@ -929,8 +1009,8 @@ The rules:
 - Any ordinary concrete value may cross into a declared `any` boundary; it is
   stored as an **opaque immutable box** that remembers its concrete category.
 - `any` is *never* implicitly assignable back to a concrete type, even when
-  the hidden value has exactly that type. (Explicit narrowing syntax is a
-  future feature.)
+  the hidden value has exactly that type. There is no narrowing syntax;
+  Section 31.2 discusses one.
 - Okkama code may **pass, store, return, unpack, and iterate** boxed
   values — but may not *inspect* them: arithmetic, comparison, boolean logic,
   ranges, member access, calls, indexing, use as a map key, and `match` on an
@@ -962,8 +1042,9 @@ with a small portable set of immutable behaviors. This is language semantics
 (a fixed table in the compiler), not host method lookup and not a native
 provider.
 
-Runtime-supported today:
+Supported:
 
+<!-- check: body pre="let prices is %string:int = [\"apple\": 120];" -->
 ```okkama
 [1, 2, 3].size();            // 3
 [1, 2, 3, 4].slice(1, 3);    // [2, 3]        end-exclusive
@@ -1108,6 +1189,7 @@ decide the result.
 
 ### 11.4 Calls
 
+<!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
 ```okkama
 cash.total();
 cash.add_bonus(10);
@@ -1135,6 +1217,7 @@ cash.add_bonus(bonus: 10);
 
 ### 11.5 Indexing with fallback
 
+<!-- check: body decl="enum Missing is Error = (item(name is string));" pre="let xs = [1, 2, 3];\nlet prices is %string:string = [\"apple\": \"green\"];\nlet name = \"apple\";" -->
 ```okkama
 xs[2];
 prices["apple"];
@@ -1152,6 +1235,7 @@ only on the missing path.
 `if` is an expression when both branches are present; branches are blocks and
 the branch's last statement is its value:
 
+<!-- check: body pre="let ready = true;\nlet n = 3;" -->
 ```okkama
 let value = if ready { 1; } else { 0; };
 let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
@@ -1163,6 +1247,7 @@ all branches produce one type.
 When each branch is a single expression, the compact form spells the same
 `if` with colons:
 
+<!-- check: fragment -->
 ```okkama
 let x = if ready: 1 else: 0;
 let label = if active: "Active" else: "Inactive";
@@ -1188,6 +1273,7 @@ match statement (Chapter 12).
 
 ### 12.1 `let`
 
+<!-- check: body -->
 ```okkama
 let x = 10;           // inferred
 let y is int = 10;    // checked against the declared type
@@ -1204,6 +1290,7 @@ let y is int = 10;    // checked against the declared type
 A bare `name = expr;` (no `let`) rebinds an existing local instead of
 declaring a new one:
 
+<!-- check: fragment -->
 ```okkama
 let counter = Counter(value: 0);
 counter = counter.increment();
@@ -1224,8 +1311,7 @@ concrete object (`LinkedList<T>`) that `^` cannot express, since `^` can only
 stage a copy of the *same* receiver's own fields — does not make `List<T>`
 rebind-eligible. Eligibility is an explicit per-action opt-in by the type's
 author (`is ^Type`, Chapter 19), not something inferred from return-type
-shape; see `docs/todo/local-rebinding-22072026.md` for the earlier, broader
-rule that was tried and reverted. A plain scalar, array, map, or enum never
+shape. A plain scalar, array, map, or enum never
 qualifies either way — `let n = 1; n = 2;` stays illegal; a value that must
 change in synchronous code lives in a `Cell` (Section 19.1).
 
@@ -1235,6 +1321,7 @@ actually declared the name, even from a nested scope — the motivating case
 is accumulating across loop iterations, where each iteration runs in its own
 fresh child scope:
 
+<!-- check: mixed -->
 ```okkama
 object Counter {
     has value is int;
@@ -1263,6 +1350,7 @@ for any other name, including a same-named constructor parameter or a
 A bare block is a statement, creates a nested environment, and its bindings
 do not leak:
 
+<!-- check: body -->
 ```okkama
 {
     let local = 1;
@@ -1271,6 +1359,7 @@ do not leak:
 
 ### 12.3 `if` statements
 
+<!-- check: body pre="let a = false;\nlet b = true;" -->
 ```okkama
 if a {
     1;
@@ -1285,6 +1374,7 @@ The condition must be `bool`. `else if` chains are supported.
 
 ### 12.4 `match`
 
+<!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->
 ```okkama
 match status {
     case Status.ready {
@@ -1312,10 +1402,29 @@ match status {
   (`Duplicate variant pattern`), a literal value listed twice
   (`Duplicate case pattern`), and an `else` after cases that already cover every
   value of an enum or `bool` (`Unreachable else: the cases already cover every
-  value`).
+  value`). A `match` on a `bool` whose cases are `true` and `false` needs no
+  `else`.
+- A case may end with a **guard**, `case P if cond` (#1242). The condition is
+  a `bool`, read after the pattern matched and with its bindings; when it is
+  false, matching goes on with the next case. A guarded case never counts
+  toward covering the subject, and a guard cannot `await`. `case _ if cond` is
+  a guarded remainder, so a scalar `match` reads its subject in the guard:
+
+  <!-- check: body pre="let n = -3;" -->
+  ```okkama
+  let sign = match n {
+      case 0: "zero";
+      case _ if n < 0: "negative";
+      case _: "positive";
+  };
+  ```
+
+  Patterns inside payloads — nested variants, literals, guards on variant
+  cases — are in Section 24.1.
 
 ### 12.5 `for`
 
+<!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
 ```okkama
 for users -> user {
     user.name();
@@ -1336,6 +1445,7 @@ User-defined collections expose an immutable cursor. The two roles live in
 `collections/iteration` (`import "collections/iteration" take Cursor,
 Iterating;`):
 
+<!-- check: decls -->
 ```okkama
 role Cursor<T> {
     available() is bool;
@@ -1359,6 +1469,7 @@ exception. Consumable I/O streams are deliberately a separate protocol.
 A consumable source — a file, a socket, anything that is read as it goes —
 does `Batching<T>` from the same module (#465):
 
+<!-- check: decls -->
 ```okkama
 role Batching<T> {
     batch() is @T;      // the next batch; [] when the source is exhausted
@@ -1369,9 +1480,9 @@ role Batching<T> {
 and asks again until a batch is empty. `next`, `last`, `return` and `defer`
 behave as in any `for`; `last` does not ask for another batch, and an empty
 source runs no body. The protocol is nominal, like `Iterating<T>`, and a
-source that does both is walked in batches. It exists for speed: a cursor costs
-an object and three role calls per item, while a batch costs one call per batch
-and the array loop per item, about ten times less. `file.text()`
+source that does both is walked in batches: a cursor costs an object and three
+role calls per item, a batch one call per batch and the array loop per item.
+`file.text()`
 hands out lines and `file.binary()` bytes this way, with the batch made by the
 runtime.
 
@@ -1399,13 +1510,14 @@ Inside an async action, use `for await stream -> item { ... }` to consume
 `.some(item)` runs the body and `.none` ends the loop. `next`, `last`, `return`
 and `defer` keep their usual behavior. The loop does not implicitly close the
 stream: register `defer stream.close()` when you own it. This is a statement,
-not a value-producing loop. See [contract and examples](for-await.md).
+not a value-producing loop.
 
 ### 12.6 `loop`
 
 `loop` is an unbounded loop and an expression. Its result is supplied
 explicitly by `last value`:
 
+<!-- check: fragment -->
 ```okkama
 integer() is int {
     loop {
@@ -1431,6 +1543,7 @@ error because a variable cannot be initialized with no value.
 
 ### 12.7 `next` and `last`
 
+<!-- check: fragment -->
 ```okkama
 next;                  // skip to the next iteration
 last;                  // exit the loop
@@ -1443,6 +1556,7 @@ last result if done;   // the result is lazy when the condition is false
 Postfix `if` also works on ordinary expression statements, `return` and
 `throw`:
 
+<!-- check: fragment -->
 ```okkama
 counter.bump() if enabled;
 return found if done;          // leave the action with a value
@@ -1471,6 +1585,7 @@ Arrays, ranges, typed maps, and objects nominally implementing the standard
 written with a dedicated block syntax. `map`, `filter` and `reduce` walk the
 whole source eagerly; `any`, `all` and `find` stop early (below):
 
+<!-- check: body pre="let values = [1, -2, 3];" -->
 ```okkama
 let doubled = values.map() -> value {
     value * 2;
@@ -1487,6 +1602,7 @@ let total = values.reduce(0) -> accumulator, value {
 
 They chain naturally:
 
+<!-- check: body pre="let values = [1, -2, 3];" -->
 ```okkama
 let total = values
     .filter() -> value { value.greater(0); }
@@ -1497,6 +1613,7 @@ let total = values
 The `-> bindings { ... }` part belongs to its call like a further member
 call, so a functional expression is an ordinary operand:
 
+<!-- check: fragment -->
 ```okkama
 let shipped = base + orders.reduce(0) -> sum, order { sum + order.count(); };
 if names.filter() -> name { name == wanted; }.size() > 0 { ... }
@@ -1528,6 +1645,7 @@ Semantics:
   objects; not maps). Later items are not visited, so a block with effects
   stops with them; an empty source gives `false`, `true` and `Maybe.none`:
 
+  <!-- check: fragment -->
   ```okkama
   let late = orders.any() -> order { order.overdue(); };
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
@@ -1544,6 +1662,7 @@ Semantics:
   such as `acc.size()`, a call, a capture) keeps the copying `+`; a map
   accumulator grows in place from `[:]` by literal entries:
 
+  <!-- check: body pre="let n = 3;\nlet words = [\"a\", \"bb\"];" -->
   ```okkama
   let squares = (1..=n).reduce(@int()) -> acc, i { acc + [i * i]; };
   let lengths is %string:int = words.reduce([:]) -> acc, w { acc + [w: w.length()]; };
@@ -1565,6 +1684,7 @@ cross their ordinary public action and generic return boundaries.
 An identity map with a direct target is the general linear materialization
 idiom for a custom collection:
 
+<!-- check: body pre="let values = [1, 2];" -->
 ```okkama
 let materialized is @int = values.map() -> value { value; };
 ```
@@ -1597,6 +1717,7 @@ clean up.
 
 ### 14.1 `confirm`
 
+<!-- check: body decl="enum Invariant is Error = (broken);" pre="let condition = true;" -->
 ```okkama
 confirm condition;                             // uncatchable on failure
 confirm condition else throw Invariant.broken; // expected typed failure (an error enum case)
@@ -1617,6 +1738,7 @@ written in parentheses: `confirm size >= (pair[5] else 0) else throw …;`.
 The preferred way to declare errors is an **error enum**: an enum marked
 `is Error` whose cases are the failures and whose payloads carry context.
 
+<!-- check: error "DbError.query(\"select 1\", 42)" wrap=mixed -->
 ```okkama
 enum DbError is Error = (
     connection(host is string),
@@ -1649,6 +1771,7 @@ throw DbError.query("select 1", 42);
 - An error enum value converts to `Error`; uncaught, it reports
   `DbError: DbError.query("select 1", 42)`.
 
+<!-- check: fragment -->
 ```okkama
 throw DbError.closed;
 throw;                  // rethrow — lexically inside a catch body only
@@ -1668,6 +1791,7 @@ participates in catch matching.
 
 ### 14.3 `try` / `catch`
 
+<!-- check: fragment -->
 ```okkama
 let message is string = try {
     operation();
@@ -1697,6 +1821,7 @@ Rules:
 - Instead of a binding, a clause may list **patterns**: error enum cases and
   error types.
 
+  <!-- check: fragment -->
   ```okkama
   try { repo.find(id); }
   catch RepoError.missing(missing_id) { report(missing_id); }   // one case, payload bound
@@ -1738,6 +1863,7 @@ helper rather than an explicit wrapper constructor.
 For a cause that must travel as an ordinary application value, make it a
 payload: an error enum may carry another error enum.
 
+<!-- check: fragment -->
 ```okkama
 enum InvoiceError is Error = (unpaid(id is string), storage(cause is DbError));
 
@@ -1761,6 +1887,7 @@ original failure and the `catch` rules do not change.
 
 ### 14.5 `try?` and `try!`
 
+<!-- check: fragment -->
 ```okkama
 let rows = try? db.query(sql) else 0;       // Maybe<int>, then a fallback
 let text = match try? fetch(url) {
@@ -1790,6 +1917,7 @@ let config = try! Config.parse(source);     // "cannot fail" → panic if it doe
 
 ## Chapter 15. `defer`
 
+<!-- check: fragment -->
 ```okkama
 defer cleanup();
 ```
@@ -1830,7 +1958,6 @@ execution never leaves the scope.
 
 The conformance cases `conformance/cases/L07-errors-cleanup-and-lifetimes/defer.*`
 and the cancellation cases under `L08-async-and-concurrency` pin this behaviour.
-See also [async cleanup](async-guide.md).
 
 ---
 
@@ -1840,6 +1967,7 @@ See also [async cleanup](async-guide.md).
 
 ### 16.1 Declaring an object
 
+<!-- check: decls -->
 ```okkama
 object Cash {
     has digit is int;
@@ -1869,6 +1997,7 @@ only through `self`.
 
 `has` is the **only** way to declare object state:
 
+<!-- check: fragment -->
 ```okkama
 has digit is int;              // required: must be bound by construction
 has cents is int = 0;          // optional: default value
@@ -1905,14 +2034,20 @@ something derived from state, the object exposes a *behavior* (`total_cents()`)
 
 An object may declare a named contract of synchronous computed fields:
 
+<!-- check: decls -->
 ```okkama
-cap BusinessCard {
-    full_name is string { given_name + " " + family_name; }
+object Customer {
+    has given_name, family_name is string;
+    Customer(:given_name, :family_name);
+    cap BusinessCard {
+        full_name is string { given_name + " " + family_name; }
+    }
 }
 ```
 
 A cap may also be declared at module scope for an object owned by that module:
 
+<!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```okkama
 cap Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
@@ -1965,8 +2100,7 @@ promise. Other full references retain their capabilities.
 
 Object views and `#projected` have been removed. Roles keep their
 separate contracts. Objects and caps compile like everything else;
-`okkama ir FILE.ok` shows how a cap is lowered. See the working example (okkama-docs `examples/object-caps.ok`) and
-[full guide](object-caps-0.0.1-ru.md).
+`okkama ir FILE.ok` shows how a cap is lowered.
 
 ## Chapter 17. Constructors
 
@@ -1976,6 +2110,7 @@ Every object must declare at least one constructor. Constructors are never
 generated from `has` fields — an object without one is a registration error
 even if never constructed. A stateless object still writes one:
 
+<!-- check: decls -->
 ```okkama
 object Marker {
     Marker() {}
@@ -1989,6 +2124,7 @@ construction block: `Cash { digit = 1; }` is a syntax error.
 
 A full constructor has typed parameters and a body of field binds:
 
+<!-- check: fragment -->
 ```okkama
 Cash(value is int) {
     self.digit = value;
@@ -2018,6 +2154,7 @@ Keep constructors focused on binding, simple normalization and explicit
 An object may expose selected typed fields as a **named-only** construction
 allow-list:
 
+<!-- check: mixed -->
 ```okkama
 object Member {
     has name is string;
@@ -2044,6 +2181,7 @@ let member = Member(name: "Alice", id: 7);
   body runs and may initialize unlisted required fields or deliberately
   overwrite a bound one:
 
+<!-- check: fragment -->
 ```okkama
 Member(:id, :name) {
     self.internal = id + 1;
@@ -2062,6 +2200,7 @@ Member(:id, :name) {
 A full constructor may declare one variadic parameter as its unique final
 parameter, exactly like a variadic action tail (Chapter 18):
 
+<!-- check: decls -->
 ```okkama
 object Min<T> {
     has first is T;
@@ -2088,6 +2227,7 @@ object Min<T> {
 
 ### 17.5 Constructor validation
 
+<!-- check: decls -->
 ```okkama
 enum InvalidScore is Error = (negative(value is int));
 object Score {
@@ -2132,6 +2272,7 @@ and `L12-cross-feature-adversarial/constructor-nested-resource-failure`.
 The `#projected` directives, their aliases and prefix projections have been
 removed. Taking an object's result is an ordinary action call:
 
+<!-- check: mixed -->
 ```okkama
 object Celsius {
     has degrees is float;
@@ -2154,6 +2295,7 @@ unwrapping.
 
 Actions define behavior:
 
+<!-- check: fragment -->
 ```okkama
 total_cents() is int {
     digit * 100 + cents;
@@ -2210,6 +2352,7 @@ Anonymous actions cannot be async; an action that awaits is a named `async` acti
 
 Explicit receiver result:
 
+<!-- check: fragment -->
 ```okkama
 touch() is Cash {
     self;
@@ -2228,6 +2371,7 @@ return `[1, 2]` to return one array. The declared result type is still checked.
 Implicit final-expression results remain supported. The module entry point
 can return only an `int` in `0..255`; other actions follow their declared types.
 
+<!-- check: fragment -->
 ```okkama
 first_positive(values is @int) is int {
     for values -> value {
@@ -2260,13 +2404,13 @@ Async actions support `return await task;` and await deferred cleanup before
 settling their Future. Cancellation while awaiting a return expression also
 unwinds cleanup. Cancellation requested during deferred cleanup is delivered
 after that cleanup completes, before any result escapes; the Future stays
-pending meanwhile. See runnable example (okkama-docs `examples/return-defer.ok`) and the
-implementation checklist.
+pending meanwhile.
 
 ### 18.2 Hidden actions
 
 `hidden` before an action keeps it out of the object's public contract:
 
+<!-- check: decls -->
 ```okkama
 object Cash {
     has digit is int;
@@ -2317,6 +2461,7 @@ resolution is uniform): `Action "secret" on object "Cash" is hidden`.
 Actions overload by arity **and** parameter types. A variadic tail counts
 as one parameter, and `...int` is a different type from `int`:
 
+<!-- check: fragment -->
 ```okkama
 print(value is int) is int { 1; }
 print(value is string) is int { 2; }
@@ -2349,6 +2494,7 @@ Resolution:
    with an empty tail is ambiguous between `f(xs is ...int)` and
    `f(xs is ...string)`; declare `f()` to give it a meaning.
 
+<!-- check: fragment -->
 ```okkama
 total(values is ...int) is int { 0; }
 total(a is int) is int { a; }      // total(1) — this one; total(), total(1, 2) — the tail
@@ -2361,6 +2507,7 @@ Constructors use the same selection (17.2). Native functions do not overload.
 An action (or role signature) may declare one typed variadic tail after any
 fixed prefix:
 
+<!-- check: fragment -->
 ```okkama
 format(pattern is string, values is ...any) is string {
     let materialized is @any = values...;
@@ -2379,6 +2526,7 @@ format(pattern is string, values is ...any) is string {
   or as the final positional argument of another variadic action or full
   constructor:
 
+<!-- check: fragment -->
 ```okkama
 let checked is @int = values...;
 
@@ -2403,6 +2551,7 @@ type is rejected at the spread: `Constructor "Formatted" takes ...string; a
 spread of @any is not converted, so its elements must already be string`
 (#970).
 
+<!-- check: fragment -->
 ```okkama
 out.writeln("count: ", 5, ", ready: ", true);       // count: 5, ready: true
 out.writeln(Formatted("{} version {}", id, id.version()));
@@ -2410,6 +2559,7 @@ out.writeln(Formatted("{} version {}", id, id.version()));
 
 `name...` accepts an array or a real variadic binding and expands one level:
 
+<!-- check: body -->
 ```okkama
 let nums is @int = [1, 2, 3, 4, 5];
 let bytes = @byte(nums...);
@@ -2425,14 +2575,13 @@ their retained element type still supplies generic constructor evidence.
 An array-valued expression may be unpacked directly, for example
 `@byte(@int(1, 2)...);`. It evaluates once. Named, array-literal and return
 spread remain invalid.
-On the right of a stream write, `out <- @string(1, 2, 3)... <- endl;`
+On the right of a stream write, `out <- @string(1, 2, 3)... <- "\n";`
 writes `123` followed by a newline. The complete array expression evaluates
 once, then each element uses ordinary stream-source validation. An empty
 source makes no writes. Failure stops subsequent elements and chain sources;
 completed writes are not rolled back. Use parentheses for an awaited array:
 `out <- (await source.words())...;`. Postfix `...` already binds above `<-`.
-The same expansion rules hold across `await`. See the
-[array spread guide](array-spread.md) and runnable example (okkama-docs `examples/array-spread.ok`).
+The same expansion rules hold across `await`.
 
 ### 18.5 Anonymous actions and action-value types
 
@@ -2440,6 +2589,7 @@ An **anonymous action** uses the same declaration syntax as a named action,
 with the action name omitted. Its parameters are explicitly typed, and its
 result is mandatory, including `is void` for an effect-only action.
 
+<!-- check: body -->
 ```okkama
 let answer = () is int { 42; };
 let double = (value is int) is int { value * 2; };
@@ -2457,6 +2607,7 @@ the visible bindings referenced freely in the body, including nested actions.
 
 That environment makes anonymous actions lexical closures:
 
+<!-- check: body -->
 ```okkama
 let make_adder is (int) is (int) is int = (amount is int) is (int) is int {
     (value is int) is int { value + amount; };
@@ -2492,6 +2643,7 @@ values declared before them; use named object actions for recursion.
 
 The public type of an action value is its exact signature:
 
+<!-- check: fragment -->
 ```okkama
 () is int
 (int) is int
@@ -2503,6 +2655,7 @@ Each anonymous action declares its own immutable signature. A typed `let`,
 an object or role action parameter, or a declared action result checks that
 signature:
 
+<!-- check: mixed id=apply -->
 ```okkama
 object Apply {
     has input is int;
@@ -2525,6 +2678,7 @@ participate in overload selection; parameter/result variance is not added.
 
 Pass anonymous actions as ordinary arguments, including named arguments:
 
+<!-- check: mixed with=apply -->
 ```okkama
 Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 ```
@@ -2560,6 +2714,7 @@ time the statement runs, the value is computed and stored in a hidden slot of
 `self`; every later run on the same object reads the slot (#491). Objects are
 immutable, so a value that depends only on them stays right:
 
+<!-- check: decls decl="role Source { items() is @int; }" -->
 ```okkama
 object Stats {
     has source is Source;
@@ -2604,19 +2759,80 @@ successor (`^field = …`) starts with empty slots: its fields changed, so the
 old answers no longer hold. When the value throws, the slot stays empty and
 the next call computes again.
 
+### 18.7 Stubs: `...`
+
+`...` is a statement that stands for code not written yet, so a model and its
+contracts can be sketched before every action is implemented (#1402):
+
+<!-- check: run -->
+```okkama
+module shop;
+
+import "io/stdout" take Stdout;
+
+object Shop {
+    Shop();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}
+
+main() is int {
+    Stdout().writeln(Shop().price(true).string());
+    0;
+}
+```
+
+- **Where.** A stub stands wherever a statement does: an action, `main`, a
+  constructor, `destroy`, a successor action, an anonymous action, a test or a
+  fake. Its `;` follows the rule of an expression statement. It is not a
+  value, so where an expression is required it is a syntax error: `let x =
+  ...;`, `book(...);`, `defer ...;`, a compact `if` branch and a compact
+  `case p: ...;`.
+- **Checking.** A path that ends in `...` never completes normally, like one
+  that ends in `throw`, so the action may declare any result. The other
+  paths, the declaration and the rest of the program are checked as usual.
+- **Startup warnings.** Every launch (`okkama run`, `okkama exec`, `sparrow`)
+  first writes one line to standard error for each stub of the code it loads,
+  imported modules included, whether or not it can run:
+  `unimplemented at "main.ok" line 9`. `okkama run -t` also reports the stubs
+  of test and fake bodies. The warnings do not change the exit status, and a
+  built `.spb` keeps the list.
+- **Reaching one** is a panic with the same text at that site. Like any panic
+  it passes every `catch`, runs the `defer`s and destroys of the scopes it
+  leaves, and the run exits 1.
+
+The program above prints `10` and exits 0, after three warnings for the
+lines 9, 13 and 20.
+
 ## Chapter 19. Successor Actions and Immutability
 
 Objects are immutable after construction. The *only* way to express a state
 change is a **successor action** — an action whose return type is `^Type`:
 
+<!-- check: decls id=bottle19 -->
 ```okkama
+enum BottleError is Error = (already_opened);
+
 object Bottle {
     has opened is bool = false;
 
     Bottle() {}
 
     open() is ^Bottle {
-        confirm !opened else throw BottleAlreadyOpened();
+        confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
@@ -2645,6 +2861,7 @@ Semantics:
 **The result must be consumed.** Statically visible loss is a semantic error,
 because the caller would silently keep operating on stale state:
 
+<!-- check: error "Successor action result must be used" wrap=mixed with=bottle19 -->
 ```okkama
 let bottle = Bottle();
 bottle.open();               // error: successor result must be used
@@ -2654,6 +2871,7 @@ let saved = [opened];        // storing in an aggregate consumes it
 
 Successor actions chain, since each returns a real object:
 
+<!-- check: fragment -->
 ```okkama
 let closed = Bottle().open().close();
 let saved = [closed];
@@ -2697,6 +2915,7 @@ the transition will not happen. Runtime discard guards remain for dynamic cases.
 These checks concern language-level consumption, not persistence or business
 usefulness; they do not forbid using an already consumed object again.
 
+<!-- check: decls exit=2 -->
 ```okkama
 object Counter {
     has n is int;
@@ -2744,6 +2963,7 @@ A successor may be hidden: an internal transition that only the object's own
 actions call through `self`. It keeps the must-use obligation and cannot
 implement a role action:
 
+<!-- check: decls -->
 ```okkama
 object Door {
     has open is bool = false;
@@ -2765,6 +2985,7 @@ Some state is genuinely a variable: a running total, a parser's position,
 headers gathered while reading. `reduce` covers most accumulations; where it
 reads badly, `cell::Cell` is the one explicit mutable container:
 
+<!-- check: body decl="object Item { Item(); price() is int { 3; } }" pre="let items = [Item(), Item()];" -->
 ```okkama
 import "cell" take Cell;
 
@@ -2788,6 +3009,7 @@ total.value();
 
 ### 20.1 `destroy` blocks
 
+<!-- check: decls -->
 ```okkama
 object File {
     has path is string;
@@ -2824,6 +3046,7 @@ A resource whose cleanup must wait — flush a socket, let a server drain —
 declares `async destroy` (#154). It is awaited where its owner's scope ends,
 in the same reverse order, also on `return` and on a failure:
 
+<!-- check: fragment -->
 ```okkama
 object Connection {
     has socket is Socket;
@@ -2914,22 +3137,6 @@ owner at action startup; an unrelated action signalling its wait does not acquir
 that result. A valued `last resource;` transfers the reachable
 resource out of its loop; `last;` without a value keeps ordinary loop control.
 
-The runtime can omit ownership walks for a completed immutable object only when
-it has no destroy bodies or intrinsic state, and every actual field
-is already proven resource-free. Its detached field table is frozen before that
-proof is retained. Declared types alone are insufficient. Futures, actions,
-capability-bearing fields and uncertified host objects keep conservative traversal.
-
-A role or array cursor can retain this proof only for its entire certified
-origin. Selecting safe fields does not hide a resource in other fields. The
-wrapper metadata is fixed before retaining the proof; role access
-boundaries remain unchanged.
-
-The standard HTTP1 reader drains a separate supervision scope for each physical
-read. Its memoized result and cancellation remain intact, and it does not close
-the borrowed source. This bounds retained Future history; it does not establish
-lower RSS or network latency.
-
 ### 20.3 Cleanup interaction summary
 
 On every block exit, including return and failure, the runtime performs
@@ -2961,6 +3168,7 @@ the runtime environment of its caller. The boundaries:
 
 So this fails — and that is the point:
 
+<!-- check: error "Undefined variable \"leaked\"" wrap=decls -->
 ```okkama
 object Reader {
     Reader() {}
@@ -2979,6 +3187,7 @@ main() is int {
 Data crosses a declaration boundary only through explicit arguments,
 construction fields, and receiver fields. Pass what you need:
 
+<!-- check: fragment -->
 ```okkama
 let amount = 42;
 Sink().push(amount);
@@ -2992,6 +3201,7 @@ Sink().push(amount);
 
 Roles are Okkama's contracts — nominal, explicit, and behavioral:
 
+<!-- check: decls id=package -->
 ```okkama
 role Package {
     open() is ^Package;
@@ -3002,6 +3212,7 @@ role Package {
 An object implements a role explicitly with `does` (multiple roles are
 comma-separated):
 
+<!-- check: decls with=package id=bottle22 -->
 ```okkama
 object Bottle does Package {
     has opened is bool = false;
@@ -3049,6 +3260,7 @@ on `Bottle`.
 A role type restricts what its holder can do, not only what is checked at the
 boundary:
 
+<!-- check: error "Role \"Presentation\" has no action \"id\"" wrap=mixed -->
 ```okkama
 role Presentation { label() is string; }
 
@@ -3074,12 +3286,16 @@ and the must-use obligation stays.
 
 An object becomes a role reference only where the role is already the
 expected type: a typed `let`, a field, a parameter of an action or of a
-builtin (`shapes.contains(Square(side: 2))` on a `@Shape`), a result, the
+builtin (`shapes.replaced(0, Square(side: 2))` on a `@Shape`), a result, the
 fallback of a `Maybe<Shape>` or of `find()`, and the branches of an `if`,
 `match` or choice whose value has a declared role type. Elsewhere the static
-types stay exact: `shape == Square(side: 2)` is rejected (compare through a
-role-typed binding), and `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
+types stay exact, and `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
 with no declared type does not look for a role the two share.
+
+A role reference does not compare: `shape == other` on two `Shape` values is
+`Cannot compare Shape and Shape: Shape is a role`, and so is `contains` on a
+`@Shape` (8.5). Equality would let the holder observe the fields of the object
+behind the role; compare what the role declares, `a.area() == b.area()`.
 
 There is no way back: a role cannot be assigned to the concrete type
 (`Cannot initialize variable "c" of type Customer with Presentation`), and
@@ -3113,6 +3329,7 @@ second the result:
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
 
+<!-- check: mixed -->
 ```okkama
 import "operators" take Adding, Subtracting;
 import "compare" take Comparing, Order;
@@ -3141,7 +3358,8 @@ total > Money(cents: 300);                           // order() == Order.greater
   `Subtracting<Instant, Duration>`, so `later - minute` is an `Instant` and
   `later - start` a `Duration`.
 - `<`, `<=`, `>`, `>=` go through `compare.Comparing<T>`: `a < b` is
-  `a.order(b) == Order.less`. `==` stays structural.
+  `a.order(b) == Order.less`. `==` stays structural on objects (8.5) and is
+  never an operator role.
 - In std: `BigInt` (`+ - * / %`, `-a`, ordering; `/` truncates toward zero;
   `BigInt(7)` and `.int()`, since a BigInt holds an `int`, #189),
   `Duration` (`+ -`, `-a`, ordering), `Instant` and `MonotonicInstant`
@@ -3166,6 +3384,7 @@ For untrusted exponents use `BoundedPower(base: 10).int(exponent, 4096)` from
 Elegant Objects argues that an interface should ship its own fake so tests
 never build ad-hoc mocks. Okkama builds that into the role:
 
+<!-- check: decls -->
 ```okkama
 role Package {
     open() is ^Package;
@@ -3200,6 +3419,7 @@ construction its own state. Ordinary test objects use the same containers.
 
 Test blocks are declared at module, object, or role level:
 
+<!-- check: test wrap=decls with=package,bottle22 -->
 ```okkama
 test "open then close returns original" {
     let bottle = Bottle();
@@ -3209,6 +3429,7 @@ test "open then close returns original" {
 
 Use explicit `async test` when the body needs `await`:
 
+<!-- check: test wrap=decls -->
 ```okkama
 object Worker {
     Worker();
@@ -3262,7 +3483,8 @@ order. The seed orders tests only: a property's generator keeps its own seed.
 The tests run in this process. The exit status is 0 when no test failed, 1 when
 one did (and, as before, when a filter selects none), 2 for a wrong command
 line, and 4 when the run reached no verdict: a source error, no test to run, or
-an engine error. TAP is not a report format yet.
+an engine error. TAP is not one of the command line's report formats; the
+library's `testing/report` writes it.
 
 `--workers N` runs each selected test in a process of its own instead, at most
 N at a time. What a test prints is captured, each stream up to 64 KiB (more is
@@ -3290,6 +3512,7 @@ an import in one file does not become visible to a test in another file.
 
 Every running test receives an automatic `test` binding—no import:
 
+<!-- check: fragment -->
 ```okkama
 test.ok(condition);
 test.is(actual, expected);
@@ -3327,6 +3550,7 @@ uncatchable.
 unless the block throws a `Type` (an error type, enum or role, as after
 `catch e is`), and its value is the caught error, for further checks:
 
+<!-- check: fragment -->
 ```okkama
 let refused = test.throws(Refused) { Gate().check(0); };
 test.is(refused, Refused.because("non-positive"));
@@ -3338,6 +3562,7 @@ catch e is Refused { e; }`; another error still propagates and fails the test.
 `test.case(name) { … }` gives one row of a table of cases its own name in the
 report (#809):
 
+<!-- check: fragment -->
 ```okkama
 test "postage at every boundary" {
     for cases -> row {
@@ -3366,6 +3591,7 @@ and JUnit has one test case per sub-case. The test stays the unit that runs.
 Checks beyond `test.ok`, `test.is` and `test.isnt` are objects from
 `testing/check`, each run with `.check()` inside a test:
 
+<!-- check: fragment -->
 ```okkama
 import "testing/check" take CloseTo, TextEquals;
 
@@ -3384,6 +3610,7 @@ cannot run outside a running test.
 
 ## Chapter 24. Enums
 
+<!-- check: decls -->
 ```okkama
 enum Status = (ready, failed, done);
 ```
@@ -3398,6 +3625,7 @@ enum Status = (ready, failed, done);
   compare equal; they error like any mixed category.
 - Enum values work directly in `match` cases:
 
+<!-- check: body decl="enum Status = (ready, failed, done);" pre="let status = Status.done;" -->
 ```okkama
 match status {
     case Status.ready  { "go"; }
@@ -3414,6 +3642,7 @@ conversion, and no case fall-through.
 A case may carry typed payload fields, given positionally in declaration order
 when constructing and matching:
 
+<!-- check: mixed -->
 ```okkama
 enum Reading<T> = (empty, value(item is T), pair(left is T, right is T));
 
@@ -3461,6 +3690,7 @@ Cases are qualified by the type: `Maybe.some("Anton")`, `Maybe<string>.none`,
 omit the argument: `let name is Maybe<string> = Maybe.none;`. An empty
 string, zero, `false` and an empty collection are present values.
 
+<!-- check: mixed -->
 ```okkama
 object User {
     User();
@@ -3489,6 +3719,7 @@ distinction must be explicit: `patch.name().fold() else "anonymous"`.
 
 The last expression of a block may omit `;`:
 
+<!-- check: decls exit=1 -->
 ```okkama
 main() is int { if true { 1 } else { 0 }; }
 ```
@@ -3505,6 +3736,7 @@ expressions. The formatter keeps the chosen spelling.
 `match` is one construct with two forms of case body (#893). A block case runs
 statements; a compact case gives one expression as the case's value:
 
+<!-- check: body decl="enum Result = (success(value is string), failure(code is int), timeout);" pre="let result = Result.failure(7);\nlet option is Maybe<int> = Maybe.some(3);" -->
 ```okkama
 let message = match result {
     case Result.success(value): value;
@@ -3518,6 +3750,7 @@ let value = match option { case Maybe.some(x): x; case Maybe.none: 0; };
 Both forms mix in one `match`, and `case _` is the remainder, another spelling
 of `else` (`case _: value;` or `case _ { … }`):
 
+<!-- check: fragment -->
 ```okkama
 let shown = match order.status() {
     case Status.paid(amount): "paid " + amount.string();
@@ -3548,14 +3781,13 @@ payloads, so every `match` over it is exhaustive. A payload-free enum without
 `okkama lint` reports that as `non-exhaustive-match`. Prefer a payload enum
 whenever the cases model states you must handle.
 
-Runnable programs: choices.ok (okkama-docs `examples/choices.ok`),
-variants.ok (okkama-docs `examples/variants.ok`) and
-examples/showcase/ (okkama-docs `examples/showcase/`).
+Chapter 16 of the Bible walks through enums with runnable programs.
 
 ## Chapter 25. Generic Type Parameters
 
 Objects and roles may declare ordered type parameters:
 
+<!-- check: decls id=box -->
 ```okkama
 object Box<T> {
     has value is T;
@@ -3588,9 +3820,11 @@ specialization**.
   `object Heap<T: Comparing<T>>`. After exact constructor inference, the
   inferred type must implement the substituted role before the constructor
   body runs. Bounds never widen values or supply missing inference evidence.
-  A role argument satisfies a role bound when it narrows to it:
-  `Audit<T: Identified>` accepts `T = Authorized` if `Authorized` exposes
-  every `Identified` action, and callers get `T` back as `Authorized`.
+  A role argument satisfies a role bound only through what its own role
+  declares: `Audit<T: Identified>` accepts an `Identified` value, and refuses
+  an `Authorized` one at compile time even when `Authorized` offers every
+  `Identified` action and some object does both roles. A program that
+  compiles never fails a bound at run time.
   Role parameters, category bounds such as `T: number`, multiple bounds,
   variance, wildcards, defaults, and higher-kinded types are not supported.
   A parameter is a concrete type, so `T<int>` is invalid.
@@ -3605,6 +3839,7 @@ parameters, nested arrays, maps, and specialized objects (full and shorthand
 constructors both participate; variadic constructors run inference across
 prefix and tail):
 
+<!-- check: body with=box decl="object Bucket<T> { has values is @T; Bucket(:values); }" -->
 ```okkama
 let box = Box(value: 7);                      // Box<int>
 let bucket is Bucket<int> = Bucket(values: []); // target supplies T for []
@@ -3668,6 +3903,7 @@ successors, lifecycle bodies, typed variables, and imports.
 
 Role conformance is exact and substituted:
 
+<!-- check: decls with=box -->
 ```okkama
 object EchoBox<T> does Echo<T> {
     EchoBox();
@@ -3685,6 +3921,7 @@ A generic fake must conform *symbolically* — a fake written with `int` never
 satisfies a signature written with `T`. Since a fake has no constructor
 arguments to infer from, a declared target supplies the specialization:
 
+<!-- check: fragment -->
 ```okkama
 let echo is Echo<int> = Echo.fake();   // test mode only
 ```
@@ -3699,10 +3936,12 @@ Without a target, fake construction fails rather than guessing.
 
 ### 26.1 Import forms
 
+<!-- check: fragment -->
 ```okkama
 import "money";                         // a module money.ok of your own: money.Cash(...)
 import "money" take Cash;               // the bare name Cash
-import "io/stdout" as out take Stdout;  // only Stdout, under out: out.Stdout().writeln(...)
+import "io/stdout" as out;                // the module under out: out.Stdout()
+import "io/stdout" as output take Stdout; // only Stdout, under output: output.Stdout()
 ```
 
 - Imports appear after the module declaration and before other declarations.
@@ -3756,10 +3995,16 @@ without `blade.toml` is installed with a generated one (`[module] name` and
   installs it into `pkg/`, recording it in `blade.lock`; adding it again with
   another `MIN` moves it;
 - `blade sync` installs exactly what `blade.lock` records (offline when `pkg/`
-  already matches it, otherwise by the locked commits);
+  already matches it, otherwise by the locked commits); without `blade.lock`
+  it resolves the dependencies and writes one;
 - `blade update [NAME…]` resolves the named packages again, or all of them;
 - `blade remove NAME` drops a dependency and what only it needed;
-- `blade build` compiles the project and `blade run` runs it.
+- `blade build` compiles the project and `blade run` runs it (`blade run --
+  ARGS` passes arguments).
+
+A local directory is a dependency too, declared by hand as
+`NAME = { path = "DIR", version = "MIN" }` and versioned by its own
+`blade.toml`; `blade.lock` records `DIR` relative to the project.
 
 A dependency's `version` is a minimum: `"1.2.0"` means 1.2.0 or a later 1.x.
 Blade installs the lowest version that meets every minimum in the project and
@@ -3777,13 +4022,34 @@ args = []                  # `blade run -- a b` appends a and b
 env = {}                   # extra environment variables
 ```
 
+A project with several programs declares named apps instead of `[build]` and
+`[run]`, each under its project-relative name:
+
+```toml
+[apps."cmd/web"]
+entry = "src/cmd/web.ok"         # default src/APP.ok, or a list
+output = "target/cmd/web.spb"    # default target/APP.spb
+args = []
+env = {}
+
+[apps."cmd/web".dependencies]    # its own; one version of a package serves the project
+```
+
+`blade build APP` and `blade run APP` take one app, and `--all` takes every
+app: `blade run --all` runs them together with their output lines marked
+`[APP]`, stops the others when one fails and exits with its status.
+
 `blade run` builds first unless the output was built from the sources as
 they are (which `.ok` files, the bytes of each, `blade.toml`, `blade.lock`)
 by the same `okkama` (its version, its binary and its std) with the same
-`OKKAMA_IMPORT_DIRS` files and build variables (`OKKAMA_IR_PASSES`), as recorded in
-`OUTPUT.blade-stamp`, then runs the `.spb` (`okkama exec`); the program's exit status is Blade's. Both commands refuse a
-project whose dependencies are not installed. Blade uses the `okkama` next to
-it, else the one on `PATH` (`BLADE_OKKAMA` names another).
+`OKKAMA_IMPORT_DIRS` and the variables that change a build (`okkama env`
+shows the ones that are set), as recorded in `OUTPUT.blade-stamp`, then runs the `.spb`
+(`okkama exec`); the program's exit status is Blade's. A package that ships a
+native extension is built and loaded as its `[native]` section says
+([Native extensions](extensions.md)); `blade run --no-native` skips native
+builds and loading. Both commands refuse a project whose dependencies are not
+installed. Blade uses the `okkama` next to it, else the one on `PATH`
+(`BLADE_OKKAMA` names another).
 
 A name is declared once in a module's scope: a `take` of a name the module
 declares or another `take` already brought in, and an `as` namespace (or a
@@ -3825,6 +4091,7 @@ sources; past a bound, the import that crosses it is a compile-time error.
 
 ### 26.3.1 Hidden declarations
 
+<!-- check: check -->
 ```okkama
 module payments v1.0.0;
 
@@ -3874,6 +4141,7 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 
 ### 26.3.2 Module constants
 
+<!-- check: check -->
 ```okkama
 module settings v1.0.0;
 
@@ -3918,9 +4186,9 @@ The library is the root `std/` tree. In 0.5.4 it was reviewed module by
 module (#352) against the [std principles](std-principles.md): objects are
 mechanisms, not records; an object answers in the form people use; APIs are
 flat; sequences are walked with `for`; and a computation names its answer.
-Each area is described below. The guides for std's domains are in okkama-docs
-(`docs/std/`), and its migration guide (`docs/std/stdlib-v4-migration.md`)
-lists the removed APIs.
+Each area is described below in a paragraph; `okkama man MODULE` is the full
+reference of a module, generated from its documentation comments (28.4), and
+`examples/` in the repository has a program for each area.
 
 `json` is one immutable `Json` for a value, parsed by `ParsedJson(text).root()`
 or built from `JsonField`s. Strict readers (`int("id")`, `get("customer")`)
@@ -3928,8 +4196,7 @@ throw; `maybe(name)` reads an absent or null member as a fallback
 (`body.maybe("age").int() else 18`), and `presence(name)` tells absent from
 null. Objects are walked by name, `for doc.names() -> name { doc.get(name) }`, and joined with `merged`. Everything
 that goes wrong is one `JsonError`, whose reading cases carry the RFC 6901
-pointer of the value: `catch JsonError.missing(pointer)`. The guide is
-`docs/std/json.md` in okkama-docs.
+pointer of the value: `catch JsonError.missing(pointer)`.
 
 `template/engine` is the one template engine, over `Json`:
 `Template(source:, escaping:, partials:, limits:)` compiles once and answers
@@ -4330,8 +4597,7 @@ text back: `IsoText(t).date()`, `Rfc3339(t).instant()`,
 bundled tzdata. `berlin.instant(local)` resolves a local time: a gap throws
 `MissingLocalTime`, and a repeated hour takes the earlier instant unless
 `fold: Fold.later` asks for the other. `ZonedDateTime(instant:, zone:)` shows
-an instant there: `local_datetime()`, `offset()`, `abbreviation()`. The guide
-is `docs/time-guide.md` in okkama-docs.
+an instant there: `local_datetime()`, `offset()`, `abbreviation()`.
 
 `async` composes futures: `await Within(origin:, limit:, clock:).outcome()`
 and `Before(…)` bound one by time and throw `TimedOut`;
@@ -4360,29 +4626,15 @@ replace. Offsets count Unicode scalars.
 `Normalized(origin:, form:)` follows Unicode 18.0.0 and
 `UnicodeCharacter(c).name()` Unicode 17.0.0.
 
-### URL and cookie policy in the active v4 stdlib
+`url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
+or a relative reference into one `UrlParts`, whose cap `Parts` holds `scheme`,
+`userinfo`, `host`, `port`, `path`, `query` and `fragment`. Optional parts are
+`Maybe`, so an absent query is told apart from an empty one.
+`parts.absolute()` tells whether it has a scheme, `base.resolved(reference)`
+resolves by RFC 3986, and `ParsedQuery(text).parameters()` reads a query. A URL
+is also built from its parts, and each change returns a new validated value:
 
-The current std uses `url/value`, superseding the historical `net/url`
-examples above. `ParsedUrl(source).parts()` parses a URL or a relative
-reference into one `UrlParts`, whose cap `Parts` holds `scheme`, `userinfo`,
-`host`, `port`, `path`, `query` and `fragment`. Optional parts are `Maybe`,
-so an absent query is told apart from an empty one. `parts.absolute()` tells
-whether it has a scheme, and `base.resolved(reference)` resolves by RFC 3986.
-`host_kind()`, `host_name()` and `host_address()` read the host as DNS, IP or
-IPvFuture, and `ParsedQuery(text).parameters()` reads a query. There is no
-DNS or transport I/O.
-HostName uses bounded UTS46/IDNA; PublicSuffixList represents pinned ICANN+PRIVATE
-policy. Current URL contract (okkama-docs `docs/std/url-value.md`),
-executable example (okkama-docs `examples/std-v4/url-resolution.ok`).
-
-
-`UrlParts(scheme: "https", host: Maybe.some("api.example.org"))` constructs
-an absolute URL from components. Omitted components default to empty scheme/path
-and absent optional parts; `UrlParts()` is an empty relative reference.
-Transformations return a new validated `UrlParts`, preserving unrelated
-components and the original value. They reuse component validation without
-serializing and reparsing the complete URL. `Parts` remains the component API.
-
+<!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
 ```okkama
 let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
 let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
@@ -4390,43 +4642,13 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 // https://api.example.org/items/tea%2Fcoffee?q=a%2Bb%20%26%20caf%C3%A9
 ```
 
-Import `UrlParts` from `url/value`, and `QueryParameters` and `QueryParameter`
-from `url/query`. Pass `destination.string()` to an HTTP client shortcut.
-See [the executable construction example](../examples/http/client/build_url.ok).
+`joined` appends plain text segments and escapes what would change the
+structure; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced`
+and `normalized()` change one part each (`examples/http/client/build_url.ok`
+builds a URL this way). `http/cookie_jar` keeps cookies with
+an explicit clock and an explicit browsing context:
 
-- `path_replaced(path: "/a%2Fb")` accepts an encoded URI/IRI path. Existing
-  escapes are canonicalized, not double-encoded; malformed escapes, literal
-  spaces and structural delimiters fail with `InvalidUrl`.
-- `joined("a", "b/c")` appends plain text segments. Slash, question mark and
-  hash within a segment are escaped. Percent is plain data: `%2F` becomes
-  `%252F`; escapes already in the base path stay intact. No arguments is an
-  identity operation. One trailing slash of the base is reused; other slashes
-  and empty segments are retained. An empty base path gains a leading slash
-  when it has an authority, otherwise it starts relative. A colon in the first
-  relative segment is escaped. Structural constraints still apply, including
-  rejection of a path that would introduce an undeclared `//authority`.
-- Neither path operation removes dot segments. Use `normalized()` explicitly;
-  `resolved()` retains RFC 3986 reference-resolution semantics.
-- `query_replaced(parameters: query)` uses ordered `QueryParameters` encoding,
-  retaining repeated names, empty assignments and unassigned flags. Data cannot
-  inject `&`, `=`, `#` or `+` semantics; `+` is encoded as `%2B`, never a space.
-  Parsed parameter values can be passed back without double-encoding. An empty
-  collection means a present empty query (`?`); `query_removed()` means no query.
-- `port_replaced(port: Maybe.some(8443))` accepts 0..65535 and requires an
-  authority. `Maybe<int>.none` removes the explicit port. Scheme defaults are
-  never inferred. Userinfo and IPv6 brackets are retained.
-
-All operations enforce the existing limits: 8192 source path characters,
-1024 slash-separated path segments (empty segments count), and 8192 canonical
-URL characters including encoded Unicode. Query construction keeps
-`QueryParameters`' parameter limit (10000 by default, explicitly configurable).
-Encoding URL paths does not provide filesystem traversal protection.
-
-Cookie values remain immutable. CookieExpiry() means session, never an epoch
-sentinel. Cookie/Attributes validate grammar, prefixes and Secure/SameSite/
-Partitioned policy. string() deliberately projects wire data; diagnostic() redacts
-payloads. Time, origin and browser-site context are supplied explicitly:
-
+<!-- check: run -->
 ```okkama
 module app v1.0.0;
 import "http/cookie_jar" take MemoryCookieJar;
@@ -4436,178 +4658,147 @@ import "http/method" take Method;
 import "url/value" take ParsedUrl;
 import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
+
 main() is int {
-    let jar=MemoryCookieJar(SystemClock());defer jar.close();
-    let origin=ParsedUrl("https://example.com/a/b").parts();
-    let context=CookieContext(site: origin,top_level: true,method: Method.get);
-    jar.store(origin,Headers(Header(name: HeaderName("Set-Cookie"),value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")),context);
-    let cookies=jar.cookies(origin,context);confirm cookies.size()==1;
+    let jar = MemoryCookieJar(SystemClock());
+    defer jar.close();
+    let origin = ParsedUrl("https://example.com/a/b").parts();
+    let context = CookieContext(site: origin, top_level: true, method: Method.get);
+    jar.store(origin, Headers(Header(name: HeaderName("Set-Cookie"),
+        value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
+    let cookies = jar.cookies(origin, context);
+    confirm cookies.size() == 1;
     Stdout().writeln(cookies.item(0).diagnostic());
     0;
 }
 ```
 
-CookieStoring exposes only cookies/store/clear to its receiver. The jar retains
-state in Atomic, returns independent snapshots and applies PSL/domain/path,
-expiry and explicit context rules. A role does not grant access to additional
-concrete-object actions. This is an infrastructure effect owner, not a dependency
-inside a domain Customer. SavedCookieJar(jar,file).result() and
-LoadedCookieJar(file,clock).result() perform explicit filesystem effects: a
-versioned private snapshot, exact deadlines/partition keys and session exclusion.
-The file is a distinct protocol boundary, without arbitrary private-field reflection.
+`string()` of a cookie is its wire text; `diagnostic()` hides the value.
 
-Cookie contract (okkama-docs `docs/std/http-cookie.md`),
-persistence example (okkama-docs `examples/std-v4/http-cookie-persistence.ok`).
-HTTP transport, pooled clients and HTTP/1.1 and HTTP/2 servers are
-implemented (`http/client`, `http/server`); these examples exercise policy and
-storage only and do not perform a network request.
+### Streaming write `<-`
 
-HTTP/1 heads can now be read asynchronously with
-`Http1ResponseHeadReading(stream).result()`. The result retains typed head(),
-exact binary remainder() and consumed() count. The session owns the borrowed
-stream; cancellation drains child Future cleanup. See the
-contract (okkama-docs `docs/std/http1-framing.md`) and example (okkama-docs `examples/std-v4/http1-reading.ok`).
+The left-associative operator `<-` writes a byte source into a sink object.
+One nominal protocol, declared by the module `io/stream`, stands behind it:
 
+<!-- check: decls -->
+```okkama
+role ByteSource {
+    bytes() is @byte;
+}
 
-`Http1BodyReading(source, owner, plan, prefix, headers)` consumes the typed framing
-plan and adopts an explicit Closing owner. Fixed/chunked/close-delimited payload
-is bounded; trailers require clean EOF. `Http1IncomingBody(reader)` supplies the
-one-shot BodyOpening role. The owner closes on EOF or abort; pool reuse requires
-a separate lease. See contract (okkama-docs `docs/std/http1-body-reading.md`) and
-stream example (okkama-docs `examples/std-v4/http1-body.ok`).
+role Writing {
+    write(source is ByteSource) is void;
+    flush() is void;
+}
+```
 
+A matching name is not enough: the left side must do `Writing`, and a user
+object on the right must do `ByteSource`. A string is a special built-in
+source, encoded strictly as UTF-8, and `@byte` is passed unchanged. There is no
+automatic `.string()` for `int`, `float`, `bool`, enums or other objects:
 
-`Http1RequestWriting(output, request).result()` and
-`Http1ResponseWriting(output, response, requestMethod).result()` emit complete
-messages. Known body contradictions fail before any head byte. Constructors
-leave body roles unobserved; started futures own opened-reader/sink cleanup.
-These operate on supplied streams; network connection and pooling are separate.
-Contract (okkama-docs `docs/std/http1-message-writing.md`),
-example (okkama-docs `examples/std-v4/http1-message-writing.ok`).
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
+```okkama
+let value is int = 42;
+out <- "value is " <- value.string() <- "\n";
+```
 
+The result of an array expression may be spread on the right:
 
-`TcpListening(port: 0).listener()` acquires a listener with an actual
-OS-selected port. `TcpConnecting(address: IpAddress("127.0.0.1"), port:
-listener::Local::port).connection()` acquires a numeric connection without DNS. The Closing owner exposes async input/output;
-closing output drains started writes and shuts down only that direction. Reads
-may be short: accumulate the logical payload rather than expecting packet-sized
-reads. Ownership contract (okkama-docs `docs/std/tcp-stream.md`),
-loopback example (okkama-docs `examples/std-v4/tcp-stream.ok`).
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
+```okkama
+out <- @string(1, 2, 3)... <- "\n"; // 123 and a newline
+```
 
-`Resolving` separates name lookup from numeric connection. `FixedResolution`
-snapshots typed HostAddresses/AddressName records; `SystemResolution` uses async
-host-resolver workers. Both preserve first-occurrence address order and attach
-the requested port. Cancelling a system lookup stops waiting and publishing;
-a libc call already running in its worker may finish later.
-Configured resolution (okkama-docs `docs/std/fixed-resolution.md`),
-system resolution (okkama-docs `docs/std/system-resolution.md`).
+The postfix `...` applies to the whole `@string(...)`. Each element goes
+through the ordinary source check, an empty array writes nothing, and the array
+expression is evaluated once. A failed write stops the rest of the elements and
+of the chain; the prefix already written stays. An awaited source is written as
+`out <- (await source.words())...;`.
 
-`Http1Session(input, output, owner).exchange(request)` owns a supplied connection;
-`limits:`, `continue_wait:` (1 second for a 100) and `clock:` default.
-Its one-shot response body holds admission until verified EOF; early close or
-cancellation discards the connection. An old completed reader cannot close a
-later exchange. Empty responses release admission before publication.
-Session contract (okkama-docs `docs/std/http1-session.md`),
-two TCP exchanges (okkama-docs `examples/std-v4/http1-session.ok`).
+The chain is left-associative:
 
-With `Expect: 100-continue`, the session writes headers before opening the body.
-A 100 reply permits upload; an early final reply leaves the source unopened and
-discards reuse. One absolute waiting deadline spans intermediate replies;
-timeout/cancellation drains reading. Contract (okkama-docs `docs/std/http1-continue.md`),
-TCP handshake (okkama-docs `examples/std-v4/http1-continue.ok`).
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
+```okkama
+out <- "hello" <- " world" <- "\n";
+```
 
-Certificate metadata keeps exact wall-clock validity and distinguishes absent CA
-path depth from present zero. Distinguished names keep ordered RDN groups and
-repeated identifiers; a flat display/hash cannot replace those coordinates.
-These values do not establish trust. Values (okkama-docs `docs/std/x509-values.md`),
-grouped names (okkama-docs `docs/std/x509-name.md`).
+is a sequence of protocol `write` calls. The sink and each source are
+evaluated once, left to right, and each write finishes before the next source
+is evaluated. A write failure propagates unchanged and stops the rest of the
+chain. `write` stays a command without a result, while the operator answers
+the original `Writing` object, so a chain does not turn a command into a
+builder.
 
-`ParsedCertificate(bytes).certificate()` now reads a bounded DER envelope and asks the
-host provider to decode the certificate/public key. Certificate retains exact
-DER and exposes grouped subject/issuer names, wall-clock validity and PublicKey
-as complete SPKI bytes. Repeated parsing preserves structural identity; host
-pointers are freed before publication. Unsupported name encodings fail explicitly
-when observed. Parsing establishes no signature, hostname or chain trust.
-Contract (okkama-docs `docs/std/x509-certificate.md`), example (okkama-docs `examples/std-v4/x509-certificate.ok`).
+The operator adds no newline, calls neither `flush()` nor `close()`, does not
+retry a partial write and converts nothing implicitly. Calls, member access,
+arithmetic, comparisons and equality bind tighter than `<-`; `&&` and `||`
+looser.
 
-CertificateNames projects SAN DNS strings and nominal IP addresses separately,
-without CN fallback or matching. CertificateChain snapshots supplied untrusted
-certificates; TrustedCertificates/PemTrustStore select explicit roots. Empty roots
-mean no anchors and never select defaults. PEM cursor successors share a source
-snapshot. Verification and system-root acquisition remain separate operations.
-Contract (okkama-docs `docs/std/certificate-observers.md`), example (okkama-docs `examples/std-v4/certificate-observers.ok`).
+A source of your own:
 
-CertificateExtensions decodes CA/depth, the nine named key-usage bits and EKU
-purpose OIDs. Unknown extensions retain their identifier, critical flag and exact
-payload; unknown purposes remain OID objects. Metadata observation grants no
-verified permission. Contract (okkama-docs `docs/std/certificate-extensions.md`),
-example (okkama-docs `examples/std-v4/certificate-extensions.ok`).
+<!-- check: decls decl="import \"io/stream\" take ByteSource;" -->
+```okkama
+object Packet does ByteSource {
+    has payload is @byte;
+    Packet(:payload);
+    bytes() is @byte { payload; }
+}
+```
 
-SystemTrustStore() creates a request; result() explicitly reads linked OpenSSL CA
-sources and returns an immutable TrustStore. Keep that snapshot for the lifetime
-of a client policy. Each acquisition reads actual sources again and reports typed
-failures; it does not verify a peer. Contract (okkama-docs `docs/std/system-trust-store.md`),
-example (okkama-docs `examples/std-v4/system-trust-store.ok`).
+A sink of your own does `Writing`: a write takes the whole source or throws
+`IncompleteWrite` with the length of the prefix it took. There is no
+ready-made module value `out`: a constant holds only values the compiler
+computes (26.3.2), not objects.
 
-VerifiedCertificateChain snapshots explicit roots and takes a nominal certificate
-identity, Instant and purpose. result() returns the verified leaf; path() returns the
-selected leaf-to-anchor sequence. DNS uses DnsCertificateIdentity(HostName), IP
-uses IpCertificateIdentity(IpAddress). Time is exact and inclusive; SAN matching,
-signatures and path constraints are verified together. Path search is bounded
-(1024 steps); ambiguous issuers past it raise CertificateLimitExceeded. Trust-anchor payload policy
-stays separate from wire-certificate syntax. Contract (okkama-docs `docs/std/certificate-verification.md`),
-example (okkama-docs `examples/std-v4/certificate-verification.ok`).
+The standard streams are ordinary objects:
 
-TlsClientPolicy keeps explicit root, TLS-version and ALPN preference snapshots.
-Defaults enable TLS 1.2/1.3 and advertise nothing. Protocol names preserve opaque
-8-bit values through Latin-1 strings; the policy never acquires roots or performs
-a handshake. Contract (okkama-docs `docs/std/tls-client-policy.md`),
-example (okkama-docs `examples/std-v4/tls-client-policy.ok`).
+```okkama
+module app v1.0.0;
 
-TlsClientHandshake consumes supplied managed TCP when its Future starts and
-publishes a TlsConnection only after verifying the actual peer against explicit
-roots, nominal DNS/IP reference and current clock instant. The connection owns
-AsyncReading/AsyncWriting halves and immutable TLS metadata. Read cancellation
-preserves the owner; cancelled partial output aborts it. Empty input requires
-close_notify. close() aborts immediately; async shutdown() performs orderly TLS
-closure and disposes the descriptor. Contract (okkama-docs `docs/std/tls-client-transport.md`),
-actual HTTPS example (okkama-docs `examples/std-v4/https-session.ok`).
+import "io/stdin" take Stdin, EndOfInput;
+import "io/stdout" take Stdout, Stderr;
 
-Http1TlsSession adopts verified TLS only for exact http/1.1 or absent ALPN.
-h2 and other selections fail before HTTP bytes and retain caller ownership.
-Successful exchange/body leases use the existing session contract.
-Contract (okkama-docs `docs/std/http1-tls-session.md`).
+main() is int {
+    let out = Stdout();
+    out <- "input value: ";
+    try {
+        let value = Stdin().line();
+        out <- "your value is "
+            <- value
+            <- "\n";
+    }
+    catch error is EndOfInput {
+        Stderr().writeln(error.text());
+    }
+    return 0;
+}
+```
 
-HttpEndpointSelection validates an HTTP/HTTPS URL, resolves a name once and
-checks every exact numeric endpoint through EndpointAllowing. Numeric hosts skip
-DNS; selected ports cannot be replaced by the resolver. Explicit CIDR lists are
-immutable; PublicEndpoints uses pinned affirmative global IP properties. The
-result acquires no socket. Contract (okkama-docs `docs/std/http-endpoints.md`).
-
-Http1Connecting opens a conversation using only a checked route's numeric
-endpoints. HTTPS verifies that URL's DNS/IP reference and negotiated HTTP1 ALPN;
-ready unclaimed and unpublished results are disposed. Bounded connection racing is implemented, and `HttpTransport` is the
-connection pool under `HttpClient`.
-Contract (okkama-docs `docs/std/http1-connecting.md`).
-
-TcpRacing removes checked-address head-of-line waiting: it interleaves families,
-staggers relative starts and advances after failure. It cancels pending attempts
-and closes ready losers before handing out a connection. Http1Connecting now
-uses it; DNS streaming and strict resolver policy remain separate.
-Contract (okkama-docs `docs/std/tcp-racing.md`).
+`Stdin().line()` decodes UTF-8 strictly, drops the LF and one CR before it,
+and throws `EndOfInput` at the end of the input. `for Stdin() -> line` walks
+the lines to the end; `Stdin(decoding: InputDecoding.lenient)` puts U+FFFD in
+place of bad bytes. `Stdin().bytes(limit: 65536)` answers raw bytes, and
+`for Stdin().chunks(size: 65536) -> chunk` hands them out in pieces. Every
+`Stdin()` reads the one input of the process through a shared buffer, so lines
+and bytes can be mixed (#221). `Stdout` and `Stderr` write both UTF-8 text and
+bytes.
 
 ## Chapter 27. The Native Runtime Boundary (Overview)
 
 Okkama's connection to the host system is deliberately thin, explicit, and
 portable. This chapter is an overview; the full contracts live in the
-`runtime/*` modules of the standard library and the native-functions tutorial
-(okkama-docs `docs/native-functions-tutorial.md`).
+`runtime/*` modules of the standard library. Trusted native libraries of your
+own are loaded as extensions (`okkama run --ext PATH`), described in
+[Native extensions](extensions.md); code that should run in a separate
+process speaks [the port protocol](port-protocol.md) through `os/port`.
 
 ### 27.1 Native declarations
 
 A runtime substrate module declares required host functions with `native` —
 module-scoped, explicitly typed, bodyless, semicolon-terminated:
 
+<!-- check: fragment -->
 ```okkama
 module runtime/time v1.0.0;
 
@@ -4635,6 +4826,7 @@ Expected host failures cross as a normalized value: a provider returns
 `NativeFailure(domain, code, message)`; the runtime attaches the canonical
 `operation` and raises it through the ordinary typed catchable channel:
 
+<!-- check: fragment -->
 ```okkama
 try {
     open(path, 1, 0);
@@ -4653,7 +4845,7 @@ uncatchable. Filesystem diagnostics retain the failed operation, exact path
 operands and available native code/reason internally, including through cause
 chains and cleanup failures. The canonical symbol remains `native_symbol` in
 diagnostics and the result of public `operation()`. Host codes and localized OS
-messages are diagnostic only. See filesystem errors (okkama-docs `docs/std/filesystem-errors.md`).
+messages are diagnostic only.
 
 ### 27.3 Opaque handles
 
@@ -4690,6 +4882,7 @@ holds about sixty, one under each family of the standard library.
 
 Usage looks like any other import:
 
+<!-- check: decls -->
 ```okkama
 import "runtime/time" take monotonic_clock, sleep_nanoseconds;
 import "io/stdout" take Stdout;
@@ -4714,6 +4907,7 @@ leaking through, and runtime-owned resource lifecycles.
 `debug/dumper` shows any value for debugging: its type, its size and
 everything inside, indented by nesting:
 
+<!-- check: body -->
 ```okkama
 import "debug/dumper" take Dumper;
 
@@ -4823,6 +5017,8 @@ okkama man io/stdout                a module (std/io/stdout: std only)
 okkama man io/stdout Stdout         one declaration
 okkama man io/stdout Stdout.write   one action, every overload
 okkama man ./src/app.ok             a file of your own
+okkama man int                      a builtin type and its builtin actions
+okkama man -k redirect              search module paths, public names, summaries
 okkama man --format markdown json   the page as Markdown
 ```
 
@@ -4840,6 +5036,7 @@ Where a comment belongs:
   as well.
 - A comment that a blank line separates from everything documents nothing.
 
+<!-- check: check -->
 ```okkama
 module shop/cart v1.0.0;
 
@@ -4852,8 +5049,10 @@ import "math/decimal" take Decimal;
 
 // The lines so far; empty when made.
 object Cart {
+    Cart();
+
     // The total of all lines, exact.
-    total() is Decimal { … }
+    total() is Decimal { ... }
 }
 ```
 
@@ -4883,7 +5082,7 @@ okkama man --all --format json --output reference-json
 HTML exports contain `index.html` and one flat module page (`io-stdout.html`),
 with relative links and stable `okkama-doc:` identities in `data-okkama-target`.
 They work offline and can be served below any site path; `make reference
-DOC_OUTPUT=reference` builds this directory for okkama-docs. Raw HTML in comments
+DOC_OUTPUT=reference` builds this directory. Raw HTML in comments
 is escaped. JSON contains `schema_version: 1`, public declarations, source byte
 spans and resolved links; a full export also writes `schema-v1.json` (JSON Schema
 2020-12). No module version means JSON `null`, never an invented version.
@@ -4906,6 +5105,7 @@ not run unless it has the explicit `okkama,run` tag.
 
 A runnable example needs an adjacent `output` fence with its exact stdout:
 
+<!-- check: run -->
 ````okkama
 module example;
 
@@ -4981,6 +5181,7 @@ Without inheritance, Okkama programs grow by **wrapping**. The idioms:
 
 Add behavior around an existing contract by holding it and re-exposing it:
 
+<!-- check: fragment -->
 ```okkama
 object StoredInvoice does PayableInvoice {
     has origin is PayableInvoice;
@@ -5007,6 +5208,7 @@ object's successor becomes the wrapper's staged field update.
 
 An outer object exposes a state change by delegating and staging:
 
+<!-- check: decls with=package,bottle22 -->
 ```okkama
 object Water {
     has bottle is Package = Bottle();
@@ -5028,6 +5230,7 @@ object Water {
 Declare the failures of a component as one error enum, put the context into
 payloads, and catch the cases a caller can handle:
 
+<!-- check: mixed -->
 ```okkama
 enum CashError is Error = (invalid_cents(cents is int), negative(digit is int));
 
@@ -5074,6 +5277,7 @@ A protocol such as *created → authorized → captured → refunded* is usually
 guarded by status checks at runtime. In Okkama roles, successors, enums and
 `hidden` compose into a pattern where an invalid transition does not compile.
 
+<!-- check: fragment -->
 ```okkama
 // 1. One role per state: a state exposes only what is valid in it.
 role Created    { id() is string; authorize(approve is bool) is Authorization; }
@@ -5133,18 +5337,17 @@ the new immutable object. What the compiler rejects:
 What it deliberately does not do: an old immutable state stays valid, so
 "authorize twice" is a job for durable state and idempotency, not for the type
 system. Inside the defining module the class can still be named; the runtime
-`confirm` in each transition is the second line of defence. The full program
-is examples/showcase/state-views.ok (okkama-docs `examples/showcase/state-views.ok`); the
-analysis behind it is in
-[role-oriented typestate](research/role-oriented-typestate.md).
+`confirm` in each transition is the second line of defence. The Bible runs
+the whole pattern as a program in Chapter 25 ("Typestate: when an invalid
+step should not compile").
 
 ## Chapter 31. The Road Ahead: Designed and Planned Features
 
-The development plan (`docs/TODO.md`) tracks the language milestone by
-milestone. This chapter describes every feature that is designed or planned
-but not yet (fully) implemented, so that a reader of this book knows both
-what the language *is* and what it is *becoming*. None of the code shown in
-this chapter should be relied on in current programs unless explicitly noted.
+This chapter collects the features that were designed as milestones and
+the few that are still planned. A section marked *(implemented)*, or one that
+describes a part of the current language (async, `spawn`, channels, `Decimal`),
+works today; a section marked *(future)* describes a plan, and its code is not
+accepted by the current compiler.
 
 ### 31.1 Exact collection type inference (implemented)
 
@@ -5153,6 +5356,7 @@ Exact identity belongs to the computed value, so direct arguments and named
 bindings give the same generic and native evidence. Runtime dispatch still uses
 the `array`/`map` category; this does not erase exact collection tags.
 
+<!-- check: body -->
 ```okkama
 let ints = [1, 2, 3];                        // exact @int
 let rows = [[1, 2], [3, 4]];                 // exact @@int
@@ -5205,6 +5409,7 @@ native provider, with patterns, queries and matches as opaque states — no
 host engine objects and no capture globals visible to Okkama code — and the
 `regex/*` modules written in Okkama over those primitives:
 
+<!-- check: body -->
 ```okkama
 import "regex/pattern" take Regex, RegexFlag;
 
@@ -5246,13 +5451,14 @@ lifetime. Return a deliberate typed value/resource rather than a private native
 handle.
 
 The former `allow` declaration is removed and rejected without a compatibility
-mode. See [stdlib and application migration](allow-removal.md).
+mode.
 
 ### 31.5 `async` / `await`
 
 An async action declares its eventual result `T`, while a call returns a lazy
 `Future<T>`:
 
+<!-- check: fragment -->
 ```okkama
 async loaded(service is Service) is string {
     let prefix = "loaded: ";
@@ -5266,6 +5472,13 @@ later awaits reuse the cached value or typed failure. There is no implicit
 await, and await is valid only in async bodies: async actions (`async main`
 included), async tests and `async destroy` blocks. Local variables and
 ordinary lexical scopes remain available across suspension.
+
+Because the call is lazy, a statement that only makes a Future and drops it,
+`Worker().run();`, is a compile error (#1194): `Future result must be used: an
+async call runs only when its Future is awaited or spawned, so this one would
+never run`. Awaiting the Future, spawning it, returning it, passing it on,
+storing it or cancelling it are uses; the result of `spawn` may be dropped,
+since that task already runs.
 
 Async does not imply a thread or make CPU-bound work nonblocking. One
 cooperative scheduler belongs to a run: `async main` drives it, a synchronous
@@ -5303,6 +5516,7 @@ other tasks run.
 `spawn` eagerly starts a synchronous object action in an isolated worker
 process and returns `Future<T>`:
 
+<!-- check: decls decl="object Worker { has seed is int; Worker(:seed); work(input is int) is int { seed + input; } }" exit=42 -->
 ```okkama
 async main() is int {
     let first is Future<int> =
@@ -5358,6 +5572,7 @@ language. This is process isolation, not exposed POSIX `fork` semantics.
 `Sending` and `Receiving` are narrow capabilities over one shared channel
 state:
 
+<!-- check: body async -->
 ```okkama
 import "async/channel" take Channel, Sending, Receiving;
 
@@ -5404,6 +5619,7 @@ a literal with a decimal point or an exponent is a `float`. Exact decimal
 arithmetic is the library object `Decimal` from `math/decimal`, made from
 text or an integer, with explicit rounding from `math/rounding`:
 
+<!-- check: body -->
 ```okkama
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
@@ -5466,9 +5682,11 @@ compare int and string`); and a value-producing `match` needs `else` or
 
 `okkama run FILE.ok` runs a program on Sparrow; `okkama run -t FILE.ok` runs
 its tests. Several `.ok` files given together form one module. `main` returns
-an exit code in 0..255. There is no `-d` and no `--engine` option. `tokens`,
-`ast`, `check`, `ir`, `fmt`, `lint`, `man` and `repl` are available too. The
-test runner takes `--filter`, `--report human|json|junit`, `--seed`,
+an exit code in 0..255; `okkama FILE.ok` is short for `okkama run FILE.ok`.
+There is no `-d` and no `--engine` option. `check`, `build`, `exec`, `fmt`,
+`lint`, `man`, `repl`, `lsp`, `env`, `agents`, `ext` and the inspection
+commands `tokens`, `ast` and `ir` are available too; `--ext PATH` loads a
+trusted native extension for `run` and `exec`. The test runner takes `--filter`, `--report human|json|junit`, `--seed`,
 `--workers` and `--test-timeout` (with workers); a worker's captured output is
 bounded at 64 KiB per stream. See `okkama --help` and Chapter 23.
 
@@ -5555,8 +5773,15 @@ conformance cases under `conformance/cases/` and implementation tests under
 - successor actions with must-use results;
 - ownership by identity and automatic `destroy` on scope exit;
 - strict lexical scope boundaries;
-- enums, payload enums with exhaustive patterns, `Maybe` / `Presence` with
-  `else` and `fold()`, compact `match` cases;
+- enums, payload enums with exhaustive patterns, recursive variants, nested
+  variant patterns, literal subpatterns and case guards, `Maybe` / `Presence`
+  with `else` and `fold()`, compact `match` cases, variants as map keys;
+- static equality: role values, `any`, caps and opaque handles do not compare,
+  at any visible depth; enum constructors direct `==`;
+- `...` stubs with startup warnings;
+- module constants (`const`, `hidden const`), `once let`, object caps, `Cell`,
+  operator roles;
+- `async`/`await`, `async destroy`, process-parallel `spawn`, typed channels;
 - error enums (`enum E is Error`), catch patterns and type lists, `try?` /
   `try!`;
 - hidden successor actions; `hidden` declarations with the public-signature
@@ -5589,12 +5814,11 @@ builtin scalar casts are implemented. Casts do not inspect an `any` box. Still
 planned: explicit `any` narrowing and `throws` in signatures (on hold).
 Parse/AST-print modes and the REPL exist in the Rust toolchain (`okkama ast`,
 `okkama repl`). Production and test runner modes work; there is no debug
-mode. Active stdlib scope
-and remaining work are tracked in the v4 roadmap (okkama-docs `docs/std/stdlib-roadmap-v4.md`),
-not the historical MVP milestone.
+mode. Native extensions (`--ext`) load trusted libraries through a C ABI.
 
 ## Appendix C. Quick Reference Card
 
+<!-- check: fragment -->
 ```okkama
 // ---- module shape ----
 module app v1.0.0;
@@ -5666,574 +5890,3 @@ main() is int {
     return 0;
 }
 ```
-
-> The delivery notes below record successive implementation stages. Their test
-> counts and open limitations describe those stages. Use the linked module docs
-> and current bug register for current status.
-
-## Shared infrastructure snapshots with Atomic
-
-`async/atomic` provides an initialized `Atomic<T>` capability:
-`Atomic(value: initial)`. `value()` observes, `replace(value)` publishes and
-returns void, `compare_and_replace(expected, revised)` publishes conditionally
-and returns bool. Each synchronous operation is atomic among tasks sharing one
-interpreter. A sequence of calls, especially with await between them, is not a
-transaction. No cross-process synchronization is provided.
-
-CAS uses ordinary equality: mismatch returns false; incomparable values fail
-before publication. Atomic capabilities themselves compare by cell identity,
-including inside ordinary objects and collections. Value CAS permits ABA; an
-application requiring monotonicity stores and validates its own revision.
-
-`closed`/`close` implement Closing. Closing is idempotent and shared by aliases;
-subsequent reads and writes throw AtomicClosed. Dropping an alias never closes
-the cell. Stored resource capabilities remain borrowed and retain their
-original owner/defer/destroy lifetime. Prefer immutable snapshots. See the
-invoice adapter.
-
-### Explicit HTTP client policy
-
-HttpLimits, ClientTimeouts and ClientPolicy collect bounded reusable inputs without opening sockets. Each timeout is independent: negative rejects, zero disables. The HTTP1 protocol adapter rejects H2-only/mixed policies and incompatible ALPN before acquisition. See contract (okkama-docs `docs/std/http-client-policy.md`). Enforcement belongs to the consuming client.
-
-### A direct HTTP client owns response lifetimes
-
-HttpClient sends an absolute HTTP(S) Request through checked numeric endpoints and returns ClientResponse at final headers. HttpDirectRequest derives origin-form and Host, and frames a body its fields leave unframed (Content-Length when its length is known, chunked otherwise) without reading it. Read a nonempty body to verified EOF to enable reuse; closing or dropping it discards transport. Empty responses release admission immediately. An explicit async owner retains idle sessions across caller scopes: borrowed Atomic storage alone cannot do this. Client close cancels queued requests before releasing permits. Independent deadlines cover connection acquisition, exchange through headers, and each body read; zero disables a stage. Contract and executable HTTPS example (okkama-docs `docs/std/http-client.md`), example (okkama-docs `examples/std-v4/http-client.ok`).
-
-### Redirects are an explicit exchange capability
-
-Wrap HttpClient with `Redirecting(client, Redirects())` from `http/redirect` (in
-earlier stages the policy was named `RedirectPolicy`), or write
-`HttpClient(redirects: Redirects(limit: 5))`, to enable bounded follows. 303 changes POST to GET; 307/308 require a replayable preserved body. Each Location resolves against the effective URL; cross-origin credentials are removed and every new route is checked, even on an idle connection. Intermediate bodies are closed and their metadata appears in history; the final body remains owned by the caller. Contract (okkama-docs `docs/std/http-redirect.md`), real loopback example (okkama-docs `examples/std-v4/http-redirect.ok`).
-
-### Cookie policy is an explicit adapter
-
-Use Redirecting(CookieExchanging(client,jar,FirstPartyCookies()),policy) for fresh cookies on each redirect hop. FirstPartyCookies deliberately chooses top-level first-party context for the current method. A caller Cookie is rejected by default; preserve/replace are explicit policies, and duplicates never merge. Capture context once, store each Set-Cookie separately, and keep generated jar headers internal to the hop. On storage failure, dispose the acquired response body. The jar remains caller-owned. Contract (okkama-docs `docs/std/http-cookie-client.md`), real loopback example (okkama-docs `examples/std-v4/http-cookie-client.ok`).
-
-### Secret capabilities and scoped HTTP auth
-
-SecretBytes owns opaque native memory and exposes size/close metadata. ExportedSecret explicitly copies bytes and retains its owner across scopes. Ordinary byte/text/equality observations are unavailable. Basic/Bearer restrict preemptive credentials to verified HTTPS consumers and normalized origin/path. Redirecting belongs outside the auth adapter. Secret contract (okkama-docs `docs/std/secret-bytes.md`), auth profile (okkama-docs `docs/std/http-auth.md`). Full frozen-source provider regression: 672 files / 12185 assertions PASS.
-
-### HTTP2 starts at a bounded wire boundary
-
-Http2Settings describes local advertised table/window/frame/stream capacities; zero window/table/streams is meaningful. Internal framing checks a nine-byte header before requesting payload. Connection faults abort immediately; stream faults consume their bounded payload so the following frame remains aligned. A memoized frame reader borrows transport and drains cancelled reads with one group at a time. Contract (okkama-docs `docs/std/http2-wire-foundation.md`). The negotiated H2 engine and HPACK remain open.
-
-### HTTP2 preface and peer settings
-
-Client preface and peer SETTINGS (okkama-docs `docs/std/http2-preface.md`) verified with lazy exact wire emission, sequential peer observations, ACK, cancellation cleanup and one real loopback TCP example. Focused 477/478/479: six/ten/three assertions. Std-only; no repeat full regression. Public H2 exchanges, live streams/HPACK/flow and outgoing settings ACK tracking remain open.
-
-### HPACK bounded wire primitives
-
-Integer/string/Huffman primitives (okkama-docs `docs/std/hpack-primitives.md`) verified with all RFC octet codes and provider bounds: 480/runtime53 eight/thirteen assertions, inline/example PASS. Measured slow per-bit std decoding moved to a narrow native bulk provider (PERF-22). Full regression PASS: 680 files / 12,266 assertions / 1084 seconds; table/block/header semantics remain the next slice.
-
-### HPACK tables and compression contexts
-
-Bounded tables and blocks (okkama-docs `docs/std/hpack-blocks.md`) verified: complete static/dynamic decoding, exact context across RFC request/response sequences, minimum table shrink and conservative never-indexed encoder. 481/482 four/ten assertions; combined compatibility thirty-five PASS, inline/example PASS. Std-only after native full gate; no repeat full run. Live H2 transport remains open.
-
-### HTTP2 HEADERS and typed field metadata
-
-Block and field mapping (okkama-docs `docs/std/http2-headers.md`) verified: exact continuation sequence, cancellation, preflighted fragmentation, pseudo-field validation and normalized Host/authority agreement on input/output without body observations. 483/484/485 nine/nine/three assertions; combined 480..485 six files / forty-three PASS, inline/real TCP example PASS. Std-only; no repeat full gate. Live flow/streams/ALPN remain open.
-
-### HTTP2 flow accounting
-
-Signed window/DATA accounting (okkama-docs `docs/std/http2-flow.md`) verified: padded payload charge, negative SETTINGS credit, scoped overflow, dual-window send preflight and retained connection charge on stream error. 486 eight cases; compatibility twenty-one PASS, inline/example PASS. Std-only, no full rerun. Async credit/scheduler/deadlock prevention remain open.
-
-### HTTP2 control values
-
-Reset/PING/GOAWAY metadata (okkama-docs `docs/std/http2-controls.md`) verified: exact unknown codes, no ACK echo loop, monotone admission stop and explicitly opaque diagnostics. 487 five cases; compatibility twelve PASS, inline/example PASS. Std-only, no full rerun. Live stream/connection effects and retry remain open.
-
-### HTTP wire byte serialization
-
-Bounded internal bulk joins (okkama-docs `docs/std/http-wire-bytes.md`) replace per-byte maps through the existing buffer provider; exact 16 KiB DATA/HPACK payloads verified. PERF-23 records about 2.59x fixture improvement with residual VM traversal open. Std-only; no full rerun.
-
-### HTTP2 stream lifecycle
-
-Half-close/reset/ID state (okkama-docs `docs/std/http2-stream-life.md`) verified: independent stream states, final accepted payload distinction, minimal late-frame processing and odd uint31 exhaustion. 489 five cases; compatibility ten PASS, inline/example PASS. Std-only, no full rerun. Actual multiplexing/sibling physical reset remains open.
-
-### HTTP2 consuming connection reader
-
-Internal input loop (okkama-docs `docs/std/http2-input.md`) routes complete fields/DATA/control frames, retains HPACK before stream validation, tracks initial local ACK and queues replies without blocking on output. 490 eight plus 483 nine assertions PASS; nested continuation cancellation settles. Std-only, no full rerun. Owning writer/flow/public H2 client remain open.
-
-### HTTP2 connection writer
-
-Bounded output and tickets (okkama-docs `docs/std/http2-output.md`) serialize whole header blocks and isolate producer cancellation from physical writes. 491 eight cases; 483/490/491 compatibility 25 PASS after common preflight refactor. Std-only, no full rerun. Fair DATA/flow scheduling and physical session integration remain open.
-
-HTTP2 duplex: `examples/std-v4/http2-duplex.ok` verifies concurrent reader/writer, sibling responses in reverse order, padded DATA and PING ACK on one real socket. 492 three assertions PASS; live body/flow/public client still follow.
-
-### HTTP2 outbound DATA
-
-Sender scheduler (okkama-docs `docs/std/http2-sending.md`) separates reservation/wire debit, waits outside the writer, queues one frame per producer, handles SETTINGS/credit notifications and retires closed slots. 493 eleven cases; flow/writer/actual TCP compatibility 30 PASS after cleanup refactor. Std-only, no full rerun. Incoming body flow and public session remain open.
-
-### HTTP2 incoming body buffer
-
-Body storage/reading (okkama-docs `docs/std/http2-body.md`) bounds storage, credits padding/consumption separately, preserves final DATA and validates length/trailers. 494 eleven PASS; shared trailer refactor compatibility 76 PASS. No runtime changes/full rerun. Aggregate receiver/session ownership follow. Fresh probe startup measured separately in PERF-24.
-
-### HTTP2 aggregate incoming flow
-
-Receive ledger (okkama-docs `docs/std/http2-receiving.md`) preserves connection debit on stream failure, credits discard once, separates request registration/response attachment and retires body storage at application EOF. 494/495/496: 22 PASS, including real TCP WINDOW_UPDATE after app reads. Std-only, no full rerun; full owned session/client/ALPN remain open.
-
-
-### Owned HTTP2 session
-
-Owned session (okkama-docs `docs/std/http2-session.md`): `Http2Session(input,output,owner,local,peer,limits)` performs typed exchanges on one previously selected H2 transport. Supervised stream holders preserve native bodies across reverse response arrival, per-stream cancellation/reset, GOAWAY and physical close. Completed buffered bodies remain readable until application EOF/close/drop. Final compatibility: nine files / 79 assertions PASS, including actual multiplexed TCP with PING and exact consumption credit. Interpreter cancellation races have independent red/green evidence; the required frozen-source full regression passed: 699 files / 12455 assertions, 1125 seconds, unchanged 1324-file source inventory. H2 HTTPS/opening/client policy and the remaining HTTP roadmap are still open.
-
-
-### Ownership after an async continuation
-
-An owned result created by a nested if/match/try/functional block after await transfers to its lexical caller. A synchronous signal which resumes the await does not acquire ownership of that result. Direct lifetime/owning-scope compatibility: 15 assertions PASS; full regression: 700 files / 12465 assertions PASS. Investigation.
-
-
-### HTTP2 verified HTTPS and shared client pool
-
-Opening (okkama-docs `docs/std/http2-connecting.md`) verifies URL-derived certificate identity/SNI and actual h2 ALPN before preface. An explicit H2 policy in the normal HttpClient (okkama-docs `docs/std/http2-client.md`) enables shared physical owners, multiplexed leases, stream-local abandonment/body deadlines, checked-peer reuse and GOAWAY replacement. Final root H2 ten files /83 assertions PASS; unchanged H1 client/decorator compatibility eleven files /89 PASS. Interpreter ownership correction full gate: 700/12465 PASS; std-only client changes use focused gates. Mixed ALPN, replay-safe retry and remaining HTTP modules stay open. The recorded PERF-25 warnings were later fixed by the completion trampoline.
-
-
-### Mixed HTTP1/H2 ALPN and shared conversation admission
-
-Negotiation contract (okkama-docs `docs/std/http-alpn.md`): HttpClientProtocols validates exact enabled/advertised agreement; HttpSelectedConnecting adopts one checked verified transport according to actual ALPN. HttpClient supports a mixed H1.1/H2 policy; absent ALPN selects enabled H1, ordinary cleartext uses H1, H2-only remains explicit prior knowledge. The common physical pool serializes actual H1 body leases and multiplexes H2. Unsent queued requests are re-admitted after conversation retirement; emitted requests are not replayed. Whole admission tasks are supervised so client close cancels queues before releasing references. Final H1/H2/decorator/mixed compatibility: 28 files /240 assertions PASS. Std-only; the last interpreter full gate stays 700/12465 PASS. Replay-safe stale retry and remaining HTTP modules follow.
-
-
-### Replay-safe stale HTTP1 retry
-
-Optional Retrying (okkama-docs `docs/std/http-retry.md`) performs at most one replacement exchange for
-an idempotent request with a replayable body after zero-response-byte failure on
-a reused H1 conversation. Partial/1xx bytes, fresh errors, POST, one-shot bodies,
-timeout/cancellation and broad TLS failures do not qualify. Direct session errors
-remain compatible. Real TCP, mixed H1 and verified close_notify TLS are covered;
-affected H1/H2/decorator compatibility: 33 files /295 assertions PASS. Std-only,
-no repeated full regression. H2 unprocessed replay and other HTTP modules remain
-open.
-
-
-### Scoped Digest SHA-256
-
-Digest profile (okkama-docs `docs/std/http-digest.md`) supports SHA-256/SHA-256-sess, qop=auth, userhash,
-fresh secure cnonce, atomic bounded nonce counts, direct HTTPS scope, one bounded
-stale refresh and optional header/trailer rspauth verification. Generic received
-challenge parsing handles combined schemes, token68, quoted commas and bounded
-empty list members. Final client/decorator/secret/Digest compatibility: 18 files
-/144 assertions PASS; inline and independent actual HTTPS CLI PASS. No interpreter
-or provider code changed, so no full regression repeated. SHA-512/256, NFC
-credentials, auth-int and preemptive nonce caching remain open.
-
-
-### Digest SHA-512/256 and UTF-8/NFC
-
-Modern Digest profile (okkama-docs `docs/std/http-digest.md`) adds SHA-512-256/-sess, explicit UTF-8
-credential NFC normalization, userhash/username* and exact UTF-8 realm wire
-handling. Existing ASCII profiles remain covered. Correct algorithm vectors
-agree with independent OpenSSL; RFC7616's truncated-SHA-512 example has a
-reported erratum and is documented. Final focused 3/35 PASS; required native
-full gate 727 files /12773 assertions PASS, unchanged 2079-file inventory.
-Auth-int and preemptive nonce caching remain open. Proxy work is separate.
-
-### WebSocket frame foundation
-
-The internal reader consumes one exact frame and borrows its input. It rejects
-invalid RSV/mask/opcode/control prefixes before reading extended length, bounds
-payloads, and drains pending reads on cancellation. Connection ownership and
-handshake follow separately. Evidence and performance finding.
-
-### WebSocket handshake and Origin
-
-Handshake validation binds the nonce/accept and offered subprotocol. Server
-Origin approval precedes 101; compare against a trusted configured destination,
-not the caller's Host. Fragmented text is decoded only at message completion.
-Protocol contracts (okkama-docs `docs/std/websocket.md`); actual owned connection follows.
-
-### Owned WebSocket connections
-
-WebSocketConnecting (okkama-docs `docs/std/websocket.md`) opens checked direct ws/wss with explicit
-resolver, endpoint access, trust and deadlines. Await every send/close. A single
-writer preserves fragment ordering; close releases receive backpressure, waits
-for actual wire close and peer reply, then drains tasks before socket disposal.
-Server Upgrade authorizes Origin before 101. Actual TCP/TLS examples and 13/70
-focused checks pass. Compression, H2 CONNECT and complete server remain open.
-
-### Server handling capabilities
-
-Server contexts and handling results (okkama-docs `docs/std/http-server.md`) preserve observed peer/
-TLS facts and restricted cancellation. Routing parameters are successors. A
-normal response and a WebSocket upgrade/application are distinct result variants.
-Zero disables a deadline, while connection/range budgets must remain positive.
-Concrete server lifetime follows these configuration contracts.
-
-### Serving and draining HTTP1.1
-
-HttpServer (okkama-docs `docs/std/http-server.md`) adopts a plaintext listener, validates request
-framing and preserves pipeline order. Header/body-idle/keep-alive/application
-deadlines are independent. close cancels; ServerDrain closes idle peers while
-finishing active responses, then cancels at its deadline. Never drain an unsent
-body after deciding to close. Trusted WebSocket origin is configured explicitly.
-7files/26assertions and independent CLI pass; TLS/H2 server profiles remain open.
-
-
-The internal H2 server preface now verifies exact client magic/SETTINGS and acknowledges without consuming the next frame. The direction-aware reader can await owned body acquisition before DATA; foundation tests pass 35 assertions. This foundation alone does not provide a server session.
-
-
-Http2ServerSession (okkama-docs `docs/std/http2-server.md`) now owns independent H2 request tasks, body buffers and shared flow control. RST/EOF cancel handlers; streaming response trailers retain END_STREAM ordering. An independent TCP peer verified SETTINGS, HPACK and exact DATA. The listener/TLS/full timeout profile remains separate work.
-
-
-`HttpServer` now also composes an explicit H2-only plaintext listener with `ServerDrain`; 14 listener/H1 compatibility checks pass. TLS/mixed selection and full H2 idle policy remain open.
-
-
-H2 server supervision now covers shared HEADERS/CONTINUATION deadlines, physical DATA idle budgets, inactivity after the last handler, bounded protocol GOAWAY and unexpected task failures. 11 files /47 checks pass. Normal zero-disabled deadlines remain independent; failure GOAWAY cleanup has a separate one-second bound.
-
-
-Immutable Routes (okkama-docs `docs/std/http-routing.md`) compile literal/named/final-wildcard patterns into a segment tree and send a request to the most specific pattern: segment by segment a literal before a parameter before a wildcard (#103). Only two routes of one method with the same shape are refused; finding a route costs one step per segment, whatever the number of routes (#104). HEAD goes through GET, and a known path with another method gets 405 with Allow. Raw segments decode once; encoded slash remains a parameter coordinate. Successor contexts preserve transport/cancellation facts. Actual H1/H2 HEAD tests verify body suppression.
-
-
-`runtime/collections.string_map_snapshot`: required native-change full gate 779files /13,120checks PASS; frozen2172inputs and root runtime are byte-verified. Later std-only changes use separate focused gates.
-
-
-HTTP forms (okkama-docs `docs/std/http-form.md`) own an HTTP-delimited body and expose one streaming part at a time. Read to EOF before advancing; early close aborts and settled joins cancellation. UTF-8 metadata uses HTTP octet headers. Text projection, bounded URL-encoded decoding and caller-selected temporary spooling are explicit; filenames never choose paths.
-
-
-SSE (okkama-docs `docs/std/http-sse.md`) uses one-shot EventBody over a bounded channel and owned ServerEvents parsing. Keepalive comments are explicit; incomplete EOF blocks are discarded. UTF-8 replacement, CRLF/CR/LF and persistent id/retry are tested on real H1. Metadata/size limits are explicit; reconnect remains client policy.
-
-
-Routing validation also partitions larger families on later common literal
-positions, retaining exact pair checks when no safe separator exists. An explicit
-worklist handles maximum depth; separate name sorting preserves capture grammar
-and original parts. These validation indexes do not reorder request dispatch.
-
-Robots policy (okkama-docs `docs/std/http-robots.md`) compiles bounded groups and wildcard rules, preserves reserved percent escapes and chooses allow on a specificity tie. Lazy FetchedRobots owns response reading and cancellation; redirect/cache behavior belongs to the supplied exchange. Crawl-delay is explicit coordination, never authorization.
-
-RobotsPolicy.allowed() selects indexed rule ranges for each chosen agent group; repeated selected ids do not repeat rule matching. The public selected() result keeps its original records, and wildcard budgets remain unchanged. Each agent record is scored once per selection; parsed Crawl-delay values and indexed group ranges are reused while preserving zero, maximum-delay and absence behavior. Wildcard rules use a bounded scalar star primitive with byte cursors, preserving exact retries and the original logical-step quota; literal matching retains its cached prefix/equality path.
-
-
-XML-RPC (okkama-docs `docs/std/http-xmlrpc.md`) passes typed values through a one-event printing capability, preserving role confinement. Immutable member sequences, typed faults, strict XML1/Base64 and explicit budgets/nil compose with supplied HTTP exchange/handler. Parsed doubles preserve decimal wire values; bodies are bounded snapshots. Real H1 and cancellation checks pass.
-
-Rooted filesystem access (okkama-docs `docs/std/fs-root.md`) starts from an explicitly acquired directory descriptor. Each decoded coordinate is opened relative to the retained parent without following symlinks; regular-file entries own independent descriptors. This closes the path-validation/open race for static HTTP files. A descriptor remains valid after root closure, but it does not freeze mutable file contents.
-
-Static HTTP files (okkama-docs `docs/std/http-static.md`) borrow a descriptor root and hand each response its own one-shot reader. Preconditions and HEAD decide from metadata before content reads; byte ranges have exact framing. Listing and precompressed artifacts require explicit policy. The metadata ETag is weak and file contents can still change in place.
-
-Portable database values (okkama-docs `docs/std/db-values.md`) print exactly one typed event through a confined role. NULL stays distinct; Statement snapshots bindings separately from SQL and leaves parsing to the backend. Ordered Row observations preserve duplicate names and fail ambiguous lookup. Captured printers are sealed before publishing; the owned SQLite layer (okkama-docs `docs/std/db-sqlite.md`) supplies asynchronous readers, transactions, prepared statements, BLOB, scripts and backup. DbPool (okkama-docs `docs/std/db-pool.md`) supplies FIFO leases and asynchronous reset/shutdown. Domain objects need no embedded infrastructure dependency.
-
-
-### Owned database work
-
-Use an explicit connector at the application boundary. Bind immutable values
-rather than exposing a domain object's private fields to SQL. A receiver passed
-DbConnection sees only its portable role; SQLite preparation/BLOB/script/backup
-are separate capabilities available on concrete acquisitions.
-
-```okkama
-let transaction=await connection.transaction(TransactionOptions());
-await transaction.execution("INSERT INTO customers VALUES(?,?)",[DbInteger(7),DbText("Ada")]);
-await transaction.commit();
-```
-
-Bind values with the typed objects from `db/value` (#188): `DbInteger(7)`,
-`DbText("Ada")`, `DbBoolean`, `DbFloating`, `DbDecimal`, `DbBytes` and
-`DbNull()`; each also takes a `Maybe`, whose `none` binds NULL. `Query` from
-`db/query` accepts either `(origin: connection, statement: Statement(...))` or `(prepared:, values:)`;
-`one()`, `maybe()`, `all(limit)` and `rows()` share the same result contract.
-Read columns directly with `row.text(name)` or `row.maybe(name).text() else fallback`.
-`Execution.affected()` returns `Maybe<int>`: unknown is distinct from zero.
-The query closes its cursor, while the caller owns preparation and the connection.
-
-
-
-Confirmed commit/rollback is terminal. A lost or cancelled COMMIT acknowledgment
-is indeterminate, so the connection closes and the body is not retried. Readers
-own a bounded live cursor and return immutable Row copies; close them before
-another incompatible operation. For pooled work, lease close revokes readers,
-rolls back an active transaction and releases its FIFO slot after reset. Explicit
-close schedules cleanup; settled joins it. The complete
-database example (okkama-docs `examples/std-v4/database-stack.ok`) also demonstrates native
-prepared reuse, incremental BLOB, script parsing and a bounded online backup.
-
-### Application arguments, settings and terminals
-
-The application/CLI contract (okkama-docs `docs/std/application-cli.md`) keeps application policy
-in std objects. `ProcessArguments()` observes the runner's exact remaining argv,
-and `strings()` decodes each argument separately, without interpreting shell
-text. `command.invocation(arguments)` reads them against an explicit
-`CliCommand` tree and returns an `Invocation`. It never prints help or exits:
-the application handles `CliFailure` and its declared help/version flags
-itself. Executable example (okkama-docs `examples/std-v4/application-cli.ok`).
-
-Settings retains an index of actual segment keys for binary lookup. keys() keeps
-source order and DuplicateSetting keeps the earliest original repeated key.
-Child command validation sorts auxiliary names while retaining children order.
-Layering finds and copies one balanced index path in a single traversal per update and publishes original
-insertion order once. CLI reads this validated overlay directly for value
-options. Maximum cardinality is not a latency guarantee; CliCommand prepares exact alias and segment-key indexes while retaining
-first-error priority. Parser alias queries use binary lookup and return original
-positions; options, flags and operands keep declaration order.
-
-Settings use exact nonempty key segments. Later sources replace a complete entry,
-including its source; they preserve the key's first position. Scalar fallbacks
-apply only to absence. Environment mappings and JSON/TOML/INI adapters are explicit.
-These objects represent configuration entities; they do not inspect domain fields.
-
-```okkama
-let key=SettingKey("greeting","name");
-let defaults=Settings(SettingEntry(key: key,values: ["world"],
-    source: SettingSource(kind: SettingSourceKind.defaults,name: "application")));
-let settings=LayeredSettings(defaults,invocation.settings());
-let name=settings.text("greeting.name") else "world";
-```
-
-An async terminal acquisition returns one owned session. Its child input/output,
-mode and resize capabilities are revoked on parent closure. TerminalOutput retains
-Stage07 write/writeln/flush and `<-`; StyledText renders plain when policy disables
-color. Interactivity of selected input and output is independent. A controlling
-terminal is opened independently of redirection, and secret prompts require it.
-
-```okkama
-let session=await OpenedStandardTerminal(
-    output: TerminalOutputKind.standard_output,policy: ColorPolicy.automatic).session();
-defer session.close();
-session.output().writeln("Hello, ",name,"!");
-```
-
-Consumers can accept only `TerminalModeApplying`, `TerminalScreenApplying` or
-`TerminalResizeOpening`; unrelated session actions remain outside their role.
-Mode leases are nested and restore preceding modes. Cancellation, errors and
-panic restore outstanding host state. Screen control remains typed and requires
-interactive VT output, even with forced color. DisplayWidth and TruncatedDisplay
-use a deterministic Unicode16 grapheme profile; actual terminal rendering can vary.
-POSIX behavior has live PTY coverage; Windows console behavior has fake API
-coverage and a separate Windows-only live test. Performance/platform limits are
-recorded in the delivery audit.
-
-### Explicit logging capabilities (stdlib v4)
-
-Accept `Logging` in collaborators and build NamedLogging at the composition root.
-Names are exact segments, fields are ordered immutable JsonValue snapshots, and
-call fields override context in place. No global manager or ambient task context
-is installed. A destination receives one LogRecord and propagates failures;
-BestEffort and Fallback make loss/alternate delivery explicit.
-
-```okkama
-let logger=NamedLogging(name: "service",destination: JsonStreamLogs(Stdout()));
-logger.log(LogLevel.info,"started");
-```
-
-Place RedactedLogs before any broadcast, queue or persistence boundary. A JSON
-line contains reserved metadata and nested application fields; terminal styling
-uses explicit LogStyle entries and ColorPolicy. Files append lazily and have
-explicit close/reopen; one record is never divided by rotation. Only one process
-may own rotation of a path. Fallback can duplicate a partially delivered record.
-See the complete contract (okkama-docs `docs/std/logging.md`),
-example (okkama-docs `examples/std-v4/logging-stack.ok`) and
-measured limitations.
-
-QueuedLogs keeps a bounded persistent FIFO and starts one worker in a supplied
-Supervising<int>. Capacity applies to waiting records, with one extra in flight.
-Call `await queue.drain(); queue.close();` before waiting for the scope. Close
-cancels only its pending delivery, not the scope or unrelated children. Overflow
-is reject/drop_newest/drop_oldest with an int loss count. An eager scope/Event
-can run formatting or synchronous I/O in write(); the queue promises no capacity
-wait, not a caller latency bound. SyslogLogs borrows a connected UDP owner and
-reuses this lifecycle. Successful drain is local send completion, not delivery
-acknowledgment. See logging queue and syslog (okkama-docs `docs/std/logging.md`).
-
-### Locales and message catalogs
-
-Pass locale policy explicitly. `FilteredLocales` and `LookedUpLocale` choose
-only from supplied candidates; CLDR data fallback and `LikelyLocale` are separate
-operations. Selection prepares immutable prefix keys: filtering preserves the
-first preference, lookup preserves the first original available representative,
-and repeated lookup reuses candidate normalization. Small sets use cached-key
-scans; large lookup intervals retain original-position minima. Index preparation
-has its own CPU/memory cost and introduces no host locale or CLDR policy.
-`PluralNumber("1.0")` preserves visible precision that `Decimal`
-canonicalizes. Catalogs distinguish singular/plural entries, require an `other`
-form, and throw a typed error for an absent key.
-
-```scss
-import "locale/tag" take Locale;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "i18n/catalog" take MessageKey, PluralForm, PluralMessage, MessageCatalog;
-let key = MessageKey("", "files");
-let catalog = MessageCatalog(Locale("en"), [
-    PluralMessage(key, [
-        PluralForm(PluralCategory.one, "file"),
-        PluralForm(PluralCategory.other, "files"),
-    ]),
-]);
-catalog.plural(key, PluralNumber("1.0")); // "files"
-```
-
-Contract and pinned-data evidence (okkama-docs `docs/std/locale-i18n.md`).
-
-`LocalizedList(values,locale,ListKind.conjunction,ListStyle.long).string()`
-formats literal items through pinned CLDR list patterns. Choose disjunction/unit
-and short/narrow explicitly; regional patterns and root fallback are deterministic.
-Contract and bounds (okkama-docs `docs/std/locale-list.md`).
-
-
-### Checks, manual time and properties
-
-`testing/*` uses the current test context; checkers and mutable testing owners
-throw `MissingTestContext` outside it. `Eventually` receives its clock explicitly.
-`ManualClock.advance()` wakes waits without sleeping or reading host time.
-`RecordedCalls` preserves call snapshots and `Stub.next()` supplies configured
-values. Generated values carry reproduction text and reductions; `Property`
-uses a private seeded PCG and shrinks the first counterexample.
-
-```scss
-import "testing/check" take TextEquals;
-import "testing/generation" take IntegerGeneration;
-import "testing/property" take Property;
-test "integer bounds" {
-    TextEquals("same", "same").check();
-    let property is Property<int> = Property(
-        IntegerGeneration(-10, 11), 42, 100, 10, 64,
-        (value is int) is bool { value >= -10 && value <= 10; },
-    );
-    property.check();
-}
-```
-
-
-`SequenceGeneration<T>(generation,minimum,maximum)` generates immutable sequences
-with inclusive length bounds. Size controls length growth; elements share the
-explicit random stream in order. Reductions shorten prefixes and simplify one
-element at a time, retaining reproduction text. Candidate sequences are built
-only when requested; use `Property<Sequencing<T>>` for sequence invariants.
-
-Contracts, result models and TAP/JSON reports (okkama-docs `docs/std/testing.md`).
-
-
-`JUnitTestReport(report,suite).string()` writes JUnit XML and preserves exact
-nanosecond durations, case order, seed and byte captures (Base64). Timeout/crash
-are errors; failed assertions are failures. The documented JUnit dialect (okkama-docs `docs/std/testing.md`)
-uses suite/case properties. XML values (okkama-docs `docs/std/xml-values.md`) also preserve mixed
-content and namespace coordinates; source XML parsing remains a separate task.
-
-
-Locale now supports complete bounded BCP 47 syntax and pinned IANA preferred
-values: Locale("iw-IL").string() is "he-IL". LocaleExtensions exposes Unicode
-attributes/keywords, transformed and private-use coordinates without discarding
-identity. CLDR fallback removes the suffix; LikelyLocale preserves it.
-Complete tag contract (okkama-docs `docs/std/locale-tag-guide.md`).
-
-
-When Decimal must retain a float's binary64 identity, use
-ShortestFloat(value).decimal() from numbers/float; the builtin float.string() does
-not guarantee that roundtrip. negative() retains negative zero separately.
-Exact conversion contract (okkama-docs `docs/std/shortest-float.md`).
-
-
-Localized numeric text represents a value together with an explicit Locale and
-NumberFormat. LocalizedDecimal rounds exactly before CLDR grouping and digit
-substitution; LocalizedFloat uses verified ShortestFloat and retains negative zero.
-Scientific, engineering, compact and percent representations share precision/sign
-policies. LocalizedDecimalFromString and LocalizedIntegerFromString are strict
-bounded inverses for ordinary/scientific values; compact text has no inverse.
-Contract and example (okkama-docs `docs/std/locale-number.md`).
-
-
-Currency("USD") identifies an explicit pinned ISO currency; Locale never chooses
-it. LocalizedCurrency(amount,currency,locale,CurrencyFormat(...)) rounds Decimal
-exactly and applies CLDR symbols, names, plural rules and accounting. Undefined
-ISO minor units are typed; explicit precision can still format those identities.
-Currency contract and example (okkama-docs `docs/std/locale-currency.md`).
-
-
-LocalizedDate/LocalizedTime/LocalizedLocalDateTime select pinned Gregorian CLDR
-styles for immutable wall values. LocalizedInstant additionally requires an
-explicit TimeZone; Locale never supplies one. Unsupported calendars fail rather
-than changing years. Wall full/long time omits zone fields; instant output uses
-compatible localized names or localized GMT, preserving offset seconds.
-Date/time contract and example (okkama-docs `docs/std/locale-date-time.md`).
-
-
-Localized ordering is explicit: wrap each string in CollatedString with Locale
-and CollationOptions, then use its Comparing role. Numeric ordering can place
-file2 before file10 while builtin string order remains locale-independent.
-Keys compare only within the same locale, policy and pinned ICU data version;
-they are ephemeral representations, not persisted identities.
-Collation contract and example (okkama-docs `docs/std/locale-collation.md`).
-
-
-GNU catalogs select indexed plural forms through their own parsed formula.
-GettextCatalog receives MO bytes and an explicit locale; GettextTranslation
-adapts it to Translating. ParsedPo and PoString represent ordered active source
-without installing global translation functions. MessageKey("",id,true) keeps
-an explicit empty context distinct from absence. Contract/example (okkama-docs `docs/std/gettext.md`).
-
-
-### Test execution and snapshots
-
-`test.skip("reason")` ends a test and reports it as skipped; `okkama run -t
---filter TEXT` runs only the tests whose names contain TEXT. Tests run in
-declaration order, in the process of the run, and print `=== RUN`, then
-`--- PASS`, `--- FAIL` or `--- SKIP`; the run exits 1 when a test failed.
-That was the runner of this stage. Today `okkama run -t` also takes
-`--report human|json|junit`, `--seed`, `--workers` and `--test-timeout` (with
-workers); see Chapter 23.1.
-
-```sh
-okkama run -t --filter snapshot path/to/module.ok
-```
-
-Snapshot checking and updating are separate commands:
-
-```okkama
-import "testing/snapshot" take SnapshotFile, TextSnapshot, Snapshot, SnapshotUpdate;
-// directory is an explicit DirectoryLocating capability.
-let expected = SnapshotFile(directory, "invoice.txt");
-let actual = TextSnapshot("invoice\r\n");
-Snapshot(actual, expected, 4096).check();
-// Use only when intentionally accepting new expected data:
-SnapshotUpdate(actual, expected, 4096).update();
-```
-
-TextSnapshot chooses UTF-8/LF normalization; RawSnapshot keeps exact bytes and
-JsonSnapshot prints explicit ordered JSON values. A check never creates a
-missing file: it fails the test.
-
-### Keep a parsed MIME result for navigation
-
-Retain an explicit result when a consumer needs the MIME tree:
-
-```okkama
-import "mime/part" take ParsedMime;
-let parsed=ParsedMime(wire).result();
-let part=parsed.part();
-let children=parsed.children(); // direct multipart children; [] for a leaf
-```
-
-children() observes already parsed immutable nodes in wire order without
-serializing or parsing bodies. Each new ParsedMime.result() call parses again;
-the existing part() delegates to result().part(). The result retains parser
-nodes()/decoded() accounting and checked limits. SMTP DATA walks this tree for
-8bit/binary CTE inspection; MimeBody still exposes bytes()/validate().
-See the MIME contract (okkama-docs `docs/std/mime-part.md`) for limits and navigation boundaries.
-
-### Separate work guards from elapsed-time measurements
-
-The interpreter CSV/TOML regression fixtures check exact results, recursion
-warnings, interpreter call counts and depth. In the former Perl implementation a separate sequential job,
-`perl script/check-parser-performance.pl`, kept the original 10/25-second
-budgets using one warmup and five fresh-VM samples and their median; that
-script is not part of the current repository, and current measurements need a
-Sparrow harness and their own recorded baseline.
-Measurements include parsing/imports/execution. Use an idle fixed machine for
-comparative baselines; ordinary parallel regression retains structural guards.
-See the testing contract (okkama-docs `docs/std/testing.md`).
-
-### Grant structured MIME rendering explicitly
-
-A complete MultipartBody can supply its tree explicitly:
-
-```okkama
-let body=MultipartBody("mixed","boundary",children);
-let part=body.part(headers,limits);
-let message=MailMessage(part);
-```
-
-MimeBody still exposes only bytes()/validate(); legacy MimePart constructors
-retain representation checks. The explicit part() factory and ParsedMime result
-retain the separately granted concrete capability. Known nested multipart
-rendering reuses checked structure, while leaves/opaque bodies retain bounded
-charset/default validation. ParsedMail and DeliveredMail preserve the part when
-replacing public headers immutably.
-
-Compact byte arrays retain fresh immutable wrappers across any boxing and strict
-array equality without reconstructing every Byte. Any remains opaque; explicit
-elements()/iteration may still materialize data. See the MIME contract (okkama-docs `docs/std/mime-part.md`).

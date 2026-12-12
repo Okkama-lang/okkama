@@ -3,30 +3,50 @@
 
 **Полное руководство по языку программирования Okkama**
 
-Редакция: 2 ноября 2026 — линия реализации Okkama 1.0
-Сопутствующие документы (okkama-docs): `docs/okkama-spec-11072026.md`
-(спецификация языка), `docs/okkama-grammar-1.0.md` (грамматика EBNF),
-`docs/okkama-llm-context-1.0.md` (контекст-пакет для генерации кода). Там, где
-любой из них расходится с реализацией, права реализация.
+Редакция: Okkama 0.8.0, первый стабильный релиз. Чётная минорная версия (0.8,
+0.10, …) стабильна, нечётная — нестабильна; номер патча — для мелких исправлений.
 
 Эта книга — учебник. Она учит языку с первых принципов, объясняет, *почему*
 Okkama устроена именно так, и проходит по всем частям языка: его философии,
 типам, объектам, ролям и конструкциям. Там, где книга и реализация
 расходятся, права реализация: компилятор и рантайм в `okkama-rs/crates/`,
 стандартная библиотека в `std/` и исполняемые conformance-примеры в
-`conformance/cases/`.
+`conformance/cases/`. Каждое правило вместе с его причиной есть в
+[Библии Okkama](OkkamaBible/OkkamaBible-RU.md); короткое первое знакомство —
+[обзор](tour.md) (на английском).
 
-## Команды Rust-инструментов
+**О примерах.** Блок кода, который начинается с `module`, — целая программа:
+она компилируется и работает, как показано, или отказывает с диагностикой,
+которую называет текст. Остальные блоки — фрагменты программы. Большинство из
+них проверяется внутри сгенерированного модуля (`docs/tools/book_examples.py`
+прогоняет каждый блок обоих изданий); остальные иллюстративны, например
+сигнатуры, показанные отдельно.
+
+## Начало работы
+
+Установите Okkama из пакета релиза или из исходников, как описано в
+[руководстве по установке](install.md) (на английском), затем:
 
 ```sh
-okkama run test.ok
-okkama build test.ok -o out.spb
-sparrow out.spb
+blade new hello && cd hello       # проект: blade.toml и src/main.ok
+okkama src/main.ok                # запустить (коротко для `okkama run src/main.ok`)
+okkama -t src/main.ok             # прогнать его блоки `test`
 ```
 
-`run` по умолчанию исполняет исходник через Sparrow (JIT), включая тесты
-с `run -t`. Единственный движок Okkama — Sparrow (#584); IR-интерпретатор
-удалён, JVM-бэкенд удалён в 0.6.0 (#585; последний релиз с ним — 0.5.8).
+Команды инструментов:
+
+```sh
+okkama run test.ok                # скомпилировать и запустить на Sparrow (JIT)
+okkama run -t test.ok             # прогнать тесты модуля
+okkama check test.ok              # сообщить обо всех ошибках компиляции
+okkama build test.ok -o out.spb   # скомпилировать в байткод Sparrow
+sparrow out.spb                   # исполнить байткод (или `okkama exec out.spb`)
+```
+
+Остальное перечисляет `okkama help`: `fmt`, `lint`, `man`, `repl`, `lsp`,
+`env`, `agents` и команды для разбора `tokens`, `ast` и `ir`. Sparrow —
+единственный движок Okkama; программы исполняет Sparrow Tweed — Tweed
+называется текущий релиз движка.
 
 `okkama repl` — интерактивная сессия (#588). Вводятся инструкции, выражения,
 объявления (`object`, `enum`, `role`) или импорты; значение завершающего
@@ -52,10 +72,11 @@ okkama> total + 2
 - **Ввод в терминале:** стрелки двигают курсор и листают историю
   (`~/.okkama_history`), Ctrl-R ищет по ней. Без терминала stdin читается
   построчно, так что скрипт можно подать через конвейер.
-`build` создаёт байткод Sparrow, единственную цель; бинарник `sparrow` исполняет `.spb` в рантайме Sparrow (его
-текущая версия, начиная с 0.6.0, называется Tweed). `sparrow check out.spb` проверяет файл без выполнения.
-Сборка инструментов и поддержка операций описаны в
-[руководстве Rust-реализации](../okkama-rs/README.md).
+
+`build` создаёт байткод Sparrow, единственную цель, а рядом — `out.spb.map`,
+места инструкций в исходнике, по которым `okkama exec` рисует стек отказа.
+`sparrow check out.spb` проверяет файл без выполнения. Сборка инструментов
+описана в [руководстве Rust-реализации](../okkama-rs/README.md).
 
 Ограничить запуск — для недоверенных программ и сервисов — умеет Sparrow
 (`okkama exec`, `okkama run`, `sparrow run`). Все бюджеты
@@ -244,6 +265,7 @@ okkama run toaster/pets/*.ok [аргументы программы...]
 Каждый исходный файл Okkama начинается с объявления модуля, а каждый
 исполняемый модуль объявляет `main`:
 
+<!-- check: run exit=42 -->
 ```okkama
 module app v1.0.0;
 
@@ -261,7 +283,7 @@ main() is int {
   `vMAJOR.MINOR.PATCH`. Модули blade-проекта версию не объявляют: она
   задаётся в `blade.toml`.
 - Исполняемые модули обязаны объявить `main()`. Библиотечные модули могут
-  его не иметь.
+  его не иметь; `okkama run` для модуля без `main` — ошибка компиляции.
 - На уровне модуля допускаются только *объявления*: объекты, роли,
   перечисления, константы, нативные объявления, тестовые блоки, cap уровня
   модуля и точка входа `main`. Любое другое действие принадлежит объекту
@@ -287,6 +309,7 @@ main() is int {
 
 ### 2.2 Настоящая программа
 
+<!-- check: run -->
 ```okkama
 module app v1.0.0;
 
@@ -330,6 +353,7 @@ main() is int {
 
 Okkama поддерживает строчные комментарии и (невложенные) блочные:
 
+<!-- check: decls -->
 ```okkama
 // строчный комментарий действует до конца строки
 
@@ -378,6 +402,7 @@ Okkama поддерживает строчные комментарии и (не
 
 Литералы, поддерживаемые рантаймом:
 
+<!-- check: fragment -->
 ````okkama
 10          // int
 3.14        // float
@@ -400,6 +425,7 @@ false       // bool
 
 Три обратные кавычки дают fenced raw-запись того же типа `string`:
 
+<!-- check: body -->
 ````okkama
 let document = ```
 {
@@ -413,8 +439,8 @@ let document = ```
 текст, похожий на комментарии, отступы и переводы строк — включая CRLF и
 одиночный CR (#310) — не имеют специальной семантики. Интерполяции, обработки escapes, удаления отступов, trimming и
 модификаторов fence нет. Литерал закрывает первая следующая точная
-последовательность из трёх обратных кавычек, поэтому внутри значения она пока
-невозможна. Одна или две обратные кавычки вне fence и незакрытый fence —
+последовательность из трёх обратных кавычек, поэтому в этой начальной форме
+внутри значения она невозможна. Одна или две обратные кавычки вне fence и незакрытый fence —
 ошибки лексера.
 
 Десятичного литерала и встроенного десятичного типа нет. Литерал с
@@ -458,6 +484,7 @@ Okkama статически типизирована с **номинальной
 `rat` и `byte` не смешиваются, и компилятор отвергает каждое место, где они
 смешались бы. Публичные записи типов, которые можно писать в исходном коде:
 
+<!-- check: fragment -->
 ```okkama
 int          // целое
 byte         // целое, ограниченное 0..255, отдельная категория
@@ -543,6 +570,7 @@ binary64, и литерал обязан им быть: `1e400` (не конеч
 Поддерживаются целевые типы `int`, `float`, `byte`, `string`; у одиночной
 формы есть ещё `char`:
 
+<!-- check: body -->
 ```okkama
 let label is string = string(101);        // "101"
 let whole is int = int(-3.9);             // -3
@@ -589,6 +617,7 @@ let labels = @string(101, byte(2), true);  // ["101", "2", "true"]
 пользовательские объекты не получают автоматического вызова `.string()`.
 Для готового массива используйте явный `map`:
 
+<!-- check: body -->
 ```okkama
 let source is @int = [1, 2, 3];
 let packet is @byte = source.map() -> item { byte(item); };
@@ -603,7 +632,7 @@ let packet is @byte = source.map() -> item { byte(item); };
 `object.string()` и не участвует в примитивном кастинге.
 `rat(numerator, denominator)` сохраняет свой двухаргументный контракт.
 
-Полная запускаемая программа: primitive-casts.ok (okkama-docs `examples/primitive-casts.ok`).
+Причины этих правил разобраны в Библии, глава 5.7 («Преобразования»).
 
 ### 5.2 `rat` — точная рациональная дробь
 
@@ -635,6 +664,7 @@ let packet is @byte = source.map() -> item { byte(item); };
 существует для двоичных данных — содержимого файлов, сетевых пакетов, сырых
 путей — и сознательно *не является* маленьким `int`:
 
+<!-- check: body -->
 ```okkama
 let zero is byte = byte(0);
 let maximum is byte = byte(255);
@@ -683,9 +713,11 @@ int или 8-битным unsigned-словом byte. Бинарные `& | ^` �
 Битовые операции над int проверяют signed-64 диапазон. Полное слово единиц —
 `~0`, старший бит — `1 << 63`. Остальная арифметика int этим не переопределяется.
 
+<!-- check: body -->
 ```okkama
 let enabled = 0b1010 | (1 << 2);        // 14
 let cleared = enabled & ~(1 << 2);     // 10
+let toggled = enabled ^ (1 << 2);      // 10
 let present = (enabled & (1 << 2)) != 0;
 let shifted = -1 >>> 1;                // 9223372036854775807
 let rotated = byte(128).rotate_left(1); // byte(1)
@@ -701,7 +733,6 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 нули; `-1 >>> 0` остаётся int(-1), а `1 << 63` даёт -9223372036854775808.
 Другие категории операндов отвергаются без неявного преобразования.
 
-[Полная семантика, ошибки и миграция потоков](bitwise-guide.md).
 
 ## Глава 6. Строки и символы
 
@@ -710,6 +741,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 
 Строки конкатенируются оператором `+`, и только с другими строками:
 
+<!-- check: error "Operator + cannot be applied to string and int" wrap=body -->
 ```okkama
 "foo" + "bar";   // "foobar"
 "n = " + 1;      // ошибка компиляции: нет неявной стрингификации
@@ -720,6 +752,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 
 Каждой строке доступны портируемые встроенные поведения (глава 10):
 
+<!-- check: body -->
 ```okkama
 "héllo".length();      // 5 — считает кодовые точки Unicode, а не байты
 "hello".slice(1, 3);   // "el" — конец исключается, индексация по кодовым точкам
@@ -741,6 +774,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 текст, а `char(1046)` — символ обратно; значение вне скалярных значений
 Unicode (больше `0x10FFFF` или суррогат) — ошибка времени выполнения:
 
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
 ```okkama
 for "Жук".characters() -> letter {
     out.writeln(letter.string() + " " + letter.code().string());
@@ -791,6 +825,7 @@ for "Жук".characters() -> letter {
 
 ### 8.1 Массивы
 
+<!-- check: body -->
 ```okkama
 let xs = [1, 2, 3];
 let typed is @int = [1, 2, 3,];   // завершающая запятая допустима
@@ -811,6 +846,7 @@ let empty = [];
 Литералы отображений используют **скобки**, а не фигурные скобки, и ключи —
 это *выражения*:
 
+<!-- check: body -->
 ```okkama
 let prices is %string:int = ["apple": 120, "pear": 140];
 let empty_map = [:];
@@ -840,14 +876,19 @@ let empty_map = [:];
   и `2 / 4` — один ключ, а `keys()` упорядочивает дроби по значению.
   Числовые категории не смешиваются, поэтому `%rat:int` не принимает ключ
   `int` — пишите `1.rat()` (#296).
+- **Enum** годится в ключ. Enum без данных — всегда; enum с данными
+  (*вариант*, включая `Maybe<T>`, `Presence<T>` и enum ошибок) — когда каждое
+  поле данных каждого варианта само рекурсивно годится в ключ (#289):
+  `[Reading.value(1): "one"]`, `%Maybe<int>:string`. Ключи-варианты
+  сравниваются по варианту и данным, а `keys()` упорядочивает их по порядку
+  объявления вариантов, затем по данным.
 - **Объект-значение** годится в ключ, если каждое его поле — скаляр (включая
-  `byte`), простой enum или такой же объект, и у него нет блока `destroy` и
-  возможностей (cap). Простой enum — без данных у вариантов, без параметров
-  типа и без `is Error`; enum с данными ключом быть не может ни напрямую, ни
-  как поле, даже если текущий вариант данных не несёт. Объекты неизменяемы, поэтому ключ сравнивается по полям
-  ровно как `==`, а `keys()` упорядочивает объекты-ключи по полям в порядке
-  объявления:
+  `byte`), enum, годный в ключ, или такой же объект, и у него нет блока
+  `destroy` и возможностей (cap). Объекты неизменяемы, поэтому ключ
+  сравнивается по полям ровно как `==`, а `keys()` упорядочивает
+  объекты-ключи по полям в порядке объявления:
 
+  <!-- check: mixed decl="enum Suit = (hearts, spades);" -->
   ```okkama
   object Card {
       has rank is int;
@@ -867,6 +908,7 @@ let empty_map = [:];
   параметр, переданный в ключевой параметр (`Wrap<U> { has inner is
   Index<U>; }`), тоже становится ключевым. Это проверяет компилятор:
 
+  <!-- check: error "Generic parameter \"T\" for object \"Index\" is a map key" wrap=mixed -->
   ```okkama
   object Index<T> {
       has entries is %T:int;
@@ -889,6 +931,7 @@ let empty_map = [:];
 
 Массивы и отображения ровно одного типа сочетаются через `+` и `-`:
 
+<!-- check: body -->
 ```okkama
 let all = [1, 2] + [3] + [4, 5];          // [1, 2, 3, 4, 5]
 let rest = [1, 2, 3, 2] - [2];            // [1, 3]: уходит каждый равный элемент
@@ -921,6 +964,7 @@ let kept = merged - ["a": 0];             // ["b": 3]: уходят ключи �
 
 ### 8.4 Диапазоны
 
+<!-- check: fragment -->
 ```okkama
 1..5     // исключающий: 1, 2, 3, 4
 1..=5    // включающий: 1, 2, 3, 4, 5
@@ -944,22 +988,55 @@ let kept = merged - ["a": 0];             // ["b": 3]: уходят ключи �
 - объекты сравниваются по конкретному типу и всем объявленным полям,
   включая приватные; значение, сохранённое `once let`, полем не является и в
   сравнении не участвует;
-- возможности с состоянием рантайма сравниваются по identity этого состояния;
-  отдельный immutable BarrierState сравнивает четыре наблюдаемые координаты;
-- Future и action values сравниваются по identity исполнения или захвата,
-  без вызова кода. Alias остаётся равен исходной ссылке после завершения;
-  отдельные вызовы, closures и независимо полученные bound references различны;
+- варианты сравниваются по варианту и данным. С явным конструктором enum
+  сравнение направляет он, с любой стороны: `x == Payment.pending`,
+  `m == Maybe.none` или `Maybe.none == m` сравнивает только вариант, а `x == Shape.circle(1.0)` — вариант и затем
+  поля этого варианта, так что данные других вариантов могут и не быть
+  сравнимыми. Привязка, константа или вызов конструктором не считаются;
+- возможности, которыми владеет рантайм (`Cell`, `Atomic`, концы каналов),
+  сравниваются по identity; Future и значения-действия — по identity
+  дескриптора, без вызова кода. Alias остаётся равен исходной ссылке после
+  завершения; отдельные вызовы, замыкания и независимо полученные связанные
+  ссылки различны;
 - элементы и поля сравниваются так же, как сами по себе: `float` — численно
   на любой глубине, поэтому `[-0.0] == [0.0]` — `true`, как и `-0.0 == 0.0`.
   `contains`, `index_of` и `-` массивов используют то же равенство;
 - операнды разных типов — ошибка компиляции (`Cannot compare @int and
   @float`), никогда не `false`.
 
+Некоторые значения не сравниваются вовсе (#1348–#1350). У значения **роли**
+нет `==`: потребитель, получивший `Pricing`, не должен видеть поля объекта,
+который за ней стоит. То же для `any`, cap и непрозрачных native-дескрипторов
+и для всего, что держит такое значение на статически видимой глубине: поле
+объекта, элемент массива, значение отображения, данные варианта, аргумент
+generic-типа. Сообщение называет путь до листа:
+
+<!-- check: decls -->
+```okkama
+role Pricing { price() is int; }
+
+object Order {
+    has pricing is Pricing;
+    Order(:pricing);
+}
+
+// order == other    → Cannot compare Order and Order: Order.pricing → Pricing is a role
+```
+
+Правило действует везде, где сравнивают: `contains`, `index_of`, `-`
+массивов, `test.is` и `test.isnt`, образцы-значения в `match` и
+`Atomic.compare_and_replace`. Сравнивайте то, что объявляет роль:
+`a.price() == b.price()`. Generic-объект или enum, тело которого сравнивает
+`T`, требует сравнимого аргумента везде, где его специализируют: сам
+`Atomic<T>` принимает любой `T`, но вызов `compare_and_replace` требует
+сравнимого.
+
 ## Глава 9. Верхний тип `any`
 
 `any` — явный верхний тип: транспортная граница для гетерогенных API, а
 *не* переключение в динамическую типизацию:
 
+<!-- check: body -->
 ```okkama
 let value is any = 42;
 let values is @any = [1, "two", 3.0];
@@ -972,8 +1049,8 @@ let row is %string:any = ["id": 7, "name": "Ada"];
   `any`; оно хранится как **непрозрачная неизменяемая коробка**, которая
   помнит свою конкретную категорию.
 - `any` *никогда* не присваивается неявно обратно конкретному типу, даже
-  если скрытое значение имеет ровно этот тип. (Явный синтаксис сужения —
-  будущая возможность.)
+  если скрытое значение имеет ровно этот тип. Синтаксиса сужения нет;
+  раздел 31.2 обсуждает его.
 - Код Okkama может **передавать, хранить, возвращать, распаковывать и
   итерировать** упакованные значения — но не может их
   *инспектировать*: арифметика, сравнение, булева логика, диапазоны, доступ
@@ -1009,8 +1086,9 @@ API в стиле format — мест, где гетерогенность и е
 семантика языка (фиксированная таблица в компиляторе), а не
 поиск методов хоста и не нативный провайдер.
 
-Поддерживается рантаймом сегодня:
+Поддерживается:
 
+<!-- check: body pre="let prices is %string:int = [\"apple\": 120];" -->
 ```okkama
 [1, 2, 3].size();            // 3
 [1, 2, 3, 4].slice(1, 3);    // [2, 3]        конец исключается
@@ -1156,6 +1234,7 @@ else                   фолбэк (Maybe<T> else T, map[k] else v)
 
 ### 11.4 Вызовы
 
+<!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
 ```okkama
 cash.total();
 cash.add_bonus(10);
@@ -1184,6 +1263,7 @@ cash.add_bonus(bonus: 10);
 
 ### 11.5 Индексирование с фолбэком
 
+<!-- check: body decl="enum Missing is Error = (item(name is string));" pre="let xs = [1, 2, 3];\nlet prices is %string:string = [\"apple\": \"green\"];\nlet name = \"apple\";" -->
 ```okkama
 xs[2];
 prices["apple"];
@@ -1201,6 +1281,7 @@ prices[name] else throw Missing.item(name);
 `if` является выражением, когда присутствуют обе ветки; ветки — блоки, и
 последняя инструкция ветки — её значение:
 
+<!-- check: body pre="let ready = true;\nlet n = 3;" -->
 ```okkama
 let value = if ready { 1; } else { 0; };
 let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
@@ -1212,6 +1293,7 @@ let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
 Если каждая ветка — одно выражение, компактная форма записывает тот же `if`
 через двоеточия:
 
+<!-- check: fragment -->
 ```okkama
 let x = if ready: 1 else: 0;
 let label = if active: "Active" else: "Inactive";
@@ -1237,6 +1319,7 @@ else:
 
 ### 12.1 `let`
 
+<!-- check: body -->
 ```okkama
 let x = 10;           // тип выводится
 let y is int = 10;    // проверяется против объявленного типа
@@ -1254,6 +1337,7 @@ let y is int = 10;    // проверяется против объявленн�
 Голое `name = expr;` (без `let`) перепривязывает уже существующую локальную
 переменную вместо объявления новой:
 
+<!-- check: fragment -->
 ```okkama
 let counter = Counter(value: 0);
 counter = counter.increment();
@@ -1275,9 +1359,8 @@ counter = counter.increment();
 выразить, так как способен лишь застейджить копию полей *того же самого*
 получателя — не делает `List<T>` пригодным для ребиндинга. Право на
 ребиндинг — это явное согласие автора типа на уровне конкретного действия
-(`is ^Type`, глава 19), а не что-то, выводимое из формы возвращаемого типа;
-смотри `docs/todo/local-rebinding-22072026.md` про более широкое правило,
-которое было опробовано и отменено. Обычный скаляр, массив, map или enum не
+(`is ^Type`, глава 19), а не что-то, выводимое из формы возвращаемого типа.
+Обычный скаляр, массив, map или enum не
 подходят в любом случае — `let n = 1; n = 2;` по-прежнему запрещено;
 значение, которое должно меняться в синхронном коде, живёт в `Cell`
 (раздел 19.1).
@@ -1289,6 +1372,7 @@ counter = counter.increment();
 нужно для накопления значений через итерации цикла, где каждая итерация
 выполняется в собственной свежей дочерней области:
 
+<!-- check: mixed -->
 ```okkama
 object Counter {
     has value is int;
@@ -1319,6 +1403,7 @@ for 1..=3 -> n {
 Голый блок — инструкция, создаёт вложенное окружение, и его связывания не
 утекают наружу:
 
+<!-- check: body -->
 ```okkama
 {
     let local = 1;
@@ -1327,6 +1412,7 @@ for 1..=3 -> n {
 
 ### 12.3 Инструкции `if`
 
+<!-- check: body pre="let a = false;\nlet b = true;" -->
 ```okkama
 if a {
     1;
@@ -1341,6 +1427,7 @@ if a {
 
 ### 12.4 `match`
 
+<!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->
 ```okkama
 match status {
     case Status.ready {
@@ -1370,10 +1457,30 @@ match status {
   (`Duplicate variant pattern`), литерал, указанный дважды
   (`Duplicate case pattern`), и `else` после вариантов, уже покрывших все
   значения enum или `bool` (`Unreachable else: the cases already cover every
-  value`).
+  value`). `match` по `bool` с вариантами `true` и `false` не нуждается в
+  `else`.
+- Вариант может заканчиваться **условием-стражем**, `case P if cond`
+  (#1242). Условие — `bool`; оно читается после того, как образец совпал, и
+  видит его привязки; если оно ложно, сопоставление идёт к следующему
+  варианту. Вариант со стражем никогда не засчитывается в покрытие, а страж не
+  может делать `await`. `case _ if cond` — остаток со стражем, поэтому
+  скалярный `match` читает свой субъект в страже:
+
+  <!-- check: body pre="let n = -3;" -->
+  ```okkama
+  let sign = match n {
+      case 0: "zero";
+      case _ if n < 0: "negative";
+      case _: "positive";
+  };
+  ```
+
+  Образцы внутри данных — вложенные варианты, литералы, стражи у вариантов —
+  описаны в разделе 24.1.
 
 ### 12.5 `for`
 
+<!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
 ```okkama
 for users -> user {
     user.name();
@@ -1395,6 +1502,7 @@ for 1..=3 -> n {
 лежат в `collections/iteration` (`import "collections/iteration" take Cursor,
 Iterating;`):
 
+<!-- check: decls -->
 ```okkama
 role Cursor<T> {
     available() is bool;
@@ -1419,6 +1527,7 @@ sentinel, null или исключения. Одноразовые I/O streams �
 Потребляемый источник — файл, сокет, всё, что читается по ходу, — делает роль
 `Batching<T>` из того же модуля (#465):
 
+<!-- check: decls -->
 ```okkama
 role Batching<T> {
     batch() is @T;      // следующая пачка; [] — источник исчерпан
@@ -1429,10 +1538,9 @@ role Batching<T> {
 просит следующую, пока пачка не окажется пустой. `next`, `last`, `return` и
 `defer` работают как в любом `for`; `last` следующую пачку не запрашивает, а
 пустой источник не выполняет тело ни разу. Протокол номинальный, как
-`Iterating<T>`, и источник, который делает обе роли, обходится пачками. Он
-нужен ради скорости: курсор стоит объекта и трёх вызовов роли на элемент, а
-пачка — одного вызова на пачку и цикла по массиву на элемент, примерно в
-десять раз дешевле. Так `file.text()` отдаёт строки, а
+`Iterating<T>`, и источник, который делает обе роли, обходится пачками: курсор
+стоит объекта и трёх вызовов роли на элемент, пачка — одного вызова на пачку и
+цикла по массиву на элемент. Так `file.text()` отдаёт строки, а
 `file.binary()` — байты; пачку собирает рантайм.
 
 Обход владеет тем, что обходит (#483, #484):
@@ -1459,13 +1567,14 @@ source is empty: the body may not run`. Выражением `for` от этог
 `.some(item)` запускает тело, `.none` завершает цикл. `next`, `last`, `return`
 и `defer` сохраняют обычное поведение. Цикл сам не закрывает поток:
 для принадлежащего вам ресурса используйте `defer stream.close()`.
-Цикл не возвращает значение. [Контракт и примеры](for-await.md).
+Цикл не возвращает значение.
 
 ### 12.6 `loop`
 
 `loop` — бесконечный цикл и одновременно выражение. Его результат явно
 задаётся через `last value`:
 
+<!-- check: fragment -->
 ```okkama
 integer() is int {
     loop {
@@ -1492,6 +1601,7 @@ let hundred = loop {
 
 ### 12.7 `next` и `last`
 
+<!-- check: fragment -->
 ```okkama
 next;                  // перейти к следующей итерации
 last;                  // выйти из цикла
@@ -1504,6 +1614,7 @@ last result if done;   // при false результат не вычисляе�
 Постфиксный `if` работает и на обычных инструкциях-выражениях, на `return` и
 на `throw`:
 
+<!-- check: fragment -->
 ```okkama
 counter.bump() if enabled;
 return found if done;          // выйти из действия со значением
@@ -1533,6 +1644,7 @@ throw Failure.empty if items.size() == 0;
 синтаксисом. `map`, `filter` и `reduce` энергично (eager) проходят весь
 источник; `any`, `all` и `find` останавливаются досрочно (ниже):
 
+<!-- check: body pre="let values = [1, -2, 3];" -->
 ```okkama
 let doubled = values.map() -> value {
     value * 2;
@@ -1549,6 +1661,7 @@ let total = values.reduce(0) -> accumulator, value {
 
 Они естественно выстраиваются в цепочки:
 
+<!-- check: body pre="let values = [1, -2, 3];" -->
 ```okkama
 let total = values
     .filter() -> value { value.greater(0); }
@@ -1559,6 +1672,7 @@ let total = values
 Часть `-> bindings { ... }` относится к своему вызову, как следующий вызов
 метода, поэтому функциональное выражение — обычный операнд:
 
+<!-- check: fragment -->
 ```okkama
 let shipped = base + orders.reduce(0) -> sum, order { sum + order.count(); };
 if names.filter() -> name { name == wanted; }.size() > 0 { ... }
@@ -1593,6 +1707,7 @@ if names.filter() -> name { name == wanted; }.size() > 0 { ... }
   посещаются, так что блок с эффектами останавливается вместе с ними; пустой
   источник даёт `false`, `true` и `Maybe.none`:
 
+  <!-- check: fragment -->
   ```okkama
   let late = orders.any() -> order { order.overdue(); };
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
@@ -1609,6 +1724,7 @@ if names.filter() -> name { name == wanted; }.size() > 0 { ... }
   использование (чтение вроде `acc.size()`, вызов, захват) оставляет
   копирующий `+`; словарь растёт на месте от `[:]` литеральными записями:
 
+  <!-- check: body pre="let n = 3;\nlet words = [\"a\", \"bb\"];" -->
   ```okkama
   let squares = (1..=n).reduce(@int()) -> acc, i { acc + [i * i]; };
   let lengths is %string:int = words.reduce([:]) -> acc, w { acc + [w: w.length()]; };
@@ -1632,6 +1748,7 @@ if names.filter() -> name { name == wanted; }.size() > 0 { ... }
 Identity map с прямой целью — общий линейный способ материализовать
 пользовательскую коллекцию:
 
+<!-- check: body pre="let values = [1, 2];" -->
 ```okkama
 let materialized is @int = values.map() -> value { value; };
 ```
@@ -1666,6 +1783,7 @@ Okkama разделяет отказ на два канала:
 
 ### 14.1 `confirm`
 
+<!-- check: body decl="enum Invariant is Error = (broken);" pre="let condition = true;" -->
 ```okkama
 confirm condition;                              // при провале — неперехватываемо
 confirm condition else throw Invariant.broken;  // ожидаемый типизированный отказ (вариант перечисления ошибок)
@@ -1687,6 +1805,7 @@ confirm condition else panic "Инвариант сломан"; // непере�
 Предпочтительный способ объявить ошибки — **error enum**: enum с пометкой
 `is Error`, варианты которого — отказы, а данные — их контекст.
 
+<!-- check: error "DbError.query(\"select 1\", 42)" wrap=mixed -->
 ```okkama
 enum DbError is Error = (
     connection(host is string),
@@ -1719,6 +1838,7 @@ throw DbError.query("select 1", 42);
 - Значение error enum приводится к `Error`; неперехваченное, оно выводится
   как `DbError: DbError.query("select 1", 42)`.
 
+<!-- check: fragment -->
 ```okkama
 throw DbError.closed;
 throw;                  // повторный выброс — только лексически внутри catch
@@ -1739,6 +1859,7 @@ enums`), поэтому объекты никогда не бросаются и
 
 ### 14.3 `try` / `catch`
 
+<!-- check: fragment -->
 ```okkama
 let message is string = try {
     operation();
@@ -1769,6 +1890,7 @@ catch error is InvalidValue {
 - Вместо связывания клауза может перечислить **образцы**: варианты error enum
   и типы ошибок.
 
+  <!-- check: fragment -->
   ```okkama
   try { repo.find(id); }
   catch RepoError.missing(missing_id) { report(missing_id); }   // один вариант, данные связаны
@@ -1810,6 +1932,7 @@ error enum с контекстом в данных, перехватывайте
 Если причина должна передаваться как обычное значение приложения, сделайте её
 данными: error enum может нести другой error enum.
 
+<!-- check: fragment -->
 ```okkama
 enum InvoiceError is Error = (unpaid(id is string), storage(cause is DbError));
 
@@ -1837,6 +1960,7 @@ Runtime-цепочка доступна host-инструментам
 
 ### 14.5 `try?` и `try!`
 
+<!-- check: fragment -->
 ```okkama
 let rows = try? db.query(sql) else 0;       // Maybe<int>, затем фолбэк
 let text = match try? fetch(url) {
@@ -1865,6 +1989,7 @@ let config = try! Config.parse(source);     // «не может упасть» 
 
 ## Глава 15. `defer`
 
+<!-- check: fragment -->
 ```okkama
 defer cleanup();
 ```
@@ -1907,7 +2032,7 @@ defer; Future завершается только после cleanup. Запро
 
 Это поведение фиксируют conformance-примеры
 `conformance/cases/L07-errors-cleanup-and-lifetimes/defer.*` и примеры отмены в
-`L08-async-and-concurrency`. См. также [async cleanup](async-guide.md).
+`L08-async-and-concurrency`.
 
 ---
 
@@ -1917,6 +2042,7 @@ defer; Future завершается только после cleanup. Запро
 
 ### 16.1 Объявление объекта
 
+<!-- check: decls -->
 ```okkama
 object Cash {
     has digit is int;
@@ -1946,6 +2072,7 @@ object Cash {
 
 `has` — **единственный** способ объявить состояние объекта:
 
+<!-- check: fragment -->
 ```okkama
 has digit is int;              // обязательное: должно быть связано при конструировании
 has cents is int = 0;          // необязательное: значение по умолчанию
@@ -1981,6 +2108,7 @@ has label = "cash";            // тип даёт инициализатор: st
 Cap задаёт именованный интерфейс вычисляемых значений конкретного
 завершённого immutable владельца:
 
+<!-- check: decls -->
 ```okkama
 object Customer {
     has given_name, family_name is string;
@@ -1993,6 +2121,7 @@ object Customer {
 
 Cap можно объявить отдельно от объекта в том же модуле:
 
+<!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
 ```okkama
 cap Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
@@ -2047,8 +2176,6 @@ Equality, ordering, hashing, автоматическая stringification, се�
 reflection владельца не предоставляются. Диагностика безопасно называет тип.
 Ограниченный интерфейс не обещает секретность или отзыв других полных ссылок.
 
-[Полный контракт](object-caps-0.0.1-ru.md) и
-запускаемый пример Customer (okkama-docs `examples/object-caps.ok`).
 Object views и `#projected` удалены; используйте роли и обычные вызовы действий.
 
 ## Глава 17. Конструкторы
@@ -2060,6 +2187,7 @@ Object views и `#projected` удалены; используйте роли и 
 ошибкой регистрации, даже если никогда не конструируется. Объект без
 состояния всё равно его пишет:
 
+<!-- check: decls -->
 ```okkama
 object Marker {
     Marker() {}
@@ -2074,6 +2202,7 @@ object Marker {
 Полный конструктор имеет типизированные параметры и тело из связываний
 полей:
 
+<!-- check: fragment -->
 ```okkama
 Cash(value is int) {
     self.digit = value;
@@ -2106,6 +2235,7 @@ Cash(value is int) {
 Объект может выставить выбранные типизированные поля как **только
 именованный** список разрешённых для конструирования:
 
+<!-- check: mixed -->
 ```okkama
 object Member {
     has name is string;
@@ -2134,6 +2264,7 @@ let member = Member(name: "Alice", id: 7);
   инициализировать необъявленные в списке обязательные поля или сознательно
   перезаписать уже связанное:
 
+<!-- check: fragment -->
 ```okkama
 Member(:id, :name) {
     self.internal = id + 1;
@@ -2153,6 +2284,7 @@ Member(:id, :name) {
 единственный последний параметр, точно так же, как вариадический хвост
 действия (глава 18):
 
+<!-- check: decls -->
 ```okkama
 object Min<T> {
     has first is T;
@@ -2181,6 +2313,7 @@ object Min<T> {
 
 ### 17.5 Проверки в конструкторе
 
+<!-- check: decls -->
 ```okkama
 enum InvalidScore is Error = (negative(value is int));
 object Score {
@@ -2228,6 +2361,7 @@ conformance-примеры `L07-errors-cleanup-and-lifetimes/constructor-failure
 Директивы `#projected`, их алиасы и префиксные проекции удалены. Получение
 результата объекта записывается обычным вызовом действия:
 
+<!-- check: mixed -->
 ```okkama
 object Celsius {
     has degrees is float;
@@ -2249,6 +2383,7 @@ let boiling = Celsius(degrees: 100.0).fahrenheit(); // 212.0
 
 Действия определяют поведение:
 
+<!-- check: fragment -->
 ```okkama
 total_cents() is int {
     digit * 100 + cents;
@@ -2308,6 +2443,7 @@ void-действия, поэтому `Within(origin: journal.flush(), …)` —
 
 Явный возврат получателя:
 
+<!-- check: fragment -->
 ```okkama
 touch() is Cash {
     self;
@@ -2327,6 +2463,7 @@ Cash(digit: 1, cents: 25).touch().touch();
 Точка входа может вернуть только `int` в диапазоне `0..255`; остальные
 действия следуют своим объявленным типам.
 
+<!-- check: fragment -->
 ```okkama
 first_positive(values is @int) is int {
     for values -> value {
@@ -2361,13 +2498,13 @@ Async-действия поддерживают `return await task;` и дожи
 до завершения Future. Отмена во время ожидания возвращаемого выражения тоже
 выполняет очистку. Запрос отмены во время отложенной очистки доставляется
 после её завершения, до передачи результата; Future до этого остаётся
-незавершённым. См. запускаемый пример (okkama-docs `examples/return-defer.ok`) и
-план реализации.
+незавершённым.
 
 ### 18.2 Скрытые действия
 
 `hidden` перед действием убирает его из публичного контракта объекта:
 
+<!-- check: decls -->
 ```okkama
 object Cash {
     has digit is int;
@@ -2420,6 +2557,7 @@ hidden`.
 Действия перегружаются по арности **и** типам параметров. Вариадический
 хвост считается одним параметром, и `...int` — другой тип, чем `int`:
 
+<!-- check: fragment -->
 ```okkama
 print(value is int) is int { 1; }
 print(value is string) is int { 2; }
@@ -2455,6 +2593,7 @@ print(value is any) is int { 3; }
    Вызов с пустым хвостом неоднозначен между `f(xs is ...int)` и
    `f(xs is ...string)`; объявите `f()`, чтобы придать ему смысл.
 
+<!-- check: fragment -->
 ```okkama
 total(values is ...int) is int { 0; }
 total(a is int) is int { a; }      // total(1) — эта; total(), total(1, 2) — хвост
@@ -2467,6 +2606,7 @@ total(a is int) is int { a; }      // total(1) — эта; total(), total(1, 2) 
 Действие (или сигнатура роли) может объявить один типизированный
 вариадический хвост после любого фиксированного префикса:
 
+<!-- check: fragment -->
 ```okkama
 format(pattern is string, values is ...any) is string {
     let materialized is @any = values...;
@@ -2487,6 +2627,7 @@ format(pattern is string, values is ...any) is string {
   или как последний позиционный аргумент другого вариадического действия или
   полного конструктора. В `@T(...)` распаковки могут находиться в любом месте:
 
+<!-- check: fragment -->
 ```okkama
 let checked is @int = values...;
 
@@ -2512,6 +2653,7 @@ string`. Преобразование статическое и применяе
 takes ...string; a spread of @any is not converted, so its elements must
 already be string` (#970).
 
+<!-- check: fragment -->
 ```okkama
 out.writeln("count: ", 5, ", ready: ", true);       // count: 5, ready: true
 out.writeln(Formatted("{} version {}", id, id.version()));
@@ -2519,6 +2661,7 @@ out.writeln(Formatted("{} version {}", id, id.version()));
 
 Источником `name...` может быть настоящий вариадический параметр или массив:
 
+<!-- check: body -->
 ```okkama
 let nums is @int = [1, 2, 3, 4, 5];
 let bytes = @byte(nums...);
@@ -2536,8 +2679,7 @@ let framed = @byte(0, nums..., 255);
 
 Операндом может быть выражение, возвращающее массив: `@byte(@int(1, 2)...);`.
 Оно вычисляется один раз. Именованная распаковка, распаковка в возврате
-и внутри литералов массива не разрешены. Полные правила и запускаемая программа:
-[распаковка массивов](array-spread.md).
+и внутри литералов массива не разрешены.
 
 ### 18.5 Анонимные действия и типы значений-действий
 
@@ -2545,6 +2687,7 @@ let framed = @byte(0, nums..., 255);
 у которого опущено имя. Типы параметров и результат обязательны, включая
 `is void` для действий ради эффекта.
 
+<!-- check: body -->
 ```okkama
 let answer = () is int { 42; };
 let double = (value is int) is int { value * 2; };
@@ -2562,6 +2705,7 @@ add(7, 8);
 
 Это окружение превращает анонимные действия в лексические замыкания:
 
+<!-- check: body -->
 ```okkama
 let make_adder is (int) is (int) is int = (amount is int) is (int) is int {
     (value is int) is int { value + amount; };
@@ -2598,6 +2742,7 @@ identity, а не копирует объект.
 
 Публичный тип значения-действия — его точная сигнатура:
 
+<!-- check: fragment -->
 ```okkama
 () is int
 (int) is int
@@ -2609,6 +2754,7 @@ identity, а не копирует объект.
 `let`, параметр действия объекта или роли либо объявленный результат
 проверяют её совместимость:
 
+<!-- check: mixed id=apply -->
 ```okkama
 object Apply {
     has input is int;
@@ -2631,6 +2777,7 @@ Apply(input: 10).value(double); // 20
 
 Анонимное действие передаётся обычным аргументом, в том числе именованным:
 
+<!-- check: mixed with=apply -->
 ```okkama
 Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 ```
@@ -2668,6 +2815,7 @@ Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 (#491). Объекты неизменяемы, поэтому значение, которое зависит только от них,
 остаётся верным:
 
+<!-- check: decls decl="role Source { items() is @int; }" -->
 ```okkama
 object Stats {
     has source is Source;
@@ -2712,20 +2860,83 @@ object Stats {
 ответы к нему не относятся. Если значение бросает ошибку, слот остаётся
 пустым, и следующий вызов вычисляет заново.
 
+### 18.7 Заглушки: `...`
+
+`...` — инструкция, которая стоит на месте ещё не написанного кода, чтобы
+модель и её контракты можно было набросать до того, как реализовано каждое
+действие (#1402):
+
+<!-- check: run -->
+```okkama
+module shop;
+
+import "io/stdout" take Stdout;
+
+object Shop {
+    Shop();
+
+    book() is void {
+        ...
+    }
+
+    available() is bool {
+        ...;
+    }
+
+    price(known is bool) is int {
+        if known {
+            return 10;
+        }
+        ...
+    }
+}
+
+main() is int {
+    Stdout().writeln(Shop().price(true).string());
+    0;
+}
+```
+
+- **Где.** Заглушка стоит везде, где может стоять инструкция: в действии,
+  `main`, конструкторе, `destroy`, действии-преемнике, анонимном действии,
+  тесте или фейке. Её `;` подчиняется правилу инструкции-выражения. Значением
+  она не является, поэтому там, где нужно выражение, это синтаксическая
+  ошибка: `let x = ...;`, `book(...);`, `defer ...;`, ветвь компактного `if`
+  и компактный `case p: ...;`.
+- **Проверка.** Путь, который заканчивается `...`, никогда не завершается
+  нормально — как путь, заканчивающийся `throw`, — поэтому действие может
+  объявить любой результат. Остальные пути, объявление и вся программа
+  проверяются как обычно.
+- **Предупреждения при запуске.** Каждый запуск (`okkama run`, `okkama
+  exec`, `sparrow`) сначала пишет в стандартный поток ошибок по строке на
+  каждую заглушку загружаемого кода, включая импортированные модули, —
+  достижима она или нет: `unimplemented at "main.ok" line 9`. `okkama run -t`
+  сообщает и о заглушках в телах тестов и фейков. Код выхода предупреждения не
+  меняют, а собранный `.spb` хранит их список.
+- **Достигнутая заглушка** — паника с тем же текстом в этом месте. Как любая
+  паника, она проходит мимо всех `catch`, выполняет `defer` и `destroy`
+  покидаемых областей, и запуск завершается с кодом 1.
+
+Программа выше печатает `10` и завершается с кодом 0 — после трёх
+предупреждений для строк 9, 13 и 20.
+
 ## Глава 19. Действия-преемники и иммутабельность
 
 Объекты неизменяемы после конструирования. *Единственный* способ выразить
 изменение состояния — **действие-преемник** — действие, возвращаемый тип
 которого `^Type`:
 
+<!-- check: decls id=bottle19 -->
 ```okkama
+enum BottleError is Error = (already_opened);
+
 object Bottle {
     has opened is bool = false;
 
     Bottle() {}
 
     open() is ^Bottle {
-        confirm !opened else throw BottleAlreadyOpened();
+        confirm !opened else throw BottleError.already_opened;
         ^opened = true;
     }
 }
@@ -2757,6 +2968,7 @@ object Bottle {
 семантическая ошибка, потому что вызывающий молча продолжил бы работать с
 устаревшим состоянием:
 
+<!-- check: error "Successor action result must be used" wrap=mixed with=bottle19 -->
 ```okkama
 let bottle = Bottle();
 bottle.open();               // ошибка: результат-преемник должен быть использован
@@ -2767,6 +2979,7 @@ let saved = [opened];        // сохранение в агрегате пот�
 Действия-преемники выстраиваются в цепочки, так как каждое возвращает
 настоящий объект:
 
+<!-- check: fragment -->
 ```okkama
 let closed = Bottle().open().close();
 let saved = [closed];
@@ -2813,6 +3026,29 @@ Successor-future принимается там, где ждут обычное f
 Это проверка языкового использования, а не доказательство сохранения в
 репозитории. Уже потреблённый объект можно использовать повторно.
 
+<!-- check: decls exit=2 -->
+```okkama
+object Counter {
+    has n is int;
+    Counter(:n);
+    async bumped() is ^Counter { ^n = n + 1; }
+    n() is int { n; }
+}
+
+object Waiter {
+    Waiter();
+    async take(f is Future<Counter>) is int {
+        let c = await f;
+        c.n();
+    }
+}
+
+async main() is int {
+    let pending = Counter(n: 1).bumped();
+    await Waiter().take(pending);   // передача использует `pending`
+}
+```
+
 Преемник именует настоящий доменный переход или получившееся состояние:
 `opened()`, `advanced()`, `enqueued(value)`. Это не разрешение публиковать по
 преемнику на каждое поле. Неизменяемые copy-setters и пошаговые configuration
@@ -2838,6 +3074,7 @@ builders всё равно моделируют публичные setters; вм
 действия самого объекта через `self`. Обязательство использования сохраняется;
 реализовать действие роли он не может:
 
+<!-- check: decls -->
 ```okkama
 object Door {
     has open is bool = false;
@@ -2860,6 +3097,7 @@ object Door {
 `reduce`; там, где он читается плохо, есть единственный явный изменяемый
 контейнер — `cell::Cell`:
 
+<!-- check: body decl="object Item { Item(); price() is int { 3; } }" pre="let items = [Item(), Item()];" -->
 ```okkama
 import "cell" take Cell;
 
@@ -2884,6 +3122,7 @@ total.value();
 
 ### 20.1 Блоки `destroy`
 
+<!-- check: decls -->
 ```okkama
 object File {
     has path is string;
@@ -2923,6 +3162,7 @@ main() is int {
 область владельца, в том же обратном порядке, в том числе при `return` и при
 отказе:
 
+<!-- check: fragment -->
 ```okkama
 object Connection {
     has socket is Socket;
@@ -3019,22 +3259,6 @@ object Server {
 ожиданию, не становится владельцем. `last resource;` передаёт достижимый ресурс из цикла;
 `last;` без значения сохраняет обычный путь управления циклом.
 
-Рантайм пропускает обход владения завершённого immutable объекта только после
-проверки: нет destroy bodies или intrinsic state; каждое фактическое
-поле уже доказано свободным от ресурсов. Отдельная таблица полей фиксируется до
-сохранения доказательства. Одного declared type недостаточно. Future, actions,
-поля с capabilities и непроверенные host objects остаются на консервативном пути.
-
-Роль и cursor массива могут сохранить это доказательство только для
-всего проверенного исходного объекта. Выбор нескольких безопасных полей не
-скрывает ресурс в остальных полях. Метаданные такой обёртки фиксируются;
-доступ к методам роли остаётся прежним.
-
-Стандартный HTTP1 reader создаёт отдельную область supervision на физическое
-чтение и очищает её до следующего запроса bytes(). Его memoized результат и
-отмена сохраняются; reader не закрывает заимствованный источник. Это ограничение
-истории Future, а не обещание меньшего RSS или задержки сети.
-
 ### 20.3 Сводка взаимодействия очистки
 
 При любом выходе из блока, включая return и ошибку, рантайм выполняет
@@ -3070,6 +3294,7 @@ Okkama лексически ограничена, строго. Тело объ�
 
 Поэтому вот это падает — и в этом суть:
 
+<!-- check: error "Undefined variable \"leaked\"" wrap=decls -->
 ```okkama
 object Reader {
     Reader() {}
@@ -3088,6 +3313,7 @@ main() is int {
 Данные пересекают границу объявления только через явные аргументы, поля
 конструирования и поля получателя. Передавайте то, что нужно:
 
+<!-- check: fragment -->
 ```okkama
 let amount = 42;
 Sink().push(amount);
@@ -3101,6 +3327,7 @@ Sink().push(amount);
 
 Роли — контракты Okkama: номинальные, явные и поведенческие:
 
+<!-- check: decls id=package -->
 ```okkama
 role Package {
     open() is ^Package;
@@ -3111,6 +3338,7 @@ role Package {
 Объект реализует роль явно через `does` (несколько ролей перечисляются
 через запятую):
 
+<!-- check: decls with=package id=bottle22 -->
 ```okkama
 object Bottle does Package {
     has opened is bool = false;
@@ -3159,6 +3387,7 @@ object Bottle does Package {
 Тип роли ограничивает возможности получателя, а не только проверяет
 конформность при передаче:
 
+<!-- check: error "Role \"Presentation\" has no action \"id\"" wrap=mixed -->
 ```okkama
 role Presentation { label() is string; }
 
@@ -3169,16 +3398,12 @@ object Customer does Presentation {
     id() is int { number; }
 }
 
-object BusinessCard {
-    has customer is Presentation;
-    BusinessCard(:customer);
-    string() is string { customer.label(); }
-    // customer.id() и customer.number здесь недоступны.
-}
+let shown is Presentation = Customer(number: 7);
+shown.label();     // можно
+shown.id();        // ошибка: Role "Presentation" has no action "id"
 ```
 
-`BusinessCard(customer: Customer(number: 7))` удерживает ограниченную ссылку
-на тот же объект. Состояние не копируется. Внутри `Customer.label()` поля,
+`shown` — ограниченная ссылка на тот же объект. Состояние не копируется. Внутри `Customer.label()` поля,
 скрытые действия и полный `self` остаются доступны реализации. Отдельная
 полная ссылка у вызывающего сохраняет свои права.
 
@@ -3193,12 +3418,16 @@ object BusinessCard {
 
 Объект становится ссылкой на роль только там, где роль уже ожидаемый тип:
 типизированный `let`, поле, параметр действия или встроенного действия
-(`shapes.contains(Square(side: 2))` у `@Shape`), результат, фолбэк
+(`shapes.replaced(0, Square(side: 2))` у `@Shape`), результат, фолбэк
 `Maybe<Shape>` или `find()` и ветви `if`, `match` или выбора, значение
 которых имеет объявленный тип-роль. В остальных местах статические типы
-остаются точными: `shape == Square(side: 2)` отвергается (сравнивайте через
-привязку с типом роли), а `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
+остаются точными, и `if c { Rect(w: 1, h: 2); } else { Square(side: 2); }`
 без объявленного типа не ищет общую для ветвей роль.
+
+Ссылка на роль не сравнивается: `shape == other` для двух значений `Shape` —
+`Cannot compare Shape and Shape: Shape is a role`, как и `contains` у
+`@Shape` (8.5). Равенство позволило бы держателю увидеть поля объекта за
+ролью; сравнивайте то, что объявляет роль: `a.area() == b.area()`.
 
 Обычная передача не позволяет восстановить из роли полный `Customer`,
 получить другую роль с дополнительными возможностями.
@@ -3211,8 +3440,8 @@ async и вариадическая форма должны совпадать; 
 
 Generic `T`, выведенный из ограниченной ссылки, сохраняет тип роли вместо
 конкретного типа реализации. Упаковка в непрозрачный `any` сохраняет ту же
-ссылку и её ограничения. Сравнение значений сохраняет обычное равенство
-исходных объектов; владение удерживает также скрытые ресурсы исходного объекта.
+ссылку и её ограничения. Владение удерживает также скрытые ресурсы исходного
+объекта.
 Это ограничение доступа к ссылке, а не независимое состояние или глубокая
 изоляция: результаты разрешённых действий доступны согласно их собственным
 объявленным типам.
@@ -3247,6 +3476,7 @@ Generic `T`, выведенный из ограниченной ссылки, с
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
 
+<!-- check: mixed -->
 ```okkama
 import "operators" take Adding, Subtracting;
 import "compare" take Comparing, Order;
@@ -3275,7 +3505,8 @@ total > Money(cents: 300);                           // order() == Order.greater
   `Subtracting<Instant, Duration>`, поэтому `later - minute` — момент, а
   `later - start` — длительность.
 - `<`, `<=`, `>`, `>=` идут через `compare.Comparing<T>`: `a < b` — это
-  `a.order(b) == Order.less`. `==` остаётся структурным.
+  `a.order(b) == Order.less`. `==` остаётся структурным у объектов (8.5) и
+  ролью-оператором не бывает.
 - В std: `BigInt` (`+ - * / %`, `-a`, сравнения; `/` отбрасывает дробную часть
   к нулю; `BigInt(7)` и `.int()`, потому что `BigInt` хранит `int`, #189), `Duration` (`+ -`, `-a`, сравнения), `Instant` и `MonotonicInstant`
   (`+ Duration`, `- Duration`, `- Instant`, сравнения), `Decimal` (сравнения).
@@ -3301,6 +3532,7 @@ Elegant Objects утверждает, что интерфейс должен п�
 фейк, чтобы тесты никогда не строили самодельные моки. Okkama встраивает
 это в роль:
 
+<!-- check: decls -->
 ```okkama
 role Package {
     open() is ^Package;
@@ -3341,6 +3573,7 @@ role Package {
 
 Тестовые блоки объявляются на уровне модуля, объекта или роли:
 
+<!-- check: test wrap=decls with=package,bottle22 -->
 ```okkama
 test "open then close returns original" {
     let bottle = Bottle();
@@ -3350,6 +3583,7 @@ test "open then close returns original" {
 
 Для `await` тест объявляется явно асинхронным:
 
+<!-- check: test wrap=decls -->
 ```okkama
 object Worker {
     Worker();
@@ -3405,7 +3639,8 @@ JUnit называют зерно, JSON — ещё и когда шёл кажд
 сохраняет своё зерно. Тесты идут в этом процессе. Код выхода — 0, если ни один
 тест не упал, 1, если упал (и, как прежде, если фильтр ничего не выбрал), 2 при
 неверной командной строке и 4, если прогон не дошёл до итога: ошибка в
-исходнике, нечего запускать или ошибка движка. TAP пока не формат отчёта.
+исходнике, нечего запускать или ошибка движка. TAP не входит в форматы
+отчёта командной строки; его пишет библиотечный `testing/report`.
 
 `--workers N` вместо этого запускает каждый выбранный тест в своём процессе, не
 больше N одновременно. То, что тест печатает, перехватывается, каждый поток до
@@ -3432,6 +3667,7 @@ JSON, как `system-out` и `system-err` в JUnit. `--test-timeout SECS` (то�
 Каждый выполняющийся тест получает автоматическое связывание `test` — без
 импорта:
 
+<!-- check: fragment -->
 ```okkama
 test.ok(condition);
 test.is(actual, expected);
@@ -3472,6 +3708,7 @@ panic намеренно не перехватывается.
 `catch e is`), а значение выражения — пойманная ошибка, для дальнейших
 проверок:
 
+<!-- check: fragment -->
 ```okkama
 let refused = test.throws(Refused) { Gate().check(0); };
 test.is(refused, Refused.because("non-positive"));
@@ -3483,6 +3720,7 @@ catch e is Refused { e; }`; другая ошибка по-прежнему пр
 
 `test.case(name) { … }` даёт строке таблицы случаев своё имя в отчёте (#809):
 
+<!-- check: fragment -->
 ```okkama
 test "postage at every boundary" {
     for cases -> row {
@@ -3511,6 +3749,7 @@ test "postage at every boundary" {
 Проверки сверх `test.ok`, `test.is` и `test.isnt` — объекты из
 `testing/check`; каждая запускается через `.check()` внутри теста:
 
+<!-- check: fragment -->
 ```okkama
 import "testing/check" take CloseTo, TextEquals;
 
@@ -3529,6 +3768,7 @@ test "total" {
 
 ## Глава 24. Перечисления
 
+<!-- check: decls -->
 ```okkama
 enum Status = (ready, failed, done);
 ```
@@ -3545,6 +3785,7 @@ enum Status = (ready, failed, done);
   категории.
 - Значения перечислений работают напрямую в кейсах `match`:
 
+<!-- check: body decl="enum Status = (ready, failed, done);" pre="let status = Status.done;" -->
 ```okkama
 match status {
     case Status.ready  { "go"; }
@@ -3561,6 +3802,7 @@ match status {
 Вариант enum может хранить типизированные данные. При создании и разборе
 аргументы располагаются в порядке объявления:
 
+<!-- check: mixed -->
 ```okkama
 enum Reading<T> = (empty, value(item is T), pair(left is T, right is T));
 let reading = Reading.pair(20, 22);
@@ -3581,9 +3823,19 @@ let total = match reading {
 паттерн поля сам может быть паттерном варианта: `case Expr.add(Expr.num(a),
 right)`. Выполняется первая ветвь, весь паттерн которой подошёл, а
 пропущенное значение называется (`Non-exhaustive match: missing
-Pair.both(Maybe.none, _)`). Литералы, варианты перечислений без данных и
-охранные условия внутри паттерна, а также вариантные ключи map пока не
-поддерживаются.
+Pair.both(Maybe.none, _)`). Паттерн поля может быть и литералом — целым
+(десятичным, шестнадцатеричным или двоичным, с ведущим `-`), строкой,
+символом, `true` или `false` — или случаем перечисления без данных
+(`case Expr.bin(Op.add, l, r)`), и сравнивается скалярным `==` (#1241);
+вещественное число отвергается (`Float patterns are not supported; compare in
+the case body`), а имя всегда связывает. Поле int, string или char
+покрывают только `_` или имя (его пробел называется `_`), bool — `true` и
+`false`. Случай может заканчиваться охранным условием, `case P if cond`
+(#1242): `cond` — `bool` над связываниями случая, проверяемый после того, как
+паттерн подошёл; если он ложен, сопоставление идёт дальше по следующим
+случаям. Случай с охраной никогда не засчитывается в покрытие, может
+вызывать действия и бросать, но не может ждать. Вариант — ключ словаря, когда
+каждая полезная нагрузка каждого случая — тип ключа (#289).
 
 ### 24.2 Maybe и Presence
 
@@ -3599,6 +3851,7 @@ Pair.both(Maybe.none, _)`). Литералы, варианты перечисл�
 аннотации позволяет опустить аргумент типа: `let name is Maybe<string> = Maybe.none;`.
 Пустая строка, ноль, false и пустая коллекция — присутствующие значения.
 
+<!-- check: mixed -->
 ```okkama
 object User {
     User();
@@ -3629,6 +3882,7 @@ let name = User().name() else "anonymous";
 
 У последнего выражения в блоке `;` можно опустить:
 
+<!-- check: decls exit=1 -->
 ```okkama
 main() is int { if true { 1 } else { 0 }; }
 ```
@@ -3645,6 +3899,7 @@ main() is int { if true { 1 } else { 0 }; }
 `match` — одна конструкция с двумя формами тела ветки (#893). Блочная ветка
 выполняет инструкции, короткая даёт одно выражение — значение ветки:
 
+<!-- check: body decl="enum Result = (success(value is string), failure(code is int), timeout);" pre="let result = Result.failure(7);\nlet option is Maybe<int> = Maybe.some(3);" -->
 ```okkama
 let message = match result {
     case Result.success(value): value;
@@ -3658,6 +3913,7 @@ let value = match option { case Maybe.some(x): x; case Maybe.none: 0; };
 Обе формы смешиваются в одном `match`, а `case _` — остаток, другое написание
 `else` (`case _: value;` или `case _ { … }`):
 
+<!-- check: fragment -->
 ```okkama
 let shown = match order.status() {
     case Status.paid(amount): "paid " + amount.string();
@@ -3689,14 +3945,13 @@ Enum с пометкой `is Error` (раздел 14.2) — вариантный
 `okkama lint` сообщает об этом как `non-exhaustive-match`. Если варианты
 моделируют состояния, которые нужно обработать, берите enum с данными.
 
-Рабочие программы: choices.ok (okkama-docs `examples/choices.ok`),
-variants.ok (okkama-docs `examples/variants.ok`) и
-examples/showcase/ (okkama-docs `examples/showcase/`).
+Глава 16 Библии разбирает enum на запускаемых программах.
 
 ## Глава 25. Обобщённые параметры типов
 
 Объекты и роли могут объявлять упорядоченные параметры типов:
 
+<!-- check: decls id=box -->
 ```okkama
 object Box<T> {
     has value is T;
@@ -3729,10 +3984,12 @@ role Echo<T> {
   `object Heap<T: Comparing<T>>`. После точного вывода в конструкторе
   выведенный тип обязан реализовать подставленную роль до выполнения тела.
   Ограничения не расширяют значения и не заменяют недостающие данные вывода.
-  Аргумент-роль удовлетворяет ограничению, если сужается до него:
-  `Audit<T: Identified>` принимает `T = Authorized`, когда `Authorized`
-  показывает все действия `Identified`, и вызывающий получает `T` обратно как
-  `Authorized`.
+  Аргумент-роль удовлетворяет ограничению только тем, что объявляет его
+  собственная роль: `Audit<T: Identified>` принимает значение `Identified` и
+  отвергает при компиляции значение `Authorized`, даже если `Authorized`
+  показывает все действия `Identified` и какой-то объект делает обе роли.
+  Скомпилированная программа никогда не падает на ограничении во время
+  исполнения.
 - Ограничения параметров ролей, категорийные ограничения вроде `T: number`,
   несколько ограничений, вариантность, подстановочные знаки, значения по
   умолчанию и типы высших порядков не поддерживаются. Параметр — конкретный
@@ -3748,6 +4005,7 @@ role Echo<T> {
 полные, и сокращённые конструкторы; вариадические конструкторы выполняют
 вывод по префиксу и хвосту):
 
+<!-- check: body with=box decl="object Bucket<T> { has values is @T; Bucket(:values); }" -->
 ```okkama
 let box = Box(value: 7);                      // Box<int>
 let bucket is Bucket<int> = Bucket(values: []); // цель задаёт T для []
@@ -3808,6 +4066,7 @@ void-будущее и void-действие тоже свидетельство
 
 Конформность ролям точна и с подстановкой:
 
+<!-- check: decls with=box -->
 ```okkama
 object EchoBox<T> does Echo<T> {
     EchoBox();
@@ -3826,6 +4085,7 @@ object EchoBox<T> does Echo<T> {
 фейка нет аргументов конструктора для вывода, специализацию задаёт
 объявленная цель:
 
+<!-- check: fragment -->
 ```okkama
 let echo is Echo<int> = Echo.fake();   // только тестовый режим
 ```
@@ -3840,6 +4100,7 @@ let echo is Echo<int> = Echo.fake();   // только тестовый режи
 
 ### 26.1 Формы импорта
 
+<!-- check: fragment -->
 ```okkama
 import "money";                            // собственный модуль money.ok: money.Cash(...)
 import "money" take Cash;                  // голое имя Cash
@@ -3897,10 +4158,16 @@ import "io/stdout" as output take Stdout;  // только Stdout, под output
   `GIT`, версии `MIN` или новее (по умолчанию — его последний тег), ставит её в
   `pkg/` и записывает в `blade.lock`; повторный `add` с другим `MIN` её сдвигает;
 - `blade sync` ставит ровно то, что записано в `blade.lock` (без сети, если
-  `pkg/` уже ему соответствует, иначе по зафиксированным коммитам);
+  `pkg/` уже ему соответствует, иначе по зафиксированным коммитам); без
+  `blade.lock` разрешает зависимости и записывает его;
 - `blade update [NAME…]` заново разрешает названные пакеты или все;
 - `blade remove NAME` убирает зависимость и то, что было нужно только ей;
-- `blade build` компилирует проект, `blade run` запускает.
+- `blade build` компилирует проект, `blade run` запускает (`blade run --
+  ARGS` передаёт аргументы).
+
+Зависимостью может быть и локальный каталог: он объявляется вручную как
+`NAME = { path = "DIR", version = "MIN" }` и получает версию из своего
+`blade.toml`; `blade.lock` записывает `DIR` относительно проекта.
 
 `version` зависимости — минимум: `"1.2.0"` значит 1.2.0 или более поздняя 1.x.
 Blade ставит самую низкую версию, которая удовлетворяет всем минимумам проекта
@@ -3919,11 +4186,32 @@ args = []                  # `blade run -- a b` добавляет a и b
 env = {}                   # дополнительные переменные окружения
 ```
 
+Проект с несколькими программами вместо `[build]` и `[run]` объявляет
+именованные приложения, каждое под своим путём относительно проекта:
+
+```toml
+[apps."cmd/web"]
+entry = "src/cmd/web.ok"         # по умолчанию src/APP.ok, или список
+output = "target/cmd/web.spb"    # по умолчанию target/APP.spb
+args = []
+env = {}
+
+[apps."cmd/web".dependencies]    # свои; одна версия пакета служит всему проекту
+```
+
+`blade build APP` и `blade run APP` берут одно приложение, `--all` — все:
+`blade run --all` запускает их вместе, помечая строки вывода `[APP]`,
+останавливает остальные, когда одно отказало, и выходит с его кодом.
+
 `blade run` сначала собирает проект, если результат собран не из исходников
 в их нынешнем виде (какие файлы `.ok`, байты каждого, `blade.toml`,
 `blade.lock`) или не тем же `okkama` (его версия, исполняемый файл и std),
-не с теми же файлами `OKKAMA_IMPORT_DIRS` и переменными сборки (`OKKAMA_IR_PASSES`),
-как записано в `OUTPUT.blade-stamp`, затем запускает `.spb` (`okkama exec`); код выхода программы становится кодом Blade. Обе команды
+не с теми же `OKKAMA_IMPORT_DIRS` и переменными, которые меняют сборку
+(`okkama env` показывает заданные), как записано в `OUTPUT.blade-stamp`, затем
+запускает `.spb` (`okkama exec`); код выхода программы становится кодом Blade.
+Пакет с нативным расширением собирается и загружается, как говорит его секция
+`[native]` ([Native extensions](extensions.md), на английском);
+`blade run --no-native` пропускает нативную сборку и загрузку. Обе команды
 отказываются работать, пока зависимости не установлены. Blade берёт `okkama`
 рядом с собой, иначе из `PATH` (`BLADE_OKKAMA` указывает другой).
 
@@ -3968,6 +4256,7 @@ import takes another from module "lib/b"`). Файлы многофайлово�
 
 ### 26.3.1 Скрытые объявления
 
+<!-- check: check -->
 ```okkama
 module payments v1.0.0;
 
@@ -4018,6 +4307,7 @@ object Payments {
 
 ### 26.3.2 Константы модуля
 
+<!-- check: check -->
 ```okkama
 module settings v1.0.0;
 
@@ -4065,9 +4355,9 @@ hidden const SALT = "x";
 модулем (#352) по [принципам std](std-principles.md): объект — механизм, а не
 запись; объект отвечает в том виде, в каком им пользуются; API плоский;
 последовательности обходят через `for`; вычисление называет свой ответ.
-Каждая область описана ниже.
-Руководства по областям std лежат в okkama-docs (`docs/std/`), удалённые API
-перечислены там же в гайде миграции (`docs/std/stdlib-v4-migration.md`).
+Каждая область описана ниже одним абзацем; полный справочник модуля —
+`okkama man MODULE`, собранный из его документирующих комментариев (28.4), а
+в `examples/` репозитория есть программа для каждой области.
 
 `json` — один неизменяемый `Json` на значение: разобранный через
 `ParsedJson(text).root()` или собранный из `JsonField`. Строгие читатели
@@ -4076,7 +4366,7 @@ hidden const SALT = "x";
 (`body.maybe("age").int() else 18`), а `presence(name)` отличает отсутствие от
 null. Объекты обходятся по именам, `for doc.names() -> name { doc.get(name) }`, и склеиваются через `merged`. Всё, что
 идёт не так, — один `JsonError`; случаи чтения несут RFC 6901 pointer значения:
-`catch JsonError.missing(pointer)`. Гайд — `docs/std/json.md` в okkama-docs.
+`catch JsonError.missing(pointer)`.
 
 `template/engine` — единственный движок шаблонов, над `Json`:
 `Template(source:, escaping:, partials:, limits:)` компилируется один раз и
@@ -4487,7 +4777,7 @@ UTC. Чтения отвечают тем, что прочитали, а каж�
 пропуск бросает `MissingLocalTime`, а из повторённого часа берётся более ранний
 момент, если `fold: Fold.later` не просит другой. `ZonedDateTime(instant:,
 zone:)` показывает момент в зоне: `local_datetime()`, `offset()`,
-`abbreviation()`. Руководство — `docs/time-guide.md` в okkama-docs.
+`abbreviation()`.
 
 `async` собирает futures: `await Within(origin:, limit:, clock:).outcome()` и
 `Before(…)` ограничивают одну временем и бросают `TimedOut`;
@@ -4516,28 +4806,16 @@ zone:)` показывает момент в зоне: `local_datetime()`, `offs
 `Normalized(origin:, form:)` следует Unicode 18.0.0, а
 `UnicodeCharacter(c).name()` — Unicode 17.0.0.
 
-### URL и cookie policy в активной stdlib v4
+`url/value` разбирает и строит URL. `ParsedUrl(source).parts()` разбирает URL
+или относительную ссылку в один `UrlParts`, чей cap `Parts` держит `scheme`,
+`userinfo`, `host`, `port`, `path`, `query` и `fragment`. Необязательные части —
+`Maybe`, так что отсутствующий query отличается от пустого.
+`parts.absolute()` говорит, есть ли схема, `base.resolved(reference)`
+разрешает ссылку по RFC 3986, а `ParsedQuery(text).parameters()` читает query.
+URL строится и из частей, и каждое изменение возвращает новое проверенное
+значение:
 
-Текущая std использует `url/value`, а не исторический `net/url` из
-примеров выше. `ParsedUrl(source).parts()` разбирает URL или относительную
-ссылку в один `UrlParts`, чей cap `Parts` держит `scheme`, `userinfo`,
-`host`, `port`, `path`, `query` и `fragment`. Необязательные части — `Maybe`,
-так что отсутствующий query отличается от пустого. `parts.absolute()`
-говорит, есть ли схема, а `base.resolved(reference)` разрешает ссылку по
-RFC 3986. `host_kind()`, `host_name()` и `host_address()` читают host как
-DNS, IP или IPvFuture, а `ParsedQuery(text).parameters()` разбирает query.
-Никакого DNS или transport I/O здесь нет. HostName использует bounded UTS46/IDNA; PublicSuffixList — pinned ICANN+PRIVATE
-policy. Актуальный URL-контракт (okkama-docs `docs/std/url-value.md`) и
-исполняемый пример (okkama-docs `examples/std-v4/url-resolution.ok`).
-
-
-`UrlParts(scheme: "https", host: Maybe.some("api.example.org"))` строит URL
-из компонентов. По умолчанию схема и путь пусты, необязательные компоненты
-отсутствуют; `UrlParts()` — пустая относительная ссылка. Все преобразования
-возвращают новый проверенный `UrlParts`, сохраняя остальные компоненты и
-исходное значение. Проверка компонентов переиспользуется без сериализации
-и повторного разбора полного URL. Доступ к компонентам остаётся через `Parts`.
-
+<!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
 ```okkama
 let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
 let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
@@ -4545,44 +4823,13 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 // https://api.example.org/items/tea%2Fcoffee?q=a%2Bb%20%26%20caf%C3%A9
 ```
 
-`UrlParts` импортируется из `url/value`, `QueryParameters` и `QueryParameter` —
-из `url/query`. В HTTP-клиент передаётся `destination.string()`.
-[Исполняемый пример построения URL](../examples/http/client/build_url.ok)
-не обращается к сети.
+`joined` добавляет сегменты обычного текста и кодирует то, что изменило бы
+структуру; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced` и
+`normalized()` меняют по одной части (так строит URL
+`examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookie с явными
+часами и явным контекстом обращения:
 
-- `path_replaced(path: "/a%2Fb")` принимает URI/IRI-путь с escapes.
-  Существующие escapes канонизируются без повторного кодирования; неправильные
-  escapes, буквальные пробелы и структурные разделители дают `InvalidUrl`.
-- `joined("a", "b/c")` добавляет сегменты обычного текста. `/`, `?` и `#`
-  внутри сегмента кодируются. Процент — обычные данные: `%2F` превращается
-  в `%252F`, а escapes исходного пути сохраняются. Без аргументов результат
-  равен исходному URL. Один завершающий `/` основы используется как разделитель;
-  остальные `/` и пустые сегменты сохраняются. Пустой путь с authority получает
-  начальный `/`, без authority начинается относительно. Двоеточие первого
-  относительного сегмента кодируется. Структурные ограничения сохраняются:
-  путь не может ввести необъявленный `//authority`.
-- Обе операции сохраняют точечные сегменты. Для их удаления есть `normalized()`;
-  `resolved()` по-прежнему разрешает ссылки согласно RFC 3986.
-- `query_replaced(parameters: query)` сохраняет порядок, повторяющиеся имена,
-  пустые присваивания и флаги без значения. Данные не внедряют разделители;
-  `+` кодируется как `%2B` и не означает пробел. Разобранные параметры можно
-  передавать обратно без двойного кодирования. Пустая коллекция означает
-  присутствующий пустой query (`?`); `query_removed()` удаляет компонент.
-- `port_replaced(port: Maybe.some(8443))` принимает 0..65535 и требует authority.
-  `Maybe<int>.none` удаляет явный порт. Порт по схеме не подставляется.
-  Userinfo и квадратные скобки IPv6 сохраняются.
-
-Действуют существующие пределы: 8192 исходных символа пути, 1024 сегмента,
-разделённых `/` (пустые тоже считаются), и 8192 символа канонического URL
-с учётом закодированного Unicode. `QueryParameters` сохраняет свой предел
-числа параметров: по умолчанию 10000, с явной настройкой. Кодирование URL
-не обеспечивает защиту от обхода каталогов файловой системы.
-
-Cookie values остаются immutable. CookieExpiry() — session, а не epoch sentinel;
-Cookie/Attributes проверяют grammar, prefix и Secure/SameSite/Partitioned.
-Wire string() — явная проекция данных, diagnostic() скрывает payload. Время,
-origin и browser-site context передаются потребителю явно. Пример memory jar:
-
+<!-- check: run -->
 ```okkama
 module app v1.0.0;
 import "http/cookie_jar" take MemoryCookieJar;
@@ -4592,171 +4839,29 @@ import "http/method" take Method;
 import "url/value" take ParsedUrl;
 import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
+
 main() is int {
-    let jar=MemoryCookieJar(SystemClock());defer jar.close();
-    let origin=ParsedUrl("https://example.com/a/b").parts();
-    let context=CookieContext(site: origin,top_level: true,method: Method.get);
-    jar.store(origin,Headers(Header(name: HeaderName("Set-Cookie"),value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")),context);
-    let cookies=jar.cookies(origin,context);confirm cookies.size()==1;
+    let jar = MemoryCookieJar(SystemClock());
+    defer jar.close();
+    let origin = ParsedUrl("https://example.com/a/b").parts();
+    let context = CookieContext(site: origin, top_level: true, method: Method.get);
+    jar.store(origin, Headers(Header(name: HeaderName("Set-Cookie"),
+        value: "session=opaque; Secure; HttpOnly; SameSite=Lax; Path=/")), context);
+    let cookies = jar.cookies(origin, context);
+    confirm cookies.size() == 1;
     Stdout().writeln(cookies.item(0).diagnostic());
     0;
 }
 ```
 
-CookieStoring даёт принимающему объекту только cookies/store/clear. Jar хранит
-состояние в Atomic, возвращает независимые snapshots, применяет PSL/domain/path,
-expiry и context policy; присвоение роли не расширяет доступ к методам concrete
-объекта. Это инфраструктурный effect owner, а не зависимость внутри доменного
-Customer. SavedCookieJar(jar, file).result() и LoadedCookieJar(file, clock).result()
-выполняют явный файловый effect: versioned private snapshot, точные deadlines,
-partition keys и исключение session cookies. Файл — отдельный protocol boundary;
-произвольные приватные поля объектов не сериализуются.
-
-Cookie-контракт (okkama-docs `docs/std/http-cookie.md`),
-пример persistence (okkama-docs `examples/std-v4/http-cookie-persistence.ok`).
-HTTP-транспорт, клиенты с пулом соединений и серверы HTTP/1.1 и HTTP/2
-реализованы (`http/client`, `http/server`); эти примеры проверяют только policy
-и storage и не делают сетевой запрос.
-
-HTTP/1 заголовки уже можно читать асинхронно через
-`Http1ResponseHeadReading(stream).result()`. Результат хранит типизированный
-head(), точный бинарный remainder() и число consumed(). Поток заимствован:
-закрывает его владелец сессии, а отмена чтения дожидается cleanup дочерних Future.
-См. контракт (okkama-docs `docs/std/http1-framing.md`) и пример (okkama-docs `examples/std-v4/http1-reading.ok`).
-
-
-`Http1BodyReading(source, owner, plan, prefix, headers)` читает тело по выбранному
-framing и принимает явного владельца Closing. Fixed/chunked/close-delimited тело
-ограничено; trailers доступны только после чистого EOF.
-`Http1IncomingBody(reader)` даёт одноразовую роль BodyOpening. Владелец закрывается
-при EOF или abort; для pool reuse нужен отдельный lease.
-Контракт (okkama-docs `docs/std/http1-body-reading.md`), пример (okkama-docs `examples/std-v4/http1-body.ok`).
-
-
-`Http1RequestWriting(output, request).result()` и
-`Http1ResponseWriting(output, response, requestMethod).result()` отправляют полное
-сообщение. Известная несовместимость длины тела отклоняется до первого байта
-заголовка. Конструктор не наблюдает роль body; запущенный Future владеет cleanup
-открытого reader и write. Соединение и pool предоставляются отдельно.
-Контракт (okkama-docs `docs/std/http1-message-writing.md`),
-пример (okkama-docs `examples/std-v4/http1-message-writing.ok`).
-
-`TcpListening(port: 0).listener()` получает listener с фактическим
-портом ОС. `TcpConnecting(address: IpAddress("127.0.0.1"), port:
-listener::Local::port).connection()` получает числовое соединение без DNS. Владелец Closing предоставляет async input/output;
-закрытие output дожидается запущенных записей и выключает только это направление.
-Чтение может быть коротким: логическое сообщение надо собирать из частей.
-Контракт владения (okkama-docs `docs/std/tcp-stream.md`),
-loopback-пример (okkama-docs `examples/std-v4/tcp-stream.ok`).
-
-Роль `Resolving` отделяет поиск имени от соединения с числовым адресом.
-`FixedResolution` сохраняет typed-записи HostAddresses/AddressName,
-`SystemResolution` использует async worker системного resolver. Оба сохраняют
-порядок первых вхождений адресов и добавляют запрошенный порт. Отмена прекращает
-ожидание и публикацию результата; уже выполняющийся libc-вызов в worker может
-завершиться позже. Фиксированный resolver (okkama-docs `docs/std/fixed-resolution.md`),
-системный resolver (okkama-docs `docs/std/system-resolution.md`).
-
-`Http1Session(input, output, owner).exchange(request)` владеет переданным соединением;
-у `limits:`, `continue_wait:` (секунда на ожидание 100) и `clock:` есть умолчания.
-Одноразовое тело ответа удерживает допуск до проверенного EOF; раннее закрытие
-или отмена закрывают соединение. Старый завершённый reader не закрывает новый
-обмен. Пустой ответ освобождает допуск до публикации.
-Контракт сессии (okkama-docs `docs/std/http1-session.md`),
-два TCP-обмена (okkama-docs `examples/std-v4/http1-session.ok`).
-
-С `Expect: 100-continue` сессия отправляет заголовки до открытия тела.
-Ответ 100 разрешает upload; ранний финальный ответ оставляет источник неоткрытым
-и запрещает reuse. Единый deadline ожидания сохраняется между промежуточными
-ответами; таймаут и отмена дожидаются cleanup чтения.
-Контракт (okkama-docs `docs/std/http1-continue.md`), TCP handshake (okkama-docs `examples/std-v4/http1-continue.ok`).
-
-Метаданные сертификата сохраняют точный wall-clock период и отличают отсутствующий
-CA path depth от нуля. DistinguishedName сохраняет упорядоченные RDN-группы и
-повторяющиеся идентификаторы; плоская строка или hash не заменяют эти координаты.
-Такие значения не доказывают доверие. Значения (okkama-docs `docs/std/x509-values.md`),
-RDN-группы (okkama-docs `docs/std/x509-name.md`).
-
-`ParsedCertificate(bytes).certificate()` разбирает ограниченный DER envelope и поручает
-host provider декодирование сертификата и публичного ключа. Certificate сохраняет
-точный DER, возвращает группированные subject/issuer, wall-clock validity и
-PublicKey с полным SPKI. Повторный разбор сохраняет структурное равенство;
-host pointers освобождаются до возврата объекта. Неподдерживаемая кодировка имени
-даёт явную ошибку при наблюдении. Разбор не доказывает подпись, hostname или доверие
-цепочке. Контракт (okkama-docs `docs/std/x509-certificate.md`), пример (okkama-docs `examples/std-v4/x509-certificate.ok`).
-
-CertificateNames раздельно возвращает SAN DNS strings и номинальные IP addresses,
-без CN fallback или matching. CertificateChain сохраняет входную untrusted chain;
-TrustedCertificates/PemTrustStore задают явный выбор корней. Пустой выбор означает
-отсутствие anchors и не включает defaults. PEM cursor successors разделяют source
-snapshot. Верификация и чтение системных корней остаются отдельными операциями.
-Контракт (okkama-docs `docs/std/certificate-observers.md`), пример (okkama-docs `examples/std-v4/certificate-observers.ok`).
-
-CertificateExtensions декодирует CA/depth, девять named key-usage bits и EKU OIDs.
-Неизвестное расширение сохраняет identifier, critical flag и точный payload;
-неизвестное purpose остаётся OID-объектом. Наблюдение metadata не даёт проверенных
-разрешений. Контракт (okkama-docs `docs/std/certificate-extensions.md`),
-пример (okkama-docs `examples/std-v4/certificate-extensions.ok`).
-
-SystemTrustStore() создаёт запрос; result() явно читает CA sources связанного
-OpenSSL и возвращает неизменяемый TrustStore. Снимок можно хранить на протяжении
-жизни клиентской политики. Каждый вызов заново читает источники и даёт типизированные
-ошибки; проверка peer остаётся отдельной операцией.
-Контракт (okkama-docs `docs/std/system-trust-store.md`), пример (okkama-docs `examples/std-v4/system-trust-store.ok`).
-
-VerifiedCertificateChain сохраняет явный выбор корней и принимает типизированную
-certificate identity, Instant и purpose. result() возвращает проверенный leaf; path() возвращает
-выбранную цепочку от leaf до anchor. Для DNS используется DnsCertificateIdentity(HostName),
-для IP — IpCertificateIdentity(IpAddress). Время проверяется точно, с включёнными
-границами; SAN, подписи и ограничения цепочки проверяются совместно. Поиск пути ограничен
-(1024 шага); неоднозначные издатели сверх него дают CertificateLimitExceeded. Политика anchor
-отделена от синтаксиса wire-сертификата. Контракт (okkama-docs `docs/std/certificate-verification.md`),
-пример (okkama-docs `examples/std-v4/certificate-verification.ok`).
-
-TlsClientPolicy сохраняет явные корни, выбор TLS-версий и порядок ALPN.
-По умолчанию включены TLS 1.2/1.3, список ALPN пуст. Непрозрачные 8-битные
-имена протоколов сохраняются через Latin-1 strings. Политика не читает системные
-корни и не выполняет handshake. Контракт (okkama-docs `docs/std/tls-client-policy.md`),
-пример (okkama-docs `examples/std-v4/tls-client-policy.ok`).
-
-TlsClientHandshake забирает управляемый TCP при запуске Future и публикует
-TlsConnection только после проверки реального peer по явным корням, DNS/IP
-identity и времени после handshake. Соединение владеет AsyncReading/AsyncWriting
-и неизменяемыми TLS details. Отмена чтения сохраняет соединение; отмена записи
-закрывает его, поскольку часть байтов могла уйти. Пустое чтение требует
-close_notify. close() закрывает немедленно, async shutdown() выполняет штатный
-TLS shutdown и освобождает descriptor. Контракт (okkama-docs `docs/std/tls-client-transport.md`),
-исполняемый HTTPS-пример (okkama-docs `examples/std-v4/https-session.ok`).
-
-Http1TlsSession принимает verified TLS только при точном http/1.1 или отсутствии
-ALPN. h2 и другие выбранные протоколы отклоняются до HTTP-записи; владельцем
-остаётся вызывающий код. Body leases сохраняют контракт существующей сессии.
-Контракт (okkama-docs `docs/std/http1-tls-session.md`).
-
-HttpEndpointSelection проверяет HTTP/HTTPS URL, разрешает имя один раз и
-проверяет каждый точный числовой endpoint через EndpointAllowing. Для IP DNS
-не вызывается; resolver не может заменить порт. CIDR allowlist неизменяем,
-PublicEndpoints использует pinned global IP properties. Выбор адресов ещё не
-создаёт сокет. Контракт (okkama-docs `docs/std/http-endpoints.md`).
-
-Http1Connecting открывает сессию только по проверенным числовым endpoints.
-HTTPS проверяет DNS/IP identity этого URL и выбранный HTTP1 ALPN; готовые
-невостребованные результаты и неопубликованные соединения закрываются.
-Bounded racing реализован, а `HttpTransport` — пул соединений под
-`HttpClient`.
-Контракт (okkama-docs `docs/std/http1-connecting.md`).
-
-TcpRacing снимает блокировку fallback первым адресом: чередует семейства,
-отсчитывает задержку от предыдущего старта и ускоряет переход после отказа.
-Pending и ready проигравшие закрываются до выдачи соединения. Http1Connecting
-теперь использует racing; streaming DNS и strict resolver profile остаются отдельно.
-Контракт (okkama-docs `docs/std/tcp-racing.md`).
+`string()` у cookie — её текст для передачи; `diagnostic()` скрывает значение.
 
 ### Потоковая запись `<-`
 
 Левосторонний оператор `<-` записывает источник байтов в объект-приёмник.
 Единый номинальный протокол объявлен модулем `io/stream`:
 
+<!-- check: decls -->
 ```okkama
 role ByteSource {
     bytes() is @byte;
@@ -4774,6 +4879,7 @@ role Writing {
 без изменений. Для `int`, `float`, `bool`, enum и произвольных объектов нет
 автоматического `.string()`:
 
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
 ```okkama
 let value is int = 42;
 out <- "value is " <- value.string() <- "\n";
@@ -4781,8 +4887,9 @@ out <- "value is " <- value.string() <- "\n";
 
 Справа можно явно распаковать результат выражения-массива:
 
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
 ```okkama
-out <- @string(1, 2, 3)... <- endl; // 123 и перевод строки
+out <- @string(1, 2, 3)... <- "\n"; // 123 и перевод строки
 ```
 
 Постфиксный `...` применяется ко всему `@string(...)`, приоритет менять
@@ -4790,10 +4897,11 @@ out <- @string(1, 2, 3)... <- endl; // 123 и перевод строки
 пустой массив ничего не пишет. Выражение массива вычисляется один раз.
 Ошибка записи останавливает дальнейшие элементы и цепочку, уже записанный
 префикс сохраняется. Ожидающий источник записывается как
-`out <- (await source.words())...;`. Подробнее: [распаковка массивов](array-spread.md).
+`out <- (await source.words())...;`.
 
 Цепочка левосторонняя:
 
+<!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
 ```okkama
 out <- "hello" <- " world" <- "\n";
 ```
@@ -4812,6 +4920,7 @@ out <- "hello" <- " world" <- "\n";
 
 Пользовательский источник:
 
+<!-- check: decls decl="import \"io/stream\" take ByteSource;" -->
 ```okkama
 object Packet does ByteSource {
     has payload is @byte;
@@ -4821,10 +4930,9 @@ object Packet does ByteSource {
 ```
 
 Пользовательский приёмник реализует `Writing`. Запись обязана принять весь
-источник либо бросить `IncompleteWrite` с длиной принятого префикса. Готовое
-модульное значение
-`out` пока отсутствует: текущая модульная система экспортирует декларации, но
-не одноразово инициализированные immutable values.
+источник либо бросить `IncompleteWrite` с длиной принятого префикса. Готового
+модульного значения `out` нет: константа держит только значения, которые
+вычисляет компилятор (26.3.2), а не объекты.
 
 Стандартные потоки представлены обычными объектами:
 
@@ -4862,14 +4970,17 @@ main() is int {
 
 Связь Okkama с хост-системой намеренно тонкая, явная и портируемая. Эта
 глава — обзор; полные контракты живут в модулях `runtime/*` стандартной
-библиотеки и в руководстве по нативным функциям (okkama-docs
-`docs/native-functions-tutorial.md`).
+библиотеки. Собственные доверенные нативные библиотеки загружаются как
+расширения (`okkama run --ext PATH`), см. [Native extensions](extensions.md)
+(на английском); код, которому место в отдельном процессе, говорит по
+[протоколу порта](port-protocol.md) через `os/port`.
 
 ### 27.1 Нативные объявления
 
 Модуль рантайм-субстрата объявляет требуемые функции хоста через `native` —
 на уровне модуля, явно типизированные, без тела, завершаются `;`:
 
+<!-- check: fragment -->
 ```okkama
 module runtime/time v1.0.0;
 
@@ -4900,6 +5011,7 @@ ABI позиционный, типизированный и основан на 
 прикрепляет каноническую `operation` и поднимает его через обычный
 типизированный перехватываемый канал:
 
+<!-- check: fragment -->
 ```okkama
 try {
     open(path, 1, 0);
@@ -4918,7 +5030,7 @@ catch failure is NativeFailure {
 операцию, точные пути и доступные код/причину ОС, включая цепочки причин и
 ошибки cleanup. Канонический символ остаётся в `native_symbol` диагностики и
 результате публичного `operation()`. Числовые коды и локализованный текст ОС
-предназначены только для диагностики. Подробнее: файловые ошибки (okkama-docs `docs/std/filesystem-errors.md`).
+предназначены только для диагностики.
 
 ### 27.3 Непрозрачные хэндлы
 
@@ -4957,6 +5069,7 @@ catch failure is NativeFailure {
 
 Использование выглядит как любой другой импорт:
 
+<!-- check: decls -->
 ```okkama
 import "runtime/time" take monotonic_clock, sleep_nanoseconds;
 import "io/stdout" take Stdout;
@@ -4982,6 +5095,7 @@ async main() is int {
 `debug/dumper` показывает любое значение для отладки: его тип, размер и всё,
 что внутри, с отступами по вложенности:
 
+<!-- check: body -->
 ```okkama
 import "debug/dumper" take Dumper;
 
@@ -5091,6 +5205,8 @@ okkama man io/stdout                модуль (std/io/stdout — только
 okkama man io/stdout Stdout         одно объявление
 okkama man io/stdout Stdout.write   одно действие, все перегрузки
 okkama man ./src/app.ok             свой файл
+okkama man int                      встроенный тип и его встроенные действия
+okkama man -k redirect              поиск по путям модулей, публичным именам, описаниям
 okkama man --format markdown json   страница в Markdown
 ```
 
@@ -5107,6 +5223,7 @@ Enum, которые `Error`, попадают в ERRORS.
   это объявление. Так же и с членами объектов и ролей.
 - Комментарий, отделённый пустой строкой ото всего, не описывает ничего.
 
+<!-- check: check -->
 ```okkama
 module shop/cart v1.0.0;
 
@@ -5119,8 +5236,10 @@ import "math/decimal" take Decimal;
 
 // Строки на сейчас; при создании корзина пуста.
 object Cart {
+    Cart();
+
     // Сумма всех строк, точно.
-    total() is Decimal { … }
+    total() is Decimal { ... }
 }
 ```
 
@@ -5150,7 +5269,7 @@ okkama man --all --format json --output reference-json
 HTML содержит `index.html` и страницу каждого модуля (`io-stdout.html`).
 Ссылки относительные, а стабильные URI `okkama-doc:` сохранены в
 `data-okkama-target`. Справочник работает без сети и под любым путём сайта;
-`make reference DOC_OUTPUT=reference` собирает каталог для okkama-docs.
+`make reference DOC_OUTPUT=reference` собирает этот каталог.
 HTML из комментариев экранируется. JSON содержит `schema_version: 1`, публичные
 объявления, байтовые диапазоны исходников и разрешённые ссылки. Полный экспорт
 также записывает `schema-v1.json` (JSON Schema 2020-12). Отсутствующая версия
@@ -5174,6 +5293,7 @@ HTML из комментариев экранируется. JSON содержи
 
 После запускаемого примера нужен соседний блок `output` с точным stdout:
 
+<!-- check: run -->
 ````okkama
 module example;
 
@@ -5256,6 +5376,7 @@ Alias imports и named construction реализованы. Десятичног
 Добавьте поведение вокруг существующего контракта, держа его в поле и
 заново предоставляя его:
 
+<!-- check: fragment -->
 ```okkama
 object StoredInvoice does PayableInvoice {
     has origin is PayableInvoice;
@@ -5283,6 +5404,7 @@ object StoredInvoice does PayableInvoice {
 
 Внешний объект выражает изменение состояния делегированием и подготовкой:
 
+<!-- check: decls with=package,bottle22 -->
 ```okkama
 object Water {
     has bottle is Package = Bottle();
@@ -5304,6 +5426,7 @@ object Water {
 Объявляйте отказы компонента одним error enum, кладите контекст в данные и
 перехватывайте варианты, которые вызывающий умеет обработать:
 
+<!-- check: mixed -->
 ```okkama
 enum CashError is Error = (invalid_cents(cents is int), negative(digit is int));
 
@@ -5352,6 +5475,7 @@ catch e is CashError { e.text(); };
 проверками статуса во время исполнения. В Okkama роли, преемники, enum и
 `hidden` складываются в паттерн, где недопустимый переход не компилируется.
 
+<!-- check: fragment -->
 ```okkama
 // 1. Роль на каждое состояние: состояние показывает только допустимое в нём.
 role Created    { id() is string; authorize(approve is bool) is Authorization; }
@@ -5411,17 +5535,17 @@ match Payments().open("p-1").authorize(true) {
 Чего паттерн сознательно не делает: старое иммутабельное состояние остаётся
 валидным, поэтому «авторизовать дважды» — задача долговременного состояния и
 идемпотентности, а не системы типов. Внутри объявляющего модуля класс можно
-назвать; второй линией защиты остаётся `confirm` в каждом переходе. Полная
-программа — examples/showcase/state-views.ok (okkama-docs `examples/showcase/state-views.ok`),
-разбор — [role-oriented typestate](research/role-oriented-typestate.md).
+назвать; второй линией защиты остаётся `confirm` в каждом переходе. Библия
+запускает весь паттерн как программу в главе 25 («Typestate: когда неверный шаг
+не должен компилироваться»).
 
 ## Глава 31. Дорога вперёд: спроектированные и запланированные возможности
 
-План разработки (`docs/TODO.md`) ведёт язык от вехи к вехе. Эта глава
-описывает каждую возможность, которая спроектирована или запланирована, но
-ещё не (полностью) реализована, чтобы читатель книги знал и то, чем язык
-*является*, и то, чем он *становится*. Ни на какой код из этой главы не
-следует полагаться в текущих программах, если явно не отмечено обратное.
+Эта глава собирает возможности, которые проектировались как вехи, и те
+немногие, что ещё запланированы. Раздел с пометкой *(реализовано)* или
+описывающий часть нынешнего языка (async, `spawn`, каналы, `Decimal`) работает
+сегодня; раздел с пометкой *(будущее)* описывает план, и его код текущий
+компилятор не принимает.
 
 ### 31.1 Точный вывод типов коллекций (реализовано)
 
@@ -5431,6 +5555,7 @@ match Payments().open("p-1").authorize(true) {
 и native ABI. Категория runtime dispatch остаётся `array`/`map`; она не стирает
 точные теги коллекций.
 
+<!-- check: body -->
 ```okkama
 let ints = [1, 2, 3];                        // точный @int
 let rows = [[1, 2], [3, 4]];                 // точный @@int
@@ -5485,6 +5610,7 @@ worker transport сохраняют эти типы. Объекты-значен
 объектов движка хоста и глобальных переменных захватов, видимых коду Okkama), и
 модули `regex/*`, написанные на Okkama поверх этих примитивов:
 
+<!-- check: body -->
 ```okkama
 import "regex/pattern" take Regex, RegexFlag;
 
@@ -5527,13 +5653,14 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 типизированное значение или отдельный ресурс, а не приватный native handle.
 
 Объявления `allow` удалены: старый синтаксис отклоняется parser без режима
-совместимости. [Миграция stdlib и пользовательского кода](allow-removal.md).
+совместимости.
 
 ### 31.5 `async` / `await`
 
 Асинхронное действие объявляет будущий результат `T`, а его вызов возвращает
 ленивый `Future<T>`:
 
+<!-- check: fragment -->
 ```okkama
 async loaded(service is Service) is string {
     let prefix = "loaded: ";
@@ -5547,6 +5674,12 @@ async loaded(service is Service) is string {
 Неявного await нет; await разрешён только в асинхронных телах: в
 async-действиях (включая `async main`), async-тестах и блоках `async destroy`. Локальные
 переменные и обычные лексические области сохраняются через приостановку.
+
+Раз вызов ленив, инструкция, которая лишь создаёт Future и отбрасывает его,
+`Worker().run();`, — ошибка компиляции (#1194): `Future result must be used: an
+async call runs only when its Future is awaited or spawned, so this one would
+never run`. Использованием считаются await, `spawn`, возврат, передача дальше,
+сохранение и отмена; результат `spawn` можно отбросить — эта задача уже идёт.
 
 Async не создаёт поток и не делает CPU-bound работу неблокирующей. Один
 кооперативный планировщик принадлежит запуску: `async main` его ведёт,
@@ -5598,6 +5731,7 @@ permit — значит сделать её готовой. Готовые за�
 Если выбранное действие синхронное, оно запускается в изолированном
 worker-процессе:
 
+<!-- check: decls decl="object Worker { has seed is int; Worker(:seed); work(input is int) is int { seed + input; } }" exit=42 -->
 ```okkama
 async main() is int {
     let first is Future<int> =
@@ -5650,6 +5784,7 @@ POSIX-семантика `fork` в язык не выставляется.
 `Receiving<T>`, а также ошибки `ChannelClosed` и `InvalidChannelCapacity`.
 `Sending` и `Receiving` — узкие capability над одним общим состоянием канала:
 
+<!-- check: body async -->
 ```okkama
 import "async/channel" take Channel, Sending, Receiving;
 
@@ -5698,6 +5833,7 @@ stop-протокол и ожидают Future владельца. Исполн�
 арифметика — библиотечный объект `Decimal` из `math/decimal`, создаваемый из
 текста или целого, с явным округлением из `math/rounding`:
 
+<!-- check: body -->
 ```okkama
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
@@ -5762,9 +5898,11 @@ enum или оба значения `bool`). Тот же анализ охран
 
 `okkama run FILE.ok` запускает программу на Sparrow; `okkama run -t FILE.ok`
 запускает её тесты. Несколько `.ok`-файлов, переданных вместе, образуют один
-модуль. `main` возвращает код выхода в 0..255. Опций `-d` и `--engine` нет.
-Доступны также `tokens`, `ast`, `check`, `ir`, `fmt`, `lint`, `man` и `repl`.
-Тестовый раннер принимает `--filter`, `--report human|json|junit`, `--seed`,
+модуль. `main` возвращает код выхода в 0..255; `okkama FILE.ok` — краткая
+форма `okkama run FILE.ok`. Опций `-d` и `--engine` нет. Доступны также
+`check`, `build`, `exec`, `fmt`, `lint`, `man`, `repl`, `lsp`, `env`, `agents`,
+`ext` и команды для разбора `tokens`, `ast` и `ir`; `--ext PATH` загружает
+доверенное нативное расширение для `run` и `exec`. Тестовый раннер принимает `--filter`, `--report human|json|junit`, `--seed`,
 `--workers` и `--test-timeout` (вместе с workers); захваченный вывод воркера
 ограничен 64 КиБ на поток. См. `okkama --help` и главу 23.
 
@@ -5856,8 +5994,17 @@ conformance-примерами в `conformance/cases/` и тестами реа�
 - владение по идентичности и автоматический `destroy` при выходе из
   области;
 - строгие границы лексической области видимости;
-- enum с данными и полными паттернами, `Maybe` / `Presence` с `else` и
-  `fold()`, короткие ветки `match`;
+- enum с данными и полными паттернами, рекурсивные варианты, вложенные
+  образцы вариантов, литералы в образцах и стражи `case`, `Maybe` / `Presence`
+  с `else` и `fold()`, короткие ветки `match`, варианты как ключи словаря;
+- статическое равенство: значения ролей, `any`, cap и непрозрачные дескрипторы
+  не сравниваются ни на какой видимой глубине; конструкторы enum направляют
+  `==`;
+- заглушки `...` с предупреждениями при запуске;
+- константы модуля (`const`, `hidden const`), `once let`, cap объектов,
+  `Cell`, роли операторов;
+- `async`/`await`, `async destroy`, процессно-параллельный `spawn`,
+  типизированные каналы;
 - error enum (`enum E is Error`), образцы и списки типов в catch,
   `try?` / `try!`;
 - скрытые действия-преемники; скрытые объявления `hidden` с проверкой утечки
@@ -5891,11 +6038,12 @@ Alias imports `as` проверяются по границам объявляю
 builtin scalar casts реализованы; casts не раскрывают `any`. Остаются
 будущими: явное сужение `any` и `throws` в сигнатурах (отложено). Режимы
 parse/AST-print и REPL есть в Rust-инструментах (`okkama ast`,
-`okkama repl`). Работают режимы production и test; режима debug нет. Актуальный объём stdlib и её остатки
-описаны в v4 roadmap (okkama-docs `docs/std/stdlib-roadmap-v4.md`), а не в исторической вехе MVP.
+`okkama repl`). Работают режимы production и test; режима debug нет.
+Нативные расширения (`--ext`) загружают доверенные библиотеки через C ABI.
 
 ## Приложение C. Краткая справочная карточка
 
+<!-- check: fragment -->
 ```okkama
 // ---- форма модуля ----
 module app v1.0.0;
@@ -5967,638 +6115,3 @@ main() is int {
     return 0;
 }
 ```
-
-> Ниже сохранены этапы реализации stdlib. Числа проверок и открытые ограничения
-> относятся к соответствующим этапам. Текущий статус — в документации модулей
-> и мастер-реестре ошибок.
-
-## Разделяемые инфраструктурные snapshots: Atomic
-
-`async/atomic` предоставляет инициализированную capability `Atomic<T>`:
-`Atomic(value: initial)`. `value()` читает, `replace(value)` публикует и
-возвращает void, `compare_and_replace(expected, revised)` публикует условно
-и возвращает bool. Каждая синхронная операция атомарна для задач одного
-интерпретатора. Последовательность вызовов, особенно с await между ними,
-не является транзакцией. Межпроцессную синхронизацию Atomic не предоставляет.
-
-CAS использует обычное равенство: несовпадение возвращает false, несравнимые
-значения дают ошибку до публикации. Сами Atomic сравниваются по идентичности
-ячейки, в том числе внутри обычных объектов и коллекций. Value CAS допускает
-ABA: для монотонной публикации приложение хранит и проверяет свою revision.
-
-`closed`/`close` реализуют Closing. Закрытие идемпотентно, освобождает ссылку
-на содержимое и действует на все aliases; дальнейшие чтения и записи бросают
-AtomicClosed. Потеря отдельного alias не закрывает ячейку. Вложенные ресурсные
-capabilities остаются заимствованными: Atomic не продлевает scoped lifetime
-и не забирает обязанность destroy/close. Предпочтительное содержимое — immutable
-snapshot. Пример MemoryRepository
-сохраняет контракт revision, общий с файловым CSV-репозиторием.
-
-### Явная политика HTTP-клиента
-
-HttpLimits, ClientTimeouts и ClientPolicy задают проверенные лимиты и права доступа без подключения к сети. Таймауты независимы: отрицательные запрещены, ноль отключает deadline. HTTP1-потребитель заранее отвергает несовместимый ALPN и политики H2. Применение deadlines и pooling выполняет клиент; контракт (okkama-docs `docs/std/http-client-policy.md`).
-
-### HTTP-клиент владеет жизнью ответа
-
-HttpClient отправляет Request с абсолютным HTTP(S) URL по проверенным числовым endpoints и возвращает ClientResponse после заголовков. HttpDirectRequest выводит origin-form и Host и размечает тело, которое поля не размечают (Content-Length при известной длине, иначе chunked), не читая его. Подтвержденный EOF разрешает reuse; раннее закрытие или потеря непрочитанного тела закрывает транспорт. Пустой ответ освобождает admission сразу. Сессией пула владеет отдельная async-задача: Atomic хранит заимствования и не продлевает scope. При close сначала отменяются ожидающие запросы, затем освобождаются permits. Таймауты независимы, ноль отключает стадию. Контракт (okkama-docs `docs/std/http-client.md`), исполняемый HTTPS-пример (okkama-docs `examples/std-v4/http-client.ok`).
-
-### Redirect — явная роль обмена
-
-`Redirecting(client, Redirects())` из `http/redirect` (на ранних этапах политика
-называлась `RedirectPolicy`) или `HttpClient(redirects: Redirects(limit: 5))`
-включает ограниченные переходы. 303 преобразует POST в GET, а 307/308 сохраняют метод и требуют повторяемого тела. Location разрешается относительно фактического URL ответа. При смене origin удаляются credentials; новый URL проверяется даже при reuse соединения. Промежуточные тела закрываются, их метаданные сохраняются в history. Финальное тело принадлежит вызывающему. Контракт (okkama-docs `docs/std/http-redirect.md`), живой loopback-пример (okkama-docs `examples/std-v4/http-redirect.ok`).
-
-### Cookie-политика — явный адаптер
-
-Для свежего выбора cookies на каждом переходе используйте Redirecting(CookieExchanging(client,jar,FirstPartyCookies()),policy). FirstPartyCookies явно выбирает top-level first-party контекст текущего метода. Cookie вызывающего по умолчанию запрещен; preserve/replace задаются явно, дубликаты не склеиваются. Контекст фиксируется один раз, каждый Set-Cookie хранится отдельно, заголовки jar не превращаются в caller override следующего hop. При ошибке сохранения тело полученного ответа закрывается; jar остается собственностью вызывающего. Контракт (okkama-docs `docs/std/http-cookie-client.md`), живой пример (okkama-docs `examples/std-v4/http-cookie-client.ok`).
-
-### SecretBytes и HTTP-аутентификация
-
-SecretBytes владеет непрозрачным native-ресурсом. ExportedSecret явно копирует байты; close действует на все aliases. Basic/Bearer передаются явным адаптером проверенного HTTPS и ограничиваются origin/путём. Redirecting должен оборачивать auth-адаптер, чтобы scope проверялся на каждом переходе. Секреты (okkama-docs `docs/std/secret-bytes.md`), профиль auth (okkama-docs `docs/std/http-auth.md`). Полная проверка этого среза: 672 файла / 12 185 проверок PASS.
-
-### HTTP/2: кадры и начало соединения
-
-Http2Settings ограничивает локальные объявления table/window/frame/stream; нулевая ёмкость допустима. Reader проверяет connection-level ошибки до ожидания payload; при ошибке отдельного stream дочитывает ограниченный payload ради выравнивания. Отмена дожидается cleanup. Кадры (okkama-docs `docs/std/http2-wire-foundation.md`), preface/SETTINGS (okkama-docs `docs/std/http2-preface.md`). Preface лениво отправляет точные байты, применяет первый SETTINGS peer и отправляет ACK, оставляя следующий кадр connection loop. Реальный loopback-пример проходит.
-
-### HPACK: примитивы, таблицы и контекст
-
-Примитивы (okkama-docs `docs/std/hpack-primitives.md`) проверены на всех 256 октетах Huffman, RFC-векторах и лимитах. Медленный побитовый std-decoder заменён измеренным узким native bulk provider: PERF-22, 1024 байта — 0,155 с вместо 14,084 с. Полная native-регрессия: 680 файлов / 12 266 проверок PASS, исходники не менялись во время прохода.
-
-Таблицы и блоки (okkama-docs `docs/std/hpack-blocks.md`) сохраняют точный контекст между запросами/ответами RFC, вытесняют старые записи и помнят минимальное уменьшение table limit. Консервативный encoder использует static references/raw literals и never-indexed для auth/cookies. 481/482: 4/10 проверок; совместимый фокусный набор — 35 PASS. Inline и пример проходят. Этот std-срез добавлен после полной native-проверки, повторного полного прохода не было.
-
-### HTTP/2: HEADERS и типизированные метаданные
-
-Сборка и отображение полей (okkama-docs `docs/std/http2-headers.md`) проверяет непрерывную последовательность CONTINUATION, ограничения блока, отмену и фрагментацию до отправки. Pseudo-fields отделены от Headers; :authority и Host сравниваются после нормализации на входе и выходе. Создание Request/Response не обращается к телу. 483/484/485: 9/9/3 проверки; общий фокусный набор — 43 PASS. Реальный TCP-пример выполняет preface, оба ACK и фрагментированные заголовки в обоих направлениях. Полный H2-клиент, flow control, stream lifecycle и ALPN ещё требуют реализации.
-
-### HTTP/2: учёт flow control
-
-Окна и DATA (okkama-docs `docs/std/http2-flow.md`) учитывают весь padded payload и сохраняют отрицательный stream credit после SETTINGS. Отправка заранее проверяет оба окна; при ошибке отдельного stream принятые байты всё равно учитываются в connection window. 486: 8 проверок; совместимый фокусный набор — 21 PASS, inline/пример проходят. Async-пробуждения, fairness и отсутствие deadlock ещё должен подтвердить живой connection engine. Полный проход для этого std-среза не повторялся.
-
-### HTTP/2: управляющие кадры
-
-RST_STREAM, PING и GOAWAY (okkama-docs `docs/std/http2-controls.md`) сохраняют точные коды, не отвечают на PING ACK и допускают только уменьшение last-stream-id после GOAWAY. Debug-байты выдаются явно и не попадают в текст ошибки. 487: 5 проверок; совместимый набор — 12 PASS, inline/пример проходят. Фактические reset, остановка admission и retry ещё относятся к connection engine. Полный проход для std-среза не повторялся.
-
-### HTTP: сборка wire bytes
-
-Внутренний bounded join (okkama-docs `docs/std/http-wire-bytes.md`) использует существующий buffer provider, проверяет бюджет до выделения памяти и закрывает private buffer до выдачи независимых байтов. Точные 16 KiB DATA/HPACK-векторы проверены. PERF-23: сериализация 2,248 → 0,868 с; остаточный обход byte arrays в VM открыт в backlog. Код интерпретатора здесь не менялся, полного повторного прохода не было.
-
-### HTTP/2: состояние отдельных stream
-
-Lifecycle и IDs (okkama-docs `docs/std/http2-stream-life.md`) различают обе half-close стороны, reset одного stream и исчерпание нечётных uint31 IDs. Решение о discard принимается до перехода: последний допустимый DATA нельзя потерять после смены состояния на closed. Поздние кадры требуют минимальной обработки HPACK/connection flow. 489: 5 проверок; совместимый набор — 10 PASS, inline/пример проходят. Живое multiplexing ещё требует реализации.
-
-### Общий reader HTTP2
-
-Внутренний consuming reader (okkama-docs `docs/std/http2-input.md`) сохраняет HPACK до проверки HTTP-полей и продолжает работу соседних потоков после stream fault. SETTINGS/PING ответы ставятся в очередь без ожидания записи сокета. Отмена внутри CONTINUATION дожидается cleanup. 490 и 483: 17 проверок PASS. Изменений интерпретатора нет; полный прогон не повторялся. Общий writer, живой flow control и публичный H2 client ещё нужны.
-
-### Общий writer HTTP2
-
-Очередь и tickets (okkama-docs `docs/std/http2-output.md`) разделяют отмену отправителя и отмену физического соединения. Начатый HEADERS/CONTINUATION записывается полностью; отменённое неотправленное задание пропускается. Очередь ограничена количеством заданий и wire bytes, включая заголовки кадров. 491: 8 проверок; совместимый набор — 25 PASS после общего preflight заголовков. Изменений интерпретатора нет, полного повторного прогона нет. Fair DATA и живой flow control ещё нужны.
-
-`examples/std-v4/http2-duplex.ok` проверяет общий reader/writer на одном TCP-сокете: два GET, ответы в обратном порядке, DATA с padding и PING ACK. 492: 3 проверки PASS. Body leases, живой flow control и публичный H2 client ещё требуют реализации.
-
-### Отправка DATA HTTP2
-
-Scheduler (okkama-docs `docs/std/http2-sending.md`) отделяет резерв от списания при физической записи. Поток без credit ждёт вне writer; готовые потоки предлагают по одному кадру. Неотправленный отменённый кадр возвращает резерв, начатый сохраняет списание и завершается. SETTINGS будят отправителей, закрытые slots освобождаются без переиспользования ID. 493: 11 проверок; с flow/writer/реальным TCP — 30 PASS. Входящие body buffers и публичный H2 session ещё нужны; интерпретатор не менялся.
-
-### Входящее body HTTP2
-
-Буфер (okkama-docs `docs/std/http2-body.md`) возвращает credit padding сразу, данных приложения — при чтении. END_STREAM сохраняет последний payload; trailers доступны после чистого EOF. Length/limit проверяются до хранения; close освобождает unread bytes одного stream. 494: 11 PASS; совместимость общих trailer rules с HTTP1 — 76 PASS. Aggregate flow и владелец session ещё нужны. Медленный запуск probes вынесен в PERF-24; интерпретатор не менялся.
-
-### Общее входящее окно HTTP2
-
-Receive ledger (okkama-docs `docs/std/http2-receiving.md`) считает все DATA до передачи body. Stream fault возвращает текущий connection charge отдельно от прежних unread bytes. Регистрация следует ID запросов, attachment — порядку ответов. EOF освобождает native storage/slot один раз; завершённое body остаётся читаемым после peer EOF. 494/495/496: 22 PASS, включая WINDOW_UPDATE после чтения приложения на реальном TCP. Публичный H2 session/ALPN ещё нужны; интерпретатор не менялся.
-
-
-### Owned HTTP2 session
-
-Владеющая HTTP2-сессия (okkama-docs `docs/std/http2-session.md`): `Http2Session(input,output,owner,local,peer,limits)` performs typed exchanges on one previously selected H2 transport. Supervised stream holders preserve native bodies across reverse response arrival, per-stream cancellation/reset, GOAWAY and physical close. Completed buffered bodies remain readable until application EOF/close/drop. Final compatibility: nine files / 79 assertions PASS, including actual multiplexed TCP with PING and exact consumption credit. Interpreter cancellation races have independent red/green evidence; the required frozen-source full regression passed: 699 files / 12455 assertions, 1125 seconds, unchanged 1324-file source inventory. H2 HTTPS/opening/client policy and the remaining HTTP roadmap are still open.
-
-
-### Владение результатом после асинхронного продолжения
-
-Объект, полученный из вложенного `if`, `match`, `try` или функционального блока после `await`, передаётся в лексическую область вызывающего кода. Синхронный сигнал, возобновивший ожидание, не становится владельцем результата. Прямые тесты времени жизни и совместимость: 15 проверок PASS; полная регрессия: 700 файлов / 12465 проверок PASS. Разбор ошибки.
-
-
-### HTTP2 verified HTTPS and shared client pool
-
-Opening (okkama-docs `docs/std/http2-connecting.md`) verifies URL-derived certificate identity/SNI and actual h2 ALPN before preface. An explicit H2 policy in the normal HttpClient (okkama-docs `docs/std/http2-client.md`) enables shared physical owners, multiplexed leases, stream-local abandonment/body deadlines, checked-peer reuse and GOAWAY replacement. Final root H2 ten files /83 assertions PASS; unchanged H1 client/decorator compatibility eleven files /89 PASS. Interpreter ownership correction full gate: 700/12465 PASS; std-only client changes use focused gates. Mixed ALPN, replay-safe retry and remaining HTTP modules stay open. Записанные предупреждения PERF-25 позднее исправлены completion trampoline.
-
-
-### Mixed HTTP1/H2 ALPN and shared conversation admission
-
-Negotiation contract (okkama-docs `docs/std/http-alpn.md`): HttpClientProtocols validates exact enabled/advertised agreement; HttpSelectedConnecting adopts one checked verified transport according to actual ALPN. HttpClient supports a mixed H1.1/H2 policy; absent ALPN selects enabled H1, ordinary cleartext uses H1, H2-only remains explicit prior knowledge. The common physical pool serializes actual H1 body leases and multiplexes H2. Unsent queued requests are re-admitted after conversation retirement; emitted requests are not replayed. Whole admission tasks are supervised so client close cancels queues before releasing references. Final H1/H2/decorator/mixed compatibility: 28 files /240 assertions PASS. Std-only; the last interpreter full gate stays 700/12465 PASS. Replay-safe stale retry and remaining HTTP modules follow.
-
-
-### Безопасный повтор на устаревшем HTTP1-соединении
-
-Явный декоратор Retrying (okkama-docs `docs/std/http-retry.md`) допускает один повтор, когда
-идемпотентный запрос с повторяемым телом потерял уже использованное соединение
-до первого байта ответа. Частичный ответ и любой ответ 1xx запрещают повтор.
-POST, одноразовое тело, отмена, таймаут и неоднозначная ошибка TLS не подходят.
-Прямой API сессии сохраняет прежние типы ошибок. Проверены TCP, HTTP1 в смешанном
-пуле и HTTPS с корректным close_notify: 33 файла /295 проверок PASS.
-Интерпретатор не менялся; общая регрессия повторно не запускалась.
-Повтор необработанных H2-запросов после GOAWAY остаётся отдельной задачей.
-
-
-### Digest-аутентификация HTTP
-
-Явный адаптер DigestExchanging (okkama-docs `docs/std/http-digest.md`) использует challenge только
-из прямого ответа 401 внутри заданной HTTPS-области. Поддержаны SHA-256 и
-SHA-256-sess, qop=auth, userhash, свежий cnonce и возрастающий счётчик nonce.
-Тело запроса должно допускать повтор; тело промежуточного ответа закрывается
-до следующей попытки. Разрешено одно обновление устаревшего nonce; неверный
-пароль не создаёт бесконечный цикл. Проверка rspauth связывает заголовок или
-трейлер с конкретной авторизацией. Для проверки трейлера тело читают до EOF.
-Совместимость: 18 файлов /144 проверки PASS, inline и реальный HTTPS PASS.
-Интерпретатор не менялся. SHA-512/256 и Unicode NFC остаются отдельными задачами.
-
-
-### SHA-512/256 и Unicode в Digest
-
-Digest (okkama-docs `docs/std/http-digest.md`) теперь поддерживает SHA-512-256 и session-вариант.
-Явный charset=UTF-8 включает NFC для имени и пароля; без charset остаётся ASCII.
-Нехешированное Unicode-имя передаётся через username*. UTF-8 realm сохраняет
-точные байты HTTP-поля. SHA-512/256 использует собственное начальное состояние,
-а не усечение SHA-512. Ошибка примера RFC разобрана в отдельном отчёте.
-После изменения native-провайдера полная регрессия прошла:
-727 файлов /12773 проверки PASS; 2079 исходников сверены до и после прогона.
-
-### Явный HTTP proxy
-
-Proxied (okkama-docs `docs/std/http-proxy.md`) получает ProxyPolicy, resolver, TLS-политику,
-ClientPolicy и часы. HTTP отправляется с абсолютным URI; HTTPS сначала создаёт
-CONNECT, затем проверяет сертификат origin и выбирает H1/H2 по реальному ALPN.
-Proxy-Authorization остаётся на proxy-hop; origin Authorization не входит в
-CONNECT. Endpoint policy проверяет адрес proxy; фильтрация origin-адресов,
-которые proxy разрешает удалённо, является обязанностью proxy.
-EnvironmentProxy читает только явно переданный Environment: no_proxy поддерживает
-суффиксы доменов, Unicode IDNA, порты и literal IP/CIDR без дополнительных DNS.
-Проверены реальные TCP, TLS, H2, повторное использование, timeout и отмена:
-37 файлов /339 проверок PASS. Интерпретатор не менялся, полная регрессия не
-повторялась. Накопление завершённых Future при CONNECT описано в PERF-26.
-
-### Возраст ответа в HTTP cache
-
-CacheFreshness (okkama-docs `docs/std/http-cache-metadata.md`) рассчитывает начальный возраст по
-Date, Age и времени передачи, затем прибавляет monotonic-время хранения.
-Свежесть требует строго age < lifetime; no-cache требует проверки origin.
-Повторные или повреждённые значения не разрешают свежий cache hit. Пять файлов
-/90 проверок и inline PASS; хранение тела и revalidation ещё в работе.
-
-### Потоковое хранение в HTTP cache
-
-Caching (okkama-docs `docs/std/http-cache.md`) возвращает ленивое тело, а MemoryHttpCache получает
-отдельный завершённый снимок только после EOF и трейлеров. Раннее закрытие,
-ошибка или отмена не публикует часть ответа. Переполнение бюджета прекращает
-накопление, сохраняя пользовательский поток. Успешный POST удаляет варианты URI
-и запрещает позднее сохранение GET, начатого до изменения. Vary, Cookie и явно
-разрешённая Authorization разделяют варианты. Шесть файлов /40 проверок PASS,
-включая реальный TCP. Conditional revalidation и collapse ещё в работе.
-
-### Проверка устаревшего HTTP cache
-
-Caching (okkama-docs `docs/std/http-cache.md`) отправляет If-None-Match либо If-Modified-Since для
-выбранной завершённой версии. Корректный 304 обновляет поля, сохраняя байты и
-трейлеры; несовпавший validator не делает старое тело свежим. no-store в новом
-полном ответе удаляет старую выбранную версию. only-if-cached при промахе даёт
-локальный MissingCachedResponse без сети. Семь файлов /43 проверки PASS.
-Обнаруженные ложноположительные bool assertions разобраны отдельно:
-причина и исправление.
-
-### Одновременные обращения к cache
-
-Admission (okkama-docs `docs/std/http-cache.md`) объединяет обычную проверку одной версии и удерживает
-guard полного 200 до EOF/закрытия тела. Читатели cache получают независимые тела.
-Свежий ответ обходится без хеширования admission; HeaderName хранит каноническое
-имя один раз, сохраняя исходное написание. Совместимость HTTP: 58 файлов /523
-проверки PASS, неизменные 2112 исходников. Полная регрессия не запускалась:
-интерпретатор не менялся. Замеры и оставшаяся цена больших полей — PERF-27/28.
-
-### Явное разрешение старого ответа
-
-Private cache (okkama-docs `docs/std/http-cache.md`) принимает max-stale только явно; must-revalidate,
-no-cache и повреждённый Age запрещают такой ответ. Одновременные no-cache вызовы
-могут разделить уже выполняющуюся проверку, но следующий вызов проверяет снова.
-Revision отзывает временный результат, если между его публикацией и допуском
-ожидающего вызова произошло изменение. Итоговые cache-тесты: 11 файлов /59
-проверок PASS. Полная регрессия не запускалась: интерпретатор не менялся.
-
-### Значения WebSocket
-
-TextWebSocketMessage и BinaryWebSocketMessage (okkama-docs `docs/std/websocket.md`) дают разные
-проекции: ошибочный text()/bytes() вызывает типизированную ошибку. Close reason
-ограничен 123 байтами UTF-8; лимиты сообщений, кадров и очереди заданы явно.
-Четыре проверки и inline PASS. Framing и соединение ещё реализуются.
-
-### Чтение WebSocket-кадров
-
-Внутренний читатель потребляет ровно один кадр и заимствует входной поток.
-Некорректные RSV/mask/opcode/control проверяются до чтения расширенной длины.
-Отмена дожидается завершения дочернего чтения; владение соединением относится
-к следующему слою. Проверки и расследование стоимости маскирования.
-
-### Handshake, Origin и фрагменты WebSocket
-
-Handshake связывает nonce/accept и предложенный subprotocol. Перед ответом 101
-сервер проверяет Origin относительно настроенного адреса, а не заголовка Host.
-UTF-8 фрагментов проверяется после сборки полного сообщения с общим лимитом.
-Контракты (okkama-docs `docs/std/websocket.md`); владение сетевым соединением — следующий этап.
-
-### Владение WebSocket-соединением
-
-WebSocketConnecting (okkama-docs `docs/std/websocket.md`) открывает проверенный ws/wss с явно
-переданными resolver, политикой адресов, trust и сроками ожидания. Каждый send
-и close надо await. Один writer сохраняет порядок фрагментов; close снимает
-backpressure чтения, ждёт отправки close и ответа партнёра, затем завершает
-дочерние задачи до закрытия сокета. Сервер проверяет Origin до ответа 101.
-Реальные TCP/TLS примеры и 13/70 проверок PASS. Compression, H2 CONNECT и полный
-HTTP server ещё открыты.
-
-### Контекст серверного обработчика
-
-Контекст и результаты (okkama-docs `docs/std/http-server.md`) передают наблюдения peer/TLS и
-ограниченную возможность отмены. Параметры маршрута меняются successor-объектом.
-Обычный ответ и WebSocket Upgrade/application — разные варианты результата.
-Ноль отключает deadline; бюджеты соединений и диапазонов остаются положительными.
-Владение задачами сервера реализуется следующим слоем.
-
-### HTTP1.1 сервер и drain
-
-HttpServer (okkama-docs `docs/std/http-server.md`) принимает владение TCP listener, проверяет
-framing и сохраняет порядок pipeline. Сроки headers/body-idle/keep-alive/handler
-независимы. close отменяет работу; ServerDrain закрывает idle peers, завершает
-активные ответы и отменяет оставшееся по deadline. После решения закрыть сокет
-не надо ждать неотправленное тело. Origin WebSocket задаётся конфигурацией.
-7files/26assertions и независимый CLI PASS; TLS/H2 server ещё открыты.
-
-
-Внутренний H2 server preface проверяет точные client magic/SETTINGS и оставляет следующий кадр reader. Reader учитывает направление SETTINGS и может дождаться владельца тела до DATA; foundation tests проходят 35 проверок. Сам серверный session этим ещё не реализован.
-
-
-Http2ServerSession (okkama-docs `docs/std/http2-server.md`) владеет независимыми задачами H2 запросов, телами и общим flow control. RST/EOF отменяют обработчики; trailers завершаются HEADERS END_STREAM. Независимый TCP peer проверял SETTINGS, HPACK и точный DATA. Listener/TLS/полная политика таймаутов остаются отдельными задачами.
-
-
-`HttpServer` также поддерживает явно выбранный H2-only plaintext listener с `ServerDrain`; 14 проверок listener/H1 совместимости проходят. TLS и смешанный выбор протоколов остаются открытыми.
-
-
-H2 server supervision теперь покрывает общий бюджет HEADERS/CONTINUATION, независимый DATA idle, простой после последнего обработчика, ограниченный GOAWAY при ошибке протокола и неожиданные ошибки задач. 11 файлов /47 проверок проходят. Нулевые рабочие таймауты независимы; попытка отправки аварийного GOAWAY ограничена отдельной секундой.
-
-
-Неизменяемые Routes (okkama-docs `docs/std/http-routing.md`) собирают literal/named/final-wildcard patterns в дерево сегментов и отдают запрос самому точному шаблону: сегмент за сегментом литерал раньше параметра, параметр раньше wildcard (#103). Отказ получают только два маршрута одного метода с одинаковой формой; поиск маршрута стоит один шаг на сегмент при любом числе маршрутов (#104). HEAD идёт через GET, известный путь с другим методом получает 405 с Allow. Сегменты декодируются один раз; encoded slash остаётся внутри параметра. Successor контекст сохраняет транспортные факты и отмену. Реальные H1/H2 тесты проверяют подавление тела HEAD.
-
-
-`runtime/collections.string_map_snapshot`: required native-change full gate 779files /13,120checks PASS; frozen2172inputs and root runtime are byte-verified. Later std-only changes use separate focused gates.
-
-
-HTTP формы (okkama-docs `docs/std/http-form.md`) владеют телом и выдают по одной потоковой части. До следующей части текущую читают до EOF; раннее close отменяет форму, settled дожидается cleanup. UTF-8 метаданные представлены HTTP octet headers. Текст, bounded URL-encoded разбор и запись во временный файл выбираются явно; filename не задаёт путь.
-
-
-SSE (okkama-docs `docs/std/http-sse.md`): одноразовое EventBody поверх bounded канала и владеющий телом ServerEvents. Keepalive комментарии выбираются явно; незавершённый блок в EOF отбрасывается. Замена повреждённого UTF-8, CRLF/CR/LF и id/retry проверены на реальном H1. Лимиты явные, reconnect остаётся политикой клиента.
-
-
-Проверка маршрутов также делит большие семьи по более поздним общим literal
-позициям, сохраняя точный pair fallback, когда безопасного разделителя нет.
-Explicit worklist выдерживает максимальную глубину; отдельная сортировка имён
-сохраняет capture grammar и исходные parts. Порядок request dispatch не меняется.
-
-Robots policy (okkama-docs `docs/std/http-robots.md`) собирает bounded группы и wildcard правила, сохраняет reserved percent escapes и выбирает allow при равенстве. Lazy FetchedRobots владеет чтением и отменой; redirects/cache задаёт переданный exchange. Crawl-delay — явная координация, не авторизация.
-
-RobotsPolicy.allowed() выбирает индексированные диапазоны правил для нужных групп; повторные selected ids не повторяют matching. Публичный selected() сохраняет исходные записи, wildcard budgets остаются прежними. Каждый agent record оценивается один раз; готовые Crawl-delay значения и диапазоны групп переиспользуются с сохранением нуля, максимума и отсутствия. Wildcard правила используют bounded scalar star primitive с byte cursors, сохраняя retries и прежнюю квоту logical steps; literal matching остаётся отдельным prefix/equality путём.
-
-
-XML-RPC (okkama-docs `docs/std/http-xmlrpc.md`) передаёт значения через типизированный print с одним событием, сохраняя границы роли. Неизменяемые member sequences, typed faults, строгий XML1/Base64 и явные budgets/nil сочетаются с переданными HTTP exchange/handler. Doubles сохраняют decimal wire; тела — bounded snapshots. Проверены реальный H1 и отмена.
-
-Доступ к файлам относительно корня (okkama-docs `docs/std/fs-root.md`) начинается с явно открытого дескриптора каталога. Каждая декодированная координата открывается относительно удерживаемого родителя без перехода по симлинкам. Обычный файл получает независимый дескриптор: закрытие корня его не отзывает. Это устраняет гонку между проверкой пути и открытием при раздаче HTTP-файлов, но не замораживает изменяемое содержимое файла.
-
-Статические HTTP-файлы (okkama-docs `docs/std/http-static.md`) используют переданный корневой дескриптор и отдельного владельца тела ответа. Условные запросы и HEAD решаются по метаданным до чтения содержимого; диапазоны имеют точный framing. Листинг и готовые compressed-файлы включаются явной политикой. ETag по метаданным слабый; содержимое всё ещё может измениться на месте.
-
-Переносимые значения БД (okkama-docs `docs/std/db-values.md`) передают одно типизированное событие через ограниченную роль. NULL отличается от пустого значения; Statement хранит bindings отдельно от SQL и оставляет разбор драйверу. Row сохраняет порядок и дубли имён, а неоднозначный поиск завершается ошибкой. После публикации printer закрыт для новых событий; SQLite (okkama-docs `docs/std/db-sqlite.md`) даёт асинхронные readers, транзакции, prepared statements, BLOB, scripts и backup. DbPool (okkama-docs `docs/std/db-pool.md`) выдаёт FIFO leases со сбросом состояния и ожиданием cleanup. Доменному объекту не нужна встроенная зависимость от инфраструктуры.
-
-
-### Работа с базой и владение ресурсами
-
-Connector передаётся на прикладной границе. Statement связывает неизменяемые
-значения с native placeholders; доменному объекту не нужна зависимость от storage.
-Переданный как DbConnection объект раскрывает только переносимую роль. Подготовка
-запросов, BLOB, scripts и backup доступны через отдельные SQLite capabilities.
-
-```okkama
-let transaction=await connection.transaction(TransactionOptions());
-await transaction.execution("INSERT INTO customers VALUES(?,?)",[DbInteger(7),DbText("Ada")]);
-await transaction.commit();
-```
-
-Значения привязываются типизированными объектами из `db/value` (#188):
-`DbInteger(7)`, `DbText("Ada")`, `DbBoolean`, `DbFloating`, `DbDecimal`,
-`DbBytes` и `DbNull()`; каждый принимает и `Maybe`, чей `none` даёт NULL. `Query` из
-`db/query` принимает `(origin: connection, statement: Statement(...))` или `(prepared:, values:)`;
-методы `one()`, `maybe()`, `all(limit)` и `rows()` используют один контракт результата.
-Колонки читаются прямо: `row.text(name)` или `row.maybe(name).text() else fallback`.
-`Execution.affected()` возвращает `Maybe<int>`: неизвестное число отличается от нуля.
-Query закрывает курсор; prepared statement и соединение остаются у вызывающего кода.
-
-
-
-Подтверждённые commit/rollback завершают транзакцию. Отмена или потеря подтверждения
-COMMIT сохраняет неопределённый исход и закрывает соединение; повтор тела
-автоматически не выполняется. Reader владеет ограниченным live cursor и выдаёт
-неизменяемые Row; перед несовместимой операцией его нужно закрыть. Закрытие lease
-отзывает readers, откатывает активную транзакцию и освобождает FIFO slot после
-reset. close планирует освобождение ресурсов, settled дожидается его. Полный
-пример (okkama-docs `examples/std-v4/database-stack.ok`) также показывает prepared reuse,
-инкрементальный BLOB, script parsing и online backup ограниченными партиями страниц.
-
-### Аргументы приложения, настройки и терминал
-
-Контракт application/CLI (okkama-docs `docs/std/application-cli.md`) оставляет политику приложения
-в std-объектах. ProcessArguments() получает оставшийся argv runner без повторного
-разбиения, а `strings()` декодирует каждый аргумент отдельно.
-`command.invocation(arguments)` читает их по явно заданному дереву `CliCommand` и
-возвращает Invocation. Он не печатает help и не завершает процесс: CliFailure и
-явно объявленные help/version flags обрабатывает приложение. Исполняемый пример (okkama-docs `examples/std-v4/application-cli.ok`).
-
-Ключ настройки состоит из точных непустых сегментов. Поздний слой заменяет запись
-целиком вместе с источником, сохраняя первую позицию ключа. Scalar fallback работает
-только при отсутствии ключа. Environment mappings и JSON/TOML/INI adapters задаются
-явно. Эти объекты представляют настройки и не читают поля доменных объектов.
-
-```okkama
-let key=SettingKey("greeting","name");
-let defaults=Settings(SettingEntry(key: key,values: ["world"],
-    source: SettingSource(kind: SettingSourceKind.defaults,name: "application")));
-let settings=LayeredSettings(defaults,invocation.settings());
-let name=settings.text("greeting.name") else "world";
-```
-
-Settings сохраняет индекс реальных сегментных ключей для binary lookup;
-keys() по-прежнему возвращает исходный порядок, а DuplicateSetting — первый
-повтор в исходном порядке. Дочерние CLI-команды проверяют имена отдельно,
-сохраняя порядок children. Layering копирует одну сбалансированную ветку на обновление,
-Поиск и копирование пути выполняются за один проход; исходный порядок собирается при публикации. CLI читает готовый overlay напрямую
-для value options. Максимальный cardinality budget не обещает задержку; CliCommand
-заранее индексирует точные aliases и сегментные ключи, сохраняя прежний порядок
-первой ошибки. Parser ищет aliases двоичным поиском; публичный порядок
-options/flags/operands остаётся исходным.
-
-Асинхронное открытие терминала возвращает одну владеющую сессию. Закрытие сессии
-отзывает дочерние возможности ввода, вывода, режима и resize. TerminalOutput
-сохраняет write/writeln/flush и оператор `<-` из Stage07; StyledText выводится как
-обычный текст, когда цвет отключён. Интерактивность выбранных input/output независима.
-Controlling terminal открывается отдельно от redirection; secret prompt требует его.
-
-```okkama
-let session=await OpenedStandardTerminal(
-    output: TerminalOutputKind.standard_output,policy: ColorPolicy.automatic).session();
-defer session.close();
-session.output().writeln("Hello, ",name,"!");
-```
-
-Принимающая сторона может ограничиться ролью TerminalModeApplying,
-TerminalScreenApplying или TerminalResizeOpening: остальные действия сессии ей
-недоступны. Вложенные mode leases восстанавливают предыдущие режимы. Отмена, ошибка
-и panic восстанавливают оставшееся состояние host. Screen control типизирован и
-требует интерактивного VT output даже при принудительном цвете. DisplayWidth и
-TruncatedDisplay используют определённый профиль графем Unicode16; отображение
-конкретного терминала может отличаться. POSIX проверен на настоящем PTY; для Windows
-есть fake API и отдельный live test, требующий Windows runner. Ограничения платформы
-и производительности собраны в отчёте.
-
-### Явные возможности logging (stdlib v4)
-
-Сотрудник принимает роль `Logging`, а NamedLogging создаётся в точке сборки.
-Имя сохраняет точные сегменты, поля — порядок и неизменяемый снимок JsonValue;
-поля вызова заменяют контекстные на прежней позиции. Глобального менеджера и
-скрытого контекста задач нет. Получатель получает одну LogRecord, ошибки
-распространяются; BestEffort и Fallback явно задают потерю/резервную доставку.
-
-```okkama
-let logger=NamedLogging(name: "service",destination: JsonStreamLogs(Stdout()));
-logger.log(LogLevel.info,"started");
-```
-
-RedactedLogs ставится перед broadcast, очередью и сохранением. JSON отделяет
-служебные поля от вложенных полей приложения, терминал использует LogStyle и
-ColorPolicy. Файлы открываются лениво для append, владелец явно закрывает и
-переоткрывает их. Ротация не делит запись; одним путём управляет один процесс.
-Fallback после частичной записи может создать дубликат. См.
-контракт (okkama-docs `docs/std/logging.md`), пример (okkama-docs `examples/std-v4/logging-stack.ok`) и
-разбор задержек.
-
-QueuedLogs хранит ограниченную FIFO-очередь и запускает один worker в переданном
-Supervising<int>. Лимит относится к ожидающим записям, ещё одна может доставляться.
-Перед ожиданием scope вызовите `await queue.drain(); queue.close();`. Close отменяет
-только собственную доставку, не scope и чужие задачи. Переполнение явно задаётся
-reject/drop_newest/drop_oldest, потери считает int. Eager-start/Event способны
-выполнить форматирование или синхронный I/O внутри write(): ожидания места нет,
-гарантии времени вызова тоже нет. SyslogLogs заимствует подключённый UDP-владелец;
-drain подтверждает локальную отправку, не получение удалённой стороной. См.
-очередь и syslog (okkama-docs `docs/std/logging.md`).
-
-### Локали и каталоги сообщений
-
-Локаль передаётся явно. `FilteredLocales` и `LookedUpLocale` выбирают только
-из доступного набора; CLDR fallback и `LikelyLocale` — отдельные операции.
-Выбор готовит immutable prefix keys: filtering сохраняет первое preference,
-lookup — первого исходного available representative; повторный lookup
-переиспользует нормализацию. Малые наборы используют готовые строки, большие
-lookup intervals — минимумы исходных позиций. Подготовка индекса имеет отдельную
-CPU/память цену и не добавляет неявной host/CLDR policy.
-`PluralNumber("1.0")` сохраняет видимую дробную точность, которую `Decimal`
-канонизирует. Каталог хранит отдельные singular/plural записи, требует форму
-`other` и сообщает об отсутствующем ключе типизированной ошибкой.
-
-```scss
-import "locale/tag" take Locale;
-import "i18n/plural" take PluralNumber, PluralCategory;
-import "i18n/catalog" take MessageKey, PluralForm, PluralMessage, MessageCatalog;
-let key = MessageKey("", "files");
-let catalog = MessageCatalog(Locale("en"), [
-    PluralMessage(key, [
-        PluralForm(PluralCategory.one, "file"),
-        PluralForm(PluralCategory.other, "files"),
-    ]),
-]);
-catalog.plural(key, PluralNumber("1.0")); // "files"
-```
-
-Contract and pinned-data evidence (okkama-docs `docs/std/locale-i18n.md`).
-
-`LocalizedList(values,locale,ListKind.conjunction,ListStyle.long).string()`
-собирает буквальные элементы по закреплённым шаблонам CLDR. Вид disjunction/unit
-и ширину short/narrow задавайте явно; региональные шаблоны и root fallback
-детерминированы. Контракт и границы (okkama-docs `docs/std/locale-list.md`).
-
-
-### Проверки, виртуальное время и свойства
-
-`testing/*` использует контекст текущего теста; вне него checker и mutable
-тестовые владельцы сообщают `MissingTestContext`. `Eventually` принимает часы
-явно. `ManualClock.advance()` будит ожидания без сна и чтения времени ОС.
-`RecordedCalls` сохраняет снимки вызовов, `Stub.next()` выдаёт заданные значения.
-Генераторы возвращают значение вместе с текстом воспроизведения и reductions;
-`Property` использует частный PCG по seed и уменьшает первый контрпример.
-
-```scss
-import "testing/check" take TextEquals;
-import "testing/generation" take IntegerGeneration;
-import "testing/property" take Property;
-test "integer bounds" {
-    TextEquals("same", "same").check();
-    let property is Property<int> = Property(
-        IntegerGeneration(-10, 11), 42, 100, 10, 64,
-        (value is int) is bool { value >= -10 && value <= 10; },
-    );
-    property.check();
-}
-```
-
-
-`SequenceGeneration<T>(generation,minimum,maximum)` создаёт неизменяемые
-последовательности с включительными границами длины. Size управляет ростом длины,
-а элементы получают явный поток случайных чисел по порядку. Reductions сокращают
-префикс и упрощают элементы по одному, сохраняя текст воспроизведения. Каждый
-кандидат строится по запросу; для свойств используйте `Property<Sequencing<T>>`.
-
-Contracts, result models and TAP/JSON reports (okkama-docs `docs/std/testing.md`).
-
-
-`JUnitTestReport(report,suite).string()` пишет JUnit XML, сохраняя точную
-длительность в наносекундах, порядок тестов, seed и байты вывода (Base64).
-Таймаут и авария дают error, падение assertion — failure. Профиль JUnit (okkama-docs `docs/std/testing.md`)
-использует свойства набора и теста. XML-объекты (okkama-docs `docs/std/xml-values.md`) сохраняют
-смешанное содержимое и namespace; парсинг исходного XML остаётся отдельной задачей.
-
-
-Locale поддерживает полный ограниченный синтаксис BCP 47 и закреплённые
-preferred values IANA: Locale("iw-IL").string() возвращает "he-IL".
-LocaleExtensions открывает Unicode attributes/keywords, transformed и private-use
-координаты, сохраняя идентичность тега. CLDR fallback удаляет суффикс,
-LikelyLocale сохраняет его. Контракт (okkama-docs `docs/std/locale-tag-guide.md`).
-
-
-Для Decimal, сохраняющего binary64-идентичность float, используйте
-ShortestFloat(value).decimal() из numbers/float; встроенный float.string()
-не гарантирует такой roundtrip. negative() отдельно сохраняет отрицательный ноль.
-Контракт точного преобразования (okkama-docs `docs/std/shortest-float.md`).
-
-
-Локализованный числовой текст представляет значение вместе с явными Locale и
-NumberFormat. LocalizedDecimal точно округляет до группировки и замены цифр CLDR;
-LocalizedFloat использует ShortestFloat и сохраняет отрицательный ноль. Scientific,
-engineering, compact и проценты разделяют политики точности и знака.
-LocalizedDecimalFromString и LocalizedIntegerFromString строго разбирают обычный
-и научный формат; неоднозначный compact не разбирается.
-Контракт и пример (okkama-docs `docs/std/locale-number.md`).
-
-
-Currency("USD") задаёт явную валюту закреплённого ISO-списка; Locale её не выбирает.
-LocalizedCurrency(amount,currency,locale,CurrencyFormat(...)) точно округляет
-Decimal и применяет символы, имена, plural-правила и accounting CLDR. Отсутствующая
-разрядность ISO — типизированная ошибка; явная точность позволяет форматировать
-и такие идентификаторы. Контракт и пример (okkama-docs `docs/std/locale-currency.md`).
-
-
-LocalizedDate/LocalizedTime/LocalizedLocalDateTime выбирают закреплённые стили
-Gregorian CLDR для неизменяемых wall-значений. LocalizedInstant дополнительно
-требует явный TimeZone: Locale его не выбирает. Неподдерживаемый календарь даёт
-ошибку вместо смены года. Полный/длинный wall-time не добавляет зону; instant
-использует согласованное локализованное имя либо GMT, сохраняя секунды смещения.
-Контракт и пример дат/времени (okkama-docs `docs/std/locale-date-time.md`).
-
-
-Локализованный порядок задаётся явно: CollatedString связывает исходный текст,
-Locale и CollationOptions и реализует Comparing. Numeric-сортировка помещает
-file2 перед file10, не меняя встроенный порядок string. Сравнивать можно только
-значения с одинаковой локалью, настройками и версией ICU; непрозрачные ключи
-предназначены для текущей сортировки, их не сохраняют как идентификаторы.
-Контракт и пример collation (okkama-docs `docs/std/locale-collation.md`).
-
-
-GNU-каталог выбирает индекс plural-формы по собственной разобранной формуле.
-GettextCatalog принимает MO-байты и явную локаль; GettextTranslation предоставляет
-роль Translating. ParsedPo и PoString сохраняют упорядоченные активные записи
-без глобальной функции перевода. MessageKey("",id,true) отличает явно пустой
-контекст от отсутствующего. Контракт и пример (okkama-docs `docs/std/gettext.md`).
-
-
-### Запуск тестов и снимки
-
-`test.skip("причина")` завершает тест и отмечает его пропущенным; `okkama run -t
---filter TEXT` запускает только тесты, в имени которых есть TEXT. Тесты идут в
-порядке объявления, в процессе запуска, и печатают `=== RUN`, затем `--- PASS`,
-`--- FAIL` или `--- SKIP`; прогон завершается с кодом 1, если тест провалился.
-Таким был раннер на этом этапе. Сегодня `okkama run -t` принимает также
-`--report human|json|junit`, `--seed`, `--workers` и `--test-timeout` (вместе
-с workers); см. раздел 23.1.
-
-```sh
-okkama run -t --filter snapshot path/to/module.ok
-```
-
-Проверка снимка и принятие новых ожидаемых данных — отдельные действия:
-
-```okkama
-import "testing/snapshot" take SnapshotFile, TextSnapshot, Snapshot, SnapshotUpdate;
-// directory явно передаёт DirectoryLocating.
-let expected = SnapshotFile(directory, "invoice.txt");
-let actual = TextSnapshot("invoice\r\n");
-Snapshot(actual, expected, 4096).check();
-// Только при намеренном принятии новых ожидаемых данных:
-SnapshotUpdate(actual, expected, 4096).update();
-```
-
-TextSnapshot выбирает UTF-8 и LF; RawSnapshot сохраняет точные байты, JsonSnapshot
-печатает явно построенные упорядоченные JSON-значения. Проверка не создаёт
-отсутствующий файл: она проваливает тест.
-
-### Сохраняйте результат разбора MIME для навигации
-
-Если потребителю нужна структура, сохраните результат разбора явно:
-
-```okkama
-import "mime/part" take ParsedMime;
-let parsed=ParsedMime(wire).result();
-let part=parsed.part();
-let children=parsed.children(); // непосредственные дети multipart; у листа []
-```
-
-children() возвращает уже разобранные неизменяемые узлы в исходном порядке.
-Повторное наблюдение узла не сериализует и не разбирает тело. Каждый новый
-вызов ParsedMime.result() выполняет разбор; прежний part() остаётся совместимым.
-Результат сохраняет parser nodes()/decoded() для учёта лимитов. SMTP DATA
-использует дерево для проверки 8bit/binary CTE; роль MimeBody сохраняет
-bytes()/validate(). Полный контракт (okkama-docs `docs/std/mime-part.md`) описывает границы.
-
-### Отделяйте алгоритмический guard от замера времени
-
-В регрессии interpreter CSV/TOML проверяются точный результат, отсутствие
-Deep recursion, число вызовов и глубина. Это не зависит от загрузки scheduler.
-В прежней реализации на Perl отдельная команда
-`perl script/check-parser-performance.pl` проверяла исходные бюджеты 10/25
-секунд: один прогрев, пять наблюдений, медиана, последовательный запуск. Этого
-скрипта в текущем репозитории нет; нынешним замерам нужна обвязка на Sparrow и
-своя записанная baseline. Runtime/imports создаются заново при каждом замере;
-это end-to-end время. Для baseline освободите машину от concurrent jobs.
-Контракт тестирования (okkama-docs `docs/std/testing.md`) описывает этот workflow.
-
-### Явная возможность структурного MIME rendering
-
-Полный MultipartBody может передать renderer своё дерево явно:
-
-```okkama
-let body=MultipartBody("mixed","boundary",children);
-let part=body.part(headers,limits);
-let message=MailMessage(part);
-```
-
-Через MimeBody по-прежнему доступны только bytes()/validate(). Его legacy
-конструктор MimePart сохраняет проверку структуры по представлению. Фабрика
-part() и результат ParsedMime сохраняют дополнительно разрешённую concrete
-возможность; повторное rendering не восстанавливает каждый multipart из bytes.
-Листы/opaque bodies сохраняют bounded charset/default checks. ParsedMail и
-DeliveredMail сохраняют part при неизменяемой замене публичных headers.
-
-Compact byte arrays сохраняют новое неизменяемое обёртывание при boxing в any
-и строгую equality без восстановления всех Byte. Any остаётся opaque; явное
-elements()/iteration может материализовать данные. MIME contract (okkama-docs `docs/std/mime-part.md`).

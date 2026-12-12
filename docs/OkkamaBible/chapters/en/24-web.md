@@ -118,11 +118,12 @@ for "items 40 to 59": `?offset=40&limit=20`. It is easy to write and has two
 faults. A note created or deleted before position 40 while the client reads
 shifts every later item by one, so the client sees one note twice or misses
 one. And a database answers an offset by reading and throwing away the first
-forty rows, so the fortieth page costs forty times the first. A *keyset* page,
+forty rows, so every page reads all the pages before it. A *keyset* page,
 also called a cursor page, asks for "items after the last one I saw":
 `?after=40&limit=20`, where 40 is the identifier of the previous page's last
 note. Creations and deletions elsewhere in the list do not move it, and a
-database answers it from the index on the key, so every page costs the same.
+database answers it from the index on the key, reading only the page's own
+rows.
 
 `NotesApi.list` is a keyset page:
 
@@ -337,7 +338,7 @@ retry checks again against the shelf it will publish over, and the rule
 When does the retry actually happen? Section 20.3 says that the code of a
 task between two suspension points is never interleaved with another task's.
 `MemoryStore.added` is `async` but never awaits, so two requests cannot
-interleave inside it, and today its loop always succeeds the first time. The
+interleave inside it, and as written its loop always succeeds the first time. The
 loop is there for the version that waits: a store that asks a spam filter
 about the title between reading the shelf and publishing has a suspension
 point in the middle, other requests run there, and `compare_and_replace` is
@@ -375,8 +376,8 @@ doer of the same role, in a module of its own:
   between two servers: the constraint is checked where the data lives.
 - **Pages come from the index.** `WHERE id > $1 ORDER BY id LIMIT $2` is the
   keyset page of Section 24.4 in SQL. With the primary key's index, the
-  thousandth page costs what the first does. `.all(count)` reads at most the
-  rows it asked for.
+  thousandth page reads only its own rows, as the first does. `.all(count)`
+  reads at most the rows it asked for.
 - **Each read takes only what it needs.** `.maybe()` is at most one row,
   `.one()` exactly one, `.all(max_rows)` a bounded list (`db/row`). `removed`
   asks for the deleted row back, `RETURNING id`, so "was there a note" is the
@@ -386,7 +387,7 @@ What did not change is the point. `NotesApi`, `StoreRefusals`, the route
 table and every test of Section 24.10 are the same code. The duplicate title
 is still a 409, because `StoreRefusals` translates the role's refusal,
 whichever doer raised it. The role's actions became `async` once, when the
-role was written, and the memory store pays little for it: an action that
+role was written, and the memory store behaves as before: an action that
 never awaits runs its body to the end the first time it is awaited
 (Section 20.3).
 
@@ -454,7 +455,7 @@ list and expects identifiers 1 to 4. A lost update would show here: notes
 are keyed by identifier, so two creations that got the same one would leave
 three notes, not four.
 
-As Section 24.8 explained, this store cannot lose an update today, because
+As Section 24.8 explained, this store as written cannot lose an update, because
 nothing interleaves inside `added`. The test is still worth its lines. It
 states the property that clients rely on, four creations make four notes,
 in the terms they see it, and it keeps stating it when someone adds an
@@ -514,9 +515,8 @@ with a mutable dictionary and a handler per URL. What the extra length buys:
 - **The service is tested as its clients see it,** without a network and
   without a running server.
 
-The memory store pays for it with a copy of the shelf on every change, and
-with a scan of every title on every creation. For a store of a few thousand
-notes both are invisible; for millions, the store belongs in a database
-behind the same role, where the index does the scan and there is no copy.
-The `async` endpoints and the `async` role cost a little per request compared
-to synchronous ones; Chapter 20 explains what that buys.
+The memory store pays for it with a new shelf on every change, and with a
+scan of every title on every creation. A large store belongs in a database
+behind the same role, where the index does the scan and there is no shelf
+to rebuild. The endpoints and the role are `async`, so every call is a
+future that is awaited; Chapter 20 explains what that buys.

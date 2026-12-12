@@ -109,6 +109,11 @@ an array literal: `[0, 2..=4]`. An array cast converts every element:
 positional values and spreads, and fail on the first element that does not
 convert.
 
+`contains`, `index_of` and `-` compare with `==`, so they take only elements
+that compare: on an array of a role, or of anything that holds a role, `any`
+or a cap, they are refused at compile time, as `==` is (`Cannot compare R
+and R: R is a role`, Section 4.7).
+
 ## B.5 Maps `%K:V`
 
 | Action | Result | Meaning |

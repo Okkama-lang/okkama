@@ -66,3 +66,9 @@ described 0.5.x
   search, compare prefixes and walk characters by slicing; moving them to
   the builtins waits for the rewrite of the library (issue #260, postponed).
 
+
+## 6.8 What text costs
+
+described 0.7.10
+
+Code-point indexing has a cost: code points have different byte lengths in UTF-8, so an arbitrary position can require a walk. ASCII positions are constant-time. A sequential scan of non-ASCII text is linear; arbitrary indexing can cost up to a linear walk.

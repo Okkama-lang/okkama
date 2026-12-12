@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
+
+- Role-to-role narrowing (`let s is S = r`, r a role R) is an explicit conversion checked when it runs; the compiler
+  accepts it when some object could be both and refuses it otherwise. Generic bounds are strict (#1456): a role
+  argument meets a bound only by being that role.
+- Blade: an app's `[apps."NAME".dependencies]` says what Blade installs for it, not what it may import; every app
+  sees every package of the project (#1466).
+- Documentation states the intended behaviour, never a bug; a mismatch is a ticket and a fix.
+
+## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
+
+- The Bible, the Book and every document describe how Okkama is meant to work. No "known gap", no defect's output,
+  no workaround for a defect; a disagreement is a ticket and a fix, and the document states the intended rule.
+- An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
+  `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
+  the marker.
 ## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
 
 - `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason

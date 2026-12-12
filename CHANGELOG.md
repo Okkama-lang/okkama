@@ -6,6 +6,99 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-12
+
+Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as
+they stand at the end of the engineering series 0.2–0.7, with documentation checked against the code that ships.
+The code is the same as 0.7.10. What changes is the promise: this is the version to build on, and the one the
+documentation, the website and the examples describe.
+
+### What "stable" means from now on
+
+- **An even minor version is a stable line; an odd minor version is a development line.** 0.8.x is stable; the
+  next development line is 0.9.x. The patch number carries fixes. This replaces the 0.7.x rule, in which the
+  parity of the patch number marked stability.
+- A stable line receives fixes. New features and breaking changes to the language or the standard library land
+  in a development line first.
+- The runtime is **Sparrow Tweed**: Sparrow is the engine, Tweed its current generation.
+
+### The language at 0.8.0
+
+Okkama is a statically typed language for backend software built around domain code. Its one idea is to give
+every part of a program the narrowest contract sufficient for its job, and to let the compiler hold it there.
+
+- **Objects** are immutable, keep their fields private, and compose without inheritance (`does`).
+- **Roles** narrow behaviour: a consumer gets only the actions its job needs. **Caps** narrow representation: a
+  consumer sees a named view of an object, never its fields.
+- **Successors** (`^`) are how state changes: an action returns a new object that says what happened, the old
+  one stays as it was, and the result must be used.
+- **Valid by construction:** constructors establish invariants with `confirm`, so an invalid object is never
+  built.
+- **Enums with payloads**, recursive ones included, and **exhaustive `match`** with nested and literal patterns
+  and guards. Absence is `Maybe<T>`, never null. **Errors are enums**, caught by case.
+- **Generics**, modules with `hidden` declarations, `const`, `once let`, exact big integers and rationals,
+  explicit mutable state in `Cell<T>`, and equality as a static rule: a role never compares an implementation's
+  fields.
+- **Async** with structured `await`, tasks, channels, cancellation and timeouts, and **deterministic resource
+  ownership**: a resource is destroyed by the scope that owns it, `async destroy` included.
+- **Tests** live next to the code (`test` blocks, `fake` roles) and run with `okkama -t`.
+
+### The standard library
+
+One library in one style, covering what a backend needs: an HTTP server (routing, sessions, CSRF, HTTPS) and
+client, WebSocket, PostgreSQL and SQLite; JSON, XML, CSV, TOML, CBOR, plist and HTML; templates; email (SMTP, IMAP,
+POP3); cryptography, digests, UUIDs, compression and archives; regular expressions with Unicode properties; text,
+locales, calendars, time zones and collation; files, processes, helper processes (`os/port`), logging and
+configuration. Every module is documented, in the terminal (`okkama man`) and at
+[okkama-lang.github.io/man](https://okkama-lang.github.io/man/).
+
+### Runtime and tools
+
+- **Sparrow Tweed** compiles every function to machine code before it runs (Cranelift), and has an interpreter for
+  the same bytecode; the collector is precise and async frames are stackless. Built for WebAssembly, it runs the
+  [Playground](https://okkama-lang.github.io/playground/) in the browser.
+- **`okkama`**: run, check, build and exec, `fmt`, `lint`, `man`, `repl`, a language server for editors, and
+  `okkama agents`, which teaches an AI agent the language from the toolchain itself.
+- **Blade** creates, builds and runs projects and packages, native ones included.
+- **Native extensions:** a stable C ABI and the Rust SDK (`okkama-ext` 0.1.1) bring Rust libraries in through a
+  small adapter; any other language runs behind `os/port`.
+- **Packages** for macOS 12+ (Apple Silicon and Intel) and Linux x86_64 (.deb, .rpm, archive), a container image
+  `ghcr.io/okkama-lang/okkama`, and a VS Code extension.
+- **The conformance suite** is the executable specification: 1820 cases, all passing on both engines, and a
+  release gate that requires evidence for every core language rule (234 contracts).
+
+### How we got here
+
+- **0.4.0:** Sparrow compiles every function to machine code; errors are enums across the language and the
+  standard library.
+- **0.4.1:** the language proof of concept is complete: `async destroy`, `const`, operator roles, `Cell<T>`.
+- **0.5.0:** cooperative async scheduling on every engine.
+- **0.5.4 and 0.5.5:** the standard library is reviewed module by module, documented in full, and gains the web
+  stack and the data formats.
+- **0.6.0:** the rebuild, Sparrow Tweed: ownership tracked per instance, resources destroyed by their owning
+  scope.
+- **0.6.3:** the Okkama Bible, every rule with its reason, checked against the source.
+- **0.6.6:** Okkama in the browser: the Playground, and Sparrow's interpreter.
+- **0.6.8:** native extensions through a stable C ABI, helper processes in any language, and the guide for AI
+  agents.
+- **0.7.1:** trees and pattern matching: recursive enums, nested patterns, coverage checked case by case.
+- **0.7.9:** equality becomes a static rule, and the language gate checks every core rule against conformance.
+- **0.7.10:** the runtime does less work and holds less memory; extensions get cancellation notification and
+  zero-copy byte transfer (SDK 0.1.1).
+
+### Documentation in 0.8.0
+
+- **A new README** for someone who has never heard of Okkama: what it is for, one domain example with the
+  compiler's own refusals, the standard library, Rust libraries, and where to try it. Installation, the language
+  tour and contributing moved to their own pages (`docs/install.md`, `docs/tour.md`, `CONTRIBUTING.md`).
+- **The Book, the Bible and the Sparrow Book, in English and Russian**, checked against the 0.8.0 code: every runnable
+  example runs, every error example fails with the quoted diagnostic, and each document keeps an audit record.
+  The Book gained a checker for all its code blocks and diagnostics (`docs/tools/`).
+- **Documentation states the intended behaviour, never a defect:** every mismatch found while checking became an
+  issue and was fixed in 0.7.10, so the books describe the language as it is meant to work.
+- **The extension guide** describes SDK 0.1.1 and the host extras; the install guide gives the real platform
+  minimums (macOS 12, glibc 2.17).
+
 ## [0.7.10] — 2026-12-12
 
 Okkama 0.7.10 is a runtime and performance release. Native extensions get an optional table of host extras
@@ -10957,7 +11050,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...v0.8.0
 [0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
