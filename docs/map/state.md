@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1446 macOS 12 target scoped to the CLI packages — feature/1446 (2026-12-12)
+
+Worktree p-0710-1446, target t-0710-1446. #1173's workspace `[env] MACOSX_DEPLOYMENT_TARGET=12.0` also reached
+host proc-macro dylibs; a 12.0 target makes ld-27106 emit chained fixups for them, and rustc's `dlopen` refused
+the result (`libserde_derive…dylib: mis-aligned LINKEDIT string pool`, reproduced in an empty target dir with
+the variable exported). Fix: the `[env]` entry is gone; `tools/cli-build.rs` emits
+`cargo:rustc-env=MACOSX_DEPLOYMENT_TARGET=12.0` (cargo sets it on the rustc of okkama-cli, sparrow-cli,
+blade-cli only; rustc passes `-mmacosx-version-min=12.0.0` to the link) next to the existing
+`-Wl,-fixup_chains` for bins. Survives Make/package/PGO `RUSTFLAGS`; overrides an inherited variable.
+Verified: fresh Makefile-flag release build (`--cfg okkama_release -C force-frame-pointers=yes`, three packages)
+succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/package.sh --no-build` accepts them;
+serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
+Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
+(`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 
 Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
