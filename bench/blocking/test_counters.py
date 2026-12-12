@@ -8,8 +8,11 @@ import tempfile
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-TARGET=Path(os.environ.get('CARGO_TARGET_DIR','/Volumes/SamsungSSD/stuff/okkama-work/t-0710-7'))
+TARGET=Path(os.environ.get('CARGO_TARGET_DIR', ROOT/'okkama-rs'/'target'))
 
+# Runs only after `run.py prepare` built the release sparrow and the .spb programs under the target dir.
+@unittest.skipUnless((TARGET/'release'/'sparrow').exists() and (TARGET/'blocking'/'prepared.spb').exists(),
+                     'needs `run.py prepare` artifacts under CARGO_TARGET_DIR')
 class Counters(unittest.TestCase):
     def run_query(self, name, n, enabled=True, interpret=False):
         with tempfile.TemporaryDirectory(dir=TARGET/'blocking') as directory:

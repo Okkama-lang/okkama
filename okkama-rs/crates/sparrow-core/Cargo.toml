@@ -87,3 +87,8 @@ missing_debug_implementations = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+
+# #7: the blocking-work counter diagnostic needs the host (Tokio, SQLite); the wasm and no-host builds skip it.
+[[example]]
+name = "blocking_counts"
+required-features = ["host"]
