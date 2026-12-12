@@ -174,6 +174,8 @@ pub struct Jit {
     compile_threads: u8,
     /// `SPARROW_CORE_SMALL_INTS=0` compiles no small-int versions (A/B in one binary).
     small_ints: bool,
+    /// #1184: one finiteness test per group of float operations (`SPARROW_CORE_FLOAT_GROUPS`).
+    float_groups: FloatGroups,
     /// Stack map of each call site: return address, the frame's FP-to-SP
     /// distance, and the SP offsets of its live words.
     maps: Vec<(u64, u32, Vec<u32>)>,
@@ -278,6 +280,9 @@ impl Jit {
 
 #[path = "jit/background.rs"]
 mod background;
+#[path = "jit/float_group.rs"]
+mod float_group;
+use float_group::FloatGroups;
 
 /// The target for compiled code, at a Cranelift optimization level.
 fn target(opt_level: &str) -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
@@ -364,6 +369,7 @@ impl Jit {
             Some(1) => Batching::Callees,
             Some(_) => Batching::Page,
         };
+        let float_groups = FloatGroups::from_env().map_err(Error)?;
         let jit_isa = isa.clone();
         let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
         let memory = crate::code_memory::CodeMemory::new(shift);
@@ -402,6 +408,7 @@ impl Jit {
             pool: None,
             pending: BTreeMap::new(),
             small_ints: crate::env_switch::enabled_or("SPARROW_CORE_SMALL_INTS", true),
+            float_groups,
             maps: Vec::new(),
             ranges: Vec::new(),
             dispatch: BTreeMap::new(),
@@ -1123,6 +1130,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             small: general_code,
             entry_args: Vec::new(),
             restart: None,
+            float_group: None,
         };
         emit.body()?;
         call_sites = emit.call_sites;
@@ -1542,6 +1550,8 @@ struct Emitter<'a, 'b> {
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
+    /// #1184: the float group being emitted.
+    float_group: Option<float_group::FloatGroup>,
 }
 
 /// An inlined callee's exits (#926): its `ret` jumps to `ok` with the result; a failure or a stop jumps to
@@ -2906,6 +2916,11 @@ impl Emitter<'_, '_> {
                     I::FloatMul { .. } => (self.builder.ins().fmul(l, r), crate::scalar::FLOAT_MUL),
                     _ => (self.builder.ins().fdiv(l, r), crate::scalar::FLOAT_DIV),
                 };
+                // #1184: in a group, the group's one test after its last operation stands for this check.
+                if self.float_grouped(pc, op, l, r, value) {
+                    self.set(&dst.0, value);
+                    return Ok(false);
+                }
                 // #1105: `x - x` is 0 for a finite x and NaN for an infinity or NaN, so one subtraction and an
                 // ordered self-comparison check finiteness (no `fabs`, no constant load). `Ordered` is one
                 // condition on x86-64, where `Equal` is two (Z and NP).
@@ -2929,12 +2944,10 @@ impl Emitter<'_, '_> {
                 self.set(&dst.0, value);
             }
             I::FloatNeg { dst, operand } | I::FloatAbs { dst, operand } => {
-                let value = self.get(operand);
-                let value = if matches!(instruction, I::FloatNeg { .. }) {
-                    self.builder.ins().fneg(value)
-                } else {
-                    self.builder.ins().fabs(value)
-                };
+                let operand = self.get(operand);
+                let neg = matches!(instruction, I::FloatNeg { .. });
+                let value = if neg { self.builder.ins().fneg(operand) } else { self.builder.ins().fabs(operand) };
+                self.float_carried(pc, neg, operand, value);
                 self.set(&dst.0, value);
             }
             I::FloatCmp { op, dst, left, right } => {
@@ -4840,6 +4853,8 @@ mod placement_tests;
 mod batch_tests;
 #[cfg(test)]
 mod shared_constants_tests;
+#[cfg(test)]
+mod float_group_tests;
 
 /// #1108: registering functions' maps by splicing gives what the old full sort gave, whatever the order in which
 /// code addresses come, and the code ranges stay ordered for `in_code`.

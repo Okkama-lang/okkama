@@ -84,6 +84,22 @@ Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 
 - Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
   (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
   window's.
+## #1184 float groups — feature/1184 (2026-12-12)
+
+Worktree p-0710-1184, target t-0710-1184, branch feature/1184 from release/0710. Design: Fable §7, CP0
+(okkama-docs/docs/design/0710-1184-cp0.md) and the CP1 ruling. Code: `sparrow-core/src/jit/float_group.rs`, hooks in
+the float arms of `jit.rs`.
+
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks` (CP1). Sink = a checked result no later checked operation
+  of the group carries; no liveness. Cold replay: inputs as block parameters, CLIF recompute, terminal slow path.
+- Instructions retired (release builds, median of 5 after one discarded, `SPARROW_CORE_COMPILE_THREADS=0`), steady
+  per repetition (N=12 − N=4)/8, CP1 table: 03-float 76.93M → −37.5% (cold −19.8%); micro `float` −2.2% per
+  iteration, inside its spread (one group of 2). No other ladder program has a float group (devtrace); their machine
+  code is identical to the base, and so is the whole ladder's under `0` (addresses masked).
+- Frame: unchanged for Mandel.escape's published small-int version and inlined callers (test
+  `grouping_keeps_the_frame`); the general version of a loop that already spills its floats around int helper calls
+  takes one 16-byte slot more (the inputs live to the test).
+- Open: the quiet-window time A/B through the switch (03-float, micro `float`, whole ladder).
 
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 

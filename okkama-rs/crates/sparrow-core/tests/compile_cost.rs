@@ -6,7 +6,9 @@ use sparrow_core::budget::Limits;
 
 /// `deep(n)`: k floats computed in a chain, live across a recursive call,
 /// summed after it. Every float operation is fallible, so each one emits
-/// several Cranelift blocks in which all k values are live.
+/// several Cranelift blocks in which all k values are live. #1184: a jump
+/// after each one keeps it out of a float group (a group has one check), so
+/// each keeps its own check and blocks.
 fn chain(k: usize) -> Vec<u8> {
     let mut registers = vec!["t0", "t0", "t1", "t0", "t0", "t0", "t2", "t2"];
     registers.extend(std::iter::repeat_n("t2", k));
@@ -20,13 +22,20 @@ fn chain(k: usize) -> Vec<u8> {
         "const r7, float 0x3fd0000000000000".into(),
         "float.add r8, r6, r7".into(),
     ];
+    let jump = |code: &mut Vec<String>| {
+        let next = code.len() + 1;
+        code.push(format!("jmp @{next}"));
+    };
+    jump(&mut code);
     for i in 1..k {
         code.push(format!("float.add r{}, r{}, r7", 8 + i, 7 + i));
+        jump(&mut code);
     }
     code.push("int.sub r4, r0, r3".into());
     code.push("call r5, f0, [r4]".into());
     for i in 0..k {
         code.push(format!("float.add r6, r6, r{}", 8 + i));
+        jump(&mut code);
     }
     code.push("ret r5".into());
     let body: String = code.iter().enumerate().map(|(pc, line)| format!(" {pc}: {line}\n")).collect();
