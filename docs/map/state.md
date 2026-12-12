@@ -24,7 +24,9 @@ SDK 0.1.1 on crates.io (2026-12-13, owner-run publish-sdk.sh from v0.8.0; regist
 Okkama-lang/okkama-lang.github.io#25 merged with the owner-approved homepage text (live pages checked); #1430 closed.
 README front door: PR #1483 (docs only, into main, CI green, waits for the owner; #1484). Devil books synced to v0.8.0
 locally (private): refcheck.py, three area passes, new Codex Gigas VI.0 (anatomy of values), AUDIT-0.8.0 per book,
-PDFs rebuilt (Codex Gigas 5780 pages); findings #1485–#1492 in Hotfixes TBD.
+PDFs rebuilt; findings #1485–#1492 in Hotfixes TBD. Then an independent proofreading of every chapter
+(workflow, Sonnet low effort, ≈18k claims): 459 discrepancies, 431 fixed, 39 rejected, no code defects; hello-world
+path re-taken on 0.8.0; PDFs rebuilt again (Codex Gigas 5788 pages). Open: the Calc.add machine-code example in 0-7.
 Next: the «парадный» run; owner decisions on #1483 merge, #1491, #1466 item 4.
 
 ## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
