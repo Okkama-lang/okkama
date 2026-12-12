@@ -15,6 +15,17 @@ the session's memory; older rulings live in the commits and tickets named.
   Static short-class admission, call-history prediction and worker-first improvements are alternatives for
   approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
   under D-7(a)'s narrower runtime-edit boundary.
+## macOS 12 is set per package, not workspace-wide (#1446, 2026-12-12; settled by me, within #1173)
+
+- The owner's #1173 contract stands: okkama, sparrow and blade ship with minos 12.0 and chained fixups.
+- `tools/cli-build.rs` sets `MACOSX_DEPLOYMENT_TARGET=12.0` with `cargo:rustc-env`, so only the three CLI
+  packages' rustc (their bins and tests) links for 12.0. No `[env]` deployment target in `.cargo/config.toml`:
+  it reached host proc-macro dylibs, which a 12.0 target links with chained fixups by default, and the CLT
+  linker's output then fails to `dlopen` (mis-aligned LINKEDIT string pool). Other crates, C dependencies built
+  by `cc` and proc-macros keep rustc's default target (11.0 arm64, 10.12 x86_64), as before #1173.
+- Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
+  setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
+  `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
 
 ## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
 
