@@ -20,6 +20,7 @@ macro_rules! c {
     (c_char) => { "char" };
     (*mut $($t:tt)+) => { concat!(c!($($t)+), " *") };
     (*const $($t:tt)+) => { concat!("const ", c!($($t)+), " *") };
+    (Option<$name:ident>) => { stringify!($name) };
     ($name:ident) => { stringify!($name) };
 }
 
@@ -29,6 +30,7 @@ macro_rules! rust_type {
     (fn($([$($a:tt)+]),*) -> [$($r:tt)+]) => { unsafe extern "C" fn($($($a)+),*) -> $($r)+ };
     (fn($([$($a:tt)+]),*)) => { unsafe extern "C" fn($($($a)+),*) };
     (opt fn($([$($a:tt)+]),*) -> [$($r:tt)+]) => { Option<unsafe extern "C" fn($($($a)+),*) -> $($r)+> };
+    (opt fn($([$($a:tt)+]),*)) => { Option<unsafe extern "C" fn($($($a)+),*)> };
 }
 macro_rules! c_type {
     ([$($t:tt)+]) => { c!($($t)+).to_string() };
@@ -133,7 +135,12 @@ fn the_header_and_the_rust_definitions_agree() {
             fail (fn([*mut okk_call], [*const u8], [usize], [*const u8], [usize]) -> [u32]),
             interrupted (fn([*mut okk_call], [*mut u32]) -> [u32]),
         }
-        okk_extras { size ([u32]), revision ([u32]) }
+        okk_extras {
+            size ([u32]),
+            revision ([u32]),
+            cancel_watch (opt fn([*const okk_cancel], [Option<okk_notify>], [*mut c_void]) -> [u32]),
+            cancel_unwatch (opt fn([*const okk_cancel])),
+        }
     };
     let (constants, constant_names) = constants!(
         OKKAMA_EXT_ABI, OKKAMA_EXT_STACK,
@@ -150,7 +157,11 @@ fn the_header_and_the_rust_definitions_agree() {
     // So is `okk_attach` (#1321), and the optional export's prototype has its type.
     #[allow(dead_code)]
     fn attach(f: okk_attach) -> rust_type!(fn([*const okk_extras]) -> [u32]) { f }
-    let attach = format!("_Static_assert(__builtin_types_compatible_p(okk_attach, {0}), \"okk_attach\");\n\
+    // And `okk_notify` (#1289).
+    #[allow(dead_code)]
+    fn notify(f: okk_notify) -> rust_type!(fn([*mut c_void])) { f }
+    let attach = format!("_Static_assert(__builtin_types_compatible_p(okk_notify, {}), \"okk_notify\");\n", c_type!(fn([*mut c_void])))
+        + &format!("_Static_assert(__builtin_types_compatible_p(okk_attach, {0}), \"okk_attach\");\n\
         _Static_assert(__builtin_types_compatible_p(__typeof__(&okkama_extension_attach), {0}), \"okkama_extension_attach\");\n",
         c_type!(fn([*const okk_extras]) -> [u32]));
 
@@ -234,9 +245,9 @@ fn abi_1_is_the_released_abi_1() {
 }
 
 /// The extras of each revision (#1321): the entries after the header, in order. A new revision appends one row
-/// holding the previous row's entries and its own; a row never changes once released. Revision 0 (Okkama 0.7.10)
-/// has none.
-const EXTRAS_REVISIONS: &[(u32, &[&str])] = &[(0, &[])];
+/// holding the previous row's entries and its own; a row never changes once released. Revision 0 (the 0.7.10 work
+/// before #1289) has none; revision 1 (#1289) the cancellation notification.
+const EXTRAS_REVISIONS: &[(u32, &[&str])] = &[(0, &[]), (1, &["cancel_watch", "cancel_unwatch"])];
 
 /// The extras section declares the table, its revision, the attach type and the optional export, and nothing else;
 /// the table is the header and the current revision's entries, one pointer each, appended to every earlier
@@ -266,7 +277,7 @@ fn extras_only_ever_append() {
     let skeleton = extras.replacen(&format!("typedef struct okk_extras {{{table}}} okk_extras;"),
         "typedef struct okk_extras { … } okk_extras;", 1);
     assert_eq!(skeleton, format!("#define OKK_EXTRAS_REVISION {OKK_EXTRAS_REVISION} \
-        typedef struct okk_extras {{ … }} okk_extras; typedef uint32_t (*okk_attach)(const okk_extras *); \
+        typedef void (*okk_notify)(void *); typedef struct okk_extras {{ … }} okk_extras; typedef uint32_t (*okk_attach)(const okk_extras *); \
         uint32_t okkama_extension_attach(const okk_extras *extras);"));
 }
 

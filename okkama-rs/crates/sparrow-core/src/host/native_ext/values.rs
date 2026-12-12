@@ -175,7 +175,7 @@ impl Call<'_> {
                 let source = self.host.map_entries(slot).map_err(|_| OKK_BAD_SHAPE)?;
                 let key_shape = self.host.shapes[*k].clone();
                 let value_shape = self.host.shapes[*v].clone();
-                let mut map = MapValue { key: repr(&key_shape), value: repr(&value_shape), entries: Default::default(), owned: Default::default() };
+                let mut map = MapValue { key: repr(&key_shape), value: repr(&value_shape), building: false, entries: Default::default(), owned: Default::default() };
                 for (key, value) in source {
                     let key = self.coerce(key, &key_shape, lift)?;
                     let value = self.coerce(value, &value_shape, lift)?;
@@ -448,7 +448,7 @@ host_fn!(map_new(c: *mut okk_call, keys: *const okk_slot, values: *const okk_slo
     output(out)?; c.preflight(len, 192)?;
     let (keys, key) = c.collection_slots(input(keys, len)?)?;
     let (values, value) = c.collection_slots(input(values, len)?)?;
-    let mut map = MapValue { key: repr(&key), value: repr(&value), entries: Default::default(), owned: Default::default() };
+    let mut map = MapValue { key: repr(&key), value: repr(&value), building: false, entries: Default::default(), owned: Default::default() };
     for (k, v) in keys.into_iter().zip(values) {
         let key = c.key(k)?;
         if map.entries.contains_key(&key) { return Err(OKK_RANGE); }

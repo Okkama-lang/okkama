@@ -41,6 +41,42 @@ with "duplicate extension symbol … in two extensions". Tests (okkama-cli `test
 `repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
 error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
 (no handle map): both red.
+## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
+
+Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
+(architecture note §8): bit 30, `set_inert` the only writer (eligibility checked in every build), one predicate
+`heap::interesting` for the walk's pre-check, `may_hold_identity`, `may_reach_free`, `inherit_summary`; inheritance
+at birth (slice, concat, map.new, map.merge, empty inherited slice index, shared empties); `MapValue::building`;
+JIT region-add test `SUMMARY | INERT`; identity creation unchanged (#1444 routes the other copies, v0.7.11). The
+array scan is a branch-free loop over headers. Reserves (index at `builder.push`, fused track/adopt) not taken:
+the remaining steady cost of 11-ownership is the collector (about 40% of samples), not the walks.
+
+Counts, 11-ownership (bench/ownership/ownership.ok), per repetition, base `release/0710` → change (release builds
+with devtrace, both with `MACOSX_DEPLOYMENT_TARGET=11.0`, see below):
+
+| counter | base | change |
+|---|---:|---:|
+| structure index built | 2 | 2 |
+| structure index used | 607 | 337 |
+| inert containers made at birth | — | 1 800 |
+| resource graph walks | 1 210 | 940 |
+| resource graph steps | 6 642 | 6 372 |
+| summaries inherited / dropped | 2 999 / 3 000 | 2 099 / 2 100 |
+| helper calls (`--stats`) | 7 799 | 7 529 |
+| steady instructions (N=21 − N=1, medians of 7) | 75.36 M | 71.02 M (−5.8%) |
+
+Fable's count target was −8%: missed by 2.2 points, remainder reported (rule against over-tuning). Ladder cold
+instructions, medians of 11: −0.38%…+0.24% on 00–10, 11-ownership −1.4%.
+
+Parity: destroy traces byte-identical, base against change and JIT against interpreter, on 415 of the 417 programs
+of t/ and examples/ (incl. Bible), the change with `SPARROW_CORE_CHECK_INERT=1`. The other two
+(examples/http/xmlrpc/greet.ok, examples/web/guarded.ok) vary run to run on the base too (concurrent tasks), and
+the change gives only traces the base gives. t/ both engines with the check on; OCS full-release 1820/1820 on both
+engines (debug build: the check is on).
+
+Build note: since #1173 (`MACOSX_DEPLOYMENT_TARGET=12.0`), a fresh release target on this Mac (ld-27106) fails at
+proc-macro dylibs (`mis-aligned LINKEDIT string pool`, serde_derive); reported to the coordinator. Measurements
+here used `--config 'env.MACOSX_DEPLOYMENT_TARGET.value="11.0"'` for base and change alike.
 
 ## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
 
@@ -55,6 +91,51 @@ Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before 
 pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
 `SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
 
+## #1396 The end's walk without O(d²) — feature/1396 (2026-12-12)
+
+Worktree p-0710-1396, target t-0710-1396, branch feature/1396 from release/0710. Design: Fable, 0.7.10 architecture
+note §13d (memo of proven frames for one epoch; `publish` untouched). Decisions: decisions.md, "The end's walk
+remembers what it proved".
+
+- `tasks::EndMemo` + `Runtime::end_epoch` (cold; Runtime 6272 → 6288 bytes). Bumps: `remove_waiter`,
+  `Runtime::abandon` (all four ABANDONED sites), `drivers::inbox_settles` (collections, stream completion),
+  `collect_at_safepoint`, `Runtime::end_new`. Switches: `SPARROW_CORE_END_MEMO=0` (old walk),
+  `SPARROW_CORE_CHECK_END` (cross-check; default on in debug, set by the CLI root-cleanup and REPL harnesses).
+- Stat line `end walk steps`. deep_chain.ok in a destroy at the end, both engines: 408 / 8 008 / 32 008 steps at
+  200 / 4 000 / 16 000 deep (memo off: 21 114 / 8.0 M / 128.1 M). In main: 14.
+- Instructions retired (release, same flags, median of 5, first run dropped, spread < 0.1%): deep_16000 at the end
+  6 316 M → 1 702 M (= main_16000, 1 693 M); deep_4000 634 → 347 M; 200 deep unchanged (251 M).
+- Ladder steady instructions (N=12 − N=4)/8, base vs change: every program within ±0.35% (03-float +0.33%,
+  07-objects −0.35%; spread up to 0.6 M/it).
+- Tests: unit (linear count; one per bump site with its mutation; cross-check), CLI deep_chain 200/4 000/16 000
+  at the end and in main with step counts, leave_child.ok (cancel / Within / race leave a running child halfway up a
+  300-deep unwind; end and scope; memo on and off).
+
+- Micro cells, instructions per iteration ((N=120k − N=40k)/80k, median of 7): cancel −0.06%,
+  cancel-async-cleanup +0.03%, async-await +0.06%, spawn −0.04%, event-wake +0.28%; channel is bimodal on its own
+  (base 1 704–1 814 across three batches, change 1 795–1 803). The INBOX bump first sat in `drive`'s loop (channel
+  +0.6% in a quiet batch) and was moved to the collection and stream arms.
+
+Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
+## #1185 memory — feature/1185 (2026-12-12)
+
+Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
+(okkama-docs/docs/design/0710-fable-architecture.md); levers 1 and 2 measured and rejected (decisions.md).
+
+- Step 0: `--stats` lines `heap pages, peak bytes`, `heap empty pages kept, peak`, `heap large objects, peak bytes`,
+  `heap mark work list, peak bytes`, `heap liveness map, peak bytes` (`HeapStats::peaks`; with #457's
+  `machine code, committed bytes`).
+- Mark slices (`SPARROW_CORE_MARK_SLICES=0` off) and the compiled unit's context dropped after codegen
+  (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1` off). Both on by default. `Heap` and `Jit` keep their sizes (the cold fields
+  are boxed in `Heap::memory`), so `runtime::layout_tests` is unchanged.
+- Peak footprint, plain release build, median of 7, one binary: base (both switches off) → default. 01–03 and 07
+  −0.2…−0.3 MB, 05 14.62 → 14.21, 06 19.92 → 18.02, 08 19.33 → 15.94, 09 9.11 → 8.86, 10-app 15.14 → 13.30,
+  11 19.61 → 17.84, bench/startup cli.ok 27.26 → 19.56; 00-hello 4.51 → 4.52; 04-bigint 15.57 → 15.76 (+0.18 MB,
+  from the context release with the worker on; equal with `SPARROW_CORE_COMPILE_THREADS=0`). Instructions: no
+  program up; 06 −2.0%, 08 −1.5%, cli −1.0%, 11 −0.7%. The full table is in the commit body.
+- Rejected with numbers: idle retirement of the compile worker, the `cycle` rule for empty pages (decisions.md).
+- Open: the ≤ 5 MB hello and 1.5× Go targets are not reached on a plain build (binary pages, D-1185; the compile
+  worker's remaining cost). The coordinator times both switches in the quiet window.
 
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
@@ -109,6 +190,21 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
+
+Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).
+
+- Host: listener under the call's lock, fired at once on task cancellation and teardown (VM thread), by one process
+  ticker within 2 ms on a run interruption; `OKKAMA_EXT_CANCEL_WATCH=0` offers the entries null.
+- SDK: `Cancel`'s `on_cancel`/`fd`/`wait` use the entries when offered, the watcher thread otherwise.
+- Proof (counts): the frozen-socket sample (okkama-cli tests/extensions.rs) on both engines: `future.cancel()` and
+  `Within(300 ms)` release the call with 0 SDK watcher threads and 2 host registrations, and with 1 watcher
+  thread and 0 host registrations under the switch; `--timeout 0.3` releases it with one host ticker (devtrace)
+  or none under the switch. Released v0.7.9 × this SDK: watcher path, works. Latency (debug, busy machine,
+  sanity only): cancel 0.3–0.8 ms told vs 0.5–2.8 ms watcher; Within 302–306 ms either way.
+- docs/extensions.md: revision 1, the SDK text, and the stale "Not published yet" section (0.1.0 is on crates.io;
+  the extras go out as 0.1.1).
+
 ## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
 
 Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.

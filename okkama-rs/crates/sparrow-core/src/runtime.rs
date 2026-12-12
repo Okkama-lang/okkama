@@ -209,6 +209,11 @@ pub struct Runtime {
     /// #1222: the word of each program literal already made, by its instruction, and of each engine text, by
     /// content (`literals`); every word there is also in `constants`.
     pub(crate) literals: Box<crate::literals::Literals>,
+    /// #1396: bumped wherever a frame the end proved its own may stop being so (`Runtime::end_changed`): the end's
+    /// memo (`end_memo`) holds for one value of it.
+    pub(crate) end_epoch: u64,
+    /// #1396: the frames the program's end proved its own (`of_the_end`), with its switches and step count.
+    pub(crate) end_memo: Box<crate::tasks::EndMemo>,
 }
 
 /// Budget state of the current run.
@@ -490,6 +495,8 @@ impl Runtime {
         }
         let mut heap = Heap::new(loaded.layouts());
         heap.set_stress(crate::env_switch::enabled("SPARROW_CORE_GC_STRESS"));
+        // #1185: the A/B switch of marking long arrays a slice at a time, read once here.
+        heap.set_mark_slices(crate::env_switch::enabled_or("SPARROW_CORE_MARK_SLICES", true));
         if crate::env_switch::enabled("SPARROW_CORE_STATS") {
             heap.allocations = Some(Box::default());
         }
@@ -558,6 +565,8 @@ impl Runtime {
             roots: Vec::new(),
             fatal: None,
             uncaught: None,
+            end_epoch: 0,
+            end_memo: Box::new(crate::tasks::EndMemo::new()),
         })
     }
 
@@ -577,6 +586,8 @@ impl Runtime {
     #[inline(never)]
     fn collect_at_safepoint(&mut self, frame: u64, ctx: &Ctx, extra: &[(Word, Repr)]) {
         self.count(|_| "gc collection".into());
+        // #1396: a frame's cell may be reused after this: the end's memo is stale.
+        self.end_changed();
         let started = self.heap.allocations.is_some().then(crate::clock::Instant::now);
         self.prune_spawned();
         #[cfg(feature = "jit")]
@@ -691,6 +702,12 @@ impl Runtime {
             // #1324: with the bytes live extension states declared.
             ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
+            // #1185: where the heap's memory went, at its most.
+            ("heap pages, peak bytes".to_string(), heap.peaks.page_bytes as u64),
+            ("heap empty pages kept, peak".to_string(), heap.peaks.empty_pages_kept as u64),
+            ("heap large objects, peak bytes".to_string(), heap.peaks.large_bytes as u64),
+            ("heap mark work list, peak bytes".to_string(), heap.peaks.mark_bytes as u64),
+            ("heap liveness map, peak bytes".to_string(), heap.peaks.liveness_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();
@@ -732,8 +749,12 @@ impl Runtime {
                     ])
             })
             .collect();
+        // #1396: the end's walks, when it asked any.
+        let end_steps = self.end_memo.steps.get();
+        let end_walks = (end_steps > 0).then(|| (crate::tasks::END_WALK_STEPS_STAT.to_string(), end_steps));
         let mut entries: Vec<_> = stats
             .iter()
+            .chain(end_walks.iter().map(|(k, v)| (k, v)))
             .chain(extra.iter().map(|(k, v)| (k, v)))
             .chain(helpers.iter().map(|(k, v)| (k, v)))
             .chain(allocations.iter().map(|(k, v)| (k, v)))
@@ -1381,7 +1402,7 @@ impl Runtime {
             let mut closed = primary;
             if ctx.status == OK {
                 // #1367: the end of the program; what it gives up is never resumed (`tasks::End`, `of_the_end`).
-                let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+                let mut end = self.end_new();
                 let awaited;
                 (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, &mut end);
                 if awaited {
@@ -1772,7 +1793,7 @@ mod layout_tests {
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5944;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6280;
+    const PINNED_SIZE: usize = 6296;
 }
 
 #[cfg(test)]

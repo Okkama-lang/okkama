@@ -360,6 +360,8 @@ impl Jit {
         let isa = target("speed")?;
         // #1205: both read through `env_switch`, so a value they cannot read is an error, not the default.
         let compile_threads = crate::env_switch::count("SPARROW_CORE_COMPILE_THREADS", 64).map_err(Error)?;
+        // #1185: the A/B switch of dropping a compiled unit's Cranelift context.
+        let _ = KEEP_UNIT_CONTEXT.set(crate::env_switch::enabled("SPARROW_CORE_KEEP_UNIT_CONTEXT"));
         let reloads = match crate::env_switch::choice("SPARROW_CORE_RELOADS", &["always", "never"]).map_err(Error)? {
             Some(0) => ReloadPolicy::Always,
             Some(_) => ReloadPolicy::Never,
@@ -790,11 +792,10 @@ struct Startup {
     /// `SPARROW_CORE_HELD_CLOSURES=0` turns it off. The closure entries a unit's emission asks for are compiled when
     /// the unit is installed: a unit emitted ahead (speculation) and never called asks for none (F2).
     held_closures: bool,
-    /// `SPARROW_CORE_REUSE_CONTEXTS=0` turns it off. Emission takes a cleared Cranelift context (with its register
-    /// allocator's) and the builder's context from here, and installation gives the context back, instead of
-    /// allocating both for every unit.
+    /// `SPARROW_CORE_REUSE_CONTEXTS=0` turns it off. Emission reuses the builder's context (`frontend`), and codegen
+    /// runs in a Cranelift context its thread owns (`codegen_with`): the unit carries only its function there, and
+    /// its code and the names its relocations use back (#1185's shape), instead of a context allocated per unit.
     reuse_contexts: bool,
-    contexts: Vec<cranelift_codegen::Context>,
     frontend: Option<FunctionBuilderContext>,
     /// `SPARROW_CORE_SKIP_COLD=0` turns it off: speculation passes over callees called only on a way to a throw.
     skip_cold: bool,
@@ -808,17 +809,12 @@ struct Startup {
     cheap_isa: Option<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>>,
 }
 
-/// The most cleared contexts kept for reuse: one emitted while one waits for its codegen. Each keeps the capacity of
-/// the largest function it compiled.
-const REUSED_CONTEXTS: usize = 2;
-
 impl Startup {
     fn from_env() -> Result<Self, Error> {
         let cheap_codegen = crate::env_switch::count("SPARROW_CORE_CHEAP_CODEGEN", usize::MAX).map_err(Error)?;
         Ok(Self {
             held_closures: crate::env_switch::enabled_or("SPARROW_CORE_HELD_CLOSURES", true),
             reuse_contexts: crate::env_switch::enabled_or("SPARROW_CORE_REUSE_CONTEXTS", true),
-            contexts: Vec::new(),
             frontend: None,
             skip_cold: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_COLD", true),
             skip_stale: crate::env_switch::enabled_or("SPARROW_CORE_SKIP_STALE", true),
@@ -1019,6 +1015,9 @@ struct Unit {
     version: Version,
     id: FuncId,
     context: cranelift_codegen::Context,
+    /// #1185: the machine code, taken out of `context` after codegen, which then keeps only the names its
+    /// relocations use (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1`: the code stays in the whole context).
+    code: Option<cranelift_codegen::CompiledCode>,
     call_sites: [u64; 3],
     clif: Option<(usize, usize)>,
     started: Option<std::time::Instant>,
@@ -1028,6 +1027,8 @@ struct Unit {
     unoptimized: bool,
     /// #1404 (item 5): large and without a loop, under `SPARROW_CORE_CHEAP_CODEGEN`.
     cheap: bool,
+    /// #1404 (item 3): compiled in its thread's context (`SPARROW_CORE_REUSE_CONTEXTS`).
+    reuse: bool,
     symbol: String,
     /// #1147: the static callees its calls left lazy (not compiled when it was emitted).
     lazy: Vec<usize>,
@@ -1061,8 +1062,33 @@ fn codegen(jit: &Jit, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
 fn codegen_with(isa: &dyn cranelift_codegen::isa::TargetIsa, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
     let _span = okkama_devtrace::span!("jit", "codegen");
     let _instructions = okkama_devtrace::instruction_span!(format!("codegen {symbol}"));
+    let keep = KEEP_UNIT_CONTEXT.get().copied().unwrap_or(false);
+    if unit.reuse && !keep {
+        // #1404 (item 3): the unit's function compiled in the context this thread keeps; the unit takes back its code
+        // and its function's parameters (the names its relocations use), as #1185 leaves them below, and the context
+        // is cleared with its allocations (the CLIF's, the analyses', the register allocator's) kept for the next one.
+        return COMPILER.with(|compiler| {
+            let mut compiler = compiler.borrow_mut();
+            compiler.func = std::mem::replace(&mut unit.context.func, cranelift_codegen::ir::Function::new());
+            compiler.want_disasm = unit.context.want_disasm;
+            let result = compiler.compile(isa, &mut Default::default()).map(|_| ()).map_err(|e| Error(format!("{symbol}: Compilation({:?})", e.inner)));
+            unit.code = compiler.take_compiled_code();
+            unit.context.func.params = std::mem::replace(&mut compiler.func.params, cranelift_codegen::ir::function::FunctionParameters::new());
+            compiler.clear();
+            result
+        });
+    }
     // The text `define_function` gave a Cranelift error.
     unit.context.compile(isa, &mut Default::default()).map_err(|e| Error(format!("{symbol}: Compilation({:?})", e.inner)))?;
+    // #1185: a compiled unit may wait for its call the whole run (speculated, or parked by a batch). It keeps its
+    // machine code and the names its relocations use; the CLIF and Cranelift's scratch go now, on the thread that
+    // made them (the register allocator's context keeps the size of the function it allocated).
+    if !keep {
+        unit.code = unit.context.take_compiled_code();
+        let params = std::mem::replace(&mut unit.context.func.params, cranelift_codegen::ir::function::FunctionParameters::new());
+        unit.context = cranelift_codegen::Context::new();
+        unit.context.func.params = params;
+    }
     Ok(())
 }
 
@@ -1166,9 +1192,9 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     let frame_live = (source.is_async && !resident).then(|| okkama_sparrow::live_sets(source).map(std::sync::Arc::new)).flatten();
     let root_live = if explicit && !resident { frame_live.clone() } else { None };
     let config = jit.module.target_config();
-    // #1404: a cleared context and builder context when reuse keeps them (`recycle`).
-    let mut context = jit.batches.startup.contexts.pop().unwrap_or_else(|| jit.module.make_context());
+    let mut context = jit.module.make_context();
     context.func.signature = jit.signature(params);
+    // #1404: the builder's context of the previous emission, when reuse keeps it.
     let mut frontend = jit.batches.startup.frontend.take().unwrap_or_default();
     // #1404 (F2): the closure entries this emission asks for, from here on in the requests.
     let requested = jit.closure_requests.len();
@@ -1283,9 +1309,10 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         blocks = context.func.layout.blocks().count(),
         block_parameters = context.func.layout.blocks().map(|b| context.func.dfg.block_params(b).len()).sum::<usize>());
     let unoptimized = jit.unoptimized_isa.is_some() && jit.unoptimized.has(symbol);
+    let reuse = jit.batches.startup.reuse_contexts;
     let cheap = jit.batches.startup.cheap_codegen.is_some_and(|size| context.func.dfg.num_insts() >= size && !has_loop(source));
     let symbol = symbol.to_string();
-    Ok(Emitted::Unit(Unit { function, captures, version, id, context, call_sites, clif, started, marks, dump, unoptimized, cheap, symbol, lazy, closures }))
+    Ok(Emitted::Unit(Unit { function, captures, version, id, context, code: None, call_sites, clif, started, marks, dump, unoptimized, cheap, reuse, symbol, lazy, closures }))
 }
 
 /// #1147: the second half of a compile: the compiled unit's code defined, finalized, registered and published.
@@ -1299,7 +1326,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     let _instructions = okkama_devtrace::instruction_span!(format!("install {}", unit.symbol));
     let alignment = code_alignment(&runtime.jit, &unit);
     define(&mut runtime.jit, &unit, alignment)?;
-    let Unit { function, captures, version, id, context, call_sites, clif, started, mut marks, dump, lazy, closures, .. } = unit;
+    let Unit { function, captures, version, id, context, code, call_sites, clif, started, mut marks, dump, lazy, closures, .. } = unit;
     let profiling = runtime.jit.profile.is_some();
     macro_rules! mark {
         () => {
@@ -1313,8 +1340,8 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     let Runtime { loaded, jit, invocations, stats, .. } = runtime;
     let source = &loaded.program.functions[function];
     let symbol = source.symbol.as_str();
-    let compiled = context.compiled_code().expect("compiled function");
-    let (maps, fp_to_sp) = stack_maps(&context);
+    let compiled = compiled_of(&code, &context);
+    let (maps, fp_to_sp) = stack_maps(compiled);
     jit.largest_frame = jit.largest_frame.max(fp_to_sp);
     let size = compiled.code_info().total_size;
     mark!();
@@ -1328,15 +1355,14 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     }
     // Riders are registered now and published at their first call (`take_parked`).
     for rider in riders {
-        let (maps, fp_to_sp) = stack_maps(&rider.context);
+        let (maps, fp_to_sp) = stack_maps(rider.compiled());
         jit.largest_frame = jit.largest_frame.max(fp_to_sp);
-        let size = rider.context.compiled_code().expect("compiled function").code_info().total_size;
+        let size = rider.compiled().code_info().total_size;
         let address = jit.module.get_finalized_function(rider.id) as u64;
         okkama_devtrace::event!("jit", "code placed", fn = rider.symbol.as_str(), address = format!("{address:#x}"), bytes = size, rider = true);
         register_code(&mut jit.maps, &mut jit.ranges, address, size, fp_to_sp, maps);
         jit.batches.parked.insert(rider.function, Parked { address, lazy: rider.lazy });
         jit.closure_requests.extend(rider.closures);
-        recycle(jit, rider.context);
     }
     let safepoints = maps.len();
     let (root_words, traced, omitted) = if dump || profiling || stats.is_some() {
@@ -1402,27 +1428,17 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     }
     // #1404 (F2): its closure entries, compiled after it (`compile`).
     jit.closure_requests.extend(closures);
-    recycle(jit, context);
     if published {
         cancel_stale(runtime, function);
     }
     Ok(address)
 }
 
-/// #1404: an installed unit's context back for the next emission, cleared; its allocations (and its register
-/// allocator's) stay.
-fn recycle(jit: &mut Jit, mut context: cranelift_codegen::Context) {
-    if jit.batches.startup.reuse_contexts && jit.batches.startup.contexts.len() < REUSED_CONTEXTS {
-        jit.module.clear_context(&mut context);
-        jit.batches.startup.contexts.push(context);
-    }
-}
-
 /// #457: a compiled unit's code defined in the JIT module, to be finalized with its batch. A machine frame over the
 /// limit is the unit's error, found before anything is defined.
 fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
-    let compiled = unit.context.compiled_code().expect("compiled function");
-    let (_, fp_to_sp) = stack_maps(&unit.context);
+    let compiled = unit.compiled();
+    let (_, fp_to_sp) = stack_maps(compiled);
     // The prologue compares SP with the stack limit after reserving the
     // frame; a frame within the headroom below that limit cannot reach the
     // guard page before the comparison fails (#25).
@@ -1440,22 +1456,30 @@ fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
 
 /// The alignment a unit's code is placed at.
 fn code_alignment(jit: &Jit, unit: &Unit) -> u64 {
-    let compiled = unit.context.compiled_code().expect("compiled function");
+    let compiled = unit.compiled();
     let isa = jit.module.isa();
     u64::from(compiled.buffer.min_alignment).max(u64::from(isa.function_alignment().minimum)).max(isa.symbol_alignment())
 }
 
 impl Unit {
     fn relocs(&self) -> Vec<ModuleReloc> {
-        let compiled = self.context.compiled_code().expect("compiled function");
+        let compiled = self.compiled();
         compiled.buffer.relocs().iter().map(|reloc| ModuleReloc::from_mach_reloc(reloc, &self.context.func, self.id)).collect()
     }
+
+    fn compiled(&self) -> &cranelift_codegen::CompiledCode {
+        compiled_of(&self.code, &self.context)
+    }
+}
+
+/// A compiled unit's machine code: taken out after codegen (#1185), or still in its context.
+fn compiled_of<'a>(code: &'a Option<cranelift_codegen::CompiledCode>, context: &'a cranelift_codegen::Context) -> &'a cranelift_codegen::CompiledCode {
+    code.as_ref().or_else(|| context.compiled_code()).expect("compiled function")
 }
 
 /// A compiled function's stack maps (return offset, SP offsets of its live words) and the distance from its frame's
 /// FP down to its SP inside the body.
-fn stack_maps(context: &cranelift_codegen::Context) -> (Vec<(u32, Vec<u32>)>, u32) {
-    let compiled = context.compiled_code().expect("compiled function");
+fn stack_maps(compiled: &cranelift_codegen::CompiledCode) -> (Vec<(u32, Vec<u32>)>, u32) {
     let maps = compiled
         .buffer
         .user_stack_maps()
@@ -1514,7 +1538,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
             continue;
         };
         let alignment = code_alignment(&runtime.jit, &unit).max(RIDER_ALIGNMENT);
-        let size = unit.context.compiled_code().expect("compiled function").code_buffer().len() as u64;
+        let size = unit.compiled().code_buffer().len() as u64;
         // Aligned, it starts within `alignment - 1` bytes of the room's start.
         if size + alignment > room {
             give_back(runtime, unit);
@@ -1684,6 +1708,14 @@ enum ReloadPolicy {
 
 /// The process's policy, read once by the first JIT ([`Jit::with_code_shift`], which refuses a value it cannot read).
 static RELOADS: std::sync::OnceLock<ReloadPolicy> = std::sync::OnceLock::new();
+/// #1185: `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` keeps a compiled unit's whole Cranelift context until it is installed
+/// (the A/B switch of `codegen_with`'s release; read when the first JIT is made).
+static KEEP_UNIT_CONTEXT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+thread_local! {
+    /// #1404 (item 3): the Cranelift context each compiling thread (the VM's, a worker) compiles units in.
+    static COMPILER: std::cell::RefCell<cranelift_codegen::Context> = std::cell::RefCell::new(cranelift_codegen::Context::new());
+}
 
 fn reload_policy() -> ReloadPolicy {
     RELOADS.get().copied().unwrap_or(ReloadPolicy::NotInLoops)
@@ -4665,7 +4697,9 @@ impl Emitter<'_, '_> {
     }
 
     /// The header part of the test above, for a word known to be a heap pointer. With `summaries`, a summarized
-    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it).
+    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it); so does an inert
+    /// one (#1183: it reaches none at all). Without (`created`'s test of a new object's fields) INERT is not read:
+    /// identity creation stays as before #1183.
     fn pointer_may_reach_identity(&mut self, value: Value, maybe: Block, never: Block, summaries: bool) {
         let header = self.builder.ins().load(types::I64, MEMORY, value, 0);
         let kind = self.builder.ins().band_imm_u(header, 0xff);
@@ -4677,7 +4711,7 @@ impl Emitter<'_, '_> {
         self.builder.ins().brif(identity, maybe, &[], never, &[]);
         self.builder.switch_to_block(rest);
         if summaries {
-            let summarized = self.builder.ins().band_imm_u(header, heap::SUMMARY as i64);
+            let summarized = self.builder.ins().band_imm_u(header, (heap::SUMMARY | heap::INERT) as i64);
             let open = self.builder.create_block();
             self.builder.ins().brif(summarized, never, &[], open, &[]);
             self.builder.switch_to_block(open);

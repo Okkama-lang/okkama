@@ -538,6 +538,7 @@ impl Heap {
         let mut map = MapValue {
             key: repr(entries.first().map(|e| &e.0)),
             value: repr(entries.first().map(|e| &e.1)),
+            building: false,
             entries: Default::default(),
             owned: Default::default(),
         };

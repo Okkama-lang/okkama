@@ -69,8 +69,8 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
     assert!(runtime.jit.closure_requests.is_empty());
 }
 
-/// Item 3: contexts come back cleared and are reused; the code compiled in a reused context is the code a fresh one
-/// gives (same size, same answer), whichever function the context held before.
+/// Item 3: codegen in the thread's context gives the code a context of the unit's own gives (same sizes, same
+/// answers), whichever function the thread compiled before; the context is left cleared.
 #[test]
 fn reused_contexts_compile_the_same_code() {
     let sizes = |reuse: bool| {
@@ -84,7 +84,8 @@ fn reused_contexts_compile_the_same_code() {
             let range = runtime.jit.ranges.iter().find(|(start, _)| *start == address).expect("registered");
             sizes.push(range.1 - range.0);
         }
-        assert_eq!(runtime.jit.batches.startup.contexts.len(), usize::from(reuse), "reuse {reuse}");
+        assert_eq!(runtime.jit.batches.startup.frontend.is_some(), reuse, "reuse {reuse}");
+        assert_eq!(COMPILER.with(|compiler| compiler.borrow().func.dfg.num_insts()), 0, "reuse {reuse}");
         assert_eq!(runtime.run_function_with(2, &[word::small(4).unwrap()], 2 << 20).unwrap(), word::small(8).unwrap());
         sizes
     };

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! #1289: notifications over ABI 1's poll-only `okk_cancel`. One watcher thread per extension (one copy of this
-//! crate) polls the flags of the calls that asked to be told, every [`TICK`], and only while there are such calls;
-//! with none it sleeps on a condition variable. A call registers on first use and is removed before its `execute`
-//! returns: by its guards, and in any case when the shim's `Cancel` is dropped at the end of the call. The watcher
-//! reads a call's flag only under that call's lock, after checking that the call is still running.
+//! #1289: notifications for a call's cancellation. A host that offers the extras' `cancel_watch` (revision 1, Okkama
+//! 0.7.10 and later) tells the call itself: at once for a task cancellation, within 2 ms for a run interruption, and
+//! no thread of the extension is involved. On an older host (ABI 1's poll-only `okk_cancel`), one watcher thread per
+//! extension (one copy of this crate) polls the flags of the calls that asked to be told, every [`TICK`], and only
+//! while there are such calls; with none it sleeps on a condition variable. A call registers on first use and is
+//! removed before its `execute` returns: by its guards, and in any case when the shim's `Cancel` is dropped at the
+//! end of the call. The watcher reads a call's flag only under that call's lock, after checking that the call is
+//! still running.
 use super::*;
-use std::{future::Future, pin::Pin, sync::{atomic::{AtomicU64, AtomicUsize, Ordering}, Condvar, Mutex, MutexGuard},
-    task::{Context, Poll, Waker}, time::Duration};
+use std::{ffi::c_void, future::Future, pin::Pin, sync::{atomic::{AtomicU64, AtomicUsize, Ordering}, Condvar, Mutex,
+    MutexGuard}, task::{Context, Poll, Waker}, time::Duration};
 
 /// How often the watcher reads the registered flags: the latency of a notification.
 pub const TICK: Duration = Duration::from_millis(2);
@@ -37,20 +40,64 @@ struct State {
     /// The host's flag while the call runs; null once it ended (or when the host passed none).
     raw: *const okk_cancel,
     fired: bool,
-    registered: bool,
     next: u64,
     listeners: Vec<(u64, Listener)>,
 }
 // The flag is read only under the lock and only while `raw` is set, that is, while execute runs (okkama_ext.h).
 unsafe impl Send for State {}
 
+/// Who tells the call: nobody yet, the host's `cancel_watch` (with the flag it was given, for `cancel_unwatch`), or
+/// the extension's watcher thread.
+#[derive(Clone, Copy, PartialEq)]
+enum Via { Nobody, Host(*const okk_cancel), Watcher }
+// The pointer is only handed back to the host, from any thread, as the header allows.
+struct Teller(Via);
+unsafe impl Send for Teller {}
+
 /// One call's registration.
-pub(crate) struct Entry { state: Mutex<State> }
+pub(crate) struct Entry {
+    state: Mutex<State>,
+    /// Serialises registering and deregistering, which run without `state`'s lock: the host may call `notify`
+    /// inside `cancel_watch`, and holds its own lock while it does (lock order: `via`, the host's, `state`).
+    via: Mutex<Teller>,
+}
 impl Entry {
     pub(crate) fn new(raw: *const okk_cancel) -> Self {
-        Self { state: Mutex::new(State { raw, fired: false, registered: false, next: 0, listeners: Vec::new() }) }
+        Self { state: Mutex::new(State { raw, fired: false, next: 0, listeners: Vec::new() }), via: Mutex::new(Teller(Via::Nobody)) }
     }
     fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Registers while a listener waits and the call runs untold, deregisters otherwise. The host's entries when it
+    /// offers them; the watcher thread on an older host, or when the host cannot notify this call.
+    fn sync(self: &Arc<Self>) {
+        let mut via = self.via.lock().unwrap_or_else(|e| e.into_inner());
+        let raw = {
+            let state = self.lock();
+            (!state.listeners.is_empty() && !state.fired && !state.raw.is_null()).then_some(state.raw)
+        };
+        match (raw, via.0) {
+            (Some(raw), Via::Nobody) => {
+                if let (Some(watch), Some(_)) = (crate::extras::get::<CancelWatch>(), crate::extras::get::<CancelUnwatch>()) {
+                    let data = Arc::as_ptr(self).cast::<c_void>().cast_mut();
+                    // `notify` may run inside this call: `state`'s lock is not held.
+                    if unsafe { watch(raw, Some(notified), data) } == OKK_OK {
+                        via.0 = Via::Host(raw);
+                        HOST_WATCHES.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    }
+                }
+                register(self);
+                via.0 = Via::Watcher;
+            }
+            (None, Via::Host(raw)) => {
+                let unwatch = crate::extras::get::<CancelUnwatch>().expect("the host's table does not change");
+                // When it returns, `notified` is not running and will not run: `data` may go.
+                unsafe { unwatch(raw) };
+                via.0 = Via::Nobody;
+            }
+            (None, Via::Watcher) => { deregister(self); via.0 = Via::Nobody; }
+            _ => {}
+        }
+    }
     /// Checks the flag and notifies every listener once it is set. Called with the entry's lock held.
     fn check(state: &mut State) {
         if state.fired || state.raw.is_null() { return; }
@@ -66,20 +113,15 @@ impl Entry {
         if state.fired { state.listeners.last_mut().unwrap().1.notify(); return id; }
         // Already requested: no need to wait for a tick.
         Self::check(&mut state);
-        if !state.fired && !state.raw.is_null() && !state.registered {
-            state.registered = true;
-            register(self);
-        }
+        drop(state);
+        self.sync();
         id
     }
     fn unlisten(self: &Arc<Self>, id: u64) {
         let mut state = self.lock();
         let removed = state.listeners.iter().position(|(i, _)| *i == id).map(|at| state.listeners.remove(at));
-        if state.listeners.is_empty() && state.registered {
-            state.registered = false;
-            deregister(self);
-        }
         drop(state);
+        self.sync();
         drop(removed);
     }
     fn waker(&self, id: u64, waker: &Waker) {
@@ -94,11 +136,37 @@ impl Entry {
         let mut state = self.lock();
         state.raw = std::ptr::null();
         let listeners = std::mem::take(&mut state.listeners);
-        if state.registered { state.registered = false; deregister(self); }
         drop(state);
+        self.sync();
         drop(listeners);
     }
 }
+
+// The host's revision-1 entries (okkama_ext.h, #1289).
+struct CancelWatch;
+struct CancelUnwatch;
+unsafe impl crate::extras::Entry for CancelWatch {
+    const OFFSET: usize = std::mem::offset_of!(okk_extras, cancel_watch);
+    type Fn = unsafe extern "C" fn(*const okk_cancel, Option<okk_notify>, *mut c_void) -> u32;
+}
+unsafe impl crate::extras::Entry for CancelUnwatch {
+    const OFFSET: usize = std::mem::offset_of!(okk_extras, cancel_unwatch);
+    type Fn = unsafe extern "C" fn(*const okk_cancel);
+}
+
+/// The host's `notify` for a call registered with `cancel_watch`: `data` is the call's `Entry`, alive until
+/// `cancel_unwatch` returns. It runs on the thread that requests the cancellation (the VM thread for a task's), under
+/// the host's lock: it only notifies the listeners, and a panic stays here.
+unsafe extern "C" fn notified(data: *mut c_void) {
+    let entry = unsafe { &*data.cast::<Entry>().cast_const() };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut state = entry.lock();
+        if state.fired || state.raw.is_null() { return; }
+        state.fired = true;
+        for (_, listener) in &mut state.listeners { listener.notify(); }
+    }));
+}
+static HOST_WATCHES: AtomicU64 = AtomicU64::new(0);
 
 struct Watcher { entries: Vec<Arc<Entry>>, running: bool }
 static WATCHER: Mutex<Watcher> = Mutex::new(Watcher { entries: Vec::new(), running: false });
@@ -143,13 +211,17 @@ pub fn threads() -> usize { THREADS.load(Ordering::SeqCst) }
 pub fn ticks() -> u64 { TICKS.load(Ordering::SeqCst) }
 /// Calls registered now, for tests.
 pub fn registered() -> usize { watcher().entries.len() }
+/// Calls the host has told through its `cancel_watch` so far (registrations, not notifications), for tests.
+pub fn host_watches() -> u64 { HOST_WATCHES.load(Ordering::Relaxed) }
 
 impl Cancel {
     fn entry(&self) -> &Arc<Entry> { self.watch.get_or_init(|| Arc::new(Entry::new(self.raw))) }
 
-    /// Calls `on_cancel` once when the host requests cancellation, until the guard is dropped (#1289). It runs on the
-    /// extension's watcher thread within [`TICK`] of the request, or right here if cancellation was already
-    /// requested. Keep it short and non-blocking (shut down a socket, cancel a request, wake a condition): it holds up
+    /// Calls `on_cancel` once when the host requests cancellation, until the guard is dropped (#1289). On a host that
+    /// offers the notification (Okkama 0.7.10 and later) it runs on the thread that requests the cancellation: the
+    /// VM thread, at once, for a task cancellation, a `Within`/`Before` limit or teardown, the host's ticker within
+    /// 2 ms for a run interruption. On an older host it runs on the extension's watcher thread within [`TICK`] of
+    /// the request. It runs right here if cancellation was already requested. Keep it short and non-blocking (shut down a socket, cancel a request, wake a condition): it holds up
     /// the other calls' notifications, and it must not register on this `Cancel` again. Once the guard is dropped it
     /// has run or never will. The call's end drops the registration even if the guard was leaked.
     pub fn on_cancel(&self, on_cancel: impl FnOnce() + Send + 'static) -> CancelGuard<'_> {

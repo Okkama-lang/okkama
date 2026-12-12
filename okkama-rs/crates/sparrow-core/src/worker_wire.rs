@@ -265,6 +265,7 @@ fn build(runtime: &mut Runtime, ty: TypeRef, values: &[Word]) -> Word {
             let mut map = MapValue {
                 key: key_kind.repr(),
                 value: Kind::of(program, item).repr(),
+                building: false,
                 entries: Default::default(),
                 owned: Default::default(),
             };

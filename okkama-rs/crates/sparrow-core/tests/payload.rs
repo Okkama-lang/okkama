@@ -123,10 +123,10 @@ fn payload_436_persistent_map_versions_trace_shared_nodes() {
     let replacement = heap.allocate_text("replacement");
     updated.insert(Key::text(std::rc::Rc::from("key-0")), (key, replacement));
     let original = heap.allocate_payload(Box::new(MapValue {
-        key: Repr::Ref, value: Repr::Ref, entries, owned: Default::default(),
+        key: Repr::Ref, value: Repr::Ref, building: false, entries, owned: Default::default(),
     }));
     let version = heap.allocate_payload(Box::new(MapValue {
-        key: Repr::Ref, value: Repr::Ref, entries: updated, owned: Default::default(),
+        key: Repr::Ref, value: Repr::Ref, building: false, entries: updated, owned: Default::default(),
     }));
     for keep_original in [true, true, false, false] {
         heap.collect(|visit| {
