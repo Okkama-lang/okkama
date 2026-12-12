@@ -19,6 +19,9 @@ compares stdout plus a final "exit N" line with examples/NAME.expected (for
 NAME-rejected, the compiler's diagnostic on stderr; NAME-tests runs as a test
 suite with -t);
 OKKAMA_BIBLE_CHECK_FILTER limits --check to example names containing that text.
+An example with examples/NAME.pending shows the intended output of a rule whose fix
+has not landed; --check skips it and names the issue the file gives (the owner's rule
+of 2026-12-12: the book states the intended behaviour, never a defect's output).
 OKKAMA_BIBLE_VERSION names the release the edition describes (the PDF title, the std
 index) when it differs from what OKKAMA reports (0.8.0 ships the code of 0.7.10).
 OKKAMA_BIBLE_RUNNER supplies an isolated command runner in place of the macOS cage
@@ -211,6 +214,10 @@ def check():
             continue
         stem = name[:-3]
         if os.environ.get("OKKAMA_BIBLE_CHECK_FILTER", "") not in stem:
+            continue
+        pending_path = os.path.join(examples, stem + ".pending")
+        if os.path.exists(pending_path):
+            print(f"{stem}: skipped, pending {open(pending_path).read().strip()}")
             continue
         expected_path = os.path.join(examples, stem + ".expected")
         expected = open(expected_path).read().rstrip("\n").splitlines() if os.path.exists(expected_path) else None

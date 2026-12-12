@@ -222,10 +222,9 @@ the authority is still a value: it is just one the caller did not have to
 spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
-can still construct a `SystemClock()` anywhere it likes, and so, in a few
-places, does the library: `TcpConnecting` by host name and `Port` make their
-own clock (Section 21.4). Those are the exceptions the rule is meant to
-remove; everywhere else the clock is the caller's value.
+can still construct a `SystemClock()` anywhere it likes. The library makes
+one only as a default the caller can replace: in std the clock is always the
+caller's value.
 
 ## 22.7 Failures and asynchrony
 

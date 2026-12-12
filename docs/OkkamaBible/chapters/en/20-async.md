@@ -1046,13 +1046,13 @@ an effect: the place where the rest of the program may change things.
 - **No cancellation in synchronous code.** Cancellation is delivered at a
   suspension point. A long synchronous loop sees it only if it checks a
   `Cancellation` token.
-- **Parts of std are still synchronous.** Since 0.5.5 a server reads rooted
+- **Some std I/O is synchronous.** Since 0.5.5 a server reads rooted
   files off the program's thread (issue #121), a child process's pipes are
   asynchronous (issue #196), and CSV streams are walked with `for await`
   (issue #204). Since 0.6.2 the I/O decorators have asynchronous forms such
   as `LimitedAsyncReading` (issue #131), several channels are waited on with
   `SelectedReceiving` (issue #509), and nine cleanup guards of the HTTP and
-  TCP modules are `async destroy` objects (issue #329). Other modules still
+  TCP modules are `async destroy` objects (issue #329). The other modules
   read and write synchronously.
 
 ## 20.16 What this design costs

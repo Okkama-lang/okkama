@@ -435,16 +435,15 @@ of a module while a test runs, has nothing to act on in a language whose
 objects never change. A collaborator is replaced the way it is in
 production, by passing a different object that does the role.
 
-## 15.11 What does not work yet
+## 15.11 Limits of the runner
 
 - TAP is not a report format of the command line, only of `testing/report`,
   and a per-test deadline needs `--workers`: a test running in the runner's
   own process cannot be stopped from outside. The runner of #339 and #938
-  was built with these limits, and no open issue plans to lift them.
+  is built with these limits on purpose.
 
-Until 0.4.1, a successor passed to `test.is` crashed the compiler and did
-not count as used (#275). It is now an ordinary argument:
-`test.is(bottle.open().close(), bottle)` compares the two bottles.
+A successor passed to `test.is` is an ordinary argument, and the call uses
+it: `test.is(bottle.open().close(), bottle)` compares the two bottles.
 
 ## 15.12 What this design costs
 

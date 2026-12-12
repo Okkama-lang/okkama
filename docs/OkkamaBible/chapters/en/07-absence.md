@@ -168,7 +168,8 @@ applies to it.
   is `Maybe<int>.none == Maybe<int>.none`. An array of `Maybe` values answers
   `contains` and `index_of` by the same equality. Against the written case,
   `m == Maybe.none` asks only whether `m` is absent, whatever it would hold
-  (Section 4.7).
+  (Section 4.7). The comparison is symmetric: `Maybe.none == m` asks the same,
+  and the bare case takes its type from `m` on either side.
 - **It can be a field.** An object may hold `has note is Maybe<string>;` for
   data that is genuinely optional, and give it a meaning in one place:
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
@@ -361,13 +362,13 @@ characters and large in culture: the shortest way to get a value out of a
 
 ## 7.14 Limits
 
-- `Maybe` has no library of combinators such as `map`, `and_then` or `filter`
-  in the language today; chained optional computations are written with
-  `match`, often in its compact form. Whether to add them is an open question:
-  each is convenient, and each is another way to say what `match` already says.
+- `Maybe` has no combinators such as `map`, `and_then` or `filter`; chained
+  optional computations are written with `match`, often in its compact form.
+  Each combinator would be convenient, and each would be another way to say
+  what `match` already says; Section 27.4 keeps the question open.
 - A fallback cannot carry control flow: `else return` and `else next` do
   not exist. This is deliberate, and it occasionally costs a few lines.
-- Standard-library APIs are not yet uniform: some modules return `Maybe`,
-  some throw a typed error for a missing value, some take an explicit
-  fallback. The json module's style is the reference the library is being
-  aligned with.
+- Each standard-library API chooses how it reports a missing value: a
+  `Maybe`, a typed error, or an explicit fallback, and its documentation
+  (`okkama man`) says which. Section 27.3 discusses one style for the whole
+  library.

@@ -191,9 +191,10 @@ objects that read the time take a clock: as a parameter with a default,
 `clock is Timing = SystemClock()` (Section 22.6), as the HTTP client, the
 cookie jar and the web sessions do, or as an argument of a second
 constructor, as `TlsClientHandshake` and `WebApplication` have, while
-`async/timeout`'s `Within` takes no default at all. A few places still make
-their own system clock: `TcpConnecting` by host name times its race between
-addresses with it, and `Port` its call timeouts (Section 21.5.3).
+`async/timeout`'s `Within` takes no default at all. No std object makes a
+system clock of its own: the race between addresses of `TcpConnecting` by
+host name and the call timeouts of `Port` (Section 21.5.3) are timed by a
+clock the caller can give.
 `InheritedCommand` and `Run` read `Environment()` because inheriting it is
 what they are for. Making every module take its clock and its environment as
 values is a principle of the standard library's review (issue #352).
@@ -402,8 +403,8 @@ side. What the helper does with its own memory and threads is the
 operating system's business. The authority is explicit too. A helper is a
 `Command` like any other (Section 21.5): the program names its path,
 arguments and environment. An embedder that denies the `Process` group
-(Section 21.6) denies helpers with it. For now Blade does not carry helper
-binaries, so a project builds its helper and names the path.
+(Section 21.6) denies helpers with it. Blade does not carry helper
+binaries: a project builds its helper and names the path.
 
 **A helper can be written in any language.** `docs/port-protocol.md`
 specifies the protocol:

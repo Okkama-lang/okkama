@@ -709,9 +709,9 @@ Caused by:
 ```
 
 `main` returns the exit status of a successful run, and it must be in
-0–255. Any other value ends the run with status 1 and the report `main()
-must return an int in 0..255, got N`, so the success channel and the failure
-channel stay apart here too.
+0–255. Any other value ends the run with status 1 and the run-time report
+`RuntimeError: main() must return an int in 0..255, got N`, so the success
+channel and the failure channel stay apart here too.
 
 ## 10.16 Designing an error vocabulary
 
@@ -810,7 +810,7 @@ The two channels are a strong opinion, and opinions cost something.
   with a `match` in the clause body.
 - **The runtime cause chain is for reports only.** A program cannot walk
   it. A cause the program must inspect has to be a payload.
-- **No named handlers yet.** A handler shared by several `try` blocks has to
+- **No named handlers.** A handler shared by several `try` blocks has to
   be an action called from each clause. Named catch handlers were proposed
   and declined as too magical
   ([#148](https://github.com/Okkama-lang/okkama/issues/148)).

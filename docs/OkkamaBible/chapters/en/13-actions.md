@@ -270,7 +270,7 @@ before the use. The one exception is awaiting a successor's Future
 counts it when nothing that can fail runs before the `await` (#1215). That is why the example
 calls `done.summary()` once before the `try`. Without that line, the
 compiler reports that `done` "can leave scope without consumption", at the
-binding (before 0.5.0 it pointed at the first line of `main`, #272).
+binding.
 
 The check is not linear typing. A consumed successor can be used again.
 Aliases share one obligation, and consuming any of them is enough. The rule

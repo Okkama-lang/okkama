@@ -437,8 +437,3 @@ semantic error: Undefined variable "break"; Okkama leaves a loop with `last`
 
 - **One binding per `for`.** An index comes from a range, not from a second
   binding.
-
-Writing this chapter turned up three more: messages for `while`, `+=` and
-`break` that did not name the Okkama form, `else if` that worked only where
-`if` was a statement, and `return` and `throw` without a postfix condition.
-All three were fixed in 0.4.1 (issues #256, #257, #258).

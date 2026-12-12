@@ -311,18 +311,15 @@ does not tell the compiler what `T` is, and an object whose `T` cannot be
 inferred is not rescued by its bound. Nor does a bound convert anything. A
 `T` either implements the role or the program is rejected.
 
-A role-typed argument satisfies a bound when the role *narrows* to it
-(Section 14.4): it offers every action of the bound, and the object behind it
-nominally does the bound's role as well. Given `object Tagged<T: Named>` and
-objects that do both `Counted` (with `name()` and `count()`) and `Named`, a
-`Counted` value satisfies `T: Named`. The specialization is then
-`Tagged<Counted>`, so `get()` hands back a `Counted` with `count()` still
-available, not a `Named`. When no object of the program does both roles, the
-bound is refused, however well the actions match (`… has type Counted, which
-does not satisfy Named`). The compiler can check only that such objects exist.
-That the object behind a particular `Counted` does `Named` is checked where the
-body uses the value as a `Named`, and one that does not fails there at run time
-(`Value must be Named, got Counted`); this is a known gap.
+A role-typed argument satisfies a bound only through what its role itself
+declares. A `Named` value satisfies `T: Named`. Given `object Tagged<T: Named>`
+and a role `Counted` with `name()` and `count()`, a `Counted` value does not
+satisfy `T: Named`, even when some objects of the program do both roles and
+the actions match: the role `Counted` promises nothing about `Named`, so the
+object behind a particular `Counted` need not do it. The bound is refused when
+the program is compiled (`… has type Counted, which does not satisfy Named`),
+and a program that compiles never fails a bound at run time. A value that
+should pass is wrapped in an object that does `Named` and forwards to it.
 
 What bounds cannot do is as deliberate as what they can:
 
@@ -334,7 +331,7 @@ What bounds cannot do is as deliberate as what they can:
   conversion. Generic arithmetic is written with the operator roles of
   Section 14.7, `Adding<T, R>` and its siblings, which an object implements per
   operand type.
-- **No bounds on role parameters** yet, no default type arguments, no variance
+- **No bounds on role parameters**, no default type arguments, no variance
   annotations.
 
 ## 17.5 Parameters used as map keys

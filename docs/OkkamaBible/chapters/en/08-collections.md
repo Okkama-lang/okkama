@@ -4,7 +4,7 @@ Okkama has three built-in collections — arrays, maps and ranges — and the
 standard library adds lists, sets, deques, heaps and lazy views on top of
 them. All of them are immutable. That single fact decides most of this
 chapter: how collections are built, how they are changed, what they cost and
-what is still missing.
+what they leave out.
 
 ## 8.1 Arrays
 
@@ -176,7 +176,7 @@ element by element, or change one entry of a map?
 
 {{figure:persistent|Figure 8.1. A persistent list: a new version shares every node of the old one and adds one.}}
 
-The language's answer today has three parts.
+The language's answer has three parts.
 
 1. **Build in one step when possible.** `map`, `filter` and range expansion
    build complete arrays in one pass. Most collections in real programs are
@@ -400,14 +400,11 @@ combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.
 
-One wart shows in the example. `addition` on a set returns the role
-`Set<T>`, and the role cannot also promise `Iterating<T>`, because roles do
-not compose yet. A set that has gone through `addition` can answer
-`membership` and `size`, but `for` cannot walk it without a cast that the
-language does not have. The example keeps the order in an array of its own.
-The fix belongs to the language (role composition) or to the library (an
-`addition` that returns the concrete set). It is listed with the other gaps
-in Chapter 27.
+`addition` on a set returns the role `Set<T>`, which offers `membership` and
+`size` but not `Iterating<T>`: a role does not include another role. So `for`
+does not walk a set that has gone through `addition`, and the example keeps
+the order in an array of its own. Section 27.3 discusses the two ways
+forward, role composition and an `addition` that returns the concrete set.
 
 ## 8.12 Okkama among other languages
 

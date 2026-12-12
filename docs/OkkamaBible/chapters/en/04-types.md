@@ -126,7 +126,7 @@ reader is not looking at. Okkama annotates every declaration — parameters,
 results, fields — and infers inside bodies, so that a type is always found
 within a few lines of where it is used.
 
-Inference has one known rough edge: an empty literal contains no evidence of
+Inference has one limit by design: an empty literal contains no evidence of
 what it will hold. It takes the type of the first boundary or neighbour that
 gives one (`let names is @string = [];`, `[[1], []]`), and where nothing
 does, as for a generic constructor's argument, it needs a declared type
@@ -182,8 +182,9 @@ fields are interchangeable everywhere a program can observe them.
   generic object whose body compares a type parameter accepts only
   comparable type arguments.
 - **An enum constructor directs the comparison.** Against an explicitly
-  written case, `==` compares the case, and then only that case's payload:
-  `m == Maybe.none` asks whether `m` is absent, and `p == Payment.pending`
+  written case, on either side of `==`, the comparison compares the case,
+  and then only that case's payload: `m == Maybe.none` and `Maybe.none == m`
+  ask whether `m` is absent, and `p == Payment.pending`
   whether `p` is pending, even when another case of the enum holds a role
   (Chapter 16). A binding, a constant or a call is not a constructor.
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
@@ -365,8 +366,8 @@ Three rows place Okkama.
 - **Annotation of empty collections.** An empty literal carries no evidence
   of what it will hold, so where no boundary or neighbour gives its type, it
   needs a declared one.
-- **No explicit narrowing of `any` yet.** Opaque values can only be passed
-  on (Chapter 27).
+- **No narrowing of `any`.** Opaque values can only be passed on; whether
+  to add a narrowing construct is an open question (Section 27.4).
 
 None of these is an accident. Each would add a kind of entity; the razor asks
 for the work each would do, and so far the answer has been "it saves an

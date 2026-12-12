@@ -745,7 +745,7 @@ Installation is all or nothing. The packages that change are assembled in
 checked; an interrupted blade is finished or undone by the next one, and
 packages that do not change keep their files untouched.
 
-### What blade does not do yet
+### What blade does not do
 
 - **No registry.** Packages come from git URLs and paths, and there is no
   index, search or `blade publish`.
@@ -755,7 +755,7 @@ packages that do not change keep their files untouched.
 - **Shallow tooling around the lock.** No `blade tree` or `blade why`.
 - **No build profiles or features**, and no conditional dependencies.
 
-These are the ordinary gaps of a young ecosystem. The design decisions are
+Section 27.3 discusses them as the tools' road ahead. The design decisions are
 the ones described above: a version in one place, packages as plain
 repositories whose code does not run at install, imports by explicit `pkg/`
 paths, one version per package, the lowest version that satisfies everyone,

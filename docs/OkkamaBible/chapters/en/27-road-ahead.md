@@ -1,7 +1,7 @@
 # Chapter 27. Weaknesses, Open Problems and the Road Ahead
 
 Every chapter of this book ends by counting what its design costs and what
-does not work yet. This chapter gathers those counts in one place and sorts
+it leaves out. This chapter gathers those counts in one place and sorts
 them by kind, because the kinds call for different answers:
 
 - what was missing and has since been added, which shows how the razor's
@@ -106,9 +106,6 @@ after it left open.
   some throw a typed error for a missing value, some take a fallback
   (Section 7.14). The json module's reading style is the reference the
   library is being aligned with.
-- **The test runner.** TAP is not one of its report formats, and a
-  per-test deadline needs `--workers`: a test in the runner's own process
-  cannot be stopped from outside (Section 15.11).
 - **A set that has been added to cannot be walked (Section 8.11).**
   `addition` and `difference` return the role `Set<T>`, which cannot also
   promise `Iterating<T>` until roles compose. Either role composition or an
@@ -198,7 +195,9 @@ language is, argued where they appear:
 - ceremony wherever a value may be absent (Section 7.13);
 - no catch-all except `catch e is Error`, and errors that cannot carry
   objects (Section 10.19);
-- a fake to write for every role a test replaces (Section 15.12);
+- a fake to write for every role a test replaces (Section 15.12), and a
+  test runner whose report formats do not include TAP and whose per-test
+  deadline needs `--workers` (Section 15.11);
 - no list of an enum's cases, and no order between them except the
   declaration order that map keys follow (Sections 16.1, 16.10);
 - no module-level state, only compile-time constants (Section 19.6);

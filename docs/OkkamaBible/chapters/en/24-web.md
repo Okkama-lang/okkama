@@ -338,7 +338,7 @@ retry checks again against the shelf it will publish over, and the rule
 When does the retry actually happen? Section 20.3 says that the code of a
 task between two suspension points is never interleaved with another task's.
 `MemoryStore.added` is `async` but never awaits, so two requests cannot
-interleave inside it, and today its loop always succeeds the first time. The
+interleave inside it, and as written its loop always succeeds the first time. The
 loop is there for the version that waits: a store that asks a spam filter
 about the title between reading the shelf and publishing has a suspension
 point in the middle, other requests run there, and `compare_and_replace` is
@@ -455,7 +455,7 @@ list and expects identifiers 1 to 4. A lost update would show here: notes
 are keyed by identifier, so two creations that got the same one would leave
 three notes, not four.
 
-As Section 24.8 explained, this store cannot lose an update today, because
+As Section 24.8 explained, this store as written cannot lose an update, because
 nothing interleaves inside `added`. The test is still worth its lines. It
 states the property that clients rely on, four creations make four notes,
 in the terms they see it, and it keeps stating it when someone adds an

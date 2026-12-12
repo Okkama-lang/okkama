@@ -221,7 +221,7 @@
   - [15.8 Waiting without waiting: a retry policy](#158-waiting-without-waiting-a-retry-policy)
   - [15.9 The rest of the toolbox](#159-the-rest-of-the-toolbox)
   - [15.10 Okkama among other languages](#1510-okkama-among-other-languages)
-  - [15.11 What does not work yet](#1511-what-does-not-work-yet)
+  - [15.11 Limits of the runner](#1511-limits-of-the-runner)
   - [15.12 What this design costs](#1512-what-this-design-costs)
 - [Chapter 16. Enums and pattern matching](#chapter-16-enums-and-pattern-matching)
   - [16.1 A closed set of names](#161-a-closed-set-of-names)
@@ -2055,7 +2055,7 @@ reader is not looking at. Okkama annotates every declaration — parameters,
 results, fields — and infers inside bodies, so that a type is always found
 within a few lines of where it is used.
 
-Inference has one known rough edge: an empty literal contains no evidence of
+Inference has one limit by design: an empty literal contains no evidence of
 what it will hold. It takes the type of the first boundary or neighbour that
 gives one (`let names is @string = [];`, `[[1], []]`), and where nothing
 does, as for a generic constructor's argument, it needs a declared type
@@ -2172,8 +2172,9 @@ true true true
   generic object whose body compares a type parameter accepts only
   comparable type arguments.
 - **An enum constructor directs the comparison.** Against an explicitly
-  written case, `==` compares the case, and then only that case's payload:
-  `m == Maybe.none` asks whether `m` is absent, and `p == Payment.pending`
+  written case, on either side of `==`, the comparison compares the case,
+  and then only that case's payload: `m == Maybe.none` and `Maybe.none == m`
+  ask whether `m` is absent, and `p == Payment.pending`
   whether `p` is pending, even when another case of the enum holds a role
   (Chapter 16). A binding, a constant or a call is not a constructor.
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
@@ -2505,8 +2506,8 @@ Three rows place Okkama.
 - **Annotation of empty collections.** An empty literal carries no evidence
   of what it will hold, so where no boundary or neighbour gives its type, it
   needs a declared one.
-- **No explicit narrowing of `any` yet.** Opaque values can only be passed
-  on (Chapter 27).
+- **No narrowing of `any`.** Opaque values can only be passed on; whether
+  to add a narrowing construct is an open question (Section 27.4).
 
 None of these is an accident. Each would add a kind of entity; the razor asks
 for the work each would do, and so far the answer has been "it saves an
@@ -4219,7 +4220,8 @@ applies to it.
   is `Maybe<int>.none == Maybe<int>.none`. An array of `Maybe` values answers
   `contains` and `index_of` by the same equality. Against the written case,
   `m == Maybe.none` asks only whether `m` is absent, whatever it would hold
-  (Section 4.7).
+  (Section 4.7). The comparison is symmetric: `Maybe.none == m` asks the same,
+  and the bare case takes its type from `m` on either side.
 - **It can be a field.** An object may hold `has note is Maybe<string>;` for
   data that is genuinely optional, and give it a meaning in one place:
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
@@ -4593,16 +4595,16 @@ characters and large in culture: the shortest way to get a value out of a
 
 ## 7.14 Limits
 
-- `Maybe` has no library of combinators such as `map`, `and_then` or `filter`
-  in the language today; chained optional computations are written with
-  `match`, often in its compact form. Whether to add them is an open question:
-  each is convenient, and each is another way to say what `match` already says.
+- `Maybe` has no combinators such as `map`, `and_then` or `filter`; chained
+  optional computations are written with `match`, often in its compact form.
+  Each combinator would be convenient, and each would be another way to say
+  what `match` already says; Section 27.4 keeps the question open.
 - A fallback cannot carry control flow: `else return` and `else next` do
   not exist. This is deliberate, and it occasionally costs a few lines.
-- Standard-library APIs are not yet uniform: some modules return `Maybe`,
-  some throw a typed error for a missing value, some take an explicit
-  fallback. The json module's style is the reference the library is being
-  aligned with.
+- Each standard-library API chooses how it reports a missing value: a
+  `Maybe`, a typed error, or an explicit fallback, and its documentation
+  (`okkama man`) says which. Section 27.3 discusses one style for the whole
+  library.
 
 # Chapter 8. Collections
 
@@ -4610,7 +4612,7 @@ Okkama has three built-in collections — arrays, maps and ranges — and the
 standard library adds lists, sets, deques, heaps and lazy views on top of
 them. All of them are immutable. That single fact decides most of this
 chapter: how collections are built, how they are changed, what they cost and
-what is still missing.
+what they leave out.
 
 ## 8.1 Arrays
 
@@ -4844,7 +4846,7 @@ element by element, or change one entry of a map?
 
 *Figure 8.1. A persistent list: a new version shares every node of the old one and adds one.*
 
-The language's answer today has three parts.
+The language's answer has three parts.
 
 1. **Build in one step when possible.** `map`, `filter` and range expansion
    build complete arrays in one pass. Most collections in real programs are
@@ -5382,14 +5384,11 @@ combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.
 
-One wart shows in the example. `addition` on a set returns the role
-`Set<T>`, and the role cannot also promise `Iterating<T>`, because roles do
-not compose yet. A set that has gone through `addition` can answer
-`membership` and `size`, but `for` cannot walk it without a cast that the
-language does not have. The example keeps the order in an array of its own.
-The fix belongs to the language (role composition) or to the library (an
-`addition` that returns the concrete set). It is listed with the other gaps
-in Chapter 27.
+`addition` on a set returns the role `Set<T>`, which offers `membership` and
+`size` but not `Iterating<T>`: a role does not include another role. So `for`
+does not walk a set that has gone through `addition`, and the example keeps
+the order in an array of its own. Section 27.3 discusses the two ways
+forward, role composition and an `addition` that returns the concrete set.
 
 ## 8.12 Okkama among other languages
 
@@ -6270,11 +6269,6 @@ semantic error: Undefined variable "break"; Okkama leaves a loop with `last`
 
 - **One binding per `for`.** An index comes from a range, not from a second
   binding.
-
-Writing this chapter turned up three more: messages for `while`, `+=` and
-`break` that did not name the Okkama form, `else if` that worked only where
-`if` was a statement, and `return` and `throw` without a postfix condition.
-All three were fixed in 0.4.1 (issues #256, #257, #258).
 
 # Chapter 10. Failure: throw, panic, try/catch, causes, confirm
 
@@ -7418,9 +7412,9 @@ Caused by:
 ```
 
 `main` returns the exit status of a successful run, and it must be in
-0–255. Any other value ends the run with status 1 and the report `main()
-must return an int in 0..255, got N`, so the success channel and the failure
-channel stay apart here too.
+0–255. Any other value ends the run with status 1 and the run-time report
+`RuntimeError: main() must return an int in 0..255, got N`, so the success
+channel and the failure channel stay apart here too.
 
 ## 10.16 Designing an error vocabulary
 
@@ -7519,7 +7513,7 @@ The two channels are a strong opinion, and opinions cost something.
   with a `match` in the clause body.
 - **The runtime cause chain is for reports only.** A program cannot walk
   it. A cause the program must inspect has to be a payload.
-- **No named handlers yet.** A handler shared by several `try` blocks has to
+- **No named handlers.** A handler shared by several `try` blocks has to
   be an action called from each clause. Named catch handlers were proposed
   and declined as too magical
   ([#148](https://github.com/Okkama-lang/okkama/issues/148)).
@@ -10802,7 +10796,7 @@ before the use. The one exception is awaiting a successor's Future
 counts it when nothing that can fail runs before the `await` (#1215). That is why the example
 calls `done.summary()` once before the `try`. Without that line, the
 compiler reports that `done` "can leave scope without consumption", at the
-binding (before 0.5.0 it pointed at the first line of `main`, #272).
+binding.
 
 The check is not linear typing. A consumed successor can be used again.
 Aliases share one obligation, and consuming any of them is enough. The rule
@@ -13336,16 +13330,15 @@ of a module while a test runs, has nothing to act on in a language whose
 objects never change. A collaborator is replaced the way it is in
 production, by passing a different object that does the role.
 
-## 15.11 What does not work yet
+## 15.11 Limits of the runner
 
 - TAP is not a report format of the command line, only of `testing/report`,
   and a per-test deadline needs `--workers`: a test running in the runner's
   own process cannot be stopped from outside. The runner of #339 and #938
-  was built with these limits, and no open issue plans to lift them.
+  is built with these limits on purpose.
 
-Until 0.4.1, a successor passed to `test.is` crashed the compiler and did
-not count as used (#275). It is now an ordinary argument:
-`test.is(bottle.open().close(), bottle)` compares the two bottles.
+A successor passed to `test.is` is an ordinary argument, and the call uses
+it: `test.is(bottle.open().close(), bottle)` compares the two bottles.
 
 ## 15.12 What this design costs
 
@@ -14884,18 +14877,15 @@ does not tell the compiler what `T` is, and an object whose `T` cannot be
 inferred is not rescued by its bound. Nor does a bound convert anything. A
 `T` either implements the role or the program is rejected.
 
-A role-typed argument satisfies a bound when the role *narrows* to it
-(Section 14.4): it offers every action of the bound, and the object behind it
-nominally does the bound's role as well. Given `object Tagged<T: Named>` and
-objects that do both `Counted` (with `name()` and `count()`) and `Named`, a
-`Counted` value satisfies `T: Named`. The specialization is then
-`Tagged<Counted>`, so `get()` hands back a `Counted` with `count()` still
-available, not a `Named`. When no object of the program does both roles, the
-bound is refused, however well the actions match (`… has type Counted, which
-does not satisfy Named`). The compiler can check only that such objects exist.
-That the object behind a particular `Counted` does `Named` is checked where the
-body uses the value as a `Named`, and one that does not fails there at run time
-(`Value must be Named, got Counted`); this is a known gap.
+A role-typed argument satisfies a bound only through what its role itself
+declares. A `Named` value satisfies `T: Named`. Given `object Tagged<T: Named>`
+and a role `Counted` with `name()` and `count()`, a `Counted` value does not
+satisfy `T: Named`, even when some objects of the program do both roles and
+the actions match: the role `Counted` promises nothing about `Named`, so the
+object behind a particular `Counted` need not do it. The bound is refused when
+the program is compiled (`… has type Counted, which does not satisfy Named`),
+and a program that compiles never fails a bound at run time. A value that
+should pass is wrapped in an object that does `Named` and forwards to it.
 
 What bounds cannot do is as deliberate as what they can:
 
@@ -14907,7 +14897,7 @@ What bounds cannot do is as deliberate as what they can:
   conversion. Generic arithmetic is written with the operator roles of
   Section 14.7, `Adding<T, R>` and its siblings, which an object implements per
   operand type.
-- **No bounds on role parameters** yet, no default type arguments, no variance
+- **No bounds on role parameters**, no default type arguments, no variance
   annotations.
 
 ## 17.5 Parameters used as map keys
@@ -15010,7 +15000,7 @@ main() is int {
 The compiler answers:
 
 ```text
-17-compare-rejected.ok:22:17: semantic error: Generic parameter "T" for object "Latest" is compared (Latest.changed: comparison of T at bible/compared:329..343): Cannot compare Priced and Priced: Priced is a role
+17-compare-rejected.ok:22:17: semantic error: Generic parameter "T" for object "Latest" is compared (Latest.changed: comparison of T at 17-compare-rejected.ok:17:35): Cannot compare Priced and Priced: Priced is a role
 ```
 
 `Latest<int>` is valid. `Latest<Priced>` is rejected where it is named,
@@ -17471,7 +17461,7 @@ Installation is all or nothing. The packages that change are assembled in
 checked; an interrupted blade is finished or undone by the next one, and
 packages that do not change keep their files untouched.
 
-### What blade does not do yet
+### What blade does not do
 
 - **No registry.** Packages come from git URLs and paths, and there is no
   index, search or `blade publish`.
@@ -17481,7 +17471,7 @@ packages that do not change keep their files untouched.
 - **Shallow tooling around the lock.** No `blade tree` or `blade why`.
 - **No build profiles or features**, and no conditional dependencies.
 
-These are the ordinary gaps of a young ecosystem. The design decisions are
+Section 27.3 discusses them as the tools' road ahead. The design decisions are
 the ones described above: a version in one place, packages as plain
 repositories whose code does not run at install, imports by explicit `pkg/`
 paths, one version per package, the lowest version that satisfies everyone,
@@ -20045,13 +20035,13 @@ an effect: the place where the rest of the program may change things.
 - **No cancellation in synchronous code.** Cancellation is delivered at a
   suspension point. A long synchronous loop sees it only if it checks a
   `Cancellation` token.
-- **Parts of std are still synchronous.** Since 0.5.5 a server reads rooted
+- **Some std I/O is synchronous.** Since 0.5.5 a server reads rooted
   files off the program's thread (issue #121), a child process's pipes are
   asynchronous (issue #196), and CSV streams are walked with `for await`
   (issue #204). Since 0.6.2 the I/O decorators have asynchronous forms such
   as `LimitedAsyncReading` (issue #131), several channels are waited on with
   `SelectedReceiving` (issue #509), and nine cleanup guards of the HTTP and
-  TCP modules are `async destroy` objects (issue #329). Other modules still
+  TCP modules are `async destroy` objects (issue #329). The other modules
   read and write synchronously.
 
 ## 20.16 What this design costs
@@ -20408,9 +20398,10 @@ objects that read the time take a clock: as a parameter with a default,
 `clock is Timing = SystemClock()` (Section 22.6), as the HTTP client, the
 cookie jar and the web sessions do, or as an argument of a second
 constructor, as `TlsClientHandshake` and `WebApplication` have, while
-`async/timeout`'s `Within` takes no default at all. A few places still make
-their own system clock: `TcpConnecting` by host name times its race between
-addresses with it, and `Port` its call timeouts (Section 21.5.3).
+`async/timeout`'s `Within` takes no default at all. No std object makes a
+system clock of its own: the race between addresses of `TcpConnecting` by
+host name and the call timeouts of `Port` (Section 21.5.3) are timed by a
+clock the caller can give.
 `InheritedCommand` and `Run` read `Environment()` because inheriting it is
 what they are for. Making every module take its clock and its environment as
 values is a principle of the standard library's review (issue #352).
@@ -20619,8 +20610,8 @@ side. What the helper does with its own memory and threads is the
 operating system's business. The authority is explicit too. A helper is a
 `Command` like any other (Section 21.5): the program names its path,
 arguments and environment. An embedder that denies the `Process` group
-(Section 21.6) denies helpers with it. For now Blade does not carry helper
-binaries, so a project builds its helper and names the path.
+(Section 21.6) denies helpers with it. Blade does not carry helper
+binaries: a project builds its helper and names the path.
 
 **A helper can be written in any language.** `docs/port-protocol.md`
 specifies the protocol:
@@ -21208,10 +21199,9 @@ the authority is still a value: it is just one the caller did not have to
 spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
-can still construct a `SystemClock()` anywhere it likes, and so, in a few
-places, does the library: `TcpConnecting` by host name and `Port` make their
-own clock (Section 21.4). Those are the exceptions the rule is meant to
-remove; everywhere else the clock is the caller's value.
+can still construct a `SystemClock()` anywhere it likes. The library makes
+one only as a default the caller can replace: in std the clock is always the
+caller's value.
 
 ## 22.7 Failures and asynchrony
 
@@ -24008,7 +23998,7 @@ retry checks again against the shelf it will publish over, and the rule
 When does the retry actually happen? Section 20.3 says that the code of a
 task between two suspension points is never interleaved with another task's.
 `MemoryStore.added` is `async` but never awaits, so two requests cannot
-interleave inside it, and today its loop always succeeds the first time. The
+interleave inside it, and as written its loop always succeeds the first time. The
 loop is there for the version that waits: a store that asks a spam filter
 about the title between reading the shelf and publishing has a suspension
 point in the middle, other requests run there, and `compare_and_replace` is
@@ -24317,7 +24307,7 @@ list and expects identifiers 1 to 4. A lost update would show here: notes
 are keyed by identifier, so two creations that got the same one would leave
 three notes, not four.
 
-As Section 24.8 explained, this store cannot lose an update today, because
+As Section 24.8 explained, this store as written cannot lose an update, because
 nothing interleaves inside `added`. The test is still worth its lines. It
 states the property that clients rely on, four creations make four notes,
 in the terms they see it, and it keeps stating it when someone adds an
@@ -26628,7 +26618,7 @@ Three things stand out.
 # Chapter 27. Weaknesses, Open Problems and the Road Ahead
 
 Every chapter of this book ends by counting what its design costs and what
-does not work yet. This chapter gathers those counts in one place and sorts
+it leaves out. This chapter gathers those counts in one place and sorts
 them by kind, because the kinds call for different answers:
 
 - what was missing and has since been added, which shows how the razor's
@@ -26733,9 +26723,6 @@ after it left open.
   some throw a typed error for a missing value, some take a fallback
   (Section 7.14). The json module's reading style is the reference the
   library is being aligned with.
-- **The test runner.** TAP is not one of its report formats, and a
-  per-test deadline needs `--workers`: a test in the runner's own process
-  cannot be stopped from outside (Section 15.11).
 - **A set that has been added to cannot be walked (Section 8.11).**
   `addition` and `difference` return the role `Set<T>`, which cannot also
   promise `Iterating<T>` until roles compose. Either role composition or an
@@ -26825,7 +26812,9 @@ language is, argued where they appear:
 - ceremony wherever a value may be absent (Section 7.13);
 - no catch-all except `catch e is Error`, and errors that cannot carry
   objects (Section 10.19);
-- a fake to write for every role a test replaces (Section 15.12);
+- a fake to write for every role a test replaces (Section 15.12), and a
+  test runner whose report formats do not include TAP and whose per-test
+  deadline needs `--workers` (Section 15.11);
 - no list of an enum's cases, and no order between them except the
   declaration order that map keys follow (Sections 16.1, 16.10);
 - no module-level state, only compile-time constants (Section 19.6);
