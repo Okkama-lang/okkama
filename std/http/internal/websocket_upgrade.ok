@@ -11,6 +11,12 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "io/stream" take AsyncReading, InvalidReadLimit;
+import "http/body" take ByteBodyInput;
+import "http/websocket" take WebSocketLimits;
+import "random/source" take PcgRandom;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "io/stream" take AsyncWriting, ByteSource;
 
 // Closes a session that was opened but not handed out.
 object WebSocketOpeningCleanup {
@@ -88,4 +94,76 @@ object WebSocketPrefixedInput does AsyncReading {
         let pending = origin.bytes(limit);
         await pending;
     }
+}
+
+hidden object UpgradeQuietOutput does AsyncWriting {
+    UpgradeQuietOutput() {}
+
+    async write(source is ByteSource) is AsyncWriting {
+        self;
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        self;
+    }
+}
+
+hidden object UpgradeOpening {
+    has input is ByteBodyInput;
+
+    UpgradeOpening(input is ByteBodyInput) {
+        self.input = input;
+    }
+
+    async session() is WebSocketSession {
+        WebSocketSession(
+            input: input,
+            output: UpgradeQuietOutput(),
+            owner: input,
+            client: true,
+            random: PcgRandom(seed: 1),
+            limits: WebSocketLimits(),
+            close_timeout: Duration(seconds: 1.rat()),
+            clock: SystemClock()
+        );
+    }
+}
+
+async test "a prefixed input gives its prefix first, in pieces, then its origin" {
+    let origin = ByteBodyInput([3.byte(), 4.byte()]);
+    let input = WebSocketPrefixedInput(origin, [1.byte(), 2.byte(), 9.byte()]);
+    test.is(await input.bytes(2), [1.byte(), 2.byte()]);
+    test.is(await input.bytes(8), [9.byte()]);
+    test.is(await input.bytes(8), [3.byte(), 4.byte()]);
+    test.throws(InvalidReadLimit) {
+        await input.bytes(0);
+    };
+    test.ok(!origin.closed());
+    let heavy is @byte = (0..65537).map() -> index {
+        0.byte();
+    };
+    test.throws(WebSocketFailure) {
+        WebSocketPrefixedInput(origin, heavy);
+    };
+}
+
+async test "an opening not taken is closed with its session, one taken is left open" {
+    let abandoned = ByteBodyInput([]);
+    let group is FutureGroup<WebSocketSession> = FutureGroup();
+    let opening is async () is WebSocketSession = UpgradeOpening(abandoned).session;
+    let waiting = spawn opening();
+    group.start(waiting);
+    await group.wait();
+    await WebSocketOpeningCleanup(group: group, waiting: waiting, taken: Event()).close();
+    test.ok(abandoned.closed());
+    let kept = ByteBodyInput([]);
+    let other is FutureGroup<WebSocketSession> = FutureGroup();
+    let again is async () is WebSocketSession = UpgradeOpening(kept).session;
+    let held = spawn again();
+    other.start(held);
+    await other.wait();
+    let taken = Event();
+    taken.set();
+    await WebSocketOpeningCleanup(group: other, waiting: held, taken: taken).close();
+    test.ok(!kept.closed());
 }

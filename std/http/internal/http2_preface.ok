@@ -16,6 +16,9 @@ import "http/internal/wire_bytes" take HttpWireBytes;
 
 import "async/atomic" take Atomic;
 import "io/decorators" take InvalidReading;
+import "http/body" take ByteBodyInput;
+import "io/stream" take ByteSource;
+import "io/buffer" take ByteBuffer;
 
 // The client's side of the preface.
 object Http2ClientPreface {
@@ -205,4 +208,92 @@ hidden object Http2ServerPrefaceOperation {
         );
         peer;
     }
+}
+
+// Keeps what the preface wrote.
+hidden object PrefaceTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    PrefaceTestOutput() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    bytes() is @byte {
+        buffer.content().bytes();
+    }
+}
+
+hidden object PrefaceTesting {
+    PrefaceTesting();
+
+    magic() is @byte {
+        Utf8Encoded("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").bytes();
+    }
+
+    advertised() is Http2Settings {
+        Http2Settings(header_table: 4096, initial_window: 100000, frame_size: 20000, streams: 7);
+    }
+
+    // A SETTINGS frame of settings.
+    frame(settings is Http2Settings, client is bool) is @byte {
+        let payload = Http2SettingsWire(origin: settings, client: client).bytes();
+        Http2Frame(
+            header: Http2FrameHeader(4.byte(), 0.byte(), 0, payload.size()),
+            payload: payload
+        )
+            .bytes();
+    }
+
+    ack() is @byte {
+        Http2Frame(header: Http2FrameHeader(4.byte(), 1.byte(), 0, 0), payload: []).bytes();
+    }
+}
+
+async test "a client preface sends the magic and SETTINGS, takes the server's SETTINGS and acknowledges them" {
+    let testing = PrefaceTesting();
+    let input = ByteBodyInput(testing.frame(testing.advertised(), false));
+    let output = PrefaceTestOutput();
+    let peer = await Http2ClientPreface(input, output, Http2Settings()).settings();
+    test.is(peer.streams(), 7);
+    test.is(peer.frame_size(), 20000);
+    test.is(peer.initial_window(), 100000);
+    test.is(
+        output.bytes(),
+        testing.magic() + testing.frame(Http2Settings(), true) + testing.ack()
+    );
+}
+
+async test "a client preface without a server SETTINGS is a connection fault" {
+    let input = ByteBodyInput([]);
+    test.throws(Http2Fault) {
+        await Http2ClientPreface(input, PrefaceTestOutput(), Http2Settings()).settings();
+    };
+}
+
+async test "a server preface sends its SETTINGS first, checks the magic, and acknowledges the client's" {
+    let testing = PrefaceTesting();
+    let input = ByteBodyInput(testing.magic() + testing.frame(testing.advertised(), true));
+    let output = PrefaceTestOutput();
+    let peer = await Http2ServerPreface(input, output, Http2Settings()).settings();
+    test.is(peer.streams(), 7);
+    test.is(output.bytes(), testing.frame(Http2Settings(), false) + testing.ack());
+    let wrong = ByteBodyInput(
+        Utf8Encoded("GET / HTTP/1.1\r\n\r\nHost: x\r\n\r\n").bytes()
+    );
+    test.throws(Http2Fault) {
+        await Http2ServerPreface(wrong, PrefaceTestOutput(), Http2Settings()).settings();
+    };
+    let cut = ByteBodyInput(Utf8Encoded("PRI * HTTP").bytes());
+    test.throws(Http2Fault) {
+        await Http2ServerPreface(cut, PrefaceTestOutput(), Http2Settings()).settings();
+    };
 }

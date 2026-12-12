@@ -7,9 +7,10 @@ import "http/proxy_tunnel" take HttpProxyTunnel;
 import "http/auth" take BasicAuthorization;
 import "http/header" take Header, HeaderName;
 import "http/conversation" take HttpConversationRouting, HttpConversationConnecting,
-    HttpConversationAcquisition, Http1Conversation, HttpConversationAcquisitionDisposal;
+    HttpConversationAcquisition, Http1Conversation, HttpConversationAcquisitionDisposal,
+    HttpConversationExchange;
 import "http/selected_connection" take HttpConversationAdopting;
-import "http/endpoint" take HttpEndpointSelection, EndpointAllowing;
+import "http/endpoint" take HttpEndpointSelection, EndpointAllowing, PublicEndpoints;
 import "http/client_policy" take ClientPolicy;
 import "http/client_protocols" take HttpClientProtocols;
 import "http/version" take HttpVersion, UnsupportedHttpVersion;
@@ -27,6 +28,21 @@ import "url/value" take UrlParts;
 import "async/scope" take FutureGroup;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
+import "http/message" take Request;
+import "http/status" take Status;
+import "http/endpoint" take AllEndpoints, LoopbackEndpoints;
+import "http/client_policy" take HttpLimits, ClientTimeouts;
+import "net/tcp" take TcpListening;
+import "net/dns" take FixedResolution;
+import "net/tls" take TlsClientPolicy;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "crypto/x509/trust" take TrustedCertificates;
+import "collections/set" take Set, OrderedSet;
+import "time/clock" take SystemClock;
+import "url/value" take ParsedUrl;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
 // A routing capability is fixed for one client pool. Only the actual proxy
 // socket is locally resolved/filtered; remote origin routing belongs to proxy.
@@ -195,4 +211,78 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
         published.set();
         acquired;
     }
+}
+
+hidden object ProxyRoutingTesting {
+    ProxyRoutingTesting();
+
+    routing(proxy is string, protocols is Set<HttpVersion>) is HttpProxyRouting {
+        HttpProxyRouting(
+            proxy: ProxyPolicy(ParsedUrl(proxy).parts()),
+            resolver: FixedResolution(),
+            tls: TlsClientPolicy(TrustedCertificates()),
+            client: ClientPolicy(
+                protocols: protocols,
+                limits: HttpLimits(),
+                timeouts: ClientTimeouts(),
+                connections: 4,
+                access: LoopbackEndpoints()
+            ),
+            clock: SystemClock()
+        );
+    }
+
+    one() is Set<HttpVersion> {
+        OrderedSet([HttpVersion.http_1_1]);
+    }
+}
+
+test "a proxy routing allows a connection only to the proxy's address and refuses an HTTP/1.1-less http target" {
+    let testing = ProxyRoutingTesting();
+    let routing = testing.routing("http://127.0.0.1:3128/", testing.one());
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+        remote: IpEndpoint(IpAddress("127.0.0.1"), 3128)
+    );
+    let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
+    let target = ParsedUrl("http://origin.test/").parts();
+    test.is(routing.allowed(target, details, LoopbackEndpoints()), true);
+    test.is(routing.allowed(target, details, PublicEndpoints()), false);
+    let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+    test.throws(UnsupportedHttpVersion) {
+        testing.routing("http://127.0.0.1:3128/", two).connecting(target);
+    };
+}
+
+async test "a proxy routing connects to the proxy and forwards an http request in absolute form" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = ProxyRoutingTesting();
+    let routing = testing.routing(
+        "http://127.0.0.1:" + listener::Local::port.string() + "/",
+        testing.one()
+    );
+    let accepting is async () is TcpConnection = listener.connection;
+    let arriving = spawn accepting();
+    let acquired = await routing.connecting(ParsedUrl("http://origin.test/page").parts())
+        .acquisition();
+    let wire = await arriving;
+    defer wire.close();
+    test.is(acquired.details().version(), HttpVersion.http_1_1);
+    let sending is async (Request) is HttpConversationExchange = acquired.session().exchange;
+    let answer = spawn sending(Request(url: "http://origin.test/page"));
+    let head = Atomic("");
+    loop {
+        let chunk = await wire.input().bytes(4096);
+        last if chunk.size() == 0;
+        head.replace(head.value() + Utf8Decoded(chunk).string());
+        last if head.value().contains("\r\n\r\n");
+    }
+    test.ok(head.value().starts_with("GET http://origin.test/page HTTP/1.1\r\n"));
+    await wire.output().write(
+        Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes()
+    );
+    let exchange = await answer;
+    test.is(exchange.response()::Head::status, Status.no_content);
+    acquired.session().close();
 }
