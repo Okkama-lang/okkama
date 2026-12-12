@@ -2,7 +2,7 @@ module tally/tool v1.0.0;
 
 // tally: counts lines and words in files or in the standard input and
 // lists the most frequent words. The tool decides; main only prints.
-import "io/stdin" take Stdin, Utf8Input;
+import "io/stdin" take Stdin, Utf8Input, EndOfInput;
 import "fs/path" take Path;
 import "fs/file" take File;
 import "fs/error" take FileError;
@@ -31,7 +31,8 @@ object Disk does Sources {
     input() is @string {
         let input = Utf8Input(origin: Stdin());
         defer input.close();
-        let text = input.content();
+        // An empty input has no content to read: it counts as no lines.
+        let text = try { input.content(); } catch e is EndOfInput { ""; };
         if text.empty() { []; } else { text.chomp().split("\n"); }
     }
 }
