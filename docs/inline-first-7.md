@@ -147,7 +147,7 @@ sqlite_reply_cells native. Neither direct collection nor exact capacity there ca
 path. The complete first campaign/binaries are archived under `prototype-collect/`; the candidate was removed
 from runtime code and the final A/B, and the reply-cell native remains unchanged.
 
-All switches default OFF, cache the standard boolean parser's result once per process, and can be combined.
+All switches default ON since the owner took the allocation win (2026-12-12; `=0` turns each off), cache the standard boolean parser's result once per process, and can be combined.
 The unchanged oneshot, receiver Rc (shared with the cancel hook), cancel hook, boxed future/output and
 Rc<Reply>/handle protocol are measured explicitly. Replacing them with a reusable slot would need a broader
 cancellation/aliasing design; #1447 does not infer that removal is safe from their allocation cost alone.
@@ -288,8 +288,8 @@ per-query retained memory. Requested allocator bytes in the allocation table mea
   source/SPB/helper hashes. All builds/counts use this lane and bench.lock; no installed PGO reference.
 
 The allocation audit does not redesign publication, reusable slots, prefetch or scheduler spinning. Their
-cancellation/ownership design would require a separate approved follow-up. Defaults remain OFF pending
-coordinator quiet-window single-binary A/B (prepared/unprepared point, first row, insert/batch/scan, ladder,
+cancellation/ownership design would require a separate approved follow-up. Defaults are ON (owner, 2026-12-12); the timing is still the
+coordinator's quiet-window single-binary A/B (prepared/unprepared point, first row, insert/batch/scan, ladder,
 CPU while idle and unrelated task/tail delay); no wall-time, idle-CPU or fairness gain is claimed here.
 No commits, push, CHANGELOG, Docker, std API or execution-policy changes.
 

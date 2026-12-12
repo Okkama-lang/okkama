@@ -3692,6 +3692,8 @@ mod tests {
     fn heap_adopt_1300_matches_allocate_bytes() {
         let mut heap = Heap::new(layouts());
         assert!(ByteBlock::new(64).is_none() && !ByteBlock::is_large(64), "a small block is refused");
+        // Past the length limit: a length a 32-bit target cannot even express (wasm32, i686) is not tested there.
+        #[cfg(target_pointer_width = "64")]
         assert!(ByteBlock::new(u32::MAX as usize + 1).is_none(), "past the length limit");
         for capacity in large_lengths() {
             for used in [capacity, capacity - 3, SMALL_CLASS_LIMIT * 8 + 1, 100, 0].into_iter().filter(|&u| u <= capacity) {

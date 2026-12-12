@@ -69,7 +69,7 @@ waker/queue differences account for the small deviation from exactly six in proc
 Detailed table/limits: docs/inline-first-7.md §5.1. Reproduction: bench/blocking/README.md, audit.py,
 verify_audit.py. Final artifacts: counts.json, allocations.json, summary.json, stages.md, instructions.md,
 fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions, sparrow-allocations,
-macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults remain OFF pending the
+macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults ON (owner, 2026-12-12); still pending: the
 coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
 unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
 ## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)

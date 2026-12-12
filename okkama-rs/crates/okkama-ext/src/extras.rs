@@ -157,7 +157,9 @@ mod tests {
         let table = TABLE_OF_A_LATER_HOST.get_or_init(|| Later::new(KNOWN + 2 * P));
         assert_eq!(unsafe { attach(table.table().as_ptr()) }, OKK_OK);
         assert_eq!((revision(), size()), (Some(99), Some(KNOWN + 2 * P)));
-        assert_eq!(get::<First>().map(|f| f as usize), Some(offered as unsafe extern "C" fn() as usize));
+        // The entry the table offers, read through the accessor. Compared with the table's own word, not with
+        // `offered as usize`: Rust does not promise one address per function (on Linux the two differ).
+        assert_eq!(get::<First>().map(|f| f as usize), at(table, First::OFFSET));
         assert!(get::<Second>().is_none() && get::<Third>().is_none() && get::<Fourth>().is_none());
     }
 }

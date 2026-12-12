@@ -80,6 +80,9 @@ impl Drop for Report {
         eprintln!("allocation_stats {counts:?}");
         eprintln!("allocation_scopes {scopes:?}");
         eprintln!("sqlite_stages {stages:?}");
+        if !instructions_available() {
+            eprintln!("sqlite_instructions unavailable on this machine (column 5 of sqlite_stages is 0)");
+        }
     }
 }
 
@@ -164,18 +167,27 @@ impl Drop for Stage {
     }
 }
 
+/// The thread's retired instructions, or `None` where the OS does not give them: other systems, and macOS
+/// machines without the private counter (CI's virtual machines refuse `thread_selfcounts`).
 #[cfg(target_os = "macos")]
-fn instructions() -> u64 {
+fn counted_instructions() -> Option<u64> {
     unsafe extern "C" { fn thread_selfcounts(kind: u32, data: *mut u64, size: usize) -> i32; }
     let mut counts = [0u64; 2];
     // SAFETY: THSC_CPI writes exactly two aligned u64s into this live buffer.
-    assert_eq!(unsafe { thread_selfcounts(1, counts.as_mut_ptr(), std::mem::size_of_val(&counts)) }, 0,
-        "SQLite audit needs working thread_selfcounts(THSC_CPI)");
-    counts[0]
+    (unsafe { thread_selfcounts(1, counts.as_mut_ptr(), std::mem::size_of_val(&counts)) } == 0).then_some(counts[0])
 }
 
 #[cfg(not(target_os = "macos"))]
-fn instructions() -> u64 { 0 }
+fn counted_instructions() -> Option<u64> { None }
+
+/// Whether the stages' instruction column means anything on this machine; where it does not, it stays 0.
+pub fn instructions_available() -> bool {
+    counted_instructions().is_some()
+}
+
+fn instructions() -> u64 {
+    counted_instructions().unwrap_or(0)
+}
 
 #[cfg(test)]
 mod stage_tests {
@@ -193,6 +205,6 @@ mod stage_tests {
         drop(parent);
         assert_eq!(STAGE.with(|s| s.get().0), 0);
         #[cfg(target_os = "macos")]
-        assert!(STAGES[1][5].load(Relaxed) > 0);
+        assert!(!instructions_available() || STAGES[1][5].load(Relaxed) > 0);
     }
 }
