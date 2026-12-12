@@ -2386,6 +2386,7 @@
       "L05.collections.map-difference",
       "L05.map.float-key-fallback",
       "L05.map.int-key-order",
+      "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-signed-zero-keys",
@@ -2397,6 +2398,7 @@
       "L05.collections.map-difference",
       "L05.map.float-key-fallback",
       "L05.map.int-key-order",
+      "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-signed-zero-keys",
@@ -2409,6 +2411,7 @@
      "cases": [
       "L05.collections.map-merge",
       "L05.map.fallback-lazy",
+      "L05.map.key-cycle-through-object",
       "L05.map.literal-equivalent-object-keys",
       "L05.map.object-key",
       "L05.map.rat-keys",
@@ -2417,6 +2420,7 @@
      "mandatory_cases": [
       "L05.collections.map-merge",
       "L05.map.fallback-lazy",
+      "L05.map.key-cycle-through-object",
       "L05.map.literal-equivalent-object-keys",
       "L05.map.object-key",
       "L05.map.rat-keys",
@@ -35245,5 +35249,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "548055a2a181704b497c27aab76b1a051ff8552d1d7a7d9617253aa5988d5ae5"
+ "suite_tree_sha256": "b5b8c75f1a2cdb634068508707aea4985636f3c9d1a9c7129aab3af38001d50d"
 }
