@@ -1801,6 +1801,16 @@ impl Runtime {
                 heap::ARRAY => {
                     let repr = Repr::from_bits((header >> 9) & 3);
                     let elements = self.heap.elements(object);
+                    // #1183: a region's slots are written in place (a region reached through a field of region type):
+                    // walked every time, never indexed, summarized (no `Walked` record) or inert, and no packet over
+                    // what the walk found.
+                    if self.heap.region_shaped(object) {
+                        if measure && let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
+                        pending.extend(elements.iter().rev().map(|&e| (e, repr)));
+                        continue;
+                    }
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
                         if measure && let Some(info) = whole.as_deref_mut() {

@@ -121,6 +121,9 @@ the session's memory; older rulings live in the commits and tickets named.
 - A map builder is a `MapValue` with `building`: a walk pushes its values every time and never indexes,
   summarizes or marks it, and the walk is not plain (no packet over what `mbuilder.put` still writes, as over a
   buffer). This also closes the stale-index hole a builder had before.
+- A region, packet or lent holder (`Heap::region_shaped`) met by a walk through a field of region type (eager
+  regions: the interpreter, `SPARROW_CORE_PLAIN`) is walked every time and never indexed, summarized or inert
+  (fix of 2026-12-12, found by the region tripwire in the interpreter-only build).
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
