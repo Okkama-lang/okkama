@@ -971,7 +971,7 @@ fn position_inside(runtime: &Runtime, array: Word, index: Word) -> Result<usize,
     word::small_value(index)
         .and_then(|i| usize::try_from(i).ok())
         .filter(|&i| i < length)
-        .ok_or_else(|| "Array index out of bounds".to_string())
+        .ok_or_else(|| crate::texts::array_index(&runtime.heap, index, length as u64))
 }
 
 /// `array.removed(index)`: a copy without one element

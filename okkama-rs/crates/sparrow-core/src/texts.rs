@@ -1,8 +1,15 @@
 //! Failure texts of the checks Sparrow's executors make themselves rather than a shared helper (#1120): one text,
 //! one place, for the JIT's emitter and the interpreter alike.
 
-/// An `arr.get` (or `arr.lookup`'s caller) outside the array.
-pub(crate) const ARRAY_INDEX: &str = "Array index out of bounds";
+/// An `arr.get` (or `arr.lookup`'s caller) outside the array, with the index and the length (#1470): only the
+/// failure path makes it, so the bounds check itself stays a compare and a branch.
+#[cold]
+pub(crate) fn array_index(heap: &crate::heap::Heap, index: crate::word::Word, length: u64) -> String {
+    match heap.integer(index) {
+        crate::heap::Integer::Small(index) => okkama_runtime_core::failure::array_index_message(index, length),
+        crate::heap::Integer::Big(index) => okkama_runtime_core::failure::array_index_message(index, length),
+    }
+}
 
 /// `variant.get` of a case that is not the active one.
 pub(crate) const INACTIVE_CASE: &str = "Variant payload of an inactive case";

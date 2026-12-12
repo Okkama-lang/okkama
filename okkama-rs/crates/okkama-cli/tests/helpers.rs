@@ -1,4 +1,4 @@
-//! Every runtime helper of the Sparrow core runs in a test (H-06, #23): three
+//! Every runtime helper of the Sparrow core runs in a test (H-06, #23): four
 //! programs reach all of them, and `--stats` counts each helper call.
 mod tree;
 
@@ -39,6 +39,10 @@ fn every_runtime_helper_runs() {
     let (float, _, status) = helpers_of("float", &[]);
     assert_eq!(status, Some(1));
     seen.extend(float);
+    // #1470: a failed `confirm` reaches `trap`, now that an index out of bounds takes `index_trap`.
+    let (trapped, _, status) = helpers_of("trap", &[]);
+    assert_eq!(status, Some(1));
+    seen.extend(trapped);
     // The memory budget caps the machine stack, so this one overflows fast.
     let (overflow, _, status) = helpers_of("overflow", &["--max-memory", "64M"]);
     assert_eq!(status, Some(1));

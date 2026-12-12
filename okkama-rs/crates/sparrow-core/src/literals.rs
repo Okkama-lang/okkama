@@ -34,7 +34,7 @@ impl Literals {
         }
     }
 
-    /// A text the engine writes itself (`texts::ARRAY_INDEX`, a stub's field message, …), shared by content.
+    /// A text the engine writes itself (`texts::INACTIVE_CASE`, a stub's field message, …), shared by content.
     #[cfg_attr(not(feature = "jit"), allow(dead_code))]
     pub(crate) fn engine_text(&mut self, heap: &mut Heap, constants: &mut Vec<(Word, Repr)>, text: &str) -> Word {
         if let Some(&word) = self.texts.get(text) {

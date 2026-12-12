@@ -7,6 +7,19 @@ documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
 Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.
 
+## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
+
+Worktree p-080-1470, target t-080-1470. Rules in decisions.md (top).
+- Bounds failures name the index and the length on both engines and every path (JIT helper `index_trap`, the
+  interpreter's cold `index_trap`, `removed`/`replaced` in ops.rs, okkama-runtime-core `ops::array_get`):
+  `Array index out of bounds: index 5, length 1`; one text, `failure::array_index_message`. The check is unchanged;
+  only the failure path formats (a big index is named whole).
+- The uncaught report cuts each message at `failure::REPORT_TEXT_LIMIT` = 4096 characters with
+  `… (N more characters)` (`report_text`), in the printed report and in `Uncaught::message` alike; test reports and
+  workers get it through `describe`. The program's own `text()` is never cut.
+- `trap` helper coverage moved to tests/helpers/trap.ok (a failed `confirm`). Book §14.4 EN/RU and Bible 10.4 EN/RU
+  quote the forms; book_diagnostics.py has both 14.4 cases.
+
 ## Release 0.7.10 (2026-12-12) — release/0710
 
 The last engineering release before 0.8.0 (the first stable). Runtime and performance board (#457, #1173, #1183–#1186,

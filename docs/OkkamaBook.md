@@ -1880,7 +1880,8 @@ application context, causes, source stacks and secondary cleanup failures.
 `OKKAMA_TRACE=off` prints the failure without the source line and the stack;
 there is no separate trace flag.
 The message is the error's generated `text()`. Control characters are escaped; long strings are marked as
-truncated. Array bounds diagnostics also show `index` and `length`.
+truncated: a message longer than 4096 characters is cut there and ends with `… (N more characters)`. Array
+bounds diagnostics also show `index` and `length`: `RuntimeError: Array index out of bounds: index 5, length 1`.
 Programs that embed the runtime receive the same report as a structured
 value (Rust: `sparrow_core::run_reported` and its `Uncaught` result); the
 original failure and the `catch` rules do not change.

@@ -120,15 +120,19 @@ fn empty_array_branches_receive_the_expected_type() {
 
 #[test]
 fn invalid_indices_report_a_program_error_at_the_index_expression() {
-    for body in [
-        "let xs is @int = []; xs[0];",
-        "let xs = [1]; xs[-1];",
-        "let xs = [1]; xs[1];",
-        "let xs = [1]; xs[999999999999999999999999999999999999999999];",
-        "let xs = [1]; xs[-999999999999999999999999999999999999999999];",
+    // #1470: the failure names the index (small or big) and the length.
+    for (body, index, length) in [
+        ("let xs is @int = []; xs[0];", "0", 0),
+        ("let xs = [1]; xs[-1];", "-1", 1),
+        ("let xs = [1]; xs[1];", "1", 1),
+        ("let xs = [1, 2, 3]; xs[3];", "3", 3),
+        ("let xs = [1]; xs[999999999999999999999999999999999999999999];", "999999999999999999999999999999999999999999", 1),
+        ("let xs = [1]; xs[-999999999999999999999999999999999999999999];", "-999999999999999999999999999999999999999999", 1),
+        ("let xs = [4, 5]; let i = 7; xs[i];", "7", 2),
+        ("let xs = [1]; xs[4611686018427387904];", "4611686018427387904", 1),
     ] {
         let module = lower("", body);
-        support::assert_trap(&module, "Array index out of bounds");
+        support::assert_trap(&module, &format!("Array index out of bounds: index {index}, length {length}"));
     }
 }
 
@@ -174,7 +178,7 @@ fn fallback_is_lazy_and_propagates_errors_when_selected() {
     support::assert_value(&present, "42");
     let missing = lower(decls, "let xs is @int = []; xs[0] else Reader().fail();");
     assert!(
-        matches!(support::sparrow(&missing), support::Ending::Failure { message, .. } if message == "Array index out of bounds")
+        matches!(support::sparrow(&missing), support::Ending::Failure { message, .. } if message == "Array index out of bounds: index 0, length 0")
     );
     let fallback = lower(decls, "let xs is @int = []; xs[0] else Reader().answer();");
     support::assert_value(&fallback, "42");
