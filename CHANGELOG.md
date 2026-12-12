@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Documentation
+
+- The Rust SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) is on crates.io, published from the v0.8.0
+  tag. The extension guide and its checked fixture now depend on `okkama-ext = "0.1.1"` from crates.io; the
+  walkthrough was checked registry-only against the released Okkama 0.8.0.
+
 ## [0.8.0] — 2026-12-12
 
 Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as
