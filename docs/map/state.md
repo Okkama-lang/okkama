@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
+
+Worktree p-0710-1442, target t-0710-1442. `speculate` takes the function whose compile speculates and skips it: a
+callee that calls it back (mutual recursion) reached it, and its unit was never installed (it stayed in
+`pending`). Installed (published or placed) and pending functions were already skipped (`speculable`). New devtrace
+counter `background units emitted`. Test: `ready_callees_tests::speculation_never_emits_the_function_being_compiled`
+(pending after `compile(0)` is `[odd]` only; mutation: red).
+
+Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before → after): chain-400 400/266 →
+400/266, ownership.ok 16/12 → 16/12, 10-app 34/26 → 34/26: in these the demanded function of a cycle was already
+pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
+`SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
+
+
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
 Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,
