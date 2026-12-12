@@ -187,6 +187,7 @@ fn native(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, de
 /// An async native provider: start its request, then poll it on each wake.
 fn native_io(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, native: crate::host::NativeKey, deliver: bool) -> Step {
     use crate::host::Start;
+    let _audit = crate::sqlite_audit::enter(12);
     let started = match runtime.io.requests.get(&frame) {
         Some(&id) => {
             // A cancellation requested before the result is published counts as

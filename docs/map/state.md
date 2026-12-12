@@ -1,5 +1,78 @@
 # State (update at the end of every task)
 
+## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
+
+Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a
+worker-first allocation audit; no std/API/behaviour change. Two process switches, default ON (owner 2026-12-12:
+−4.26% allocations is the win; `=0` turns each off for A/B) and cached at first use: SPARROW_CORE_SQLITE_COMPACT_JOBS and SPARROW_CORE_SQLITE_INTEGER_WIDTH. Typed-cell/fetch/
+explicit-cleanup operations can live directly in the existing boxed job; i64 binding/row byte widths no
+longer need temporary decimal strings. Out-of-range BigInts retain formatting/budget/error order.
+Oneshot, receiver/cancel hook, native future/output, Rc<Reply>/arena handle, both awaits, first fetch,
+interrupt lifetime, worker affinity, close/settle, exact errors/autocommit and both 50 µs spins remain.
+The reply-cell vector prototype was rejected/removed: std builds flat DbPage arrays and does not call
+legacy sqlite_reply_cells. Rejected raw datasets/binaries are separate in prototype-collect and
+rejected-legacy-cells; they are not the final performance baseline.
+
+- [x] Read ticket #1447, #7 plan/code analysis, release protocol and architecture sections 12/19.
+- [x] Implement gated operation-box removal and decimal widths; reject the unused cell-reader candidate.
+- [x] Width and owned/boxed autocommit-contract mutations red; restore/touch green; ordinary/audit clippy pass.
+- [x] Normal crate tests: 668 Sparrow unit + 66 integration, 14 CLI + one extension, three allocator tests pass.
+  Five ignored; unfiltered test reports six known sandbox socket failures, excluded exactly on green rerun;
+  doc tests zero/pass. SQLite unit suite 14 pass; diagnostic feature SQLite suite also passes.
+  Optional diagnostic CLI golden-stderr tests fail seven checks on intentionally appended allocation counters;
+  this is not reported as a green feature CLI suite (tests-diagnostic-cli.log).
+- [x] Release/fat-LTO/one-codegen-unit, lockf bench.lock, compile threads=0, discard first, median7 N4/N12,
+  separate A/A/per-switch/combined campaigns: 1,260 normal instruction + 420 allocation records, whole ladder.
+- [x] SQLite std and L11.sqlite OCS on both engines, switches OFF/ON: 11/11 per setting/engine. The full-release
+  profile's other 1,809 cases are NOT_RUN (exit 1 for incomplete coverage), not a full OCS profile pass.
+- [x] t-suite 163 files / 51,334 checks on both engines; exact devtrace rows/fetch/cleanup boundaries and
+  instrumentation-OFF output; OCS validate 1,820 mandatory cases; Python syntax/generated maps/diff checks.
+- [x] Publish the stage tables and settled decisions; reconcile every raw stage/global allocator column,
+  validate complete unique sample sets, workload checksums, source/SPB/helper/binary hashes and symbol isolation.
+
+Prepared normal instructions OFF → both ON: **231,363 → 232,058 (+0.30%)**, A/A +0.85%: no point-query CPU
+win established. Job-only 233,335 (+0.85%), width-only 227,604 (−1.62%). Unprepared combined +0.76% versus
+A/A +0.95%; first-row −3.57% versus A/A −3.90% are unresolved within spread. Batch100 −2.84% (A/A +0.23%),
+scan1000 −0.90% (A/A +0.09%). Entire ladder: largest cold +0.16%, largest steady +0.07%, none >+0.5%.
+Prepared N12 lifetime footprint 19,808,832 bytes both OFF/ON; A/A 19,841,576. No RSS/time/fairness inference.
+
+Final stage table per prepared query (rows request + fetch request + cleanup). Before = both OFF, after = both
+ON in the same diagnostic binary. Rust allocation/reallocation requests and requested byte traffic exclude
+SQLite/C. Thread instruction columns use synchronous exclusive XNU THSC_CPI scopes and include profiling/
+allocator overhead; they are not slices of ordinary RUSAGE totals. No guard crosses an await. Ordinary
+builds contain no private counter call (nm checked); the two preserved binaries have separate hashes.
+Historical #7's ~157 requests/query is not the current checkout baseline.
+
+| stage / query | allocations before | after | requested bytes before | after | diagnostic instructions before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| outside stages | 88.153 | 88.139 | 3190.0 | 3198.3 | — | — |
+| parameters | 4.000 | 2.000 | 75.4 | 64.0 | 2732 | 2130 |
+| packaging | 0.097 | 0.097 | 72.7 | 72.7 | 48353 | 43594 |
+| operation box | 3.000 | 0.000 | 72.0 | 0.0 | 5023 | 0 |
+| job box | 3.000 | 3.000 | 72.0 | 96.0 | 5013 | 4986 |
+| oneshot | 2.000 | 2.000 | 848.0 | 848.0 | 3740 | 3750 |
+| receiver Rc | 2.000 | 2.000 | 80.0 | 80.0 | 3475 | 3546 |
+| cancel hook | 2.000 | 2.000 | 80.0 | 80.0 | 3326 | 3396 |
+| native future | 4.000 | 4.000 | 608.0 | 608.0 | 3715 | 3792 |
+| worker service | 11.000 | 11.000 | 499.0 | 499.0 | 14549 | 14328 |
+| reply publication | 2.000 | 2.000 | 784.0 | 784.0 | 3922 | 3927 |
+| reply readers | 9.000 | 8.000 | 235.0 | 216.0 | 36738 | 36537 |
+| driver | 9.039 | 9.043 | 345.2 | 345.4 | 44795 | 44779 |
+| output box | 2.000 | 2.000 | 736.0 | 736.0 | 3540 | 3544 |
+| reply send | 0.000 | 0.000 | 0.0 | 0.0 | 3446 | 3443 |
+
+Total Rust requests **141.291 → 135.267 (−4.26%)**, bytes **7,697.8 → 7,627.5 (−0.91%)**;
+A/A baseline 141.264 / 7,694.9. Fixed savings: three operation boxes + two parameter formatting requests
++ one reply width string. Outer job payload grows 24 B, so box traffic saves 48 B net/query. Residual/
+waker/queue differences account for the small deviation from exactly six in process medians.
+
+Detailed table/limits: docs/inline-first-7.md §5.1. Reproduction: bench/blocking/README.md, audit.py,
+verify_audit.py. Final artifacts: counts.json, allocations.json, summary.json, stages.md, instructions.md,
+fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions, sparrow-allocations,
+macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults remain OFF pending the
+coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
+unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
+
 ## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
 
 Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:

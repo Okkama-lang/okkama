@@ -84,3 +84,63 @@ Filesystem probes set TMPDIR to the lane's blocking output directory, so caller/
 the VM fs fixture use the same SamsungSSD volume. Initial system-TMPDIR native fs samples are archived
 as counts-before-fs-alignment.json and allocations-before-fs-alignment.json, and were replaced in the
 final datasets by the focused fs-aligned recovery pass. Fresh counts/allocations runs apply this automatically.
+
+
+## #1447 worker-first request/reply audit (2026-12-12)
+
+This follow-up runs in `p-0710-1447`, with **every** Cargo invocation setting
+`CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1447`. The #7 commands above
+retain their historical lane; do not use their hardcoded target for this ticket.
+Two independent process switches default ON (`=0` turns each off), use the shared boolean parser, and are cached at first use:
+
+- `SPARROW_CORE_SQLITE_COMPACT_JOBS`: typed cells requests, fetch and explicit handle cleanup capture
+  the owned operation directly in the job; the outer job box/channel/cancel hook remain.
+- `SPARROW_CORE_SQLITE_INTEGER_WIDTH`: count decimal digits for i64 bindings/row byte widths;
+  retain BigInt formatting outside i64 to preserve byte-budget/error ordering.
+
+A reply-cell-vector prototype was rejected and removed: std/db/sqlite reads flat DbPage arrays,
+not sqlite_reply_cells. Its complete first campaign is archived under prototype-collect/ and is not
+part of the final performance baseline.
+
+Normal release build, from `okkama-rs`:
+
+```sh
+CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1447 \
+lockf -k /Volumes/SamsungSSD/stuff/okkama-work/bench.lock \
+cargo build --release --offline -j 4 -p okkama-cli -p sparrow-cli --bin okkama --bin sparrow
+```
+
+From the worktree root, compile `macos-count.c` into `t-0710-1447/sqlite-audit/macos-count`, then run
+`audit.py prepare` and `audit.py counts`, each under `lockf -k .../bench.lock` and with the same
+CARGO_TARGET_DIR. `prepare` preserves the ordinary sparrow binary before the allocation build.
+It reads the external ladder fixtures (override with `--ladder PATH`), writes only inside this target,
+and saves source/SPB hashes. Six SQLite fixtures and all twelve ladder programs are measured.
+
+Next build only `sparrow-cli --bin sparrow --features sqlite-audit` in the same release profile under
+that lock; run `audit.py allocations` under the lock, then `audit.py report`. The feature implies
+allocation-stats and sparrow-core/sqlite-audit. Ordinary runtime builds contain no diagnostic hooks
+or private instruction-counter calls. `OKKAMA_SQLITE_AUDIT=1` enables the diagnostic scopes;
+allocation-stats alone continues to support the existing region/GC scopes independently.
+
+Both campaigns discard one run of each fixture/setting, shuffle seven rounds of N=4/12 with seed 1447,
+check independent SQLite checksum oracles and cross-setting output agreement, and save raw JSON and binary
+hashes. Use (median7(N12)-median7(N4))/8/repeats. `00-hello` has no repetition loop and reports cold
+median7 at N4 instead. `base2` is a separate baseline group of seven for A/A spread. No --stats/devtrace
+in normal instruction captures. No wall-time claim follows from these runs.
+
+The stage matrix columns are alloc calls, requested bytes, realloc calls, requested new bytes, frees,
+thread instructions, scope entries. Entries are exclusive synchronous scopes, restored on unwind;
+none survives an await. Driver/future scopes also capture other native calls in these fixture processes;
+constant setup cancels in the N difference, and language/GC/scheduler-wait allocations remain in row 0.
+The driver includes argument staging, frame registration/polling and frame wakers; native future creation,
+completion-output boxing and reply publication are separate rows. SQLite/C allocations are not counted.
+Requested byte traffic is not retained memory. Handle slots are arena-backed; publication does not
+necessarily allocate a distinct Rust block for each handle.
+
+Diagnostic per-stage instructions are read by XNU `thread_selfcounts(THSC_CPI)`
+([Apple ABI](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/resource_private.h)),
+so a worker's simultaneous spins cannot be charged to the VM's parameter stage. They include scope/counter
+instrumentation overhead and exclude instructions outside scopes; **do not add them up as ordinary query
+instructions or subtract them from the RUSAGE totals**. Whole-process ordinary instructions, including
+worker spins, come from the unchanged macos-count/RUSAGE_INFO_V4 helper. All switches use the same binary
+within each campaign. Counter-unavailable errors fail the campaign instead of producing invented counts.

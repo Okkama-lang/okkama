@@ -10,12 +10,14 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 TARGET=Path(os.environ.get('CARGO_TARGET_DIR','/Volumes/SamsungSSD/stuff/okkama-work/t-0710-7'))
 
+OUT=Path(os.environ.get('OKKAMA_BLOCKING_OUT',str(TARGET/'blocking')))
+
 class Counters(unittest.TestCase):
     def run_query(self, name, n, enabled=True, interpret=False):
-        with tempfile.TemporaryDirectory(dir=TARGET/'blocking') as directory:
+        with tempfile.TemporaryDirectory(dir=OUT) as directory:
             env={**os.environ,'SPARROW_CORE_COMPILE_THREADS':'0','OKKAMA_DEV':'runtime' if enabled else 'off',
                  'OKKAMA_DEV_OUT':directory,'SPARROW_CORE_INTERPRET':'1' if interpret else '0'}
-            run=subprocess.run([str(TARGET/'release/sparrow'), str(TARGET/'blocking'/f'{name}.spb'),str(n),'2'],
+            run=subprocess.run([str(TARGET/'release/sparrow'), str(OUT/f'{name}.spb'),str(n),'2'],
                                capture_output=True,text=True,env=env,timeout=60)
             self.assertEqual(run.returncode,0,run.stderr)
             path=Path(directory)/'counters.json'
