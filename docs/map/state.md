@@ -1,5 +1,49 @@
 # State (update at the end of every task)
 
+## #457 JIT code pages — feature/457 (2026-12-12)
+
+Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,
+okkama-docs/docs/design/0710-fable-architecture.md §#457 (Stage A and the Stage B prototype); one deviation below.
+
+- Stage A (always on): devtrace `functions placed`, `code memory: tail bytes`, read-only and data memory apart
+  from code; `--stats` line `machine code, committed bytes` (`code_memory::Meter`); `bench/jit-pages/`
+  (`chain.py` the 400-method chain, `pages.py` the table, README).
+- Stage B, `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
+  (`compile_ordinary`, also through `take_pending`) defines after itself up to 16 riders (static callees left lazy,
+  breadth first, ≤64 SPB instructions, 64-byte aligned) while their code fits in the room left on its last page
+  (`Meter::room`, from the allocator), then one finalization. `callees` takes only units speculation emitted
+  (completed: waited for or compiled on the VM thread); `page` also emits callees for the batch.
+- Deviation from Fable's rule 7: riders are **parked, not published**: registered (maps, ranges) with the batch,
+  published at their first call (`take_parked`) unless stale then (a lazy callee published since: compiled again
+  under an anonymous FuncId, as a stale background unit is) or background codegen is no longer allowed (a
+  budget or polling since). Publication order and timing, staleness and every published function's code stay
+  those of today; Fable's rule-4 exclusion of riders naming earlier riders is not needed.
+- `Jit` size unchanged (layout pin): the state is in `Box<Batches>` in the slot of `compile_threads`, now a byte.
+
+Counts (release build with devtrace, macOS arm64 16 KiB pages; `pages.py`, committed code bytes off → callees →
+page; instructions retired, median of 7, off → callees):
+
+| fixture | off | callees | page | riders never called (callees) | instructions |
+|---|---:|---:|---:|---:|---|
+| chain-400 (NO_INLINE) | 6 553 600 (400 fin.) | 2 195 456 (134) | 409 600 (25) | 0 | −1.4% |
+| 00-hello | 65 536 | 16 384 | 16 384 | 0 | −1.7% |
+| 06-collections | 475 136 | 344 064 | 327 680 | 1 | −0.3% |
+| 08-roles | 327 680 | 229 376 | 229 376 | 1 | −0.1% |
+| 10-app | 491 520 | 147 456 | 147 456 | 3 | 0.0% |
+| 11-ownership = bench/ownership | 245 760 | 81 920 | 65 536 | 1 | −0.4% |
+| bible/25-section | 114 688 | 81 920 | 49 152 | 0 | +0.2% |
+| startup/cli (#1404) | 1 359 872 | 1 048 576 | 1 032 192 | 11 | +0.2% |
+
+Instructions retired are of the whole process (worker included); their run-to-run spread is ±1–2% (25-section
+90.4–92.0 M off, 90.4–93.0 M callees), so no difference shows beyond noise. `functions compiled` is unchanged
+under `callees` on every fixture; `page` compiles one more on 06, 08 and 11 and
+one fewer on the CLI. Off equals v0.7.9's counters. Riders never called are units speculation compiled anyway;
+they sit in room that was committed anyway.
+
+Open: the quiet-window ladder A/B (off vs callees) by the coordinator; then the default (my proposal: `callees`)
+and whether `page` stays. Seen, not changed: speculation emits the demanded function itself when a callee calls
+it back (mutual recursion), a unit never installed.
+
 ## Release 0.7.9 — release/079 (2026-12-12)
 
 Contents:
