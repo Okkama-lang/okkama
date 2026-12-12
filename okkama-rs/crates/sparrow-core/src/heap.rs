@@ -1265,7 +1265,7 @@ impl Heap {
     pub(crate) fn inert_eligible(&self, container: Word) -> bool {
         let header = self.header_of(container);
         match kind(header) {
-            ARRAY => header & (PACKED | BUFFER) == 0 && header & (2 << 9) != 0,
+            ARRAY => header & (PACKED | BUFFER) == 0 && header & (2 << 9) != 0 && !self.region_shaped(container),
             CLOSURE => true,
             PAYLOAD => {
                 self.payload::<crate::ops::MapValue>(container).is_some_and(|map| !map.building)
@@ -1273,6 +1273,20 @@ impl Heap {
             }
             _ => false,
         }
+    }
+
+    /// #1183: is `array` (a reference array) a region, a packet or a lent holder: `[overflow, slot × REGION_SLOTS]`,
+    /// written in place? Its overflow slot holds nothing or a `RegionValue`; no value array holds either (a value
+    /// array has no unbound slot, and a `RegionValue` is never a value). A walk can meet one through a field of
+    /// region type (eagerly made regions: the interpreter, `SPARROW_CORE_PLAIN`): it is walked every time, never
+    /// indexed, summarized or inert.
+    pub(crate) fn region_shaped(&self, array: Word) -> bool {
+        let header = self.header_of(array);
+        if kind(header) != ARRAY || payload(header) as usize != 1 + crate::failures::REGION_SLOTS || header & (SHARED | TRIE) != 0 {
+            return false;
+        }
+        let overflow = self.field(array, 0);
+        overflow == 0 || self.payload::<crate::failures::RegionValue>(overflow).is_some()
     }
 
     /// Mark `object` as having a resource identity ([`IDENTITY`]).

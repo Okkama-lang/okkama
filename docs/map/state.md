@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+## #1183 fix: a region met by a walk is never indexed or inert — fix/1183-inert-region (2026-12-12)
+
+Found by #1183's debug tripwire in the interpreter-only build (`cargo test -p sparrow-core --no-default-features
+--test region_payload`, the Wave wasm job): `region_push` met an INERT region. The interpreter (and
+`SPARROW_CORE_PLAIN`) makes regions eagerly at `region.enter`; an object field of region type then holds an empty
+region array, a walk through the object's fields reached it, found an empty index and made it inert. The JIT makes
+a region at its first add, so the field held 0 there. Before #1183 the same walk cached the region's index (empty
+or not) in the table, which went stale as the region filled.
+
+Fix: `Heap::region_shaped` (an array of `1 + REGION_SLOTS` whose overflow slot is unbound or a `RegionValue`: no
+value array has either) excludes regions, packets and lent holders from `inert_eligible`, and the walk treats one
+like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
+`a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
+both and in `region_payload`.
+
 ## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
 
 Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:
