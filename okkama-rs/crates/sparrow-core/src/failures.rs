@@ -1580,7 +1580,7 @@ impl Runtime {
     }
 
     /// A Future's private regions (its cached outcome, its inputs) or a group's packet of registered Futures.
-    /// Inline in its one caller, the close's loop (#1421).
+    /// Inline in the region-close loop (#1421).
     #[inline(always)]
     fn private_regions(&self, object: Word) -> [Option<Word>; 2] {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {

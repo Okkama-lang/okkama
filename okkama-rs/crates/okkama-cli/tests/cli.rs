@@ -4384,3 +4384,56 @@ main() is int { let bad is Compared<Pricing> = panic "unused"; 0; }
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("its builtin actions: code, string; import \"compare\" take Order for order"), "{}", stderr(&output));
 }
+
+/// #1462: devices accept bytecode without a sidecar and keep compiler warnings.
+#[cfg(unix)]
+#[test]
+fn build_to_a_non_regular_output_keeps_warnings() {
+    let link = TempFile::absent("null-output.spb");
+    std::os::unix::fs::symlink("/dev/null", &link.0).unwrap();
+    for output in [std::path::Path::new("/dev/null"), link.0.as_path()] {
+        let built = run_stdin(&["build", "-", "-o", output.to_str().unwrap()],
+            b"module app; main() is int { let n = 2; for 0..n -> index { index; } }");
+        assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
+        assert!(stderr(&built).contains("warning: For loop value is undefined"), "{}", stderr(&built));
+        if output != std::path::Path::new("/dev/null") {
+            assert!(!PathBuf::from(format!("{}.map", output.display())).exists());
+        }
+    }
+}
+
+/// #1462: a refused map write neither publishes a new SPB nor overwrites an existing one.
+#[test]
+fn a_map_write_failure_leaves_the_artifact_unpublished_and_keeps_warnings() {
+    for previous in [None, Some(b"previous artifact".as_slice())] {
+        let output = TempFile::absent(if previous.is_some() { "old-map-fail.spb" } else { "new-map-fail.spb" });
+        if let Some(bytes) = previous { std::fs::write(&output.0, bytes).unwrap(); }
+        let map = PathBuf::from(format!("{}.map", output.path()));
+        std::fs::create_dir(&map).unwrap();
+        let built = run_stdin(&["build", "-", "-o", output.path()],
+            b"module app; main() is int { let n = 2; for 0..n -> index { index; } }");
+        std::fs::remove_dir(&map).unwrap();
+        assert_eq!(built.status.code(), Some(3), "{}", stderr(&built));
+        assert!(stderr(&built).contains("warning: For loop value is undefined"), "{}", stderr(&built));
+        assert!(stderr(&built).contains(&format!("cannot write `{}`", map.display())), "{}", stderr(&built));
+        assert_eq!(std::fs::read(&output.0).ok().as_deref(), previous);
+    }
+}
+
+/// #1462 / #1205: contract mode is a strict choice.
+#[test]
+fn contract_cells_switch_rejects_unreadable_values() {
+    let file = TempFile::new("contract-cells-env.ok", HELLO.as_bytes());
+    for value in [None, Some(std::ffi::OsString::from("")), Some("scan".into())] {
+        let mut command = okkama();
+        command.args(["run", file.path()]).env_remove("SPARROW_CORE_CONTRACT_CELLS");
+        if let Some(value) = value { command.env("SPARROW_CORE_CONTRACT_CELLS", value); }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    for value in ["scna", "SCAN", "scan "] {
+        let output = okkama().args(["run", file.path()]).env("SPARROW_CORE_CONTRACT_CELLS", value).output().unwrap();
+        assert!(!output.status.success());
+        assert!(stderr(&output).contains("SPARROW_CORE_CONTRACT_CELLS: expected one of scan"), "{}", stderr(&output));
+    }
+}

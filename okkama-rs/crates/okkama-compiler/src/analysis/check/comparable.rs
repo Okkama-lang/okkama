@@ -260,7 +260,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Taking a bound CAS action must carry the same obligation: its eventual call can erase the receiver.
+    /// Calling or taking a bound CAS action requires comparable payloads; a bound action can erase the receiver.
     pub(super) fn check_atomic_comparison(&mut self, object: crate::analysis::ty::ObjectId, args: &[Ty], name: &str, span: Span) {
         let info = &self.reg.objects[object.0];
         if name == "compare_and_replace" && info.name == "Atomic"

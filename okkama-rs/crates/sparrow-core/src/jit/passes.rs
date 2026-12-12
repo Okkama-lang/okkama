@@ -10,8 +10,14 @@ use std::cell::{Cell, RefCell};
 
 thread_local! {
     /// The passes running on this thread: the pass, its first count and the counts of its finished children.
-    static RUNNING: RefCell<Vec<(Pass, u64, u64)>> = const { RefCell::new(Vec::new()) };
+    static RUNNING: RefCell<Vec<PassCount>> = const { RefCell::new(Vec::new()) };
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
+}
+
+struct PassCount {
+    pass: Pass,
+    start: Option<u64>,
+    children: Option<u64>,
 }
 
 struct Counting;
@@ -21,23 +27,30 @@ struct Running;
 
 impl Profiler for Counting {
     fn start_pass(&self, pass: Pass) -> Box<dyn Any> {
-        let start = okkama_devtrace::instructions::retired().unwrap_or(0);
-        RUNNING.with(|running| running.borrow_mut().push((pass, start, 0)));
+        let start = okkama_devtrace::instructions::retired();
+        RUNNING.with(|running| running.borrow_mut().push(PassCount { pass, start, children: Some(0) }));
         Box::new(Running)
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let end = okkama_devtrace::instructions::retired().unwrap_or(0);
+        let end = okkama_devtrace::instructions::retired();
         RUNNING.with(|running| {
             let mut running = running.borrow_mut();
-            let Some((pass, start, children)) = running.pop() else { return };
-            let total = end.saturating_sub(start);
+            let Some(PassCount { pass, start, children }) = running.pop() else { return };
+            let total = interval(start, end, Some(0));
             if let Some(parent) = running.last_mut() {
-                parent.2 += total;
+                parent.children = parent.children.zip(total).and_then(|(children, total)| children.checked_add(total));
             }
-            okkama_devtrace::count("jit", &format!("codegen pass: {}", pass.description()), total.saturating_sub(children));
+            let phase = format!("codegen pass: {}", pass.description());
+            if let Some(count) = interval(start, end, children) {
+                okkama_devtrace::count("jit", &phase, count);
+            } else {
+                okkama_devtrace::event("jit", "instruction counter unavailable", &[
+                    ("phase", phase), ("instructions", "no counter".into()),
+                ]);
+            }
         });
     }
 }
@@ -48,5 +61,24 @@ pub(super) fn install() {
     if GATE.on() && !INSTALLED.with(Cell::get) {
         INSTALLED.with(|installed| installed.set(true));
         drop(cranelift_codegen::timing::set_thread_profiler(Box::new(Counting)));
+    }
+}
+
+/// Exclusive instructions, only when both reads and every child's count are available.
+fn interval(start: Option<u64>, end: Option<u64>, children: Option<u64>) -> Option<u64> {
+    end?.checked_sub(start?)?.checked_sub(children?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_missing_counter_is_not_zero_work() {
+        assert_eq!(super::interval(Some(10), Some(30), Some(5)), Some(15));
+        assert_eq!(super::interval(Some(10), Some(10), Some(0)), Some(0));
+        assert_eq!(super::interval(None, Some(30), Some(0)), None);
+        assert_eq!(super::interval(Some(10), None, Some(0)), None);
+        assert_eq!(super::interval(Some(10), Some(30), None), None);
+        assert_eq!(super::interval(Some(30), Some(10), Some(0)), None);
+        assert_eq!(super::interval(Some(10), Some(30), Some(21)), None);
     }
 }

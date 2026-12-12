@@ -1,5 +1,45 @@
 # State (update at the end of every task)
 
+## #1459 / #1462 — feature/1459-1462 (2026-12-12, implementation ready; unrestricted acceptance blocked)
+
+Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; measurements do not apply.
+- Session merges retain old stub sites and match fresh occurrences, preserving multiple stubs on one line.
+  The REPL warns after a successful load; a new input warns even when its file/line matches an earlier cell.
+- Map-key refusal names variants. All listed comments, LSP help and the SDK type-name inventory are reviewed
+  and updated; micro inventory is 70 language programs and 709 std/builtin programs.
+- Build skips source maps for existing non-regular outputs (following symlinks), writes maps before SPB files,
+  and retains compiler warnings on I/O failures. Contract-cell choices propagate env-switch errors.
+- Pass profiling preserves unavailable counters, including missing child intervals, and emits `no counter`
+  instead of recording zero work.
+- `ocs coverage` regenerated both coverage files. `coverage --check` checks freshness independently of known
+  gaps and runs in `tools/test-python.sh`; regressions cover stale/missing files and changed inputs.
+- Eight mutations (session sites, REPL warnings, device maps, map-before-SPB order, contract choice errors,
+  missing pass counters, map-key wording, coverage freshness) each failed assertions; sources restored and
+  touched, focused tests green. The non-Unicode contract value has a direct subprocess unit test too.
+- Final offline Clippy, all targets, -D warnings, six touched crates: PASS. Release build of okkama, sparrow
+  and blade under the shared lock: PASS; release reproductions of REPL on both engines, /dev/null warnings
+  and a bad contract choice: PASS. `t/`: 163 files / 51,334 checks per config, JIT + interpreter, PASS.
+- Required offline `cargo test --no-fail-fast` on all six crates completed (132 targets): 2671 passed,
+  35 failed, 9 ignored. Eleven initial Blade failures needed prebuilt blade-cli/okkama-cli; after building
+  all three debug binaries, the four affected Blade targets were repeated and nine failures cleared.
+  The remaining 26 failures in nine targets are environmental: loopback bind (including the signals tests'
+  poisoned port lock), denied `ps`, denied `time -l` / `sysctl kern.clockrate`, no controlling terminal.
+  All new regression tests passed; the slow runaway-budget test also finished and passed.
+- OCS full-release: JIT and interpreter each 1818 PASS / 5 BLOCKED (loopback TCP/TLS), zero FAIL/TIMEOUT.
+  The initial JIT report's adapter-info build probe had exit 101; subsequent case probes built successfully.
+  Final JIT repeat: same 1818 PASS / 5 BLOCKED, zero FAIL/TIMEOUT, adapter build_exit 0 (as on interpreter).
+- Python tooling: all 18 test files PASS. `ocs validate`: 1823 cases, PASS. Notices, maps and diff whitespace
+  checks PASS. The regenerated coverage still shows 1127 existing aspect gaps / 360 uncovered mandatory
+  contracts; freshness checking does not hide incompleteness.
+- Outside-sandbox retries of Blade, affected Rust crates and an OCS TCP case were rejected with
+  `approval request failed`. Full host acceptance needs an unrestricted rerun; no implementation work is
+  known to remain within these tickets. Logs and the complete changed-file list: t-0710-1459/verification/.
+- Separate defect (not changed): a non-Unicode process environment value panics in
+  `okkama-runtime-core/src/host.rs:24` (`std::env::vars`) before CLI runtime construction reaches switch checks.
+  Repro on `module app; main() is int { 0; }`: Python `e = os.environb.copy();
+  e[b"SPARROW_CORE_CONTRACT_CELLS"] = b"\xff"; subprocess.run([...], env=e)`.
+  The strict contract checker itself rejects this value, covered by its subprocess unit test.
+
 ## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
 
 Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).

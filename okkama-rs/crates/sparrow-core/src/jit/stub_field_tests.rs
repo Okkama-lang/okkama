@@ -230,5 +230,5 @@ fn the_stub_of_a_bool_field_reads_as_true() {
 #[test]
 fn an_object_with_a_field_not_bound_is_no_map_key() {
     let message = run(8).expect_err("refused");
-    assert!(message.contains("map key must be"), "{message}");
+    assert!(message.contains("map key must be a scalar, enum, variant, string or value object"), "{message}");
 }

@@ -783,10 +783,8 @@ mod tests {
         assert!(current.ends_with(&format!("tree {inputs}\n{every}\noutput {output}\n")), "{current}");
     }
 
-    /// #1087: with no import directory and no build variable, the stamp is the
-    /// one #1080 wrote, so an output it stamped is not built again for
-    /// nothing; each import directory and build variable is a line of its own,
-    /// in the order `okkama env` gives.
+    /// #1087: stamp format 3 (#1406) records each import directory and build variable on its own line,
+    /// in the order `okkama env` gives; without them it still records the tree and mapped inputs.
     #[test]
     fn a_stamp_names_import_directories_and_build_variables_in_order() {
         let temp = Temp::new("imports");

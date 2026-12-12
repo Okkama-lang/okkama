@@ -430,7 +430,7 @@ impl Runtime {
         if self.is_key(word, kind, ty) {
             Ok(self.key(word, kind, ty))
         } else {
-            Err("map key must be a scalar, enum, string or value object".into())
+            Err("map key must be a scalar, enum, variant, string or value object".into())
         }
     }
 
@@ -1218,8 +1218,7 @@ pub(crate) fn is_once_slot(name: &str) -> bool {
 
 // ---- the helper ----
 
-/// Positional builder entry points. Keep the generic path on the same
-/// implementation, including spare payloads and external-byte accounting.
+/// Positional `builder.new` entry point; shares `builder_new` and its accounting with the generic path.
 #[inline(never)]
 pub extern "C" fn rt_builder_new(ctx: *mut Ctx, repr: u64) -> Word {
     let frame = crate::runtime::frame_pointer!();
@@ -1637,7 +1636,7 @@ fn exec_outcome(runtime: &mut Runtime, ctx: &mut Ctx, frame: u64, outcome: Outco
 }
 
 /// The words of an instruction's uses, in the order the call site recorded
-/// them (the instruction's visit order, a register used twice twice).
+/// them (the instruction's visit order, with one word per occurrence of a register).
 pub(crate) struct Operands<'a> {
     registers: &'a [okkama_sparrow::Register],
     words: &'a [Word],

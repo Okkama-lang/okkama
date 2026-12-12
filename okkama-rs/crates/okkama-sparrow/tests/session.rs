@@ -100,3 +100,17 @@ fn a_repeated_new_name_is_refused_by_the_merge_that_brings_it() {
     assert_eq!(once.handles, ["h"]);
     assert_eq!(extend(&once, &single).unwrap(), once);
 }
+
+/// #1459: sites survive recompilation, including old cells absent from the fresh program.
+#[test]
+fn an_extension_keeps_old_stub_sites_and_adds_new_ones_once() {
+    let mut published = program(PUBLISHED);
+    let old = okkama_sparrow::Unimplemented { file: "old cell".into(), line: 2 };
+    let new = okkama_sparrow::Unimplemented { file: "new cell".into(), line: 7 };
+    published.unimplemented.push(old.clone());
+    let mut fresh = program(FRESH);
+    fresh.unimplemented.extend([new.clone(), new.clone()]);
+    let merged = extend(&published, &fresh).unwrap();
+    assert_eq!(merged.unimplemented, [old, new.clone(), new]);
+    assert_eq!(extend(&merged, &fresh).unwrap(), merged);
+}
