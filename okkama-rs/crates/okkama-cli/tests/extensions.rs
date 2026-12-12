@@ -100,7 +100,7 @@ fn a_hard_link_to_an_attached_library_is_not_attached_again() {
     let output = tree::okkama().args(["run", "--ext"]).arg(&hard).arg("--ext").arg(library).arg(sample("attached.ok"))
         .env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "attach calls 1 size 8 revision 0\n");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision 1\n"));
     let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap();
     assert_eq!(events.matches("\"extension attach\"").count(), 1, "{events}");
     assert!(events.contains("\"revision\":\"1\"") && events.contains("attach-hard.so"), "{events}");
