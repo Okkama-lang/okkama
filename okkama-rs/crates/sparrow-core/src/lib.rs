@@ -58,6 +58,7 @@ pub(crate) mod host;
 pub mod io;
 pub mod intrinsics;
 mod interp;
+mod literals;
 #[cfg(feature = "jit")]
 pub mod jit;
 pub mod natives;

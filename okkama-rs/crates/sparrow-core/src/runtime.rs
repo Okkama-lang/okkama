@@ -206,6 +206,9 @@ pub struct Runtime {
     /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
     /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
     pub emulated_workers: bool,
+    /// #1222: the word of each program literal already made, by its instruction, and of each engine text, by
+    /// content (`literals`); every word there is also in `constants`.
+    pub(crate) literals: Box<crate::literals::Literals>,
 }
 
 /// Budget state of the current run.
@@ -520,6 +523,7 @@ impl Runtime {
             result_pins: Vec::new(),
             channel_packets: Default::default(),
             failed_tasks: Default::default(),
+            literals: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -1768,7 +1772,7 @@ mod layout_tests {
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5944;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6272;
+    const PINNED_SIZE: usize = 6280;
 }
 
 #[cfg(test)]

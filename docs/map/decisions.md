@@ -18,6 +18,20 @@ the session's memory; older rulings live in the commits and tickets named.
 - Board: a ticket done, verified locally and merged into the pool moves to In Testing; Done only after the batch
   run is green. Never close a ticket to tidy the board.
 
+## Literals: one heap value per program instruction per runtime (#1222, 2026-12-12; design Fable, 0710-fable-architecture.md)
+
+- A string or big-integer literal is one word per runtime, keyed by the `(function, pc)` of its `const` (or
+  `trap`) instruction: `sparrow-core/src/literals.rs`, field `Runtime::literals` (boxed, cold end). Every inline
+  site (the key inside `inline_call` is the callee's), closure entry and re-emitted background unit takes it; the
+  interpreter's `make_plan` uses the same table. The engine's own failure texts (`ARRAY_INDEX`, `INACTIVE_CASE`,
+  `UNREACHABLE`, a stub's field message) are shared by content (std keyed hash, #1103).
+- Roots unchanged: a word is pushed to `constants` once, when made; the table is a lookup, never scanned. Sharing is
+  safe because one word already served every run of a site (no write through a literal; strings and big integers
+  have no identity).
+- Not equal counts by design: the JIT still makes the literals of code it compiles but never runs (an inlined callee
+  on a cold branch, a closure entry compiled ahead) and its engine texts ahead; the interpreter only those of the
+  functions it calls. The bound is the number of distinct literals, not of sites.
+
 ## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
 
 - A private role behind a public value with a documented `==` gets a hidden closed form in
