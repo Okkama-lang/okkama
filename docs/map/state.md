@@ -1,5 +1,22 @@
 # State (update at the end of every task)
 
+## #1184 float groups — feature/1184 (2026-12-12)
+
+Worktree p-0710-1184, target t-0710-1184 (base build t-0710-1184-base, worktree p-0710-1184-base: remove after
+merge), branch feature/1184 from release/0710. Design: Fable §7 + CP0 verdict (okkama-docs/docs/design/
+0710-1184-cp0.md). Code: `sparrow-core/src/jit/float_group.rs`, hooks in the float arms of `jit.rs`.
+
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks` (default `0`), `SPARROW_CORE_FLOAT_REPLAY=calls|ops` (default `calls`).
+- Instructions retired (release builds, median of 5 after one discarded, `SPARROW_CORE_COMPILE_THREADS=0`), steady
+  per repetition (N=12 − N=4)/8: 03-float 76.93M; `sinks`+`calls` −21.6%, `sinks`+`ops` −37.5%, `all` +3.5%; cold
+  −11.6% / −19.8%. Micro `float` −4.6% / −2.2% per iteration, inside its spread (a group of 2: one test saved).
+  Every other ladder program has no float group (devtrace) and identical code; its spread is ±0.35%.
+- Code: Mandel.escape 1324 B → 1332 B (`calls`, frame 80 → 128: inputs live across the replay's calls are spilled
+  and reloaded in the hot loop) or 1412 B (`ops`, frame 80, no spill; the extra bytes are cold). Bench.run 1156 →
+  1144 / 1184. Switch at `0`: ladder machine code equal to the base (addresses masked).
+- Open: Fable's ruling on the replay form and the default; the quiet-window A/B (03-float and micro `float`, whole
+  ladder) under `0`, `sinks`+`calls`, `sinks`+`ops`.
+
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
 Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,

@@ -7,6 +7,20 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7 + CP0 verdict, implementer)
+
+- A group: a straight run (no leader after its first instruction) of float.add/sub/mul/div, float.neg/abs, move,
+  const, float.cmp; 2..16 checked operations; it ends at its last checked operation. Off in functions with
+  handlers, async bodies, plain code. An inlined callee groups (no handlers; the caller's handler sees only the
+  caller's registers).
+- The sink rule lives only in `jit/float_group.rs::float_sinks` (divisor, comparison, live-after, unused). Note for
+  review: the unused rule alone ("a result no later checked operation carries") already implies the lemma; the other
+  three only add tests.
+- Every replay block is cold by hand; failure text, pc, trace and handler are those of the per-operation check.
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `0` (the verdict's default rule failed on Mandel.escape's code
+  size); `SPARROW_CORE_FLOAT_REPLAY=calls|ops`, default `calls` (Fable's form), `ops` an experiment for the CP1
+  ruling. The quiet-window A/B and Fable decide both defaults.
+
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
