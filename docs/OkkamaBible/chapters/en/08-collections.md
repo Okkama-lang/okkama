@@ -70,7 +70,9 @@ Arrays compare deeply: two arrays are equal when they have the same length
 and equal elements in the same order. Maps compare by keys and values,
 ranges by their bounds and kind, objects by type and *all* fields. Comparing
 values of different categories is an error, not `false` — the same rule as
-`1 == 1.0` in Chapter 5.
+`1 == 1.0` in Chapter 5. Values of a role type do not compare, and neither
+does a collection that holds them; `contains`, `index_of` and array `-`
+follow the same rule (Section 4.7).
 
 ## 8.2 Functional operations
 
@@ -110,13 +112,18 @@ string `"apple"`; `[apple: 5]` would use the value of a variable named
 turn a variable into a string or the other way round.
 
 Keys are scalar values — integers, strings, booleans and the other scalar
-categories, except `byte` and `any` — or value objects. A `rat` key is its
-exact value: `rat(1, 2)` and `2 / 4` are one key (since 0.4.2). Value objects
-are objects whose fields are all scalars, enums or such objects, with no
-`destroy`. Because objects are
+categories, except `byte` and `any` — enums, variants and value objects. A
+`rat` key is its exact value: `rat(1, 2)` and `2 / 4` are one key (since
+0.4.2). A variant is a key when every payload of every case is a key type,
+recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
+and a variant with an array in any case's payload cannot key one, not even
+through a case without a payload (issue #289, since 0.7.9). Value objects
+are objects whose fields are all scalars (`byte` included), enums, such
+variants or such objects, with no `destroy` and no caps. Because objects are
 immutable, an object key is its fields: two equal cards are one key, exactly
 as `==` says. The map keeps its keys **in sorted order** — objects field by
-field in declaration order. `keys()` and
+field in declaration order, variants by case in declaration order and then by
+payload. `keys()` and
 `values()` return arrays in that order, and every functional operation visits
 entries in it. Iteration order therefore never depends on hashing, insertion
 history or the memory layout of a run: the same program prints the same output
@@ -137,8 +144,11 @@ Okkama treats a repeated key in a literal as the mistake it nearly always is
 95]`.
 
 A lookup of a missing key is a runtime failure unless it has a fallback:
-`stock["kiwi"] else 0`. `has(key)` asks without looking up, and a `Maybe` is
-one `if` away when an action wants to return absence (Chapter 7).
+`stock["kiwi"] else 0`. The fallback may also fail in the program's own
+terms, `stock[name] else throw Shop.unknown(name)`, and an index takes the
+same forms (issue #1267, Section 10.6). `has(key)` asks without looking up,
+and a `Maybe` is one `if` away when an action wants to return absence
+(Chapter 7).
 
 A generic object can key a map by its own type parameter:
 `object Index<T> { has entries is %T:int; … }`. Such a `T` is a *key
@@ -184,9 +194,17 @@ The language's answer today has three parts.
    explicit mutable container, which the compiler keeps out of async actions
    and object fields (issue #152).
 
-Use `+` and `-` to append array elements or set and remove map entries: `items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear": 0]`. A concatenation chain costs the size of its result. Inside `reduce`, a block that returns only `acc` or `acc + [item]` appends in amortized constant time; earlier observable values remain unchanged.
+Use `+` and `-` to append array elements or set and remove map entries:
+`items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear":
+0]`. Array `a - b` keeps the elements of `a` that equal no element of `b`, in
+their order, so `[3, 1, 2, 1] - [1]` is `[3, 2]`; map `m - n` removes the
+keys of `n`, whatever their values, and a key `m` does not have changes
+nothing. The operands keep their elements, as everywhere. Both work in a
+module constant too, `const REST = [1, 2] - [2];` (issue #1437, Chapter 19).
 
-One idiom still copies: it builds a new array with `map` at each step. Repeating it to grow a collection gives quadratic total work:
+One idiom rebuilds the whole array: it makes a new array with `map` at each
+step, and each step visits every element, so growing a collection this way
+does quadratic total work:
 
 ```okkama
 let following = (0..old.size() + 1).map() -> index {
@@ -423,7 +441,8 @@ mutable collection beside them to fall back on.
 
 ## 8.13 Limits
 
-- **What still copies.** The `map()` idiom and `a + b` of two large arrays cost the full result.
-- **A large map’s first update costs a copy.** Subsequent updates can be cheaper; do not assume every update has the same cost.
+- **Growing with `map` is quadratic.** The `map()` idiom of Section 8.5
+  visits every element at each step; grow with `+`, `reduce` or a library
+  collection instead.
 - **`ordering()` needs `import "compare" take Comparing;`**, even for
   numbers and strings; the compiler names the missing import (issue #233).

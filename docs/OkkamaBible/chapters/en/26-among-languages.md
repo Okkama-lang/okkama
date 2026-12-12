@@ -119,8 +119,8 @@ line, through ML: enums with payloads and `match` (Chapter 16), `Maybe`,
 roles that resemble type classes with declared instances (Section 14.10).
 
 Two differences matter. Haskell infers types across a whole program, while
-Okkama infers only inside bodies and asks for every declaration to be
-annotated (Section 4.5). And Haskell is lazy by default: an expression is
+Okkama infers only inside bodies and asks for the parameters and the result
+of every action to be annotated (Section 4.5). And Haskell is lazy by default: an expression is
 evaluated when its value is needed, which makes some programs elegant and
 the cost and the order of evaluation harder to see. Okkama is strict, and
 its order of evaluation is fixed and written down (Section 9.7). Haskell's
@@ -142,8 +142,8 @@ program wants them. Its integers have a fixed width and wrap on overflow
 OCaml shows that an expression-oriented, immutable-by-default language with
 algebraic data types can be fast and practical. It keeps the escape
 hatches, mutable fields and classes, that Okkama removed. Its recursive
-variants and nested patterns came to Okkama in 0.7.1; its literal patterns
-and guards have not (Section 27.2).
+variants and nested patterns came to Okkama in 0.7.1, and its literal
+patterns and guards in 0.7.9 (Sections 16.3, 27.2).
 
 ## 26.8 Python
 
@@ -426,6 +426,6 @@ Three things stand out.
   shows.
 - **Maturity is the largest difference.** Every language in the table has
   libraries, tools, books and production systems built over years or
-  decades. Okkama has a conformance suite, a standard library being
-  rewritten, and this book. A comparison of designs is only half of a
+  decades. Okkama has a conformance suite, a standard library reviewed
+  once, module by module (Chapter 22), and this book. A comparison of designs is only half of a
   comparison of languages.

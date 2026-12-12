@@ -20,7 +20,8 @@ it (§11.5).
 and cannot be async (§18.1).
 
 **any** — The top type. A value put into `any` becomes an opaque box: it can
-be stored and passed on, but not narrowed back to what it was (§4.6).
+be stored and passed on, but not narrowed back to what it was, and it does
+not compare with `==` (§4.6, §4.7).
 
 **async action** — An action declared `async`. Calling it returns a
 `Future<T>`, and only an async action can `await` (§20.1).
@@ -127,6 +128,10 @@ most once and keeps its outcome. Its value is reached only through `await`
 **generic parameter** — A type parameter of an object, role or enum, such as
 the `T` of `Box<T>`, inferred at construction (§17.1).
 
+**guard** — `if` and a condition after the patterns of a `match` case,
+`case Shape.circle(r) if r > 10`: the case is taken only when the condition
+holds, and a guarded case never counts toward exhaustiveness (§16.3).
+
 **has** — The keyword that declares fields: `has given, family is string;`
 (§12.2).
 
@@ -201,7 +206,8 @@ its object. It is allowed only for types with successor actions (§13.7).
 bodies, that objects implement with `does` (§14.1).
 
 **role reference** — A value typed by a role. Only the role's actions are
-reachable through it, and nothing casts it back to the object (§14.3).
+reachable through it, nothing casts it back to the object, and it does not
+compare with `==` (§14.3, §4.7).
 
 **runtime error** — A defect found while the program runs, such as an index
 out of range or an unbound field. It cannot be caught, and it ends the run
@@ -224,6 +230,10 @@ import, such as `std.io.stdout.Stdout()` (§19.2).
 
 **structured await** — The rule that cancelling a task cancels the future it
 is awaiting, if it started it, and waits for that future's cleanup (§20.5).
+
+**stub** — The statement `...`, standing for code not written yet. The rest
+of the program is checked as usual, every launch first warns of each stub on
+standard error, and reaching one is a panic (§10.4).
 
 **successor** — An action declared `is ^T` that returns a new object: fields
 staged with `^field = value` are replaced, and the rest are copied from the

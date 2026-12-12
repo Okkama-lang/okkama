@@ -112,6 +112,15 @@ enum Stage = (draft, paid(amount is int), shipped(carrier is string, tracking is
   существует: у `draft` вернуть было бы нечего. Прочитать поле можно только
   образцом, который сначала установил вариант.
 - Равенство сравнивает перечисление, вариант и данные, поле за полем.
+  С явным конструктором (с 0.7.9) `==` и `!=` следуют ему: `stage ==
+  Stage.draft` сравнивает только вариант, а `stage == Stage.paid(4250)` —
+  вариант, а затем поля этого варианта. Поэтому данные, которые не
+  сравниваются, например роль, мешают только тому сравнению, которое до них
+  дошло бы: если среди вариантов есть `accepted(payment is Pricing)`, то
+  `x == Payment.pending` законно, а `x == y` между двумя значениями
+  `Payment` отвергается, `Cannot compare Payment and Payment:
+  Payment.accepted(payment) → Pricing is a role`. Привязка, константа или
+  вызов конструктором не считаются.
 
 Перечисление с вариантами может быть обобщённым:
 
@@ -192,9 +201,9 @@ let state = match stage {
 
 ```okkama
 match order {
-    case Order.paid(amount) if amount > 1000 { review(order); }
-    case Order.paid(amount) { ship(order); }
-    case Order.draft { hold(order); }
+    case Order.paid(amount) if amount > 1000 { desk.review(order); }
+    case Order.paid(amount) { desk.ship(order); }
+    case Order.draft { desk.hold(order); }
 }
 ```
 
@@ -321,13 +330,13 @@ pattern`), как и вложенная ветвь, которую уже пок
 `case образец: значение;`. С ней весь `match` — одно выражение:
 
 ```okkama
-let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; };
+let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };
 ```
 
 - Короткая ветка — образец, двоеточие, значение и точка с запятой. Значением
-  может быть и `throw`: `case Reading.none: throw Missing.reading;`. Блочные и
+  может быть и `throw`: `case Reading.missing: throw Missing.reading;`. Блочные и
   короткие ветки смешиваются в одном `match`.
 - `case _` покрывает неназванные варианты; это другое написание `else`, и оно
   принимает обе формы, тогда как `else` всегда принимает блок.
@@ -373,7 +382,9 @@ an `else` branch``. До 0.6.0 у тех же выборов была своя �
 изменение бизнеса, и каждое место, обрабатывающее стадии, стоит пересмотреть.
 Хранилище не принадлежит сервису, который им пользуется, а фейк в тесте — ещё
 одно хранилище (глава 15). Роль нельзя разобрать сопоставлением, потому что
-приведения вниз нет (глава 14). Перечисление нельзя расширить, потому что его
+приведения вниз нет (глава 14): образец варианта на значении роли
+отвергается, `Variant pattern Kind.sq(s) cannot take apart a value of role
+type Shape; match on a value of the enum type Kind`. Перечисление нельзя расширить, потому что его
 объявление — полный список. Каждое из этих свойств и делает другой выбор хуже.
 
 Запечатанные интерфейсы Java занимают промежуточное место: закрытый список
@@ -509,4 +520,4 @@ Okkama берёт у Pascal замкнутое множество без пор�
 
 - забытый вариант — ошибка компиляции, а не сюрприз во время исполнения;
 - значение нельзя прочитать через чужой вариант;
-- равенство точное, и два перечисления нельзя сравнить по ошибке;
+- равенство точное, и два перечисления нельзя сравнить по ошибке.

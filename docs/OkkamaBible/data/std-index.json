@@ -1,5 +1,5 @@
 {
- "version": "okkama 0.7.4",
+ "version": "okkama 0.8.0",
  "areas": {
   "archive": [
    [
@@ -304,7 +304,7 @@
    ],
    [
     "crypto/key_format",
-    "Keys in PEM files: PKCS#8 `PRIVATE KEY` and SubjectPublicKeyInfo `PUBLIC KEY`."
+    "Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8 equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`."
    ],
    [
     "crypto/nonce",

@@ -252,8 +252,8 @@ answer, letting everything else go up.
 {{example:25-refusals}}
 
 The teller turns refusals into a reply because replying is its job. A
-`Program` failure such as a broken invariant, or a refusal from some other
-module, passes through the `catch` untouched, because the clause names
+panic such as a broken invariant, or a refusal from some other module,
+passes through the `catch` untouched, because the clause names
 `Refusal` and nothing else. A `catch` can also name a single case and bind
 its payload, `catch Refusal.insufficient(balance, amount) { … }`, which is
 how a caller answers one refusal and leaves the rest to someone else.
@@ -261,7 +261,7 @@ how a caller answers one refusal and leaves the rest to someone else.
 Two antipatterns are on the other side of this rule. One is the catch-all:
 catching every failure to keep a loop running, which also catches the
 failures that mean the program is broken. Okkama makes it hard: a typed
-`catch` names a type, and panics and program failures are not typed throws
+`catch` names a type, and panics and runtime errors are not typed throws
 at all, so they cannot be caught as one (Chapter 10). The other is the
 refusal that is not a refusal: an action that returns a default when it
 cannot do its work. When absence is a legitimate answer, the language has a
@@ -555,7 +555,7 @@ program worse, and the reasons Okkama code avoids them.
   value, `Report(Section(Table(Rows(Source(...)))))`, where each layer adds
   no behaviour. The standard library's review rejected exactly this shape
   (Chapter 22): one object that knows how to answer, with its parts as named
-  arguments, reads better and runs faster.
+  arguments, reads better.
 - **The god object.** One object that holds every dependency of a program
   and offers an action for every operation. Composition through roles
   splits it naturally: an object for each responsibility, wired together

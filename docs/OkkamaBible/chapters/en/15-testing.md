@@ -62,7 +62,9 @@ not imported and does not exist outside a test:
 
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
-  language's structural equality, deep through collections and objects;
+  language's structural equality, deep through collections and objects,
+  with its limits: a value that holds a role, a cap or `any` is refused at
+  compile time, as `==` refuses it (Section 4.7);
 - `test.close(actual, expected, tolerance)` compares two floats: they pass
   when equal or no further apart than the tolerance, and a NaN is never
   close;
@@ -160,6 +162,11 @@ implementation.
   are evaluated for each `Role.fake()`.
 - It may stage successors with `^field`, like an object's successor
   (§15.5).
+- An action of a fake, like a test body, may be a stub `...` (Section
+  10.4) while it is not written yet. `okkama run -t` lists its line among
+  the `unimplemented at` warnings before the tests start, and a test that
+  reaches it fails with the panic while the other tests still run. A normal
+  run skips fakes and tests, so their stubs do not warn there.
 
 `Role.fake()` works only in test mode. Anywhere else the compiler rejects
 it:
@@ -344,9 +351,10 @@ running test:
 - **`testing/generation`**: generators for booleans, integers, finite
   floats, choices from a list, filtered values and sequences, each with
   its own shrinking.
-- **`testing/snapshot`**: compares text with a stored file. Checking and
-  updating snapshots are separate commands, so a test run never rewrites
-  its own expectations.
+- **`testing/snapshot`**: compares text with a stored file. Checking
+  (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
+  separate objects, and a missing snapshot fails the check, so a test run
+  never rewrites its own expectations.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at
@@ -429,9 +437,10 @@ production, by passing a different object that does the role.
 
 ## 15.11 What does not work yet
 
-- TAP is not a report format, and a per-test deadline needs `--workers`:
-  a test running in the runner's own process cannot be stopped from outside
-  (#339, #938).
+- TAP is not a report format of the command line, only of `testing/report`,
+  and a per-test deadline needs `--workers`: a test running in the runner's
+  own process cannot be stopped from outside. The runner of #339 and #938
+  was built with these limits, and no open issue plans to lift them.
 
 Until 0.4.1, a successor passed to `test.is` crashed the compiler and did
 not count as used (#275). It is now an ordinary argument:

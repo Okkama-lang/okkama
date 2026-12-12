@@ -143,7 +143,10 @@ main_decl   = [ "async" ] "main" "(" ")" "is" result block ;
 
 The only action allowed at module scope is `main`, and it takes no parameters:
 "Only main() may be declared at module scope.", "main() cannot declare
-parameters." (rejected by the checker: a result other than `int`).
+parameters." (rejected by the checker: a result other than `int`, "The module
+entry point must be declared `main() is int`."). A module without `main`
+checks as a library, and `okkama run` refuses it before anything runs:
+"Program requires main() declaration" (#1436).
 
 ### Objects
 
@@ -301,20 +304,26 @@ errors. A compact branch is one expression, never a block. A fallback inside a
 branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
-match_stmt = "match" expression "{" { match_arm } "}" ;
-match_arm  = "case" "_" case_body
-           | "case" pattern { "," pattern } case_body
-           | "else" block ;
+match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
+match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_", …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
 ```
 
-- `case _` and `else` both name the remainder, and a match has at most one of
-  them.
+- `case _` and `else` both name the remainder. A match has at most one of
+  them, and it comes after every case: "Match else branch must come after
+  every case."
 - `else` always takes a block; `else:` is a syntax error.
-- Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose fields are names, `_` or variant patterns, up to the parser's nesting limit.
-  Literals inside a variant pattern, guards and ranges are rejected.
+- `if` after the patterns is a guard (§16.3, #1242): the case is taken only
+  when it holds. One guard covers every pattern of its case, it cannot
+  `await`, and a guarded case never counts toward exhaustiveness.
+  `case _ if c` is a guarded case, not the remainder.
+- Patterns are parsed as expressions. The checker accepts values, `_`, and
+  variant patterns whose fields are names, `_`, literals (integers, also
+  negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
+  cases or variant patterns, up to the parser's nesting limit (#1241). A
+  float literal, a constant's name and ranges are rejected.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -354,6 +363,8 @@ catch_clause = "catch" BINDING "is" type { "," type } block
 
 A lone lower-case name without `is` is an error ("Expect "is" after catch
 error name."); there is no catch-all form, and `finally` is not supported.
+A catch pattern takes no guard: "Catch patterns take no guard; test the
+error inside the catch."
 
 ## A.4 Expressions
 

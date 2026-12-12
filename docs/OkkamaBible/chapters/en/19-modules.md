@@ -296,10 +296,10 @@ can join without touching `orders`. The cycle was a symptom: two modules
 that knew each other's objects instead of each other's contracts.
 
 The standard library is layered the same way at its bottom.
-- `compare` declares `Order` and `Comparing`, imports nothing, and 83 of the
+- `compare` declares `Order` and `Comparing`, imports nothing, and 84 of the
   library's modules import it.
 - `collections/iteration` declares `Cursor` and `Iterating`, also imports
-  nothing, and 41 modules import it.
+  nothing, and 42 modules import it.
 
 {{figure:std-layers|Figure 19.1. The layers of the standard library: two contract modules at the bottom import nothing.}}
 
@@ -383,7 +383,8 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   public actions, constructor parameters, role signatures, enum payloads,
   generic arguments and bounds, cap fields and the types of public constants
   are all public. Any of them that names or holds a hidden type is an error
-  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`. Hidden actions,
+  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`
+  (`Public constant "DEFAULT" exposes hidden type "Secret"`, #1435). Hidden actions,
   fields and bodies may use hidden types freely.
 - **A public object cannot do a hidden role.** Its `does` list is part of its
   public contract. A hidden object may do public and hidden roles, which is
@@ -454,7 +455,7 @@ errors, and so is anything that would run code:
 
 {{example:19-const-call-rejected}}
 
-A constant is public like an object: `take LANG` or `settings.LANG` reaches it, and `hidden const` keeps it in its module. Repeated uses of an array or map constant do not copy the whole collection.
+A constant is public like an object: `take LANG` or `settings.LANG` reaches it, and `hidden const` keeps it in its module.
 
 Constants are not a way to share objects. There is no module-level `let`,
 no static field and no singleton: an expensive object such as a compiled
@@ -558,9 +559,10 @@ building, and an edit rebuilds the apps that read the file and no others.
 `blade build --all` builds every app, each on its own. `blade run --all`
 builds every app first, starts none if one fails to build, then runs them
 together: their output lines are marked `[cmd/web]`, an app that ends with
-status 0 ends alone, and one that fails stops the others, whose status
-Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
-go to one app only. An app's own dependencies join the project's:
+status 0 ends alone, and one that fails stops the others, and its status is
+the one Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
+go to one app only; with `--all` they are refused, and each app takes its own
+from `args` in its `[apps."NAME"]`. An app's own dependencies join the project's:
 one `pkg/` and one version of each package for the whole project, so a
 package declared in two places must be declared alike.
 

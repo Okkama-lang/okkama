@@ -383,6 +383,20 @@ The `try` yields an `int`. The `catch` body never yields, because it throws.
 how most errors are raised in practice: a check, and the failure if the
 check does not hold.
 
+`throw` may also be the fallback of a lookup. After a `Maybe`, an index or a
+key, `else throw` fails with the program's own error where the value is
+missing, and gives the value where it is there:
+
+```okkama
+let price = prices[name] else throw Shop.unknown(name);
+let first = lines[0] else throw LineError.blank(1);
+```
+
+The fallback is evaluated only when the value is missing, as every `else`
+is (§9.7). `else panic "…"` is the same form for a value whose absence is a
+bug. Before 0.7.3 an index or a key rejected `else throw` as a syntax error
+(issue #1267).
+
 ## 10.7 try and catch
 
 `try` evaluates a block and, if the block throws, selects a `catch` clause
@@ -413,10 +427,13 @@ The rules:
   their payloads bound positionally, `_` for an ignored field:
   `catch LedgerError.overdraft(account, short) { … }`. A case of the right
   enum that does not match the pattern goes on to the next clause of the
-  same `try`. Patterns are one level deep. `catch LedgerError.line(LineError.shape(line, text))`
-  is rejected with `Expected a binding or _ in variant pattern`, so a nested
-  cause is taken apart with a `match` in the clause body, as `report` does in
-  the opening example.
+  same `try`. A clause's pattern is one level deep, names and `_` only:
+  `catch LedgerError.line(LineError.shape(line, text))` and
+  `catch Http.status(404)` are rejected with `Expected a binding or _ in
+  variant pattern`, so a nested cause or a payload value is taken apart with
+  a `match` in the clause body, as `report` does in the opening example. A
+  `match` case can nest and take literals (Chapter 16); a `catch` clause
+  cannot.
 - **Source order.** Clauses are tried top to bottom, and the first that fits
   wins. A failure no clause fits leaves the `try` unchanged, with its type,
   value and origin.
@@ -445,8 +462,9 @@ spelling of the same idea, and it would run in a different scope from the
 code it cleans up after.
 
 **No guards.** A clause cannot add a condition (`catch e is DbError if
-e.retryable()`). The condition belongs in a case of the error enum, where
-the thrower decides it once, not in each handler.
+e.retryable()` is a syntax error), though a `match` case can (Section 9.4).
+The condition belongs in a case of the error enum, where the thrower decides
+it once, not in each handler.
 
 ## 10.8 Causes
 
@@ -469,13 +487,14 @@ handling another one keeps the handled error as its *cause*, with its value,
 origin and stack. This happens whether or not the new error mentions the old
 one, so a `catch` that throws a less detailed error does not lose the
 evidence. It also holds after an `await`. The link is diagnostic: the
-program cannot read it, but the report of an uncaught failure prints it:
+program cannot read it, but the report of an uncaught failure prints it,
+after the failure's own location and stack, with the place where the cause
+was raised (the whole report is in §10.15):
 
 ```text
-OrderError: OrderError.failed(7)
 Caused by:
   StoreError: StoreError.closed
-  --> uncaught.ok:10:56
+   --> uncaught.ok:8:31
 ```
 
 A `catch` body that completes normally leaves no link behind, so a later,
@@ -565,7 +584,7 @@ provider reports a failure as a `NativeFailure` with a stable `domain`
 `operation` that failed and a diagnostic `message`:
 
 ```okkama
-try { open(path, 1, 0); }
+try { stat(path_encode(path)); }   // natives of std's runtime/fs
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
     failure.code();       // "not_found"
@@ -666,25 +685,33 @@ process, supervised from outside (Chapter 21).
 An error that no `catch` handles unwinds the whole run like a panic: cleanup
 runs scope by scope, and the process exits with status 1. The report
 starts with the error's type and `text()`, then gives the location of the
-`throw`, the cause chain and the call stack:
+`throw` and the call stack, and then the cause chain, each cause with its
+own location and stack:
 
 ```text
 OrderError: OrderError.failed(7)
-Caused by:
-  StoreError: StoreError.closed
   --> uncaught.ok:10:56
    |
 10 |         try { self.save(id); } catch e is StoreError { throw OrderError.failed(id); }
    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Stack trace (most recent call first):
   at Orders.place (uncaught.ok:10:56)
-  at main (uncaught.ok:14:17)
+  at main (uncaught.ok:15:5)
+Caused by:
+  StoreError: StoreError.closed
+   --> uncaught.ok:8:31
+    |
+  8 |     save(id is int) is void { throw StoreError.closed; }
+    |                               ^^^^^^^^^^^^^^^^^^^^^^^^
+  Stack trace (most recent call first):
+    at Orders.save (uncaught.ok:8:31)
+    at Orders.place (uncaught.ok:10:15)
 ```
 
 `main` returns the exit status of a successful run, and it must be in
-0–255. A larger value is reported as `RuntimeError: main() must return an
-int in 0..255, got N`, so the success channel and the failure channel stay
-apart here too.
+0–255. Any other value ends the run with status 1 and the report `main()
+must return an int in 0..255, got N`, so the success channel and the failure
+channel stay apart here too.
 
 ## 10.16 Designing an error vocabulary
 
@@ -779,8 +806,8 @@ The two channels are a strong opinion, and opinions cost something.
   fill.
 - **Errors cannot carry objects.** An error that would naturally hold the
   request that failed must hold the request's identifying values instead.
-- **Patterns are one level deep.** A nested cause is taken apart with a
-  `match` in the clause body.
+- **`catch` patterns are one level deep.** A nested cause is taken apart
+  with a `match` in the clause body.
 - **The runtime cause chain is for reports only.** A program cannot walk
   it. A cause the program must inspect has to be a payload.
 - **No named handlers yet.** A handler shared by several `try` blocks has to

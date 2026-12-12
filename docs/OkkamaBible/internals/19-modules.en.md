@@ -127,3 +127,9 @@ env = {}
 
 [dependencies]
 ```
+
+## 19.6 Module constants
+
+described 0.7.10
+
+Repeated uses of an array or map constant do not copy the whole collection.

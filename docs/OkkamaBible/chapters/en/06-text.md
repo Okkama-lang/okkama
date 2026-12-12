@@ -224,7 +224,11 @@ things — one is a number with a name, the other a sequence.
 
 ## 6.8 What text costs
 
-Code-point indexing has a cost: code points have different byte lengths in UTF-8, so an arbitrary position can require a walk. ASCII positions are constant-time. A sequential scan of non-ASCII text is linear; arbitrary indexing can cost up to a linear walk.
+Code-point indexing has a cost: code points have different byte lengths in
+UTF-8, so a position counted in code points is not a byte offset, and
+reaching an arbitrary one may need a walk through the text before it. One
+pass over a string is linear; a loop that indexes from the start at every
+step walks the same text again each time.
 
 `characters()` walks a string once and returns its code points. Use it when a loop needs characters rather than positions.
 
@@ -322,7 +326,9 @@ name.
   `)` is reported at offset 13, the end of the expression, counted in code
   points like everything else in this chapter. The pattern compiles once,
   at its first use, and remembers either the program or the error.
-- **`(a+)+$` answers at once.** That line is the reason for the dialect.
+- **`(a+)+$` is an ordinary pattern here.** It is matched in time linear in
+  the text, like every other pattern of the dialect. That line is the reason
+  for the dialect.
 
 Regular expressions began as mathematics. Kleene described the "regular
 events" a finite automaton can recognise [@kleene1956]. Thompson turned the
@@ -336,11 +342,12 @@ lookaround easy. It also makes some patterns take exponential time. Russ
 Cox measured a 29-character input that took Perl over sixty seconds and a
 Thompson automaton about twenty microseconds [@cox2007].
 
-The pattern in the example is the textbook case. On this machine,
-Python 3.9's `re` takes 0.6 seconds for twenty-two `a`s and a `b`, and
-every further `a` doubles the time. The example's forty would take about
-two days. The failure has a CWE number, CWE-1333, Inefficient Regular
-Expression Complexity [@cwe], and a history of outages.
+The pattern in the example is the textbook case. A backtracking matcher
+tries every way of dividing the `a`s between the inner and the outer `+`
+before it gives up at the `b`, so each further `a` doubles its work, and
+the example's forty are out of its reach. The failure has a CWE number,
+CWE-1333, Inefficient Regular Expression Complexity [@cwe], and a history
+of outages.
 
 - **Stack Overflow, July 2016.** A post with about 20,000 whitespace
   characters in a row met a pattern that trimmed trailing whitespace. Its

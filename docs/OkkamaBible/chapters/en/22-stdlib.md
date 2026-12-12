@@ -210,8 +210,9 @@ library this is a rule with four parts.
   reaches past its parameters for the real ones.
 
 The common case stays short through a default, not through an ambient
-source. Twenty signatures in std, across the HTTP client and server,
-JWT, logging, mail, web sessions and `Now` and `Today`, take a clock as
+source. Twenty signatures in std, across the HTTP client and server, the
+cookie jar, the WebSocket client, JWT, logging and the access log, mail, web
+sessions and `Now` and `Today`, take a clock as
 `clock is Timing = SystemClock()`: the JWT token checks its expiry with
 it, the mail message stamps its date, the HTTP client measures its
 timeouts. A program writes `HttpClient()` and gets the system's clock; a
@@ -222,7 +223,7 @@ spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
 can still construct a `SystemClock()` anywhere it likes, and so, in a few
-places, does the library: some HTTP and TLS constructors still make their
+places, does the library: `TcpConnecting` by host name and `Port` make their
 own clock (Section 21.4). Those are the exceptions the rule is meant to
 remove; everywhere else the clock is the caller's value.
 
@@ -284,9 +285,9 @@ The modules fall into two layers.
 - **The foundation** is what everything stands on: `encoding`, `io`,
   `collections`, `compare`, `error`, `async`, `numbers`, `strings`, `time`,
   `fs`, `os`, `cli`, `url`, `json` and `regex`. It is imported most: in
-  the release this book describes, `encoding/utf` is imported by 150 of
-  std's 499 modules and `collections/sequence` by 115. A mistake here is
-  everyone's mistake, so the foundation was reviewed first.
+  the release this book describes, `encoding/utf` is imported by 149 of
+  std's 506 modules and `collections/sequence` by 116. A mistake here is everyone's mistake,
+  so the foundation was reviewed first.
 - **The domains** are the large areas built on it: `http`, `mail`, `mime`,
   `i18n`, `cli`, `testing`, `db` and the rest. Before the review they were
   in the worst shape: `http` alone had 102 modules and 543 accessors, `mail`
@@ -390,9 +391,8 @@ VERSION
     v1.0.0
 
 SYNOPSIS
-    import "io/stdout" take Stdout;
-    let order = ParsedJson("{\"id\":4711}").root();
-    Stdout().writeln(order.int("id").string());
+    let order = ParsedJson(text).root();
+    order.int("id");                                // 4711
     …
 ```
 
@@ -484,7 +484,7 @@ they should be named.
 None of these costs is large next to the alternative, a library that every
 programmer has to learn one module at a time. But they are the reason the
 principles are written down: a style that is only remembered drifts, and a
-library of 499 modules drifts fast.
+library of five hundred modules drifts fast.
 
 ## 22.15 Codecs: one object per direction
 
@@ -504,17 +504,16 @@ scalars for text inputs and bytes for byte inputs, so they point at what a
 person sees in the input. There is no "lenient" mode that repairs, skips or
 replaces: a decoder that guesses produces data nobody asked for.
 
-The objects are thin; the work is done by natives, and how well it is done
-is not part of the API. 0.5.8 rewrote most of them without changing a
-single result: base64 and base32 decode through a lookup table in one pass
-instead of a linear search of the alphabet per character (64 base64
-characters: 4.2 → 0.37 µs), base85 likewise (64 KiB: 3.4 → 0.29 ms),
-quoted-printable encodes in one pass instead of moving every token of a
-line (one 64 KiB line: 1.18 s → 0.3 ms), and the validity checks no longer
-decode into a buffer they throw away. Each rewrite was first pinned by
-tests that pass on the old code — the published behaviour, byte for byte,
-was the specification — and then measured. That is the library's
-efficiency principle at work: the surface stays put while the cost moves.
+The objects are thin; the work is done by natives, and how it is done is
+not part of the API. 0.5.8 rewrote most of them without changing a single
+result: base64, base32 and base85 decode through a lookup table in one pass
+instead of searching the alphabet for every character, quoted-printable
+encodes a line in one pass instead of moving every token of it, and the
+validity checks no longer decode into a buffer they throw away. Each rewrite
+was first pinned by tests that pass on the old code: the published
+behaviour, byte for byte, was the specification. That is the library's
+efficiency principle at work: the surface stays put while the
+implementation underneath it changes.
 
 ## 22.16 A worked example: time zones without the host
 
@@ -737,7 +736,7 @@ it wraps, so a password passed in by mistake never reaches the log. The
 example's own destination leaves out the time and the process id, so its
 output is the same on every run.
 
-`Logger("shop")` now defaults to `StderrLogs()`: it formats the same text
+`Logger("shop")` defaults to `StderrLogs()`: it formats the same text
 lines, then gives their UTF-8 bytes to a bounded host buffer whose writer
 runs off the task scheduler. Servers and async code can use it directly;
 `StderrLogs(json: true)` selects JSON. After the tasks that log have settled,
