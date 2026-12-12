@@ -51,10 +51,10 @@ them.
 | Expected failure | file not found, bad input, refused connection | the caller | error enum, `throw`, typed `catch` |
 | Bug | index out of bounds, broken invariant | the developer, after reading the report | `panic`, `confirm`, runtime error: uncatchable |
 | Exhaustion | step, memory or time budget spent | whoever started the run | budget stop: uncatchable, not a failure of the program |
-| Cancellation | the task that awaited this work went away | the scheduler | `Cancelled` (Chapter 20) |
+| Cancellation | the task that awaited this work went away | the scheduler and the awaiting caller | `Cancelled` (Chapter 20) |
 
-The first row is the only one where code *inside* the program can do
-better than stop. A mechanism that treats all four rows alike — a single
+Expected failures and cancellation of awaited work can be handled inside
+the program; bugs and budget stops cannot. A mechanism that treats all four rows alike — a single
 `catch (Exception e)` that sees an out-of-bounds index and a missing file in
 the same variable — invites code that "handles" a bug by logging it and
 carrying on with corrupted state. Okkama's split is the table above turned
@@ -89,17 +89,17 @@ may throw, and the compiler verifies that each one is caught or passed on
 usual complaint is that signatures fill with exception types that change with
 the implementation, and callers wrap or swallow them to make the compiler
 quiet. Java also kept a second, unchecked family, `RuntimeException` and
-`Error`. That is CLU's distinction again, though a handler catching
-`Exception` sees both.
+`Error`. A handler catching `Exception` sees checked exceptions and
+`RuntimeException`; `Error` is outside that class.
 
 **Errors as values.** Go returned to return values, but as a convention
 rather than an accident: a function returns `(result, error)`, and the
 caller checks `err != nil`. Rob Pike's "Errors are values" argues that an
 error is data the program can compute with, not a special control path
 [@pike2015]. The cost is repetition, and the old weakness of return codes:
-nothing forces the check. Rust keeps the value approach but makes it
-impossible to ignore: a fallible function returns `Result<T, E>`, which must
-be unwrapped or propagated with `?`, and a separate mechanism, `panic!`, is
+nothing forces the check. Rust keeps the value approach and warns when a
+`Result<T, E>` is discarded directly; callers inspect it, unwrap it or
+propagate it with `?`, and a separate mechanism, `panic!`, is
 for bugs [@klabnik2023]. Two channels again.
 
 **Let it crash.** Erlang drew the line most sharply. A process that meets a
@@ -173,7 +173,7 @@ Okkama terminates too, for two reasons of its own.
 the import. It asks its `BadAmount`, and only a `.none` answer becomes an
 error. The decision stays with the caller, as with a restart. It is visible
 in the type, travels as an ordinary value and can be faked in a test, and
-no stack is held open while it is made.
+no suspended failure or restart context is needed to make it.
 
 ## 10.4 Bugs are not values: panic and runtime errors
 
@@ -355,7 +355,7 @@ import can report, including "a line was bad" as a case that carries the
 
 `throw` raises an expected failure. It takes an error enum value, an
 `Error` reference — usually a caught error being passed on — or a
-`NativeFailure`:
+`NativeFailure` or `Cancelled`:
 
 ```okkama
 throw LineError.blank(number);
@@ -514,7 +514,7 @@ code should not be able to hide it. Section 11.14 works through an example.
 `confirm` states a condition the code relies on. It is Okkama's form of the
 assertions of Design by Contract, in which preconditions, postconditions and
 invariants are part of the program's text, not of its comments [@meyer1992].
-There are three forms, one per failure channel:
+There are three forms, with different failure reports:
 
 ```okkama
 confirm items.size() == 3;                            // a bug if false
@@ -594,9 +594,9 @@ catch failure is NativeFailure {
 }
 ```
 
-Code should branch on `domain` and `code` only. Raw `errno` values, host
-exception classes and localized OS messages never become language values,
-so a program behaves the same on macOS and Linux.
+Code should branch on `domain` and `code` only. Raw `errno` values and host
+exception classes are not exposed as the error categories. Localized OS text
+can appear in `message`, so portable branching uses the stable domain and code.
 
 Most programs never see a `NativeFailure` directly. The standard library
 catches it at the boundary and rethrows a typed error that belongs to the
@@ -650,7 +650,7 @@ budget would be spent again by the cleanup.
 
 Budget stops are observed at these points:
 
-- every step, function entry and loop iteration;
+- function entries and loop iterations (the counted steps);
 - inside a long sort;
 - between the rounds of a PBKDF2 derivation.
 
@@ -822,7 +822,7 @@ Against these costs stands what the design removes:
 - handlers that swallow bugs;
 - exception hierarchies that grow with the implementation;
 - `finally` blocks that clean up in the wrong scope;
-- error messages that differ between platforms;
+- branches that depend on platform-specific error numbers;
 - the guess, at every `catch`, about what might arrive there.
 
 The next chapter takes up the other half of the story: what runs when a

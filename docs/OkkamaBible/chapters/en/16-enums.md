@@ -131,7 +131,7 @@ field type supplies the context.
 Two enums of the standard prelude are variants of exactly this kind:
 `Maybe<T> = (some(value), none)` and `Presence<T>`, which adds `missing`
 (Chapter 7). Error enums declared `is Error` are variants too, even when no
-case has a payload, and a `catch` takes them apart with the same patterns
+case has a payload, and a `catch` takes them apart with flat name or `_` bindings
 (Chapter 10).
 
 Pascal's variant records gave the idea wide use in an unsafe form
@@ -175,8 +175,7 @@ Patterns have three forms:
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
-  hold a variant pattern of its own, as deep as the parser's nesting limit
-  allows:
+  hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
   exists only inside its branch. A pattern never rebinds a constant: with
@@ -469,8 +468,8 @@ methods. Both are left out on purpose, for the reasons in §16.1.
 {{example:16-recursive-rejected}}
 - **Nested patterns take cases, literals, names and `_`.** A float is
   refused (`case Reading.value(0.5)`: `Float patterns are not supported;
-  compare in the case body`), because NaN and `-0.0` make float equality a
-  trap; bind the field and compare it in the branch. A constant's name binds
+  compare in the case body`); bind the field and compare it explicitly
+  in the branch. A constant's name binds
   and is refused, as above. A guard may not wait, and a `catch` pattern
   binds names and `_` only and takes no guard (`Catch patterns take no
   guard; test the error inside the catch.`). A pattern of the wrong enum

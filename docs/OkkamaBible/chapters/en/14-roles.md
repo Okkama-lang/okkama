@@ -52,12 +52,11 @@ The compiler checks the claim:
   `Bottle does Package`.
 
 "Exactly" means exactly. A role action that takes `int` is not implemented
-by one that takes `float`, even though the float version could accept every
-integer:
+by one that takes `float`; the numeric categories are separate:
 
 {{example:14-mismatch-rejected}}
 
-Function subtyping in type theory would allow it, since parameters are
+Function subtyping can allow a broader input type, since parameters are
 contravariant [@pierce2002]. Okkama keeps parameters invariant for the same
 reason it keeps overloads strict (Chapter 13): a call through the role and
 a direct call must select the same code, with no conversion in between.
@@ -157,8 +156,9 @@ Exceptions do not reopen the restriction either. Objects cannot do `Error`:
 
 {{example:14-error-rejected}}
 
-Errors are enums (Chapter 10), so a `catch` never names an object type and
-can never recover a concrete object from a role.
+User-defined errors are enums (Chapter 10). Built-in failures such as
+`NativeFailure` and `Cancelled` are catchable too, but cannot recover a
+user's concrete object from a role.
 
 ## 14.4 Moving between roles
 
@@ -378,7 +378,7 @@ conform:
 {{example:14-async-shape-rejected}}
 
 The rule is the same as for parameters (§14.1): the implementation repeats
-the role's signature exactly. The colour follows the role to its callers
+the role's parameters and async shape exactly, with a compatible result. The colour follows the role to its callers
 (Chapter 20). An action that holds a `Rates` and wants a rate must itself be
 async:
 
@@ -403,8 +403,8 @@ direction of conformance:
   that returns `Task.FromResult(x)` conforms like any other.
 
 Okkama takes Kotlin's side, and it costs `Table` one word, `async`. In
-return, one rule covers parameters, results and waiting alike: an
-implementation repeats the role's signature exactly. A reader who sees one
+return, parameters and async shape match exactly, while results must be compatible
+with the role (§14.1). A reader who sees one
 implementation knows how every call through the role looks. Section 20.11
 gives the scheduler's side of the rule: an implementation cannot answer
 synchronously where the role promised to wait.

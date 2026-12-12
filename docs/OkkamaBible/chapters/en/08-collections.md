@@ -68,7 +68,7 @@ annotation (Chapter 4).
 
 Arrays compare deeply: two arrays are equal when they have the same length
 and equal elements in the same order. Maps compare by keys and values,
-ranges by their bounds and kind, objects by type and *all* fields. Comparing
+ranges by their bounds and kind, objects by type and ordinary fields (excluding `once let` caches). Comparing
 values of different categories is an error, not `false` — the same rule as
 `1 == 1.0` in Chapter 5. Values of a role type do not compare, and neither
 does a collection that holds them; `contains`, `index_of` and array `-`
@@ -115,7 +115,7 @@ turn a variable into a string or the other way round.
 Keys are scalar values — integers, strings, booleans and the other scalar
 categories, except `byte` and `any` — enums, variants and value objects. A
 `rat` key is its exact value: `rat(1, 2)` and `2 / 4` are one key (since
-0.4.2). A variant is a key when every payload of every case is a key type,
+0.4.2). A variant is a key when every payload of every case is a valid key component (`byte` included),
 recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
 and a variant with an array in any case's payload cannot key one, not even
 through a case without a payload (issue #289, since 0.7.9). Value objects
@@ -191,8 +191,8 @@ The language's answer has three parts.
    with successor actions; `let n = 1; n = 2;` is rejected. Scalar and
    collection locals cannot be rebound at all, which is why accumulation goes
    through `reduce` — or, in synchronous code, through a `Cell` from the std
-   module `cell`, the one
-   explicit mutable container, which the compiler keeps out of async actions
+   module `cell`, an
+   explicit mutable container for synchronous locals, which the compiler keeps out of async actions
    and object fields (issue #152).
 
 Use `+` and `-` to append array elements or set and remove map entries:
@@ -290,7 +290,8 @@ order, so sorting by one key after another composes. Strings sort by code
 point, as `order()` compares them (Chapter 6), which puts `"B"` before
 `"a"`.
 
-There is no descending variant and no sort by a key function. Descending
+The builtin has no descending variant or key-function parameter. The library
+provides `SortedBy` in `collections/ordering` for a key function. With the builtin, descending
 order is `xs.ordering().reversed()`, and sorting by a key is an object that
 performs `Comparing` on that key — a small object with a name, in place of
 an anonymous comparator. This is the razor's trade again: one operation and
@@ -377,8 +378,9 @@ collection.
 {{example:08-library}}
 
 - **A `Deque` is the queue of a breadth-first search.** `first()` reads the
-  front, `tail()` drops it, and `suffix(n)` adds at the back. Each returns a
-  new deque, and adding at either end costs O(1) amortized. The search moves
+  front, `tail()` drops it, and `suffix(n)` adds at the back. `tail()` and `suffix(n)` return
+  new deques; `first()` returns an element. Adding at either end costs O(1)
+  amortized along a linear chain of returned versions. The search moves
   forward by rebinding `search` to its successor (Section 13.5), and nothing
   else in it changes.
 - **An `OrderedSet` remembers what was reached.** `membership` answers in
@@ -401,11 +403,12 @@ combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.
 
-`addition` on a set returns the role `Set<T>`, which offers `membership` and
-`size` but not `Iterating<T>`: a role does not include another role. So `for`
-does not walk a set that has gone through `addition`, and the example keeps
-the order in an array of its own. Section 27.3 discusses the two ways
-forward, role composition and an `addition` that returns the concrete set.
+`addition` on a set returns the role `Set<T>`, which offers `cursor`,
+`membership` and `size`. Roles do not include other roles, but `for` can narrow
+a role exposing `cursor() is Cursor<T>` to `Iterating<T>`, checked at run
+time (Section 14.4). The standard set implementations perform both roles,
+so their `addition` results can be iterated. The example keeps a separate
+array to record its traversal order explicitly.
 
 ## 8.12 Okkama among other languages
 

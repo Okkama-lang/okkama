@@ -43,8 +43,9 @@ PASS
   tests. A duplicate is a compile error before any test runs.
 - Each test uses the imports of the file that declares it.
 - In a normal run, the parser skips test and fake blocks without building
-  them. Test-only code cannot affect a production program, and it costs
-  nothing there.
+  them. Their bodies are not parsed or semantically checked, and do not
+  execute in production. Lexing still covers the whole file: a malformed
+  string in a skipped test can still prevent compilation.
 
 Without `--workers`, tests run in the runner's own process (Section 15.9).
 `okkama run -t --filter TEXT` runs only the tests whose names contain
@@ -58,7 +59,7 @@ and the command line writes human text, JSON or JUnit with `--report`
 ## 15.2 The `test` binding
 
 Inside a running test, the name `test` is bound to the current case. It is
-not imported and does not exist outside a test:
+not imported; using its assertions outside a running test fails at run time:
 
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
@@ -155,8 +156,8 @@ implementation.
 ## 15.4 Writing a fake
 
 - A role has at most one `fake` block.
-- Its actions must implement the role exactly, as an object would: names,
-  parameter types, fixed or variadic shape, results.
+- Its actions implement the role as an object would: exact names,
+  parameter types, fixed or variadic shape, and async marker; compatible results.
 - It may declare fields with `has`, and every field needs a default. A fake
   takes no constructor arguments, so nothing else could set them. Defaults
   are evaluated for each `Role.fake()`.
@@ -246,11 +247,11 @@ input to a minimal one before reporting it [@claessen2000].
 - `IntegerGeneration(-100000, 100001)` produces integers from −100000 up
   to, but not including, 100001.
 - `42` is the seed of the property's own PCG random stream. The same seed
-  produces the same inputs and every run.
+  produces the same inputs in every run.
 - `200` cases, with a size that grows from 0 to `1000` across them, so the
   early cases are small.
-- When a case fails, up to `64` reductions are tried, and the smallest
-  input that still fails is reported.
+- When a case fails, up to `64` reductions are tried, and the reduced
+  failing input found within that limit is reported; a global minimum is not guaranteed.
 
 The second property is false. `Cents(total: -1).rest()` is `-1`, because
 `int(...)` truncates toward zero (Chapter 5): the digit of −1 cents is 0,
@@ -304,7 +305,7 @@ test, and a flaky one at that. The policy below takes its clock as a
 
 - **The clock writes waits down.** `Recording` does `Timing`, and its
   `wait` records the duration in a `RecordedCalls` and returns at once. The
-  three tests run in milliseconds, and the second test proves that a first
+  three tests avoid real waiting, and the second test proves that a first
   answer costs no wait at all.
 - **The source follows a script.** `Stub(["down", "down", "ready"])` hands
   out its answers in order, and `Scripted` turns `"down"` into the typed
@@ -333,8 +334,8 @@ fields, `expected Duration(origin: 2), got Duration(origin: 1)`. Before 0.6.0 it
 
 ## 15.9 The rest of the toolbox
 
-The standard library adds a few more pieces, all usable only inside a
-running test:
+The standard library adds a few more pieces. Checks and test-state helpers
+require a running test; the pure generators can also be composed outside one:
 
 - **`testing/check`**: checks with readable failure output. `TextEquals`
   shows a diff of two texts, `SequenceEquals` compares sequences item by
@@ -353,8 +354,9 @@ running test:
   its own shrinking.
 - **`testing/snapshot`**: compares text with a stored file. Checking
   (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
-  separate objects, and a missing snapshot fails the check, so a test run
-  never rewrites its own expectations.
+  separate objects, and a missing snapshot fails the check. Checking never
+  silently rewrites its expectation; updating requires an explicit
+  `SnapshotUpdate` call.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at
@@ -401,7 +403,8 @@ A doc comment (Section 22.12) may show code in fenced examples, and
 - A fence marked `okkama,run` runs in a process of its own, and the
   `output` fence right after it is its exact standard output. Change
   `2.50` to `2.51` and the run fails with `expected stdout "2.51\n", got
-  "2.50\n"`.
+  "2.50\n"`. If the required process isolation is unavailable, the runner
+  explicitly reports a compile-only check instead of executing the example.
 - A fence marked `okkama,ignore`, and an indented or other-language block,
   only illustrates: it is shown, never compiled.
 
@@ -422,8 +425,8 @@ whether the machine can invent inputs.
 
 Okkama's nearest relatives are D and Rust. All three keep tests in the module
 they test and leave them out of a production build: D compiles `unittest`
-blocks only when asked, Rust compiles the `cfg(test)` module only for
-`cargo test`, and Okkama's parser skips test and fake blocks in a normal run
+blocks only when asked, Rust compiles the `cfg(test)` module only in
+test configurations, and Okkama's parser skips test and fake blocks in a normal run
 (Section 15.1).
 
 Two things in the last row have no counterpart above. The fake belongs to
@@ -465,7 +468,7 @@ it: `test.is(bottle.open().close(), bottle)` compares the two bottles.
 In return:
 
 - tests sit beside the code and vanish from production;
-- every role has a double, maintained with the role and checked by the
+- a role can carry a double, maintained with the role and checked by the
   compiler;
-- a failed property comes back as a seed and a minimal input that
+- a failed property comes back as a seed and a reduced failing input that
   reproduce it.

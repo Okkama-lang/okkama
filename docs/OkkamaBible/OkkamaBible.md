@@ -623,7 +623,7 @@ chapter that argues the case.
 
 | Removed entity | What does the work instead | Chapter |
 |---|---|---|
-| `null`, `nil`, implicit optionals, `?.` | `Maybe<T>` and `Presence<T>` opened with `else` or `match` | 7 |
+| `null`, `nil`, implicit optionals, `?.` | `Maybe<T>` opened with `else` or `match`; `Presence<T>` with `match` | 7 |
 | Truthiness (`if 1`, `if ""`) | conditions are exactly `bool` | 9 |
 | Implicit numeric conversion (`1 == 1.0`) | exact categories `int`, `byte`, `rat`, `float`; explicit casts | 5 |
 | Integer overflow | `int` arithmetic is exact and promotes to big integers | 5 |
@@ -756,7 +756,7 @@ constructor, which would make constructors do work instead of binding and
 checking their input; keep a cache in a mutable field, which the language
 forbids; or compute again on every call. `once let x = expr;` does work
 nothing else could do, and it was admitted in its narrowest form: it reads
-only fields and constants, has no effects, holds no resource and takes no
+only fields, `self`, constants and earlier `once let` values, has no effects, holds no resource and takes no
 part in equality (Section 13.13).
 
 **Module constants: accepted, half of it (issue #153).** A module needs
@@ -776,7 +776,7 @@ an argument; it is weighed, not granted.
 
 The book has six parts. Part I gives the philosophy and history of Okkama. Parts II–V teach the language from values to whole programs, with runnable examples, sources and limits. Part VI covers practice and judgement: real programs, comparisons with other languages and open problems.
 
-Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour is a book bug; please report it.
+Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour needs investigation: the text may misstate the intended rule, or the implementation may violate it. Please report it.
 
 If you write Okkama through an AI agent, the toolchain carries a shorter companion for it: `okkama agents` prints the language reference, the style guide, the map of std and the workflow an agent needs, and `okkama agents init` writes a project's AGENTS.md. Those texts are checked against the compiler in the same way; this book stays the full account.
 
@@ -1068,8 +1068,9 @@ protection of state-process" made into a model of concurrency, and Erlang
 built telephone switches on it, with processes that share nothing and are
 restarted when they fail [[Armstrong 2003](#ref-armstrong2003)].
 
-Okkama reaches the same place from the other side. Its objects share nothing
-that can change, because nothing in them changes. A task that owns a changing
+Okkama reaches the same place from the other side. Its ordinary fields never
+change. Shared mutable state is explicit, through `Atomic` (or a local `Cell`
+in synchronous code). A task that owns a changing
 state keeps it in a local, moves it forward by rebinding the local to
 successors, and is reached by others through a channel (Section 20.6). An
 actor is therefore a pattern in Okkama, not a kind of object: most objects
@@ -1242,9 +1243,11 @@ at once.
   [[Bierman 2021](#ref-jep395)]; C# 9 added records with equality by value and non-destructive
   change through `with` [[C# language reference](#ref-csrecords)].
 
-What these share with Okkama is the value itself: equality by contents, no
-mutation, a new value for every change (successors, Section 13.5; objects
-as values, Section 12.9). Okkama parts from them on the other side of
+These features support modelling values through equality by contents and
+copying, which Okkama also provides (successors, Section 13.5; objects
+as values, Section 12.9). They do not by themselves guarantee deep
+immutability: Kotlin data classes may have `var` properties, and Java records
+may refer to mutable objects. Okkama parts from them on the other side of
 Evans's distinction. A record is defined by its fields and hands them out,
 while Okkama keeps the manifesto's first rule even for values: an object
 answers questions and keeps its fields (Section 3.1), and a shorthand for
@@ -1341,7 +1344,7 @@ answer today is to write them; a future shorthand is discussed in Chapter 27.
 An object's state is declared with `has` and bound when the object is
 constructed; after that it never changes. A constructor's job is to bind
 fields and to check that together they make sense. If they do not, the
-object is never created.
+construction does not complete.
 
 ```okkama
 module bible/invariant v1.0.0;
@@ -1377,10 +1380,10 @@ Output:
 refused 150
 ```
 
-**Why.** If an object can exist only after its constructor accepted its
-state, then every object of that type in the program satisfies the
-invariant — there is no window in which a half-built object is visible, and no
-method has to re-check what the constructor checked. Meyer's *Design by
+**Why.** Successful construction establishes the checked invariant, so
+actions need not re-check it. Successors must preserve it themselves. A
+constructor may publish `self` early, but calling its actions before
+construction completes fails at run time (Section 12.10). Meyer's *Design by
 Contract* made class invariants the centre of object-oriented correctness
 [[Meyer 1992](#ref-meyer1992)]. Alexis King's "parse, don't validate" gives the modern form of
 the same advice: turn an unchecked value into a type that *cannot* hold an
@@ -1389,7 +1392,7 @@ asks again [[King 2019](#ref-king2019)]. A `Percent` in the program above is not
 someone hopefully checked; it is a value that cannot be 150.
 
 `confirm condition else throw Error` is the tool: without `else`, a failed
-`confirm` is a *panic* — a bug in the program; with `else throw`, it is a
+`confirm` is an uncatchable runtime error — a bug in the program; with `else throw`, it is a
 typed error that a caller can handle (Rule eight).
 
 **Cost.** Validation in constructors means construction can fail, so code
@@ -1619,8 +1622,8 @@ base class again.
 
 A failure the caller may handle is a *thrown error*: a value of an error
 enum, caught by naming its type or case. A failure that means the program is
-wrong — a failed `confirm` without `else`, an impossible state — is a
-*panic*, and panics cannot be caught. There is no catch-all handler and no
+wrong — a failed `confirm` without `else`, an impossible state — is an
+uncatchable bug failure, reported as a runtime error or an explicit *panic*. There is no catch-all handler and no
 `finally`; cleanup is `defer` and `destroy` (Rule nine).
 
 **Why.** Goodenough's 1975 paper set out the questions every exception
@@ -1644,8 +1647,9 @@ declined (issue #148, Chapter 10).
 ## 3.9 Rule nine: resources are released deterministically
 
 An object whose type declares `destroy` is a *resource*: an open file, a
-socket, a database connection, a lock. Resources are owned by the scope that
-created them, and `destroy` runs when that scope exits — normally, by
+socket, a database connection, a lock. Resources initially belong to the scope that
+created them; returning a resource can transfer ownership. `destroy` runs
+when the current owning scope exits — normally, by
 `return`, or by failure — in reverse order of creation. `defer` registers
 cleanup for the current block. There are no finalizers and nothing to forget
 in a `finally`.
@@ -1663,7 +1667,7 @@ Code reaches the outside world — files, network, processes, environment,
 clock, randomness, terminal — only through natives, and natives are grouped
 by the authority they need. An embedding program can run Okkama code with
 only some groups allowed, with budgets on steps, memory and output, and can
-interrupt it at any moment; a native outside the allowed groups fails the
+request interruption; a native outside the allowed groups fails the
 program.
 
 **Why.** Saltzer and Schroeder's principle of least privilege says every
@@ -1822,8 +1826,9 @@ Nearly every rule of this chapter is at work in it:
 - **Rule nine.** Each transfer opens a `Session`, a resource. It is closed
   when `transfer` ends, on the normal path and on both refusals, before the
   caller's `catch` runs. There is no `finally` to forget.
-- **Rule ten.** `Teller` is given the bank it may use. It reaches nothing
-  else: no global registry, no static lookup.
+- **Rule ten.** `Teller` is given the bank it may use. It uses no global
+  registry or static lookup for the bank; its locally constructed `Session`
+  also writes to stdout.
 
 Only Rule eleven, structured concurrency, is absent, because nothing here
 waits. Section 20.6 shows a teller and a ledger again, with the ledger as a
@@ -1839,10 +1844,10 @@ rule removes a class entirely.
 
 | Rule | Weakness class | What the rule does | What is left |
 |---|---|---|---|
-| 2. Constructors guard state | CWE-665 Improper Initialization | Every field is bound, and every check has run, before anyone holds the object | A `self` handed out of a constructor is unfinished; using it fails at run time (Section 12.10) |
+| 2. Constructors guard state | CWE-665 Improper Initialization | Every field is bound, and every check has run, before construction succeeds | A `self` handed out of a constructor can be unfinished; calling an action before construction completes fails at run time (Section 12.10) |
 | 3. Change is a new object | CWE-362 Concurrent Execution using Shared Resource with Improper Synchronization | Values are never edited, so two tasks cannot race on one | `Atomic` and `Cell` are mutable on purpose (Sections 13.11, 20.8) |
-| 3. Change is a new object | CWE-252 Unchecked Return Value | A successor that is never used is a compile error (Section 13.6) | Other results may be dropped |
-| 4. No null | CWE-476 NULL Pointer Dereference | A value can be absent only when its type is `Maybe`, and a `Maybe` must be opened | The decision about absence still has to be right (Chapter 7) |
+| 3. Change is a new object | CWE-252 Unchecked Return Value | A successor that is never used is a compile error (Section 13.6) | Other ordinary results may be dropped; directly discarding an async call's Future is also refused |
+| 4. No null | CWE-476 NULL Pointer Dereference | Absence has an explicit type, such as `Maybe` or `Presence`; the present value must be extracted | The decision about absence still has to be right (Chapter 7) |
 | 6. Exact numbers | CWE-190 Integer Overflow or Wraparound | `int` grows instead of wrapping | A number too large for the run's memory budget is refused (Section 5.2) |
 | 6. Exact numbers | CWE-681 Incorrect Conversion between Numeric Types | Categories never mix silently, and a narrowing conversion checks its range | — |
 | 6. Exact numbers | CWE-1339 Insufficient Precision or Accuracy of a Real Number | `rat` is exact; `float` is approximate by declaration and never holds NaN or an infinity | A `float` computation still rounds (Section 5.12) |
@@ -1850,7 +1855,7 @@ rule removes a class entirely.
 | 8. Typed failures | CWE-390 Detection of Error Condition Without Action | A failure is thrown, not returned, so ignoring it takes a written `catch` | A `catch` that does nothing can be written |
 | 9. Deterministic release | CWE-404 Improper Resource Shutdown or Release; CWE-772 Missing Release of Resource after Effective Lifetime | The scope that owns a resource destroys it on every way out | A resource held by a long-lived owner lives as long as the owner |
 | 9. Deterministic release | CWE-672 Operation on a Resource after Expiration or Release | Nothing outlives the owner it borrows from | A resource closed early must refuse its own actions (Section 11.10) |
-| 10. Explicit authority | CWE-250 Execution with Unnecessary Privileges | Code reaches files, network and processes only through objects it was given, and an embedder can deny native groups (Section 21.6) | A command-line program keeps its user's authority (Section 21.7) |
+| 10. Explicit authority | CWE-250 Execution with Unnecessary Privileges | Code reaches files, network and processes through natives, and an embedder can deny native groups (Section 21.6) | A command-line program keeps its user's authority (Section 21.7) |
 
 Rules one, five, seven and eleven do not appear. They are about the shape
 of programs rather than a class of weakness: hidden state, booleans
@@ -1870,11 +1875,11 @@ work. Immutability (Rule three) makes hiding state (Rule one) cheap, because
 there is nothing to protect from concurrent writers. Constructors that guard
 invariants (Rule two) are only meaningful because state cannot change later
 (Rule three). The absence of null (Rule four) is what lets a constructor
-promise that every field is bound. Typed failures (Rule eight) are what
-constructors throw when an invariant fails. Deterministic destruction (Rule
-nine) is safe because objects have one owner and no hidden aliases through
-mutation. Explicit authority (Rule ten) is natural in a model where objects
-use only what they were given. And structured concurrency (Rule eleven) is
+promise that every field is bound. Typed failures (Rule eight) let
+constructors report refused input to callers. Deterministic destruction
+(Rule nine) follows one current owning scope for each resource, with explicit
+transfer and borrowing rules. Explicit authority (Rule ten) is enforced at
+the native boundary, where the embedder chooses the allowed groups. And structured concurrency (Rule eleven) is
 the same block structure as destruction, applied to time.
 
 Remove any one rule and several others weaken. Add null back, and
@@ -2542,8 +2547,9 @@ silently.
 | `float` | an IEEE 754 binary64 number, always finite | `3.14` | no |
 | `byte` | an octet, `0..255` | `byte(255)` | yes |
 
-Arithmetic takes two operands of the same category, with one exception that
-never loses information: `/` on two integers gives a `rat`. So `+`, `-`, `*`
+Arithmetic takes two operands of the same category. The result may have a
+different category: division of two `int`s or two `byte`s gives a `rat`, and
+other byte arithmetic gives an `int`. So `+`, `-`, `*`
 and `%` on two `int`s give an `int`, on two `rat`s a `rat`, on two `float`s a
 `float`, and two `byte`s add up to an `int`. Mixing categories is an error —
 `1 == 1.0`, `1.5 + 1`, even `1 + 1 / 2` — and the program converts
@@ -2815,9 +2821,9 @@ exist.
 **Literals.** A float literal has a fraction, an exponent or both: `3.14`,
 `6.022e23`, `1.6e-19`, `2E+10`. An exponent always makes a `float` — the
 exact categories have no scientific notation, because `1e3` as an `int` would
-hide the difference between a count and a measurement. The literal obeys the
-same rule as arithmetic: `1e400` is a compile error rather than an infinity,
-and so is `1e-400`, a nonzero number that would silently become `0.0`.
+hide the difference between a count and a measurement. Literal checking rejects `1e400` rather than admitting an infinity,
+and also rejects `1e-400`, a nonzero literal that would become `0.0`.
+Arithmetic underflow may still produce a finite zero.
 
 ## 5.6 Bytes
 
@@ -2835,7 +2841,7 @@ Every conversion between categories is written. The table lists them.
 | From → to | Spelling | Meaning |
 |---|---|---|
 | `int` → `float` | `x.float()` or `float(x)` | nearest binary64; may lose precision above 2⁵³ |
-| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero |
+| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero; the result must fit signed 64 bits |
 | `int` → `rat` | `x.rat()` | exact |
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `rat` → `float` | `x.float()` | nearest binary64 |
@@ -3550,7 +3556,7 @@ the most common ones are now builtins (issue #210).
 | `replace_first(target, replacement)` | `string` | the first occurrence |
 | `trim()` | `string` | removes leading and trailing whitespace |
 | `trim_start()`, `trim_end()` | `string` | removes it from one edge |
-| `chomp()` | `string` | removes one trailing line ending |
+| `chomp()` | `string` | removes one trailing CRLF or LF; a lone CR stays |
 | `contains(part)` | `bool` | literal search |
 | `starts_with(part)`, `ends_with(part)` | `bool` | literal prefix and suffix |
 | `find(part)`, `find_last(part)` | `Maybe<int>` | code point index of the first or last occurrence; `""` is found at the start, respectively the end |
@@ -3564,7 +3570,7 @@ the most common ones are now builtins (issue #210).
 Two design decisions recur in this table. Operations are *literal*: `split`,
 `replace` and `contains` never interpret their argument as a regular
 expression, so `"a.b".split(".")` splits on dots; patterns go through the
-`regex` module, explicitly. And operations do not guess: a `slice` past the
+`regex/pattern` module, explicitly. And operations do not guess: a `slice` past the
 end fails rather than returning a shorter string, because a caller who asked
 for ten characters and silently got seven has a bug that will surface far
 away; a search that finds nothing says so with `Maybe.none`, not with `-1`.
@@ -3798,7 +3804,7 @@ Output:
 - **Case first.** `lower()` applies the Unicode default case mapping
   (Section 6.4). It needs no locale and gives the same result everywhere.
 - **Spelling rules are explicit.** The German sharp s has no decomposition,
-  so no Unicode algorithm turns `ß` into `ss`. The slug does it with a
+  so no Unicode normalisation form turns `ß` into `ss` (case folding can). The slug does it with a
   literal `replace`, and the comment says why. German readers would also
   expect `ä` to become `ae`; this slug does not do that, and a program for
   German titles would add one more `replace` in the same place.
@@ -3825,7 +3831,7 @@ missing from the program text, where a reader can find it and add it.
 ## 6.11 Patterns without catastrophe
 
 Section 6.4 kept patterns out of the string type: `split(".")` splits on
-dots. Patterns live in the `regex` module, and a program asks for one by
+dots. Patterns live in the `regex/pattern` module, and a program asks for one by
 name.
 
 ```okkama
@@ -3929,7 +3935,7 @@ Okkama's dialect makes the same choice those engines made. It has
 literals, classes, groups, alternation and the usual quantifiers, but no
 backreferences, lookaround, conditionals or recursion, so a bounded
 Thompson automaton can run every pattern in linear time. Its classes know
-Unicode: `\p{L}+` is a word in any script, `\p{Script=Greek}` a Greek
+Unicode: `\p{L}+` matches a run of letters from any script, `\p{Script=Greek}` a Greek
 letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
 4,096 code points of expression, 256 nested groups, 1,024 captures and
 16,384 states. Its Unicode data is pinned to
@@ -3989,13 +3995,14 @@ syntax", even where `none` would only have been a variable name (Chapter 3).
 | A value that may be absent | `Maybe<T>`: `some(value)` or `none` | this chapter |
 | A lookup that found nothing | an explicit fallback (`map[key] else default`) or `Maybe` | 7, 8 |
 | A failure | a typed error, thrown and caught by type | 10 |
-| A value not yet initialised | impossible: an object exists only after its constructor bound every field | 12 |
+| A value not yet initialised | successful construction requires every field to be bound; calling an action through early `self` before completion fails | 12 |
 | An explicit "clear" next to "leave alone" | `Presence<T>`: `some(value)`, `none`, `missing` | this chapter |
 
-Two of these lines remove the problem rather than represent it. A failure is
-not a value at all: it is a typed error that travels up the call stack to a
-handler that names its type. And an uninitialised field cannot be observed,
-because there is no moment at which an object exists with a field unbound.
+Two of these lines remove the problem rather than represent it. A failure does
+not masquerade as a successful result: its typed error value travels up
+the call stack to a handler that names its type. Successful construction requires bound fields.
+A constructor can expose `self` before it finishes, but calling its actions
+before construction completes fails at run time (Section 12.10).
 
 The remaining cases are values that may be absent, and Okkama gives them a
 type that says so.
@@ -4005,9 +4012,8 @@ type that says so.
 `Maybe<T>` is an ordinary enum, available without import, with two cases:
 `some(value)` and `none`. An action that may have no answer says so in its
 result type, and a caller cannot use the value without first deciding what to
-do when it is not there. Okkama offers four ways to decide, in increasing
-order of ceremony; the program below uses all four.
-
+do when it is not there. The program below combines four idioms for working
+with absence: fallbacks, matching, nesting and conversion from errors.
 
 ```okkama
 module bible/maybe v1.0.0;
@@ -4068,10 +4074,6 @@ Grace is registered
 require(4) gave none
 ```
 
-![Figure 7.1. The four ways out of a Maybe. Each names what happens when the value is absent.](figures/maybe-exits.svg)
-
-*Figure 7.1. The four ways out of a Maybe. Each names what happens when the value is absent.*
-
 1. **`else` gives a fallback.** `users.find(3) else "nobody"` is the value if
    present, the fallback otherwise. The fallback is evaluated only when
    needed, and it may be `else throw Error...` or `else panic "..."` when
@@ -4107,9 +4109,8 @@ lose exactly that distinction.
 ## 7.4 Where a `Maybe` comes from
 
 A `Maybe` is not something a programmer meets only in their own code. The
-language and the standard library answer with one wherever a question may have
-no answer, and they never answer with a sentinel — no `-1` for "not found", no
-empty string for "not set".
+searches and optional readers below answer with one when a question may have
+no answer, rather than `-1` for "not found" or an empty string for "not set".
 
 ```okkama
 module app v1.0.0;
@@ -4209,7 +4210,7 @@ carries no element type.
 - **Three kinds of fallback.** An expression of the payload type; `throw` with
   an error, when absence is a failure of the caller's contract (Chapter 10);
   `panic` with a message, when absence means the program itself is wrong. These
-  are the only three: `return`, `next` and `last` cannot follow `else`, because
+  are the only three: bare `return`, `next` and `last` cannot follow `else`, because
   a fallback is a value, and control flow that depends on presence is written
   as a `match` or an `if`, where a reader looks for it.
 - **Fallbacks chain.** `book.phone("brian") else office else "no number"`
@@ -4235,18 +4236,19 @@ applies to it.
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
   the field.
 - **It can be a map key.** A variant is a key when every payload of every
-  case is a key type (Section 8.3), so `%Maybe<int>:string` is a map whose
+  case satisfies the key-component rules (including `byte`, Section 8.3), so `%Maybe<int>:string` is a map whose
   keys are `Maybe.some(1)`, `Maybe.some(2)` and `Maybe<int>.none`, in that
   order: by case, in the order `Maybe` declares them, then by payload. A
   `Maybe<@int>` is not a key, because an array is not one.
-- **It owns what it holds.** A `Maybe` that holds an object with a `destroy`
-  is that object's owner: the object is destroyed when the `Maybe` goes out of
-  scope, like any other owner (Chapter 11).
+- **It can carry ownership.** A `Maybe` can carry a newly created resource
+  or transfer it to a caller. Wrapping a borrowed resource does not take
+  ownership away from its existing scope; destruction follows the current
+  owner (Chapter 11).
 
 ## 7.7 `Presence<T>`: three states for updates
 
 Some data needs three states, and the most common example is a partial
-update. When a client sends a JSON PATCH for a user record, each field can
+update. When a client sends a JSON Merge Patch for a user record, each field can
 mean one of three things: set the field to a new value, clear the field, or
 leave it as it is. JSON Merge Patch encodes these as a value, a `null`, and an
 absent key [[RFC 7396](#ref-rfc7396); [RFC 8259](#ref-rfc8259)]. A language with only null cannot represent the
@@ -4298,9 +4300,9 @@ Output:
 [old]
 ```
 
-![Figure 7.2. Three states of a partial update: set, clear, leave alone.](figures/presence.svg)
+![Figure 7.1. Three states of a partial update: set, clear, leave alone.](figures/presence.svg)
 
-*Figure 7.2. Three states of a partial update: set, clear, leave alone.*
+*Figure 7.1. Three states of a partial update: set, clear, leave alone.*
 
 The patch object's `applied` action maps "set" to the new value, "clear" to
 the empty string and "leave alone" to the current value. The compact choice
@@ -4554,7 +4556,7 @@ absence is behaviour, and an object that implements the role keeps every call
 site simple. Elegant Objects arrives at the same place from the other side:
 never return null, return an object that knows what to do [[Bugayenko 2016](#ref-bugayenko2016)].
 
-What Okkama rejects is the third option, the sentinel: `-1` for "not found",
+These APIs avoid the third option, the sentinel: `-1` for "not found",
 `""` for "not set", `0` for "unknown". A sentinel is a null with a disguise —
 an ordinary value of the type that the reader must remember to treat
 specially. Okkama's searches answer `Maybe` precisely so that no `int` has to
@@ -4607,8 +4609,9 @@ characters and large in culture: the shortest way to get a value out of a
   optional computations are written with `match`, often in its compact form.
   Each combinator would be convenient, and each would be another way to say
   what `match` already says; Section 27.4 keeps the question open.
-- A fallback cannot carry control flow: `else return` and `else next` do
-  not exist. This is deliberate, and it occasionally costs a few lines.
+- A fallback cannot start with a bare control-flow statement: `else return`
+  and `else next` do not exist. An expression containing a block, such as
+  `if`, can contain control flow; the restriction is on the immediate fallback.
 - Each standard-library API chooses how it reports a missing value: a
   `Maybe`, a typed error, or an explicit fallback, and its documentation
   (`okkama man`) says which. Section 27.3 discusses one style for the whole
@@ -4744,7 +4747,7 @@ annotation (Chapter 4).
 
 Arrays compare deeply: two arrays are equal when they have the same length
 and equal elements in the same order. Maps compare by keys and values,
-ranges by their bounds and kind, objects by type and *all* fields. Comparing
+ranges by their bounds and kind, objects by type and ordinary fields (excluding `once let` caches). Comparing
 values of different categories is an error, not `false` — the same rule as
 `1 == 1.0` in Chapter 5. Values of a role type do not compare, and neither
 does a collection that holds them; `contains`, `index_of` and array `-`
@@ -4791,7 +4794,7 @@ turn a variable into a string or the other way round.
 Keys are scalar values — integers, strings, booleans and the other scalar
 categories, except `byte` and `any` — enums, variants and value objects. A
 `rat` key is its exact value: `rat(1, 2)` and `2 / 4` are one key (since
-0.4.2). A variant is a key when every payload of every case is a key type,
+0.4.2). A variant is a key when every payload of every case is a valid key component (`byte` included),
 recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
 and a variant with an array in any case's payload cannot key one, not even
 through a case without a payload (issue #289, since 0.7.9). Value objects
@@ -4869,8 +4872,8 @@ The language's answer has three parts.
    with successor actions; `let n = 1; n = 2;` is rejected. Scalar and
    collection locals cannot be rebound at all, which is why accumulation goes
    through `reduce` — or, in synchronous code, through a `Cell` from the std
-   module `cell`, the one
-   explicit mutable container, which the compiler keeps out of async actions
+   module `cell`, an
+   explicit mutable container for synchronous locals, which the compiler keeps out of async actions
    and object fields (issue #152).
 
 Use `+` and `-` to append array elements or set and remove map entries:
@@ -5003,7 +5006,8 @@ order, so sorting by one key after another composes. Strings sort by code
 point, as `order()` compares them (Chapter 6), which puts `"B"` before
 `"a"`.
 
-There is no descending variant and no sort by a key function. Descending
+The builtin has no descending variant or key-function parameter. The library
+provides `SortedBy` in `collections/ordering` for a key function. With the builtin, descending
 order is `xs.ordering().reversed()`, and sorting by a key is an object that
 performs `Comparing` on that key — a small object with a name, in place of
 an anonymous comparator. This is the razor's trade again: one operation and
@@ -5369,8 +5373,9 @@ still waiting before: 3, after: 4
 ```
 
 - **A `Deque` is the queue of a breadth-first search.** `first()` reads the
-  front, `tail()` drops it, and `suffix(n)` adds at the back. Each returns a
-  new deque, and adding at either end costs O(1) amortized. The search moves
+  front, `tail()` drops it, and `suffix(n)` adds at the back. `tail()` and `suffix(n)` return
+  new deques; `first()` returns an element. Adding at either end costs O(1)
+  amortized along a linear chain of returned versions. The search moves
   forward by rebinding `search` to its successor (Section 13.5), and nothing
   else in it changes.
 - **An `OrderedSet` remembers what was reached.** `membership` answers in
@@ -5393,11 +5398,12 @@ combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.
 
-`addition` on a set returns the role `Set<T>`, which offers `membership` and
-`size` but not `Iterating<T>`: a role does not include another role. So `for`
-does not walk a set that has gone through `addition`, and the example keeps
-the order in an array of its own. Section 27.3 discusses the two ways
-forward, role composition and an `addition` that returns the concrete set.
+`addition` on a set returns the role `Set<T>`, which offers `cursor`,
+`membership` and `size`. Roles do not include other roles, but `for` can narrow
+a role exposing `cursor() is Cursor<T>` to `Iterating<T>`, checked at run
+time (Section 14.4). The standard set implementations perform both roles,
+so their `addition` results can be iterated. The example keeps a separate
+array to record its traversal order explicitly.
 
 ## 8.12 Okkama among other languages
 
@@ -5596,7 +5602,7 @@ same total, now bigger". The loop above has three idiomatic replacements:
 - **A successor object**, when the changing state is a thing in the program's
   domain. A local whose type declares a successor action *may* be rebound to
   its successor (section 9.5 and Chapter 13).
-- **A `Cell`**, the one explicit mutable container, which is allowed only in
+- **A `Cell`**, an explicit mutable container for synchronous locals, which is allowed only in
   synchronous code (Chapter 13).
 
 Without reassignment, compound assignment has nothing to abbreviate. So `+=`,
@@ -5639,7 +5645,7 @@ Every operator requires operands of the right category and converts nothing:
   error, not a test for zero.
 - `==` and `!=` compare values of one category. `1 == 1.0` is rejected
   (Chapter 5), and so is comparing an `int` with a range.
-- `<` and the other orderings need the same numeric category on both sides.
+- `<` and the other builtin orderings require matching scalar categories.
   `1 < 2.5` is rejected; write `1.float() < 2.5`.
 - `+` adds numbers, joins strings and concatenates collections, and never
   mixes them: `"n = " + 1` is an error (Chapter 6).
@@ -5774,7 +5780,8 @@ let size = match count { case 0: "none"; case 1: "one"; case _: "many"; };
 ```
 
 It is the same `match`: the subject is evaluated once, only the chosen case
-runs, a binding exists only in its case, and all cases have one type. A compact
+runs, a binding exists only in its case, and, when a value is required,
+all cases have one type. A compact
 `match` nests like any other expression, though a nested one usually reads
 better as a named local.
 
@@ -5812,8 +5819,9 @@ is not a source by itself, but its characters are:
 `loop { … }` repeats until `last`, `return` or a failure leaves it. It is an
 expression: `last value` leaves the loop with that value. Each iteration runs
 in a fresh scope, and the tail value of the body is ignored. A bare `last`
-gives no value, so a `loop` whose value is used must end with `last value`;
-otherwise the compiler reports "Bare `last` cannot produce the value of this
+gives no value, so an exit through `last` from a value-producing `loop`
+must carry a value; an infinite loop or an exit through `return` needs no `last`.
+A bare `last` here makes the compiler report "Bare `last` cannot produce the value of this
 loop".
 
 ```okkama
@@ -6430,10 +6438,10 @@ them.
 | Expected failure | file not found, bad input, refused connection | the caller | error enum, `throw`, typed `catch` |
 | Bug | index out of bounds, broken invariant | the developer, after reading the report | `panic`, `confirm`, runtime error: uncatchable |
 | Exhaustion | step, memory or time budget spent | whoever started the run | budget stop: uncatchable, not a failure of the program |
-| Cancellation | the task that awaited this work went away | the scheduler | `Cancelled` (Chapter 20) |
+| Cancellation | the task that awaited this work went away | the scheduler and the awaiting caller | `Cancelled` (Chapter 20) |
 
-The first row is the only one where code *inside* the program can do
-better than stop. A mechanism that treats all four rows alike — a single
+Expected failures and cancellation of awaited work can be handled inside
+the program; bugs and budget stops cannot. A mechanism that treats all four rows alike — a single
 `catch (Exception e)` that sees an out-of-bounds index and a missing file in
 the same variable — invites code that "handles" a bug by logging it and
 carrying on with corrupted state. Okkama's split is the table above turned
@@ -6468,17 +6476,17 @@ may throw, and the compiler verifies that each one is caught or passed on
 usual complaint is that signatures fill with exception types that change with
 the implementation, and callers wrap or swallow them to make the compiler
 quiet. Java also kept a second, unchecked family, `RuntimeException` and
-`Error`. That is CLU's distinction again, though a handler catching
-`Exception` sees both.
+`Error`. A handler catching `Exception` sees checked exceptions and
+`RuntimeException`; `Error` is outside that class.
 
 **Errors as values.** Go returned to return values, but as a convention
 rather than an accident: a function returns `(result, error)`, and the
 caller checks `err != nil`. Rob Pike's "Errors are values" argues that an
 error is data the program can compute with, not a special control path
 [[Pike 2015](#ref-pike2015)]. The cost is repetition, and the old weakness of return codes:
-nothing forces the check. Rust keeps the value approach but makes it
-impossible to ignore: a fallible function returns `Result<T, E>`, which must
-be unwrapped or propagated with `?`, and a separate mechanism, `panic!`, is
+nothing forces the check. Rust keeps the value approach and warns when a
+`Result<T, E>` is discarded directly; callers inspect it, unwrap it or
+propagate it with `?`, and a separate mechanism, `panic!`, is
 for bugs [[Klabnik 2023](#ref-klabnik2023)]. Two channels again.
 
 **Let it crash.** Erlang drew the line most sharply. A process that meets a
@@ -6604,7 +6612,7 @@ AmountError.invalid("x")
 the import. It asks its `BadAmount`, and only a `.none` answer becomes an
 error. The decision stays with the caller, as with a restart. It is visible
 in the type, travels as an ordinary value and can be faked in a test, and
-no stack is held open while it is made.
+no suspended failure or restart context is needed to make it.
 
 ## 10.4 Bugs are not values: panic and runtime errors
 
@@ -6859,7 +6867,7 @@ import can report, including "a line was bad" as a case that carries the
 
 `throw` raises an expected failure. It takes an error enum value, an
 `Error` reference — usually a caught error being passed on — or a
-`NativeFailure`:
+`NativeFailure` or `Cancelled`:
 
 ```okkama
 throw LineError.blank(number);
@@ -7094,7 +7102,7 @@ code should not be able to hide it. Section 11.14 works through an example.
 `confirm` states a condition the code relies on. It is Okkama's form of the
 assertions of Design by Contract, in which preconditions, postconditions and
 invariants are part of the program's text, not of its comments [[Meyer 1992](#ref-meyer1992)].
-There are three forms, one per failure channel:
+There are three forms, with different failure reports:
 
 ```okkama
 confirm items.size() == 3;                            // a bug if false
@@ -7203,9 +7211,9 @@ catch failure is NativeFailure {
 }
 ```
 
-Code should branch on `domain` and `code` only. Raw `errno` values, host
-exception classes and localized OS messages never become language values,
-so a program behaves the same on macOS and Linux.
+Code should branch on `domain` and `code` only. Raw `errno` values and host
+exception classes are not exposed as the error categories. Localized OS text
+can appear in `message`, so portable branching uses the stable domain and code.
 
 Most programs never see a `NativeFailure` directly. The standard library
 catches it at the boundary and rethrows a typed error that belongs to the
@@ -7332,7 +7340,7 @@ budget would be spent again by the cleanup.
 
 Budget stops are observed at these points:
 
-- every step, function entry and loop iteration;
+- function entries and loop iterations (the counted steps);
 - inside a long sort;
 - between the rounds of a PBKDF2 derivation.
 
@@ -7537,7 +7545,7 @@ Against these costs stands what the design removes:
 - handlers that swallow bugs;
 - exception hierarchies that grow with the implementation;
 - `finally` blocks that clean up in the wrong scope;
-- error messages that differ between platforms;
+- branches that depend on platform-specific error numbers;
 - the guess, at every `catch`, about what might arrive there.
 
 The next chapter takes up the other half of the story: what runs when a
@@ -8964,7 +8972,7 @@ resource releases it.
 
 # Chapter 12. Objects, fields and constructors
 
-Part IV is about objects, and Okkama has nothing else to put behaviour in.
+Part IV is about objects: their fields, construction and named actions.
 There are no free functions, no static methods, no classes with class-level
 state and no inheritance. A program is objects calling objects, and a
 `main` that creates the first of them. Chapter 2 told the history that
@@ -9049,8 +9057,9 @@ object Cash {
 }
 ```
 
-An object declaration has a name and a body, and nothing else: the header
-takes no parameters, because state is declared only by `has`. The name is a
+An object declaration has a name and a body. Its header may declare type
+parameters and roles with `does`, but takes no constructor arguments:
+state is declared by `has`. The name is a
 type name and starts with an upper-case letter. Two objects of one module
 cannot share a name. The body may hold:
 
@@ -9182,7 +9191,8 @@ caller's code, and adding a field would silently change how the object is
 made.
 
 A **full constructor** has parameters and a body. The body binds fields, with
-`field = value;` or `self.field = value;`, and may run any other statement:
+`field = value;` or `self.field = value;`, and may use local bindings,
+control flow and validation. A direct `return` and `once let` are forbidden:
 
 ```okkama
 Cash(digit is int, cents is int) {
@@ -9198,8 +9208,9 @@ Cash(digit is int, cents is int) {
   changes. Outside constructors the only `name = value;` is the rebinding of
   a local to its successor (Section 13.7).
 - Every field must be bound or defaulted by the end of the constructor.
-  Otherwise the compiler reports `Object "Cash" field "cents" was not
-  initialized`.
+  A field that no path binds is a compile-time error; a field missing only
+  on some paths is checked at run time (§12.11). Both checks report
+  `Object "Cash" field "cents" was not initialized`.
 - Parameters may have defaults, as an action's may (Section 13.2):
   `Cash(digit is int, cents is int = 0)` is called as `Cash(3)`.
 - The call uses positional or named arguments, never a mix:
@@ -9258,7 +9269,8 @@ variadic one.
 There is no constructor chaining, no `this(...)` call from one constructor to
 another. Each constructor binds and checks on its own, and checks are not
 inherited between overloads. When two constructors share logic, the shared
-part is an object of its own, or a hidden action both call.
+part is an object of its own. The constructors cannot call their own
+object's actions, including hidden ones (§12.10).
 
 ## 12.6 Validation belongs in the constructor
 
@@ -9270,9 +9282,10 @@ confirm digit * 100 + cents >= 0 else throw InvalidCash.negative(digit * 100 + c
 ```
 
 The last line of the opening example shows the result:
-`Cash(-1, 50)` throws `InvalidCash.negative(-50)` and no `Cash` is ever made.
-Everything after the constructor can rely on the invariant without checking
-it again. This is the Elegant Objects advice "fail fast in constructors" and
+`Cash(-1, 50)` throws `InvalidCash.negative(-50)` and returns no completed `Cash`.
+Actions on a completed object can rely on the constructor's invariant.
+Successors must preserve it when they stage new fields (Chapter 13).
+This is the Elegant Objects advice "fail fast in constructors" and
 Meyer's class invariant from Design by Contract, the condition every
 instance satisfies between public calls [[Meyer 1997](#ref-meyer1997)]. Since Okkama objects
 never change after construction, the invariant only has to be established
@@ -9300,8 +9313,8 @@ treatment, with overloading, default arguments and successors, is Chapter
 
 - **Calls to the object's own actions go through `self`.** Inside `Cash`,
   `self.in_cents(digit)` calls the helper. A bare `in_cents(digit)` is
-  `Undefined action "in_cents"`. Okkama has no free functions, so a bare
-  call would have nothing to refer to.
+  `Undefined action "in_cents"`. A bare call does not implicitly select
+  `self`; it needs a declared callable, such as an action-valued local or a native.
 - **`hidden` keeps an action out of the contract.** `hidden in_cents(...)` is
   callable only by the object itself, through `self`. Each action is marked
   on its own; constructors cannot be hidden, since they are how the object is
@@ -9624,8 +9637,8 @@ Output:
 ### What a cap is not
 
 A cap's type is exact. Locals, parameters, results, fields, collections,
-generics, closures and Futures keep `Customer::BusinessCard` as it is. Inside
-`any` it is opaque. Nothing turns a cap back into its owner: there is no
+generics, closures and Futures keep `Customer::BusinessCard` as it is.
+A cap cannot be boxed as `any`. Nothing turns a cap back into its owner: there is no
 conversion, and no pattern or reflection reaches the owner through it.
 
 A cap has no equality, no ordering and no hashing, so it cannot be a map
@@ -9711,9 +9724,11 @@ grants no actions.
 
 Two `Cash` objects with the same fields are equal: `Cash(1, 0) == Cash(1, 0)`
 is `true` in the opening example. Okkama compares objects structurally, field
-by field, without calling any of their actions. An object has an identity
+by field, without calling any of their actions or comparing `once let` caches.
+Runtime-backed state containers such as `Cell` and `Atomic` instead compare
+by identity. An object has an identity
 too: it decides who owns a resource (Chapter 11), and a successor gets a
-new one (Chapter 13). But identity is not what `==` compares. There is no
+new one (Chapter 13). For ordinary value objects, identity is not what `==` compares. There is no
 `equals` to override and no `hashCode` to keep consistent with it. A field
 whose type is a role puts the object out of comparison altogether: the role
 promises actions, not fields, so there is nothing structural to compare
@@ -9884,7 +9899,7 @@ for the indirect cases.
 
 ## 12.11 When construction fails
 
-Section 12.6 made the constructor the gate: an object that exists is valid.
+Section 12.6 made successful construction the gate to an object's invariant.
 This section covers the other side of the gate, the work a constructor did
 before it refused, and the fields it never got to. Three rules decide both.
 
@@ -10080,12 +10095,12 @@ close staging
   bound in a branch of the `if`, and it outlives the branch. That is what
   makes it a field. When the `confirm` fails, `lock` is released with the
   construction, not with the branch.
-- **Fields go in reverse order of binding.** `lock` closes before `staging`,
-  as locals do in a scope (Section 11.4).
+- **Resources go in reverse order of creation.** `lock` was created after
+  `staging`, so it closes first, as locals do in a scope (Section 11.4).
 - **The error reaches the caller unchanged.** The `catch` sees
   `Refused.tooLarge(5000)` after all the cleanup, so it runs with nothing
   half-open.
-- **The object never existed, so its `destroy` does not run.** `upload of
+- **The object never completed, so its `destroy` does not run.** `upload of
   ... done` prints only for the second upload. A `destroy` may rely on
   everything the constructor establishes, the same argument Section 12.10
   made for actions, and running it on a half-built object would break that.
@@ -10114,7 +10129,7 @@ Other languages split the same three questions differently:
   constructor (JLS Chapter 16, [[Gosling 2023](#ref-gosling2023)]). A constructor that throws
   leaves a partly initialized object behind, and a subclass's finalizer can
   catch and use it. SEI CERT rule OBJ11-J, "Be wary of letting constructors
-  throw exceptions", describes the attack [[SEI CERT Oracle Coding Standard for Java](#ref-certobj11)]. Nothing is closed.
+  throw exceptions", describes the attack [[SEI CERT Oracle Coding Standard for Java](#ref-certobj11)]. Nothing is closed automatically.
 - **Kotlin moves the check to the first read.** A `lateinit` property may
   stay unset after construction, and reading it before it is set throws
   `UninitializedPropertyAccessException` [[Kotlin documentation](#ref-kotlinproperties)]. The failure
@@ -10122,7 +10137,7 @@ Other languages split the same three questions differently:
 - **Swift checks statically.** Every stored property must have a value
   before the initializer finishes, and `self` cannot be used before then.
   A failable `init?` returns `nil` instead of an object [[The Swift Programming Language](#ref-swiftbook)].
-- **Rust has no constructors.** A struct literal must name every field, so
+- **Rust has no constructors.** A struct literal must supply every field, explicitly or through struct update, so
   a half-built struct cannot be written. Values made before a failure are
   ordinary locals and are dropped as the function unwinds.
 
@@ -10215,7 +10230,7 @@ quantity 0 refused
   for display.
 - **The constructor is the gate.** A negative amount and a zero quantity are
   refused where the object would be born, with a typed error that names the
-  bad value (§12.6). An object that exists is valid, so `total()` never
+  bad value (§12.6). Successful construction establishes the invariant, so `total()` never
   checks its own fields again.
 - **Exact arithmetic is the default.** The amounts are `rat`, so three teas
   at 7/2 and two cups at 12 make exactly `69/2`, with no rounding to explain
@@ -10239,7 +10254,7 @@ leave out.
 | Fields readable from outside | never | via generated accessors | yes (properties) | within the module, or if `pub` |
 | Constructor | written by hand; shorthand `(:x)` | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
 | Validation | `confirm` in each constructor | in the compact constructor | `init` block | in the `new` function |
-| Equality | structural, always | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
+| Equality | structural when permitted; runtime-backed state by identity | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
 | Mutation | none | none (fields `final`) | `var` allowed | `mut` binding |
 | Copy with changes | successor actions (Chapter 13) | none built in | `copy(x = …)` | struct update `..old` |
 
@@ -10279,8 +10294,8 @@ discipline here: the language allows nothing else [[Bloch 2018](#ref-bloch2018)]
 
 In return:
 
-- every object is valid from the moment it exists;
-- it can be shared freely and compared by value;
+- successful construction establishes the written invariants;
+- comparable ordinary objects compare by value; sharing follows the ownership rules;
 - its fields can change their representation without touching a single
   caller.
 
@@ -10402,7 +10417,7 @@ first_negative(values is @int) is int {
 - A functional iteration block (`map`, `reduce` and the like, with `->`)
   is not a boundary either. A `return` inside it returns from the
   enclosing action, not from the block.
-- `return` takes exactly one expression. To return two values, return an
+- A value-returning `return` takes one expression; bare `return;` is allowed in void and successor actions. To return two values, return an
   array or an object.
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
@@ -10420,8 +10435,8 @@ as `void` (Section 17.3), which is how `Within` and `Before` bound a void
 action (Section 20.7). `void` is never written as a type argument.
 
 An action that returns its own receiver says so: `touch() is Cash { self; }`.
-That is the only way to return `self`, and it needs both the explicit
-result and the explicit `self`.
+It needs an explicit result and an explicit `self`; the declared result
+may also be a compatible role or `any`, rather than the concrete `Cash` type.
 
 ### Recursion
 
@@ -10473,8 +10488,8 @@ Output:
 
 - **Direct and mutual recursion are ordinary calls.** `factorial` calls
   itself, and `even` and `odd` call each other.
-- **A self tail call runs in constant stack.** When the call is the last
-  thing an action does, as in `counted`, nothing is kept for the return, and
+- **An eligible self tail call runs in constant stack.** When the call is the last
+  thing an action does, with no pending cleanup or unwind work, as in `counted`, nothing is kept for the return, and
   a million levels need no more stack than one.
 - **Recursion that cannot end is a compile error.** An action whose every
   path calls itself before it can finish never returns, and the compiler
@@ -10608,6 +10623,8 @@ The rules are short, and they never guess:
    parameter of each name a named call gives. Then argument types are
    checked against declared types.
 2. If a fixed candidate fits, variadic candidates are not considered.
+   Among the remaining candidates, one needing no omitted defaults wins
+   over one that needs them.
 3. Exact concrete types beat role-compatible types, and both beat `any`.
 4. A candidate wins only if it is no less specific in *every* position and
    more specific in at least one.
@@ -10857,6 +10874,9 @@ along a path of states the author designed. `n = n + 1` has no such path:
 `int` is a value, not a state machine.
 
 - The new value must satisfy the declared type of the binding.
+- The right side must be a successor-call chain starting from this same
+  local name, possibly under `await`. A fresh object, a chain rooted in
+  another local, or a previously stored successor is refused even when its type fits.
 - A rebind in a nested scope updates the scope that declared the name. That
   is what makes the loop above work: each iteration is its own scope.
 - A rebind also takes ownership of what the new value holds from the nested
@@ -10884,6 +10904,8 @@ rolled back, because nothing was changed. In a language with mutable
 fields, a method that fails after updating two of three fields leaves the
 object half-changed. The usual remedy is copying the state first and
 swapping at the end. A successor does that copy-and-swap by construction.
+This guarantee covers the receiver's fields: I/O and changes to a held
+`Atomic`, for example, are not rolled back if the successor later fails.
 
 ## 13.9 Naming a transition
 
@@ -11024,7 +11046,7 @@ implement a role's action.
 
 Some state really is a variable: a running total, a parser's position,
 headers gathered while reading. `reduce` covers most accumulations. Where
-it reads badly, the standard library has one explicit mutable container,
+it reads badly, the standard library has an explicit mutable container for synchronous locals,
 `Cell` from the module `cell`:
 
 ```okkama
@@ -11105,16 +11127,15 @@ hidden values() is @int {
 
 The first successful evaluation is remembered for that object; later calls reuse it (#491). Several actions can share a result by calling one hidden action. The following restrictions apply:
 
-- A `once let` stands only in an object's action, as a statement of the action's body itself, not inside a nested block or branch: there is one remembered value per action and object, and a branch would make it depend on which way the first call went.
+- A `once let` stands only in an object's action, as a statement of the action's body itself, not inside a nested block or branch: there is one remembered value per declaration and object, and a branch would make it depend on which way the first call went.
 - A `once let` reads fields, `self`, constants and earlier `once let`s, never a call parameter.
 - It must be free of effects: no clock, file, network, process, randomness, `Cell`, async object, `await` or `spawn`. Calls through roles rely on their contracts.
 - Its value must not retain a resource. A closure or role value is allowed only when it cannot retain a resource in this program (issue #520).
 
 The remembered result does not participate in `==`, map keys or `Dumper`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
 
-`once let` is the reason a constructor in the standard library never does
-work: an object binds its input when it is made, and computes from it on
-the first question.
+`once let` supports the library style of binding input in a constructor
+and deferring expensive derived work until the first question.
 
 ## 13.14 Async successors
 
@@ -11190,8 +11211,8 @@ still 350
   other action is refused only where a statement drops it, since its body
   would never run (Section 20.1); bound to a name and left alone, it is not.
 - **Cancelling is a decision.** `f.cancel()` discharges the obligation.
-  The program says in its text that the transition will not happen, so
-  there is nothing left to lose, and no `await` is needed just to observe
+  The program explicitly requests cancellation; the transition may already
+  have completed. No `await` is needed just to observe
   `Cancelled`. Forgetting the Future silently is still an error. This was
   the language owner's choice when the check was made complete (#754).
 
@@ -11319,7 +11340,7 @@ reachable only what its author named.
 In return:
 
 - an object never changes under the code that holds it;
-- a failed transition leaves nothing to roll back;
+- a failed transition leaves the receiver's fields unchanged;
 - a forgotten state change is a compile error;
 - every legal state change has a name the author chose.
 
@@ -11440,8 +11461,7 @@ The compiler checks the claim:
   `Bottle does Package`.
 
 "Exactly" means exactly. A role action that takes `int` is not implemented
-by one that takes `float`, even though the float version could accept every
-integer:
+by one that takes `float`; the numeric categories are separate:
 
 ```okkama
 module bible/mismatch v1.0.0;
@@ -11463,7 +11483,7 @@ The compiler answers:
 14-mismatch-rejected.ok:5:8: semantic error: Action "reading" parameter 1 on object "Thermometer" must be int for role "Meter", got float
 ```
 
-Function subtyping in type theory would allow it, since parameters are
+Function subtyping can allow a broader input type, since parameters are
 contravariant [[Pierce 2002](#ref-pierce2002)]. Okkama keeps parameters invariant for the same
 reason it keeps overloads strict (Chapter 13): a call through the role and
 a direct call must select the same code, with no conversion in between.
@@ -11644,8 +11664,9 @@ The compiler answers:
 14-error-rejected.ok:3:21: semantic error: Object "Failure" cannot do Error: errors are enums, declare `enum Failure is Error = (...)`
 ```
 
-Errors are enums (Chapter 10), so a `catch` never names an object type and
-can never recover a concrete object from a role.
+User-defined errors are enums (Chapter 10). Built-in failures such as
+`NativeFailure` and `Cancelled` are catchable too, but cannot recover a
+user's concrete object from a role.
 
 ## 14.4 Moving between roles
 
@@ -12351,7 +12372,7 @@ The compiler answers:
 ```
 
 The rule is the same as for parameters (§14.1): the implementation repeats
-the role's signature exactly. The colour follows the role to its callers
+the role's parameters and async shape exactly, with a compatible result. The colour follows the role to its callers
 (Chapter 20). An action that holds a `Rates` and wants a rate must itself be
 async:
 
@@ -12408,8 +12429,8 @@ direction of conformance:
   that returns `Task.FromResult(x)` conforms like any other.
 
 Okkama takes Kotlin's side, and it costs `Table` one word, `async`. In
-return, one rule covers parameters, results and waiting alike: an
-implementation repeats the role's signature exactly. A reader who sees one
+return, parameters and async shape match exactly, while results must be compatible
+with the role (§14.1). A reader who sees one
 implementation knows how every call through the role looks. Section 20.11
 gives the scheduler's side of the rule: an implementation cannot answer
 synchronously where the role promised to wait.
@@ -12621,8 +12642,9 @@ PASS
   tests. A duplicate is a compile error before any test runs.
 - Each test uses the imports of the file that declares it.
 - In a normal run, the parser skips test and fake blocks without building
-  them. Test-only code cannot affect a production program, and it costs
-  nothing there.
+  them. Their bodies are not parsed or semantically checked, and do not
+  execute in production. Lexing still covers the whole file: a malformed
+  string in a skipped test can still prevent compilation.
 
 Without `--workers`, tests run in the runner's own process (Section 15.9).
 `okkama run -t --filter TEXT` runs only the tests whose names contain
@@ -12636,7 +12658,7 @@ and the command line writes human text, JSON or JUnit with `--report`
 ## 15.2 The `test` binding
 
 Inside a running test, the name `test` is bound to the current case. It is
-not imported and does not exist outside a test:
+not imported; using its assertions outside a running test fails at run time:
 
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
@@ -12771,8 +12793,8 @@ implementation.
 ## 15.4 Writing a fake
 
 - A role has at most one `fake` block.
-- Its actions must implement the role exactly, as an object would: names,
-  parameter types, fixed or variadic shape, results.
+- Its actions implement the role as an object would: exact names,
+  parameter types, fixed or variadic shape, and async marker; compatible results.
 - It may declare fields with `has`, and every field needs a default. A fake
   takes no constructor arguments, so nothing else could set them. Defaults
   are evaluated for each `Role.fake()`.
@@ -12930,11 +12952,11 @@ exit 1
 - `IntegerGeneration(-100000, 100001)` produces integers from −100000 up
   to, but not including, 100001.
 - `42` is the seed of the property's own PCG random stream. The same seed
-  produces the same inputs and every run.
+  produces the same inputs in every run.
 - `200` cases, with a size that grows from 0 to `1000` across them, so the
   early cases are small.
-- When a case fails, up to `64` reductions are tried, and the smallest
-  input that still fails is reported.
+- When a case fails, up to `64` reductions are tried, and the reduced
+  failing input found within that limit is reported; a global minimum is not guaranteed.
 
 The second property is false. `Cents(total: -1).rest()` is `-1`, because
 `int(...)` truncates toward zero (Chapter 5): the digit of −1 cents is 0,
@@ -13180,7 +13202,7 @@ PASS
 
 - **The clock writes waits down.** `Recording` does `Timing`, and its
   `wait` records the duration in a `RecordedCalls` and returns at once. The
-  three tests run in milliseconds, and the second test proves that a first
+  three tests avoid real waiting, and the second test proves that a first
   answer costs no wait at all.
 - **The source follows a script.** `Stub(["down", "down", "ready"])` hands
   out its answers in order, and `Scripted` turns `"down"` into the typed
@@ -13209,8 +13231,8 @@ fields, `expected Duration(origin: 2), got Duration(origin: 1)`. Before 0.6.0 it
 
 ## 15.9 The rest of the toolbox
 
-The standard library adds a few more pieces, all usable only inside a
-running test:
+The standard library adds a few more pieces. Checks and test-state helpers
+require a running test; the pure generators can also be composed outside one:
 
 - **`testing/check`**: checks with readable failure output. `TextEquals`
   shows a diff of two texts, `SequenceEquals` compares sequences item by
@@ -13229,8 +13251,9 @@ running test:
   its own shrinking.
 - **`testing/snapshot`**: compares text with a stored file. Checking
   (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
-  separate objects, and a missing snapshot fails the check, so a test run
-  never rewrites its own expectations.
+  separate objects, and a missing snapshot fails the check. Checking never
+  silently rewrites its expectation; updating requires an explicit
+  `SnapshotUpdate` call.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at
@@ -13327,7 +13350,8 @@ ok - doctest 15-doc-examples-tests.ok:13 (run)
 - A fence marked `okkama,run` runs in a process of its own, and the
   `output` fence right after it is its exact standard output. Change
   `2.50` to `2.51` and the run fails with `expected stdout "2.51\n", got
-  "2.50\n"`.
+  "2.50\n"`. If the required process isolation is unavailable, the runner
+  explicitly reports a compile-only check instead of executing the example.
 - A fence marked `okkama,ignore`, and an indented or other-language block,
   only illustrates: it is shown, never compiled.
 
@@ -13348,8 +13372,8 @@ whether the machine can invent inputs.
 
 Okkama's nearest relatives are D and Rust. All three keep tests in the module
 they test and leave them out of a production build: D compiles `unittest`
-blocks only when asked, Rust compiles the `cfg(test)` module only for
-`cargo test`, and Okkama's parser skips test and fake blocks in a normal run
+blocks only when asked, Rust compiles the `cfg(test)` module only in
+test configurations, and Okkama's parser skips test and fake blocks in a normal run
 (Section 15.1).
 
 Two things in the last row have no counterpart above. The fake belongs to
@@ -13391,9 +13415,9 @@ it: `test.is(bottle.open().close(), bottle)` compares the two bottles.
 In return:
 
 - tests sit beside the code and vanish from production;
-- every role has a double, maintained with the role and checked by the
+- a role can carry a double, maintained with the role and checked by the
   compiler;
-- a failed property comes back as a seed and a minimal input that
+- a failed property comes back as a seed and a reduced failing input that
   reproduce it.
 
 # Chapter 16. Enums and pattern matching
@@ -13646,7 +13670,7 @@ field type supplies the context.
 Two enums of the standard prelude are variants of exactly this kind:
 `Maybe<T> = (some(value), none)` and `Presence<T>`, which adds `missing`
 (Chapter 7). Error enums declared `is Error` are variants too, even when no
-case has a payload, and a `catch` takes them apart with the same patterns
+case has a payload, and a `catch` takes them apart with flat name or `_` bindings
 (Chapter 10).
 
 Pascal's variant records gave the idea wide use in an unsafe form
@@ -13692,8 +13716,7 @@ Patterns have three forms:
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
-  hold a variant pattern of its own, as deep as the parser's nesting limit
-  allows:
+  hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
   exists only inside its branch. A pattern never rebinds a constant: with
@@ -14320,8 +14343,8 @@ The compiler answers:
 ```
 - **Nested patterns take cases, literals, names and `_`.** A float is
   refused (`case Reading.value(0.5)`: `Float patterns are not supported;
-  compare in the case body`), because NaN and `-0.0` make float equality a
-  trap; bind the field and compare it in the branch. A constant's name binds
+  compare in the case body`); bind the field and compare it explicitly
+  in the branch. A constant's name binds
   and is refused, as above. A guard may not wait, and a `catch` pattern
   binds names and `_` only and takes no guard (`Catch patterns take no
   guard; test the error inside the catch.`). A pattern of the wrong enum

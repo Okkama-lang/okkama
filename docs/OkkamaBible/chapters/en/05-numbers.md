@@ -21,8 +21,9 @@ silently.
 | `float` | an IEEE 754 binary64 number, always finite | `3.14` | no |
 | `byte` | an octet, `0..255` | `byte(255)` | yes |
 
-Arithmetic takes two operands of the same category, with one exception that
-never loses information: `/` on two integers gives a `rat`. So `+`, `-`, `*`
+Arithmetic takes two operands of the same category. The result may have a
+different category: division of two `int`s or two `byte`s gives a `rat`, and
+other byte arithmetic gives an `int`. So `+`, `-`, `*`
 and `%` on two `int`s give an `int`, on two `rat`s a `rat`, on two `float`s a
 `float`, and two `byte`s add up to an `int`. Mixing categories is an error —
 `1 == 1.0`, `1.5 + 1`, even `1 + 1 / 2` — and the program converts
@@ -179,9 +180,9 @@ exist.
 **Literals.** A float literal has a fraction, an exponent or both: `3.14`,
 `6.022e23`, `1.6e-19`, `2E+10`. An exponent always makes a `float` — the
 exact categories have no scientific notation, because `1e3` as an `int` would
-hide the difference between a count and a measurement. The literal obeys the
-same rule as arithmetic: `1e400` is a compile error rather than an infinity,
-and so is `1e-400`, a nonzero number that would silently become `0.0`.
+hide the difference between a count and a measurement. Literal checking rejects `1e400` rather than admitting an infinity,
+and also rejects `1e-400`, a nonzero literal that would become `0.0`.
+Arithmetic underflow may still produce a finite zero.
 
 ## 5.6 Bytes
 
@@ -199,7 +200,7 @@ Every conversion between categories is written. The table lists them.
 | From → to | Spelling | Meaning |
 |---|---|---|
 | `int` → `float` | `x.float()` or `float(x)` | nearest binary64; may lose precision above 2⁵³ |
-| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero |
+| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero; the result must fit signed 64 bits |
 | `int` → `rat` | `x.rat()` | exact |
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `rat` → `float` | `x.float()` | nearest binary64 |
